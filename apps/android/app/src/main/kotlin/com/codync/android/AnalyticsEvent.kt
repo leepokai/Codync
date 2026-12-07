@@ -264,6 +264,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
     }
+    /** A sent message in a chat starting with a `/command` found no bot to read its commands from, so its bubble drew them as
+     *  text (iOS `commandBubbleUnresolved`). Always `where: chat`: a thread's row is drawn with its bot ([PlainMessageRow]). */
+    data object CommandBubbleUnresolved : AnalyticsEvent("command_bubble_unresolved") {
+        override val properties get() = mapOf("where" to JsonPrimitive("chat"))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -294,6 +299,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** A tap on a computer's heading in the bot list: what it did (iOS `computerHeadingTapped`). */
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
         override val properties get() = mapOf("target" to target.json)
+    }
+    /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
+     *  (iOS `memoryBothOnAnswered`). */
+    data class MemoryBothOnAnswered(val confirmed: Boolean) : AnalyticsEvent("memory_both_on_answered") {
+        override val properties get() = mapOf("confirmed" to JsonPrimitive(confirmed))
     }
 }
 

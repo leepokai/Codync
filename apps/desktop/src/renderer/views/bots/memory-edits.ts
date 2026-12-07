@@ -61,6 +61,7 @@ export function skipReason(reason: string) {
   switch (reason) {
     case 'secret': case 'instruction': case 'hidden': case 'prompt_link': return 'Refused by the safety check'
     case 'exists': return 'A note with that name exists'
+    case 'about_you': return "This bot doesn't use what your bots share"
     default: return "Couldn't import"
   }
 }

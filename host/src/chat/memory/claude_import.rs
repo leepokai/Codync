@@ -35,7 +35,7 @@ pub fn sources(hub: &Hub, cfg: &BotConfig) -> Value {
             let notes: Vec<Value> = notes(&dir)
                 .into_iter()
                 .map(|note| {
-                    let (shared, name) = destination(cfg, topic.as_deref(), &note);
+                    let (shared, name) = destination(topic.as_deref(), &note);
                     json!({
                         "file": note.file, "type": note.kind, "description": note.description,
                         "tokens": codync_mem::tokens::estimate(&note.body), "as": name, "shared": shared,
@@ -51,8 +51,8 @@ pub fn sources(hub: &Hub, cfg: &BotConfig) -> Value {
 }
 
 /// `importMemory {files: [{folder, file}]}`: each note written into the bot's memory (or "yours", for what is about
-/// the user, when the bot uses it), skipping what the checks refuse. A note picked again comes in again (beside the
-/// first, under a free name): `imported` only says which ones the sheet leaves unchecked.
+/// the user, skipped when the bot doesn't use it), skipping what the checks refuse. A note picked again comes in
+/// again (beside the first, under a free name): `imported` only says which ones the sheet leaves unchecked.
 pub fn import(hub: &Hub, cfg: &BotConfig, b: &Value) -> Result<Value> {
     let picked = b["files"].as_array().ok_or_else(|| anyhow!("files required"))?;
     let folders: HashMap<String, (Option<String>, Vec<Note>)> = folders(cfg)
@@ -102,7 +102,11 @@ fn tally(counts: &mut Map<String, Value>, key: &str) {
 
 /// Writes one note where it goes, under a free name; the reason it can't, as a short code.
 fn bring(hub: &Hub, cfg: &BotConfig, topic: Option<&str>, note: &Note) -> Result<(bool, String), &'static str> {
-    let (shared, name) = destination(cfg, topic, note);
+    let (shared, name) = destination(topic, note);
+    // What is about the user lives only in "yours": a bot without it keeps none.
+    if shared && !super::shared(cfg) {
+        return Err(Refusal::AboutYou.code());
+    }
     let layer = (!shared).then_some(cfg.id.as_str());
     let content = mf::compose_note(&note.description, &note.body);
     match mf::check_users(&name, layer, None, &content) {
@@ -168,10 +172,10 @@ fn parse(file: String, raw: String) -> Note {
     Note { kind: kind.unwrap_or_else(|| "project".into()), description, body, raw, file }
 }
 
-/// Where a note goes, Codync's layout: what is about the user in "yours" when the bot uses it (`about-you/`), the
+/// Where a note goes, Codync's layout: what is about the user in "yours" (`about-you/`), the only place for it, the
 /// rest in the bot's own, in the project's topic folder (`<topic>/feedback/`, `<topic>/reference/`, `<topic>/`), or
 /// at the top for the bot's own folder.
-fn destination(cfg: &BotConfig, topic: Option<&str>, note: &Note) -> (bool, String) {
+fn destination(topic: Option<&str>, note: &Note) -> (bool, String) {
     let stem = note.file.trim_end_matches(".md").to_lowercase();
     let stem = stem.strip_prefix(&format!("{}_", note.kind)).unwrap_or(&stem);
     let slug: String =
@@ -183,7 +187,7 @@ fn destination(cfg: &BotConfig, topic: Option<&str>, note: &Note) -> (bool, Stri
         ("feedback" | "reference", None) => Some(note.kind.clone()),
         (_, topic) => topic.map(str::to_owned),
     };
-    let shared = note.kind == "user" && super::shared(cfg);
+    let shared = note.kind == "user";
     (shared, folder.map_or_else(|| format!("{slug}.md"), |f| format!("{f}/{slug}.md")))
 }
 
@@ -221,7 +225,7 @@ mod tests {
         let note = |file: &str, kind: &str| {
             parse(file.into(), format!("---\nname: x\ndescription: d\ntype: {kind}\n---\nbody\n"))
         };
-        let at = |file: &str, kind: &str, topic| destination(&cfg(true), topic, &note(file, kind));
+        let at = |file: &str, kind: &str, topic| destination(topic, &note(file, kind));
         assert_eq!(
             at("feedback_after_change.md", "feedback", Some("my-app")),
             (false, "my-app/feedback/after-change.md".into())
@@ -229,9 +233,16 @@ mod tests {
         assert_eq!(at("reference_docs.md", "reference", None), (false, "reference/docs.md".into()));
         assert_eq!(at("appstore_review.md", "project", Some("my-app")), (false, "my-app/appstore-review.md".into()));
         assert_eq!(at("user_role.md", "user", Some("my-app")), (true, "about-you/role.md".into()));
-        assert!(!destination(&cfg(false), None, &note("user_role.md", "user")).0, "without yours: the bot's");
+        assert!(destination(None, &note("user_role.md", "user")).0, "only ever in yours");
         let plain = parse("Notes.md".into(), "First line\nmore".into());
         assert_eq!((plain.kind.as_str(), plain.description.as_str()), ("project", "First line"));
         assert_eq!(folders(&cfg(true)), [("/w/b".into(), None), ("/code/My App".into(), Some("my-app".into()))]);
+    }
+
+    #[test]
+    fn a_note_about_the_user_is_skipped_for_a_bot_without_yours() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = parse("user_role.md".into(), "---\nname: x\ndescription: d\ntype: user\n---\nbody\n".into());
+        assert_eq!(bring(&hub, &cfg(false), None, &note), Err("about_you"));
     }
 }

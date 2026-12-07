@@ -168,6 +168,11 @@ pub(super) fn background_line(e: &Entry) -> Option<String> {
     Some(format!("{} · {thread}", tr("Work")))
 }
 
+/// What a tool call or approval is shown as: its label's sentence, else the agent's own title.
+pub(super) fn tool_title(data: &serde_json::Value) -> Option<&str> {
+    data["tool"]["title"].as_str().or_else(|| data["title"].as_str())
+}
+
 pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
     let t = theme();
     let home = app.home.as_str();
@@ -175,10 +180,10 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     let answering = app.answering.get(&e.id);
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
-    let title = e.data["title"].as_str().unwrap_or("Use a tool");
+    let title = tr(tool_title(&e.data).unwrap_or("Use a tool"));
     let template = tr("{name} wants to: {title}");
     let room = inner.saturating_sub(w(&fill(&template, &[("name", &b.name), ("title", "")])) + 4);
-    let head = format!(" ◆ {} ", fill(&template, &[("name", &b.name), ("title", &truncate(title, room))]));
+    let head = format!(" ◆ {} ", fill(&template, &[("name", &b.name), ("title", &truncate(&title, room))]));
     card_head(out, &head, bw);
     if let Some(from) = background_line(e) {
         card_row(out, vec![Span::styled(truncate(&from, inner), t.dim)], inner);
@@ -258,7 +263,7 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
 
 pub(super) fn decided_line(out: &mut Built, e: &Entry) {
     let t = theme();
-    let title = e.data["title"].as_str().unwrap_or("Use a tool");
+    let title = tr(tool_title(&e.data).unwrap_or("Use a tool"));
     let sel = e.data["selected"].as_str();
     let chosen = sel.and_then(|s| e.options().into_iter().find(|o| o.0 == s));
     let (g, gs, what) = match (e.data["status"].as_str(), chosen) {
@@ -306,6 +311,9 @@ mod tests {
         assert_eq!(thread.len(), own.len() + 1);
         assert!(thread[1].contains("Work · Fix login"), "{thread:?}");
         assert!(!own.iter().any(|l| l.contains("Work")));
+        let labeled = card(json!({"status": "pending", "title": "github-create_pull_request: create_pull_request",
+            "options": [], "tool": {"title": "GitHub · Create pull request"}}));
+        assert!(labeled[0].contains("GitHub · Create pull request"), "{labeled:?}");
     }
 
     #[tokio::test]

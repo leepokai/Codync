@@ -99,11 +99,15 @@ export function requestDetail(text?: string): string | null {
 export function requestParams(detail: string | null): [string, string][] | null {
   if (!detail?.startsWith('{')) return null
   try {
-    const value: unknown = JSON.parse(detail)
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-    const rows = Object.entries(value).map(([k, v]): [string, string] => [k, typeof v === 'string' ? v : JSON.stringify(v)])
-    return rows.length ? rows : null
+    return paramRows(JSON.parse(detail))
   } catch {
     return null
   }
+}
+
+/** An object's fields as name and value rows, or `null` for anything else or an empty one. */
+export function paramRows(value: unknown): [string, string][] | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const rows = Object.entries(value).map(([k, v]): [string, string] => [k, typeof v === 'string' ? v : JSON.stringify(v)])
+  return rows.length ? rows : null
 }

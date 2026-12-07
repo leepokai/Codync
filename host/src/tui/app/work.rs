@@ -14,6 +14,9 @@ use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
+/// An open plan's row line between its turns (a catalog phrase).
+pub const PLAN_OPEN_LINE: &str = "Planning";
+
 /// The status in a word (a catalog phrase).
 pub fn word(status: WorkStatus) -> &'static str {
     match status {
@@ -106,6 +109,8 @@ pub struct WorkTask {
     pub hold: Option<Hold>,
     /// A plan's start card waits for the user (`startCard`).
     pub start_card: bool,
+    /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
+    pub plan_open: bool,
 }
 
 /// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
@@ -280,6 +285,7 @@ impl WorkTask {
             from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
             hold: Hold::deserialize(&v["hold"]).ok(),
             start_card: v["startCard"] == true,
+            plan_open: v["planOpen"] == true,
         })
     }
 
@@ -350,6 +356,7 @@ impl WorkTask {
                 None => tr(word(WorkStatus::Working)).into_owned(),
             },
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }
     }
@@ -515,12 +522,15 @@ pub struct Sections<'a> {
 impl<'a> Sections<'a> {
     pub fn of(work: &'a [WorkTask]) -> Self {
         let of = |status| work.iter().filter(move |i| i.status == status);
-        let (threads, outside) = of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).partition(|i| i.takes_seat());
+        let (threads, mut outside): (Vec<_>, Vec<_>) =
+            of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).partition(|i| i.takes_seat());
+        // Open plans after them: a plan not started yet stays in Threads, never in Recent.
+        outside.extend(work.iter().filter(|i| i.plan_open));
         Self {
             threads,
             outside,
             waiting: of(WorkStatus::Waiting).collect(),
-            recent: work.iter().filter(|i| i.status.ended()).collect(),
+            recent: work.iter().filter(|i| i.status.ended() && !i.plan_open).collect(),
         }
     }
 }

@@ -136,6 +136,7 @@ public struct MemoryImportResult: Decodable, Hashable, Sendable {
             switch reason {
             case "secret", "instruction", "hidden", "prompt_link": "Refused by the safety check"
             case "exists": "A note with that name exists"
+            case "about_you": "This bot doesn't use what your bots share"
             default: "Couldn't import"
             }
         }

@@ -95,7 +95,7 @@ pub(super) fn line_fields(bot: &str, shared: bool, old: Option<&str>) -> Fields 
 /// A fact's line to move into a note, by the note's name.
 pub(super) fn move_fields(bot: &str, shared: bool, line: &str) -> Fields {
     let edit = MemoryEdit { bot: bot.into(), shared, op: EditOp::Move(line.into()) };
-    fields("Move to a note".into(), line, vec![input("to", "Note", false, "people.md", "")], edit)
+    fields("Move to a note".into(), line, vec![input("to", "Note", false, "my-app/decisions.md", "")], edit)
 }
 
 /// A note to write: a new one (`file` none, named here) or one as fetched (`detail`, `memoryFile`'s answer).
@@ -104,7 +104,7 @@ pub(super) fn note_fields(bot: &str, shared: bool, detail: Option<&Value>) -> Fi
     let (title, op) = if let Some(d) = detail {
         (s(d, "file"), EditOp::Note { file: s(d, "file"), base: d["hash"].as_str().map(str::to_owned) })
     } else {
-        inputs.push(input("file", "Name", false, "people.md", ""));
+        inputs.push(input("file", "Name", false, "my-app/decisions.md", ""));
         (tr("New note").into_owned(), EditOp::NewNote)
     };
     let text = |k: &str| detail.and_then(|d| d[k].as_str()).unwrap_or_default();
@@ -132,7 +132,7 @@ pub(super) fn rename_fields(bot: &str, note: NoteRef) -> Fields {
         shared: note.shared,
         op: EditOp::Rename { file: note.name.clone(), base: note.hash },
     };
-    fields(note.name.clone(), "↵ saves.", vec![input("to", "Name", false, "people.md", &note.name)], edit)
+    fields(note.name.clone(), "↵ saves.", vec![input("to", "Name", false, "my-app/decisions.md", &note.name)], edit)
 }
 
 /// `name` as a note's file name: `.md` added when left off.

@@ -46,6 +46,9 @@ public extension WorkTask {
 
     /// The line under a plan thread's title (a phrase to look up).
     static let planReadOnlyLine = "Planning · read only"
+
+    /// An open plan's row line, between its turns (a phrase to look up).
+    static let planOpenLine = "Planning"
 }
 
 /// A saved version of a plan: its number, its first heading and when it was saved (a plan's row's `planDoc`, a `Plan

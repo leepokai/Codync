@@ -1,0 +1,68 @@
+# A skill in a thread, on the phones: the thread's box lists the bot's skills under / (not the chat's own Side question,
+# New session or Plan), a picked skill sits in the box as its capsule, and the sent bubble in the thread leads with the
+# same capsule, as the chat's does; the host keeps `/<skill id> merge these`. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-command-chip \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+  - thread-command-chip
+onFlowComplete:
+  - runScript:
+      file: thread-command-chip.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-command-chip.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.bot.task}.*"
+    timeout: 20000
+# Its task takes a thread and ends within a moment: the row opens the thread only once it has one.
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.bot.task}.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- tapOn: "Message this thread"
+- inputText: "/"
+- extendedWaitUntil:
+    visible: ${output.skill.name}
+    timeout: 20000
+- assertNotVisible: "Side question"
+- assertNotVisible: "New session"
+- takeScreenshot: thread-command-list
+- waitForAnimationToEnd
+- tapOn: ${output.skill.name}
+- assertVisible: "/${output.skill.id} ?"
+- inputText: "merge these"
+- waitForAnimationToEnd
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- runScript:
+    file: thread-command-chip.js
+    env:
+      VERIFY: "true"
+- assertVisible: "/${output.skill.id}"
+- assertVisible: ".*merge these.*"
+- takeScreenshot: thread-command-chip-bubble
+- runFlow: subflows/thread-back.yaml

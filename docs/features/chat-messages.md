@@ -161,6 +161,36 @@ until an update sends it again) on the launch; other calls carry neither. A step
 shown stays where it is. The facts come from Claude's adapter only
 ([Claude Code](../upstream-agents/claude-code.md#subagents)); other agents' steps stay one flat list.
 
+### Tool calls
+
+An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
+`chat-add_task: add_task`). The host reads all three (and a server an agent knows by another name, `codync-chat`)
+in `agent/bot/tool_label.rs` and writes the call's `tool` on its tool and approval entries: `server` (Codync's
+name for it), `name`, `title` and `icon`, plus `site` for an outside service it knows. Clients only map `icon`
+to a symbol; a call without `tool` (a command, a file, an older host) keeps its own `title`.
+
+- **Title:** one English sentence, which every client translates through its `{token}` phrases. Codync's own tools
+  read as what they do, with the argument that names their subject: **Add task: Fix login**, **Message thread:
+  Fix login** (the task's title for its id), **Ask Scout for help** (the bot's name), **Run workflow**; a few read
+  as their name in words (**List dev servers**). A Codync tool the host has no entry for reads the same way, with
+  its server's symbol, and reports `tool_title_fallback`. An outside server's tool reads **GitHub · Create pull
+  request**: the connector's name, or the server's, then the tool's name with its underscores as spaces,
+  untranslated.
+- **Icon:** a Codync tool draws the symbol the app already uses for the feature it acts on: `task` checklist
+  (Threads), `thread` branch, `bot` and `workflow` the custom Bots and Workflows marks, `network` the custom
+  codync-network mark, `memory` brain, `routine` clock, `connector` the MCP mark, `login` key, `extensions` grid,
+  `computer` the "Using the computer" cursor, and so on (desktop `views/chat/tool-labels.ts`, iOS
+  `Chat/ToolLabel.swift`, Android `ToolLabels.kt`). An outside tool draws its service's logo when `site` is known,
+  else the MCP mark (`point.3.connected.trianglepath.dotted`). The terminal names the source in the label column
+  instead.
+- **Arguments:** the host keeps a call's arguments as `input` (ACP's `rawInput`), with every value under a key
+  that names a credential (`token`, `secret`, `password`, `apiKey`, `authorization`, `cookie` …) replaced by
+  `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
+  the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
+  output; an approval card shows them instead of the raw request.
+- The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
+  clients translate too) and the push.
+
 Full conversation remains available through a message's Show what it did (its touch-and-hold
 menu on the iPhone and Android, its actions on the desktop). It contains narration, all
 thoughts, tools and previous turns, and follows new steps until the reader scrolls up.

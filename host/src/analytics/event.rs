@@ -85,6 +85,9 @@ pub enum Event {
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
     SkillChipRemoved,
+    /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
+    /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
+    CommandBubbleUnresolved,
     /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
@@ -280,6 +283,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
+    ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
@@ -426,6 +431,8 @@ pub enum Event {
     /// opened or dismissed.
     KofiInviteShown,
     KofiInviteAnswered,
+    /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
+    MemoryBothOnAnswered,
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
@@ -535,6 +542,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
+            Self::CommandBubbleUnresolved => "command_bubble_unresolved",
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",
@@ -624,6 +632,7 @@ impl Event {
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
@@ -703,6 +712,7 @@ impl Event {
             Self::CloudSnapshotsDeleted => "cloud_snapshots_deleted",
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
+            Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",

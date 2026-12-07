@@ -93,8 +93,13 @@ export interface Bot {
   codyncMemory: boolean
   /** Memory keeps what the user says about themselves, not only the work. */
   rememberPerson: boolean
-  /** Dreaming's model (null: Auto), quiet minutes and messages a run (null: the host's defaults, 20 and 15). */
-  dreamModel: string | null
+  /** The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all bots share, unless its harness's own is its only memory): the line under the switch. */
+  rememberingPerson: boolean
+  /** Dreaming's own agent, login and model (null: the bot's own agent, on `dreamModelRule`'s model), the model per
+   *  agent id under Per agent, quiet minutes and messages a run (null: the host's defaults, 20 and 15). */
+  dreamAgent: Fallback | null
+  dreamModelRule: DreamModelRule
+  dreamModels: Record<string, string>
   dreamIdleMinutes: number | null
   dreamBatch: number | null
   /** When Codync summarizes the chat ahead of time; null where it doesn't (an agent it can't ask, an older host). */
@@ -219,7 +224,10 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     harnessMemoryShared: raw.harnessMemoryShared ?? false,
     codyncMemory: raw.codyncMemory ?? true,
     rememberPerson: raw.rememberPerson ?? true,
-    dreamModel: raw.dreamModel || null,
+    rememberingPerson: raw.rememberingPerson ?? raw.rememberPerson ?? true,
+    dreamAgent: raw.dreamAgent ?? null,
+    dreamModelRule: DREAM_MODEL_RULES.includes(raw.dreamModelRule as DreamModelRule) ? raw.dreamModelRule as DreamModelRule : 'cheapest',
+    dreamModels: raw.dreamModels ?? {},
     dreamIdleMinutes: raw.dreamIdleMinutes ?? null,
     dreamBatch: raw.dreamBatch ?? null,
     compaction: raw.compaction ?? null,
@@ -531,6 +539,24 @@ export interface ModelFallback {
 /** A choice card's (`request_decision`) lifecycle, as the host writes it in `status`. */
 export type DecisionStatus = 'pending' | 'answered' | 'expired'
 
+/** What a labeled tool call's symbol stands for: the app feature a Codync tool acts on, or `mcp` for an outside one. */
+export type ToolIconKind =
+  | 'task' | 'thread' | 'bot' | 'network' | 'memory' | 'routine' | 'workflow' | 'connector' | 'login' | 'extensions'
+  | 'computer' | 'plan' | 'skill' | 'artifact' | 'file' | 'devServer' | 'fallbacks' | 'decision' | 'question' | 'rename'
+  | 'react' | 'message' | 'mcp'
+
+/** A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool. */
+export interface ToolLabel {
+  /** The server as Codync names it (`chat`), or the outside one's. */
+  server: string
+  name: string
+  /** An English sentence the apps translate through their `{token}` phrases ("Add task: Fix login"). */
+  title: string
+  icon: ToolIconKind
+  /** An outside service's domain, for its logo. */
+  site?: string
+}
+
 export interface EntryData {
   /** Structured conversation data added to the existing team-tool notice. */
   botMessage?: BotMessage
@@ -574,6 +600,11 @@ export interface EntryData {
   clientNonce?: string
   title?: string
   toolKind?: string
+  /** tool and permission: the call in words, for one of an MCP server's tools (host 2.58.3+); missing for a command or
+   * file, which keep `title`: docs/features/chat-messages.md, "Tool calls". */
+  tool?: ToolLabel
+  /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
+  input?: Record<string, unknown>
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
@@ -769,9 +800,15 @@ export interface Usage {
   services?: UsageService[]
 }
 
+/** Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent. */
+export const DREAM_MODEL_RULES = ['same', 'cheapest', 'perAgent'] as const
+export type DreamModelRule = (typeof DREAM_MODEL_RULES)[number]
+
 export interface Backend {
   id: string
   name: string
+  /** Its cheapest model, an alias the agent moves to its newest release (Claude's `haiku`); null where it has none. */
+  cheapest?: string | null
   available: boolean
   command: string
   installHint: string
@@ -1089,7 +1126,9 @@ export interface BotDraft {
   harnessMemory?: boolean
   codyncMemory?: boolean
   rememberPerson?: boolean
-  dreamModel?: string | null
+  dreamAgent?: Fallback | null
+  dreamModelRule?: DreamModelRule
+  dreamModels?: Record<string, string>
   dreamIdleMinutes?: number
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */

@@ -171,8 +171,7 @@ public struct ThreadList: View {
             let named = { (item: ThreadSections<RosterItem>.Item) in
                 group.kind == .routine ? RelativeTime.separator(Date(milliseconds: item.task.createdAt)) : item.task.title
             }
-            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
-            // Its plans, apart below its other threads under a small Plans heading.
+            // Its plans first, apart above its other threads under a small Plans heading.
             let plans = group.plans
             if !plans.isEmpty {
                 Text(L10n.tr("Plans"))
@@ -180,11 +179,14 @@ public struct ThreadList: View {
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 26)
-                    .padding(.top, 8)
+                    .padding(.top, 2)
                     .padding(.bottom, 2)
                     .accessibilityAddTraits(.isHeader)
                 rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named)
+                // A small gap sets its other threads apart below.
+                if !group.threads.isEmpty { Color.clear.frame(height: 8) }
             }
+            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
         }
     }
 

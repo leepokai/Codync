@@ -111,16 +111,16 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
-  // A group's threads, then its plans apart under a small Plans heading (none without plans).
+  // A group's plans first, apart under a small Plans heading (none without plans), then its threads.
   const groupRows = (group: ThreadGroup<RosterItem>) => {
     const { threads, plans } = groupParts(group.rows)
     const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
     return <>
-      {threads.map(line)}
       {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
         <Text size="caption" tone="tertiary" className="thread-plans-label">{tr('Plans')}</Text>
         {plans.map(line)}
       </div> : null}
+      {threads.map(line)}
     </>
   }
   const shownRecent = more ? recent : recent.slice(0, SHOWN_RECENT)

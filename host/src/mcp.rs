@@ -191,7 +191,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                 "ping" => Ok((json!({}), None)),
                 "tools/list" => Ok((
                     match server {
-                        Server::Computer => computer_tools(port, &token).await,
+                        Server::Computer => computer_tools(port, &token, &bot).await,
                         _ => json!({"tools": available_tools}),
                     },
                     None,
@@ -288,12 +288,12 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
     tools
 }
 
-/// The `computer` tools the host offers; none when it can't be reached.
-async fn computer_tools(port: u16, token: &str) -> Value {
+/// The `computer` tools the host offers `bot` (a plan thread: only those that look); none when it can't be reached.
+async fn computer_tools(port: u16, token: &str, bot: &str) -> Value {
     let res = crate::http()
         .post(format!("http://127.0.0.1:{port}/api/computerTools"))
         .bearer_auth(token)
-        .json(&json!({}))
+        .json(&json!({"botId": bot}))
         .timeout(Duration::from_secs(30))
         .send()
         .await;

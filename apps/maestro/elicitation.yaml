@@ -1,6 +1,7 @@
 # An agent's own question (ACP elicitation) on both phones, already paired to the isolated dev host, app in English.
 # Tags smoke,decision with HOST_PORT/HOST_TOKEN and ELICITATION_AGENT (absolute fixture path). A question with options
 # has no own-words row; a free-text one has only that row.
+#   node tools/maestro-run.mjs --tags decision   (passes -e ELICITATION_AGENT="$PWD/host/tests/fixtures/elicitation_agent.py")
 appId: com.pokai.Codync.ios.dev
 tags:
   - decision

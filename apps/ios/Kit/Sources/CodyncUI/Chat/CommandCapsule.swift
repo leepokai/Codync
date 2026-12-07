@@ -37,3 +37,20 @@ struct CommandIcon: View {
         }
     }
 }
+
+/// Reads the computer's skills, which a skill's capsule names (the box's and a sent bubble's), once it is reachable: in a
+/// bot's chat and a thread alike.
+private struct ReadsInstalledSkills: ViewModifier {
+    @Environment(BotStore.self) private var model
+
+    func body(content: Content) -> some View {
+        content.task(id: model.connection == .online) {
+            if model.connection == .online, model.installedSkills.isEmpty { await model.refreshPlugins() }
+        }
+    }
+}
+
+extension View {
+    /// The computer's skills read once it is reachable (`ReadsInstalledSkills`).
+    func readsInstalledSkills() -> some View { modifier(ReadsInstalledSkills()) }
+}

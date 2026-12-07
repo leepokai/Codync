@@ -2778,6 +2778,7 @@
   "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "已关闭：这个 bot 改用 {name} 自己的记忆。Codync 已记下的内容会保留在这里。",
   "Remember things about you": "记住关于你的事",
   "Off: this bot remembers only the work, nothing about you as a person.": "已关闭：这个 bot 只记工作，不记关于你个人的事。",
+  "This bot keeps what you tell it about yourself.": "这个 bot 会记住你告诉它关于你的事。",
   "Runs after quiet time": "闲置多久后执行",
   "Messages a run": "每次处理条数",
   "remembers you: on": "记住你：开",

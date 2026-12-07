@@ -2778,6 +2778,7 @@
   "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "꺼짐: 이 봇은 {name} 자체 기억을 사용합니다. Codync가 기억한 내용은 여기에 남습니다.",
   "Remember things about you": "나에 대한 내용 기억하기",
   "Off: this bot remembers only the work, nothing about you as a person.": "꺼짐: 이 봇은 작업만 기억하고 개인적인 내용은 기억하지 않습니다.",
+  "This bot keeps what you tell it about yourself.": "이 봇은 나에 대해 말한 내용을 기억합니다.",
   "Runs after quiet time": "대기 시간 후 실행",
   "Messages a run": "실행당 메시지 수",
   "remembers you: on": "나 기억하기: 켬",

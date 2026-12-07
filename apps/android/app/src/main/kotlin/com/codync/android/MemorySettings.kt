@@ -18,15 +18,18 @@ private val DREAM_BATCH = listOf(5, 10, 15, 25, 40)
 private const val DEFAULT_IDLE = 20
 private const val DEFAULT_BATCH = 15
 
-/** Remembering the person, the bot's first memory switch (iOS `MemoryPersonSwitch`): it holds for whichever memory the
- * bot keeps. */
+/** Remembering the person, first in About you (iOS `MemoryPersonSwitch`): this bot's own switch, for whichever memory it
+ * keeps; its line says it's this bot's, as the facts under it are shared by every bot. */
 internal fun CardRows.memoryPersonSwitch(bot: Bot, store: AppStore) {
     row {
         CodyncSwitch(bot.rememberPerson ?: true, { store.setMemorySetting(bot, "rememberPerson", JsonPrimitive(it)) }, Modifier.fillMaxWidth()) {
             Text(tr("Remember things about you"), style = Type.body, color = Palette.text)
         }
     }
-    if (bot.rememberPerson == false) row { MutedNote(tr("Off: this bot remembers only the work, nothing about you as a person.")) }
+    row {
+        MutedNote(tr(if (bot.rememberPerson == false) "Off: this bot remembers only the work, nothing about you as a person."
+            else "This bot keeps what you tell it about yourself."))
+    }
 }
 
 /** Codync's own memory beside the harness's, only where that is on (iOS `CodyncMemorySwitch`); [turnOn] asks first, as

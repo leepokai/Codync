@@ -575,8 +575,8 @@ build.
   chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, and changes it there or by telling the bot (read-only from 2.21.0 to
   2.58.2).
 - **The dream log** (added green, archived red) with an info button saying what dreaming does.
-- **"Remember things about you"** (`rememberPerson`) first in the bot's section, on by default: it holds for whichever memory the bot keeps.
-- **The harness's own memory switch** under it, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
+- **"Remember things about you"** (`rememberPerson`) first in About you, on by default: the bot's own setting (a line under it says "This bot keeps what you tell it about yourself", or that it's off), for whichever memory the bot keeps. Off, About you still shows the shared facts: the switch only stops this bot adding to them.
+- **The harness's own memory switch** first in the bot's section, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
 - **"Codync's memory"** beside it, only while the harness's is on, on by default. Turning on whichever leaves both on asks first (remembered twice, the two can disagree, both take context, Codync's edits don't reach the harness's), and a line under it says so while both are on.
 - **Dreaming's settings** above the dream log: Model, Runs after quiet time, Messages a run.
 - **"Shared" in place of the switch**, with an info button, where the harness keeps one memory every bot on it shares and Codync can't turn off (Gemini CLI, Hermes Agent: `harnessMemoryShared`).

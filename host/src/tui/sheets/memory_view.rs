@@ -101,49 +101,7 @@ fn tabs(buf: &mut Buffer, inner: Rect, memory: &MemorySheet) {
 fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
     let palette = theme();
     let Some(view) = &memory.view else { return };
-    let bot = app.bots.get(&memory.bot);
-    let harness = app.harness_name(&memory.bot);
-    let note = match (memory.section, view["shared"] == true, bot.and_then(|b| b.harness_memory)) {
-        (Section::Yours, true, _) => tr("Shared by your bots · s stops this bot using it").into_owned(),
-        (Section::Yours, false, _) => tr("This bot doesn't use what your bots share · s turns it on").into_owned(),
-        (_, _, Some(OwnMemory::Switch(true))) => {
-            tr("What this bot learned about you · {harness}'s own memory on · m turns it off")
-                .replace("{harness}", &harness)
-        }
-        (_, _, Some(OwnMemory::Switch(false))) => {
-            tr("What this bot learned about you · {harness}'s own memory off · m turns it on")
-                .replace("{harness}", &harness)
-        }
-        (_, _, Some(OwnMemory::Shared)) => {
-            tr("What this bot learned about you · {harness}'s own memory: shared by every {harness} bot")
-                .replace("{harness}", &harness)
-        }
-        (_, _, None) => tr("What this bot learned about you").into_owned(),
-    };
-    let note = match bot.filter(|_| memory.section == Section::Bot) {
-        Some(b) => {
-            let about = tr(if b.remember_person { "remembers you: on" } else { "remembers you: off, work only" });
-            let codync = match (b.harness_memory, b.codync_memory) {
-                (Some(OwnMemory::Switch(true)), true) => {
-                    let both = tr("Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.")
-                        .replace("{name}", &harness);
-                    format!(" · {} · {both}", tr("Codync's memory on"))
-                }
-                (Some(OwnMemory::Switch(true)), false) => {
-                    format!(
-                        " · {}",
-                        tr("Codync's memory off: {harness}'s own is this bot's").replace("{harness}", &harness)
-                    )
-                }
-                _ => String::new(),
-            };
-            // Remembering the person comes first: it holds for whichever memory the bot keeps.
-            format!("{about} · {note}{codync}")
-        }
-        None => note,
-    };
-    let note = format!("{note} · {}", tr("Edit it here or tell the bot."));
-    let top = caption(buf, body, &note);
+    let top = caption(buf, body, &caption_note(app, memory, view));
     let rows = memory.rows();
     if rows.is_empty() {
         let empty = tr(if memory.section == Section::Yours {
@@ -172,6 +130,57 @@ fn entries(buf: &mut Buffer, body: Rect, app: &App, memory: &MemorySheet) {
     }
 }
 
+/// The line above a list. About you leads with remembering the person, this bot's switch, for whichever memory it
+/// keeps; This bot says which memories it keeps.
+fn caption_note(app: &App, memory: &MemorySheet, view: &Value) -> String {
+    let bot = app.bots.get(&memory.bot);
+    let note = if memory.section == Section::Yours {
+        let shared = tr(if view["shared"] == true {
+            "Shared by your bots · s stops this bot using it"
+        } else {
+            "This bot doesn't use what your bots share · s turns it on"
+        });
+        match bot {
+            Some(b) => {
+                let about = tr(if b.remember_person { "remembers you: on" } else { "remembers you: off, work only" });
+                format!("{about} · {shared}")
+            }
+            None => shared.into_owned(),
+        }
+    } else {
+        let harness = app.harness_name(&memory.bot);
+        let own = match bot.and_then(|b| b.harness_memory) {
+            Some(OwnMemory::Switch(true)) => {
+                tr("What this bot learned about you · {harness}'s own memory on · m turns it off")
+            }
+            Some(OwnMemory::Switch(false)) => {
+                tr("What this bot learned about you · {harness}'s own memory off · m turns it on")
+            }
+            Some(OwnMemory::Shared) => {
+                tr("What this bot learned about you · {harness}'s own memory: shared by every {harness} bot")
+            }
+            None => tr("What this bot learned about you"),
+        }
+        .replace("{harness}", &harness);
+        let codync = match bot.map(|b| (b.harness_memory, b.codync_memory)) {
+            Some((Some(OwnMemory::Switch(true)), true)) => {
+                let both = tr("Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory.")
+                    .replace("{name}", &harness);
+                format!(" · {} · {both}", tr("Codync's memory on"))
+            }
+            Some((Some(OwnMemory::Switch(true)), false)) => {
+                format!(
+                    " · {}",
+                    tr("Codync's memory off: {harness}'s own is this bot's").replace("{harness}", &harness)
+                )
+            }
+            _ => String::new(),
+        };
+        format!("{own}{codync}")
+    };
+    format!("{note} · {}", tr("Edit it here or tell the bot."))
+}
+
 fn author(app: &App, e: &Value) -> String {
     match s(e, "author") {
         // A note's versions name the app and the computer apart; the user wrote either.
@@ -182,7 +191,7 @@ fn author(app: &App, e: &Value) -> String {
     }
 }
 
-/// The keys of a memory list: the bot's own adds its switches, each only where it does something.
+/// The keys of a memory list: About you adds `p`, the bot's own its switches, each only where it does something.
 fn entry_keys(app: &App, memory: &MemorySheet) -> String {
     let edits = app.edits_memory();
     let mut keys = String::from(if edits {
@@ -190,14 +199,20 @@ fn entry_keys(app: &App, memory: &MemorySheet) -> String {
     } else {
         "←→ ↑↓ · o source · s shared"
     });
-    if let Some(bot) = app.bots.get(&memory.bot).filter(|_| memory.section == Section::Bot) {
-        keys.push_str(if edits { " · I import · p about you" } else { " · p about you" });
-        if let Some(OwnMemory::Switch(on)) = bot.harness_memory {
-            keys.push_str(" · m harness memory");
-            if on {
-                keys.push_str(" · c Codync's");
+    match (app.bots.get(&memory.bot), memory.section) {
+        (Some(_), Section::Yours) => keys.push_str(" · p about you"),
+        (Some(bot), Section::Bot) => {
+            if edits {
+                keys.push_str(" · I import");
+            }
+            if let Some(OwnMemory::Switch(on)) = bot.harness_memory {
+                keys.push_str(" · m harness memory");
+                if on {
+                    keys.push_str(" · c Codync's");
+                }
             }
         }
+        _ => {}
     }
     keys + " · Esc close"
 }
@@ -478,11 +493,36 @@ mod tests {
         let line = |y: u16| (0..area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
         let note = format!("{} {}", line(0).trim_end(), line(1).trim_end());
         assert!(
-            note.starts_with("remembers you: on · ")
+            note.starts_with("What this bot learned about you · ")
                 && note.contains("shared by every hermes bot")
                 && note.ends_with("Edit it here or tell the bot."),
             "{note}"
         );
         assert_eq!(line(3).trim_end(), "Nothing yet. What this bot learns about you shows up here.");
+    }
+
+    #[test]
+    fn remembering_you_leads_about_you_not_this_bot() {
+        let mut app = crate::tui::app::test_app();
+        let bot = serde_json::json!({"id": "b", "name": "B", "backend": "claude", "rememberPerson": false});
+        app.on_msg(crate::tui::app::Msg::Event(serde_json::json!({"type": "bot", "bot": bot})));
+        let view = serde_json::json!({"shared": true});
+        let note = |section| {
+            let memory = MemorySheet {
+                bot: "b".into(),
+                view: None,
+                section,
+                cursor: 0,
+                scroll: Scroll::default(),
+                mode: MemoryMode::Browse,
+                error: None,
+                busy: false,
+            };
+            caption_note(&app, &memory, &view)
+        };
+        let yours = note(Section::Yours);
+        assert!(yours.starts_with("remembers you: off, work only · Shared by your bots"), "{yours}");
+        let bot = note(Section::Bot);
+        assert!(!bot.contains("remembers you"), "{bot}");
     }
 }

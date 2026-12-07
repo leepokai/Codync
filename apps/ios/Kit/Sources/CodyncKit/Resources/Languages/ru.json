@@ -2778,6 +2778,7 @@
   "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "Выключено: этот бот использует собственную память {name}. То, что сохранил Codync, остаётся здесь.",
   "Remember things about you": "Запоминать факты о вас",
   "Off: this bot remembers only the work, nothing about you as a person.": "Выключено: бот помнит только работу, ничего о вас лично.",
+  "This bot keeps what you tell it about yourself.": "Этот бот запоминает то, что вы рассказываете о себе.",
   "Runs after quiet time": "Запуск после простоя",
   "Messages a run": "Сообщений за запуск",
   "remembers you: on": "помнит вас: вкл",

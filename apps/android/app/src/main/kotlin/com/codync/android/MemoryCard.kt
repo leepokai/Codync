@@ -200,13 +200,15 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
     lines: (String) -> Int, unfold: (String) -> Unit, actions: MemoryActions, aboutHarness: () -> Unit) {
     val layer = if (shared) view.yours else view.bot
     val notes = view.files?.let { (if (shared) it.yours else it.bot).files.filter { file -> !file.deleted } }.orEmpty()
-    if (shared && bot != null) row {
-        CodyncSwitch(bot.sharedMemory ?: view.shared, { store.setSharedMemory(bot, it) }, Modifier.fillMaxWidth()) {
-            Text(tr("Use what your bots share"), style = Type.body, color = Palette.text)
+    if (shared && bot != null) {
+        memoryPersonSwitch(bot, store)
+        row {
+            CodyncSwitch(bot.sharedMemory ?: view.shared, { store.setSharedMemory(bot, it) }, Modifier.fillMaxWidth()) {
+                Text(tr("Use what your bots share"), style = Type.body, color = Palette.text)
+            }
         }
     }
     // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
-    if (!shared && bot != null) memoryPersonSwitch(bot, store)
     if (!shared && bot != null && (bot.harnessMemory != null || bot.harnessMemoryShared == true)) row {
         HarnessMemoryRow(bot, harness, store, aboutHarness) { actions.ask(MemoryAsk.BothOn(MemoryAsk.Memory.Harness)) }
     }

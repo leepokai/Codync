@@ -230,7 +230,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   a bot never has no memory (`chat::memory::on`). Off: the opening carries no memory or notes index, the bot gets no
   `memory` MCP server and no memory folders, the memory tools refuse, calls get no memory context and dreaming
   doesn't run; the files stay. Changing it restarts the agent before its next turn and tells the open sessions.
-- **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "This bot": "Remember
+- **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "About you" (the bot's own setting, its
+  note "This bot keeps what you tell it about yourself" or the off line; the shared facts under it stay shown): "Remember
   things about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`, `chat::memory::work_only`)
   and dreaming's prompt asks for nothing about the user as a person (`codync_mem::dream::Snapshot::person`); what's
   already there stays. It holds for whichever memory the bot keeps: with Codync's memory off the opening still
@@ -239,7 +240,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Dreaming's settings**, at the top of the dream log: Model (`dreamModel`, null or `""` is Auto, the harness's
   usual pick above; else one of the bot's agent's models, `oneshot::one_shot_on`), Runs after quiet time
   (`dreamIdleMinutes`: 5, 10, 20, 30 or 60) and Messages a run (`dreamBatch`: 5, 10, 15, 25 or 40). The terminal UI
-  steps them with `d`, `i` and `b` in the Dreams section, and `p` / `c` toggle the two switches in "This bot".
+  steps them with `d`, `i` and `b` in the Dreams section; `p` toggles Remember things about you in "About you",
+  and `c` toggles Codync's memory in "This bot".
   A picked model goes back to Auto when the bot moves to another agent or login. While Codync's memory is off the
   section says dreaming is off in place of the pickers.
 - **Shared by every bot.** Gemini CLI (`~/.gemini/GEMINI.md`) and Hermes Agent (`~/.hermes/memories`) keep one
@@ -256,9 +258,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   entryId}`, while the chat still has it), then its notes (the terminal: a Notes section) with description, size and
   date; a note opens to read. The dream log shows added lines green and taken-out ones red, beside an info button
   (the terminal: a short paragraph above it) saying what dreaming does, and above it, while dreaming keeps failing,
-  "Dreaming failed" with when, how many runs in a row and the error. The switches: "Use what your bots share" in
-  "About you"; in "This bot", "Remember things about you" first, then the harness's own memory and "Codync's memory"
-  beside it, each switch and its note a row of its own; the dream log starts with
+  "Dreaming failed" with when, how many runs in a row and the error. The switches: in "About you", "Remember things about you"
+  (this bot's, `p` in the terminal) first, then "Use what your bots share"; in "This bot", the harness's own memory
+  and "Codync's memory" beside it, each switch and its note a row of its own; the dream log starts with
   dreaming's settings (above). They fetch with `memory` and `memoryFile`, and fetch again when the bot's `memoryRev`
   moves.
 - **The user's own edits** (`chat/memory/edit_api.rs`, rules in `codync_mem::files::edit`; since 2.58.3, after the

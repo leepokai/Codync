@@ -2778,6 +2778,7 @@
   "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.": "Desligada: este bot usa a memória própria do {name}. O que o Codync guardou continua aqui.",
   "Remember things about you": "Lembrar coisas sobre você",
   "Off: this bot remembers only the work, nothing about you as a person.": "Desligado: este bot lembra só do trabalho, nada sobre você como pessoa.",
+  "This bot keeps what you tell it about yourself.": "Este bot guarda o que você conta sobre si.",
   "Runs after quiet time": "Roda após inatividade",
   "Messages a run": "Mensagens por execução",
   "remembers you: on": "lembra de você: sim",

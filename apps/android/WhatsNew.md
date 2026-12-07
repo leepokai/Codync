@@ -36,7 +36,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agent logo 一律用官方顏色；黑色 logo 在深色模式下為白色。
 - Bot 的記憶現在像 Claude Code 一樣記工作：你糾正或確認過的做法會記成 feedback 筆記（規則、原因、怎麼套用），做出的決定和遇到的問題與解法記進專案筆記；筆記依工作主題分資料夾（每個專案或每類任務一個，例如求職申請、旅遊規劃），連派出去的 thread 也會看到筆記清單、把學到的解法記下來；同時照樣記得關於你的事。筆記不再有 20 則的上限，也不會被自動封存或刪除；筆記太多時，bot 開場只看每個資料夾的數量和最近改過的幾則，其餘需要時再查。記憶整理（dreaming）改成閒置 20 分鐘或累積 15 則訊息才跑；agent 沒登入或沒安裝時不再一直重試，等 bot 下次成功回覆後再試。
 - 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
-- 記憶頁最上面新增「記住關於你的事」開關（預設開，關掉只記工作，agent 自己的記憶也一樣）；agent 自己的記憶開著時可關掉「Codync 的記憶」，兩種記憶同時開啟前會先提醒可能重複、矛盾和多佔上下文。「夢境」可選它用的模型、閒置幾分鐘後執行（預設 20）和每次處理幾則（預設 15）。
+- 記憶頁「關於你」最上面新增「記住關於你的事」開關（每個 bot 各自設定，預設開，關掉只記工作，agent 自己的記憶也一樣）；agent 自己的記憶開著時可關掉「Codync 的記憶」，兩種記憶同時開啟前會先提醒可能重複、矛盾和多佔上下文。「夢境」可選它用的模型、閒置幾分鐘後執行（預設 20）和每次處理幾則（預設 15）。
 - 記憶可在 app 裡直接改：每行的 ⋯ 可編輯、刪除、看來源訊息或移到筆記；筆記可新增、改名、刪除、還原版本。刪掉的就是忘記，bot 和整理都不會寫回。記憶頁新增「從 Claude Code 匯入」，勾選 Claude Code 的筆記匯入成 Codync 筆記。
 
 ### en-US
@@ -67,7 +67,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agent logos keep their official colors everywhere; black marks turn white in dark mode.
 - A bot's memory now keeps the work, the way Claude Code's does: what you corrected or confirmed becomes a feedback note (the rule, why, and how to apply it), and decisions and problems solved go into notes sorted by topic, a folder for each project or kind of work (job applications, a trip); threads on a task see the list of notes and save what they learned too. It still remembers who you are. Notes no longer stop at 20, and none is archived or deleted on its own; when there are many, a bot starts with each folder's count and the notes changed last, and reads the rest when needed. Dreaming now runs after 20 quiet minutes or 15 of your messages, and no longer keeps retrying while the agent isn't signed in or installed: it tries again after the bot next replies.
 - Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.
-- Memory: a Remember things about you switch at the top (on by default; off keeps only the work, in the agent's own memory too), and Codync's memory can go off beside the agent's own; turning both memories on first says it may repeat, disagree and take more context. Dreams picks dreaming's model, quiet time (20 min) and messages a run (15).
+- Memory: a Remember things about you switch for each bot at the top of About you (on by default; off keeps only the work, in the agent's own memory too), and Codync's memory can go off beside the agent's own; turning both memories on first says it may repeat, disagree and take more context. Dreams picks dreaming's model, quiet time (20 min) and messages a run (15).
 - Edit memory in the app: each line's ⋯ edits, deletes, shows its source message or moves it into a note; notes can be created, renamed, deleted or restored. What you delete stays forgotten. Import from Claude Code brings the notes you pick in as Codync notes.
 
 ## 2.57.2

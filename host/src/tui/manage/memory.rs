@@ -249,7 +249,8 @@ impl App {
                 );
             }
             KeyCode::Char('m') if !m.busy => return self.harness_memory_key(m),
-            KeyCode::Char('p' | 'c') if !m.busy && m.section == Section::Bot => return self.memory_switch(m, k.code),
+            KeyCode::Char('p') if !m.busy && m.section == Section::Yours => return Some(self.person_switch(m)),
+            KeyCode::Char('c') if !m.busy && m.section == Section::Bot => return self.codync_switch(m),
             KeyCode::Char('d' | 'i' | 'b') if !m.busy && m.section == Section::Dreams => {
                 self.dream_setting(&mut m, k.code);
             }
@@ -276,19 +277,34 @@ impl App {
         Some(Overlay::Memory(m))
     }
 
-    /// `p`: remembering things about the user on or off; `c`: Codync's own memory, only beside the harness's.
-    fn memory_switch(&mut self, mut m: MemorySheet, key: KeyCode) -> Option<Overlay> {
+    /// `p`: remembering things about the user on or off.
+    fn person_switch(&mut self, mut m: MemorySheet) -> Overlay {
+        if let Some(bot) = self.bots.get(&m.bot) {
+            let patch = json!({"id": m.bot, "rememberPerson": !bot.remember_person});
+            self.save_bot(&mut m, patch);
+        }
+        Overlay::Memory(m)
+    }
+
+    /// `c`: Codync's own memory, only beside the harness's.
+    fn codync_switch(&mut self, mut m: MemorySheet) -> Option<Overlay> {
         let Some(bot) = self.bots.get(&m.bot) else { return Some(Overlay::Memory(m)) };
-        let patch = match key {
-            KeyCode::Char('p') => json!({"id": m.bot, "rememberPerson": !bot.remember_person}),
-            _ if bot.harness_memory != Some(OwnMemory::Switch(true)) => return Some(Overlay::Memory(m)),
-            _ if bot.codync_memory => json!({"id": m.bot, "codyncMemory": false}),
+        if bot.harness_memory != Some(OwnMemory::Switch(true)) {
+            return Some(Overlay::Memory(m));
+        }
+        if !bot.codync_memory {
             // Back on beside the harness's own: both memories, so it asks first.
-            _ => return self.ask_both_on(m, tr("Turn on Codync's memory?").into_owned(), BothOn::Codync),
-        };
+            return self.ask_both_on(m, tr("Turn on Codync's memory?").into_owned(), BothOn::Codync);
+        }
+        let patch = json!({"id": m.bot, "codyncMemory": false});
+        self.save_bot(&mut m, patch);
+        Some(Overlay::Memory(m))
+    }
+
+    /// Saves a change to the bot's memory settings; the sheet waits for it.
+    fn save_bot(&self, m: &mut MemorySheet, patch: Value) {
         m.busy = true;
         self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
-        Some(Overlay::Memory(m))
     }
 
     /// `d`, `i`, `b`: dreaming's next model (Auto, then the agent's own but its default, which Auto is), quiet time
@@ -314,8 +330,7 @@ impl App {
                 json!({"id": m.bot, "dreamBatch": next(&BATCH_CHOICES, bot.dream_batch.unwrap_or(DREAM_BATCH.into()))})
             }
         };
-        m.busy = true;
-        self.sheet("updateBot", patch, Reply::MemorySaved(m.bot.clone()));
+        self.save_bot(m, patch);
     }
 
     /// Moves to another section. Claude Code writes its notes outside Codync, so nothing moves `memoryRev`: its
@@ -454,10 +469,36 @@ mod tests {
             error: None,
             busy: false,
         };
-        assert!(app.memory_switch(sheet, KeyCode::Char('c')).is_none());
+        assert!(app.codync_switch(sheet).is_none());
         assert!(matches!(
             app.overlays.as_slice(),
             [Overlay::Memory(_), Overlay::Confirm(c)] if matches!(&c.act, ConfirmAct::KeepBothMemories { bot, turn_on: BothOn::Codync } if bot == "b")
         ));
+    }
+
+    #[tokio::test]
+    async fn p_remembers_you_from_about_you_only() {
+        let (base, mut requests) = crate::tui::app::recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        let bot = json!({"id": "b", "name": "B", "backend": "claude", "rememberPerson": true});
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "bot", "bot": bot})));
+        let sheet = |section| MemorySheet {
+            bot: "b".into(),
+            view: Some(json!({"yours": {"entries": []}, "bot": {"entries": []}})),
+            section,
+            cursor: 0,
+            scroll: Scroll::default(),
+            mode: MemoryMode::Browse,
+            error: None,
+            busy: false,
+        };
+        let p = KeyEvent::from(KeyCode::Char('p'));
+        let Some(Overlay::Memory(m)) = app.memory_key(sheet(Section::Bot), p) else { panic!("the sheet stays") };
+        assert!(!m.busy, "This bot has no p");
+        let Some(Overlay::Memory(m)) = app.memory_key(sheet(Section::Yours), p) else { panic!("the sheet stays") };
+        assert!(m.busy);
+        let sent = crate::tui::app::next_request(&mut requests).await;
+        assert!(sent.starts_with("POST /api/updateBot") && sent.contains(r#""rememberPerson":false"#), "{sent}");
     }
 }

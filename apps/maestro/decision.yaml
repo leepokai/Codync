@@ -1,6 +1,7 @@
 # Both phones, already paired to the isolated dev host, with the app language set to English.
 # Use the existing Maestro lock/harness (docs/guides/test-stack.md), tags smoke,decision,
 # HOST_PORT/HOST_TOKEN and TEAM_AGENT (absolute fixture path). No production endpoint or clearState.
+#   node tools/maestro-run.mjs --tags decision   (passes -e TEAM_AGENT="$PWD/host/tests/fixtures/team_agent.py")
 appId: com.pokai.Codync.ios.dev
 tags:
   - decision

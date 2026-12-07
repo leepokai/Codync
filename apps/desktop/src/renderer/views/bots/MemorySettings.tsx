@@ -14,13 +14,15 @@ const DREAM_BATCH = [5, 10, 15, 25, 40]
 const DREAM_DEFAULTS = { idle: 20, batch: 15 }
 type Tr = (text: string) => string
 
-/** The bot's memory switches, one card row each with its note: remembering the person first, as it holds for whichever memory the bot keeps. */
+/** Remembering the person, first in About you: the switch and its note, one card row each. It is this bot's own switch, for whichever memory it keeps (the facts under it are shared by every bot), which the note says. */
 export function personRows(bot: Bot, host: BotStore, tr: Tr): ReactNode[] {
   return [
     <Switch key="person" on={bot.rememberPerson} onChange={(on) => host.setMemorySetting(bot, { rememberPerson: on })}>
       Remember things about you
     </Switch>,
-    ...(bot.rememberPerson ? [] : [<p key="person-off" className="memory-muted">{tr('Off: this bot remembers only the work, nothing about you as a person.')}</p>]),
+    <p key="person-note" className="memory-muted">
+      {tr(bot.rememberPerson ? 'This bot keeps what you tell it about yourself.' : 'Off: this bot remembers only the work, nothing about you as a person.')}
+    </p>,
   ]
 }
 

@@ -123,12 +123,12 @@ struct MemoryCard: View {
         let shared = section == .yours
         let layer = shared ? view.yours : view.bot
         if shared, let bot {
+            MemoryPersonSwitch(bot: bot)
             Toggle(isOn: Binding(get: { bot.sharedMemory ?? view.shared }, set: { host.setSharedMemory(bot, $0) })) {
                 Text(L10n.tr("Use what your bots share"))
             }
                 .toggleStyle(.codync)
         }
-        if !shared, let bot { MemoryPersonSwitch(bot: bot) }
         // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
         if !shared, let bot, bot.harnessMemory != nil || bot.harnessMemoryShared == true {
             let name = host.backendName(bot.backend)

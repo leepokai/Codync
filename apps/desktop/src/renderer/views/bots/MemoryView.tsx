@@ -123,11 +123,11 @@ export function MemoryCard({ botId }: { botId: string }) {
       <CardSection>
         {memory.error && <p role="alert" className="memory-error">{tr(memory.error)}</p>}
         {!view && !memory.error && <p className="memory-muted">{tr('Loading memory…')}</p>}
-        {view && bot && section === 'yours' && <Switch on={bot.sharedMemory} onChange={(on) => host.setSharedMemory(bot, on)}>
-          Use what your bots share
-        </Switch>}
+        {view && bot && section === 'yours' && [
+          ...personRows(bot, host, tr),
+          <Switch key="shared" on={bot.sharedMemory} onChange={(on) => host.setSharedMemory(bot, on)}>Use what your bots share</Switch>,
+        ]}
         {/* The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it. */}
-        {view && bot && section === 'bot' && personRows(bot, host, tr)}
         {view && bot && section === 'bot' && (bot.harnessMemory !== null || bot.harnessMemoryShared) && <HStack gap={4}>
           <span>{own}</span>
           <IconButton title={tr("About {name}'s own memory").replaceAll('{name}', harness)} icon="info.circle" onClick={() => setInfo('harness')} />

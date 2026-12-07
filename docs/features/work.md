@@ -761,8 +761,9 @@ prompt or the request as it is, not a task's brief, and **their result takes no 
   chat (the latest instruction and progress note, the `Routine · <name>` line). Its last message is posted in the
   chat as the bot's message, in the turn that line took, and the run's outcome is saved: the alert, `(pass)`, the
   failure line, the retries after 1, 5 and 15 minutes and the Try again button are the routine's as before. The
-  routine's time limit stops its thread, its session's setup included, and only while the run is what the thread works
-  on (a task that followed the run into its thread has no limit). The task's title is the routine's name.
+  routine's time limit stops its thread, its session's setup included (setup it cuts short ends the run as timed out,
+  as the limit mid-turn does, not as a start failure: `Outcome::start_failed`), and only while the run is what the
+  thread works on (a task that followed the run into its thread has no limit). The task's title is the routine's name.
 - **A request** ([bot collaboration](bot-collaboration.md#how-a-message-runs)): the exchange's notices read
   `Running…` when a thread takes it, and the thread's last message is the reply the asking bot gets, with the same
   hop count, as it is: a reply of exactly `(pass)` goes back as those words, and a turn that ends with no text is

@@ -12,6 +12,7 @@ use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
 use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
 use anyhow::{Context, Result, anyhow, bail};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
@@ -32,7 +33,7 @@ standing instructions: it doesn't share your conversation. The user may approve 
 when they deny one, don't retry it unasked. Deleting bots is the user's.";
 
 /// The setup a manager sets, by wire name, with its label on approval cards and notices.
-const FIELDS: [(&str, &str); 12] = [
+const FIELDS: [(&str, &str); 13] = [
     ("name", "Name"),
     ("backend", "Agent"),
     ("model", "Model"),
@@ -43,6 +44,7 @@ const FIELDS: [(&str, &str); 12] = [
     ("manageTeam", "Manage the team"),
     ("avatarColor", "Color"),
     ("avatarShape", "Shape"),
+    ("avatarImage", "Avatar image"),
     ("hidden", "Hidden"),
     ("description", "Instructions"),
 ];
@@ -72,6 +74,7 @@ pub fn tools() -> Value {
         "fallbacks": {"type": "array", "items": {"type": "object", "properties": {"agent": {"type": "string"}, "model": {"type": "string"}}, "required": ["agent"]}, "description": "Up to 3 agents, in order, that carry on when the bot's own can't answer (out of usage, rate limited, signed out); an agent comes again, the bot's own included, only on another model. Replaces the list; empty removes it."},
         "avatarColor": {"type": "string", "enum": AVATAR_COLORS},
         "avatarShape": {"type": "string", "enum": AVATAR_SHAPES},
+        "avatarImage": {"type": "string", "description": "Base64 data URL (e.g. data:image/png;base64,...; PNG, JPEG, WebP <= 5 MiB; SVG <= 256 KiB), or empty string to remove custom icon."},
         "routines": {"type": "array", "items": {"type": "object"}, "description": "Routines to save for the bot, each as save_routine takes it (name, instruction, triggers, optionally enabled and timeoutSeconds). One with an id from list_team replaces that routine."},
     });
     let mut create = setup.clone();
@@ -177,6 +180,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let source = &manager.bot;
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
     check_created(&hub.store, &manager.bot)?;
+    let avatar = parse_avatar_image(args).await?;
     let mut fields = setup_patch(args, &[])?;
     if !fields.contains_key("name") {
         bail!("name is required");
@@ -221,40 +225,79 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     check_model_options(hub, &cfg.backend, cfg.login_profile.as_deref(), cfg.model.as_deref(), &fields, deadline)
         .await?;
     fields.insert("backend".into(), cfg.backend.clone().into());
+    if let Some(ref change) = avatar
+        && let Some(label) = change.label()
+    {
+        fields.insert("avatarImage".into(), label.into());
+    }
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
     let detail = describe(&hub.store, &fields, &lines);
     approve(hub, &manager.caller, OwnAction::Team, format!("Create bot {name}"), detail, deadline).await?;
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
-    let (created, saved) = {
+    let id = {
         let (hub, bot, manager) = (hub.clone(), source.id.clone(), manager.bot.clone());
-        tokio::task::spawn_blocking(move || -> Result<_> {
-            let mut writing = hub.team_writes.lock();
+        tokio::task::spawn_blocking(move || -> Result<String> {
+            let writing = hub.team_writes.lock();
             let created = hub.create_bot_if(cfg, || {
                 writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot)?;
                 check_created(&hub.store, &manager)
             })?;
-            let id = created["id"].as_str().context("the new bot has no id")?.to_owned();
+            created["id"].as_str().context("the new bot has no id").map(str::to_owned)
+        })
+        .await??
+    };
+    if let Some(AvatarChange::Set { data }) = avatar
+        && let Err(err) = crate::icons::set(hub, &json!({"target": format!("bot:{id}"), "data": data})).await
+    {
+        let rollback_hub = hub.clone();
+        let rollback_id = id.clone();
+        match tokio::task::spawn_blocking(move || rollback_hub.delete_bot(&rollback_id)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(bot = %id, error = format!("{e:#}"), "failed to roll back bot after avatarImage save failure");
+            }
+            Err(e) => {
+                tracing::warn!(bot = %id, error = format!("{e:#}"), "bot rollback task panicked after avatarImage save failure");
+            }
+        }
+        return Err(err.context("couldn't save avatarImage; rolled back bot creation"));
+    }
+    let saved = {
+        let (hub, id, who, bot) = (hub.clone(), id.clone(), who, source.id.clone());
+        tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut writing = hub.team_writes.lock();
             let saved = save_routines(&hub, &id, &routines);
             writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, None);
-            Ok((id, saved))
+            Ok(saved)
         })
         .await??
     };
     notice(hub, &manager.caller.id, &format!("Created bot {name}"));
-    Ok(json!({"bot": setup(hub, &agent_bot(hub, &created)?), "routines": saved}))
+    Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
 }
 
 async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
     let id = text(args, "botId")?.context("botId is required")?;
     let target = agent_bot(hub, &id)?;
+    let avatar = parse_avatar_image(args).await?;
     let mut fields = setup_patch(args, &target.fallbacks)?;
     if id == manager.bot.id && fields.contains_key("fallbacks") && !manager.bot.self_fallbacks {
         bail!(crate::chat::fallbacks::SELF_OFF);
     }
     if !args["hidden"].is_null() {
         fields.insert("hidden".into(), args["hidden"].as_bool().context("hidden must be true or false")?.into());
+    }
+    if let Some(ref change) = avatar {
+        fields.insert(
+            "avatarImage".into(),
+            match change {
+                AvatarChange::Set { .. } => "custom image",
+                AvatarChange::Remove => "remove",
+            }
+            .into(),
+        );
     }
     let (routines, lines) = routines(hub, &id, args, &manager.bot)?;
     if fields.is_empty() && routines.is_empty() {
@@ -266,20 +309,66 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let detail = describe(&hub.store, &fields, &lines);
     let title = format!("Change bot {}", target.name);
     approve(hub, &manager.caller, OwnAction::Team, title, detail, deadline).await?;
-    let mut changed: Vec<String> =
-        FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
+    let mut changed: BTreeSet<String> =
+        FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(key, _)| (*key).to_owned()).collect();
+    fields.remove("avatarImage");
+    // Validate and save the whole config first under the team lock: an invalid or stale patch must not change the
+    // icon. If the icon cannot be saved afterwards, restore the config and every hub-side effect `update_bot_if`
+    // produced: a failed call must not leave a new icon, new settings, a reconfigured actor or a new-config event.
+    let (from, snapshot) = {
+        let (hub, id, name, bot, seen) =
+            (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone(), seen.clone());
+        tokio::task::spawn_blocking(move || -> Result<_> {
+            let writing = hub.team_writes.lock();
+            let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
+            let snapshot = if fields.is_empty() {
+                None
+            } else {
+                let mut patch = Value::Object(fields);
+                patch["id"] = id.into();
+                // Again under the save's lock: a change the user makes in a client meanwhile isn't written over.
+                Some(hub.update_bot_if_snapshot(&patch, |row| writing.check_fields(&row.config, &name, &seen, &bot))?)
+            };
+            Ok((from, snapshot))
+        })
+        .await??
+    };
+    if let Some(change) = avatar {
+        let payload = match change {
+            AvatarChange::Set { data } => json!({"target": format!("bot:{id}"), "data": data}),
+            AvatarChange::Remove => json!({"target": format!("bot:{id}"), "remove": true}),
+        };
+        if let Err(err) = crate::icons::set(hub, &payload).await {
+            if let Some((before, applied)) = snapshot {
+                let rollback_id = id.clone();
+                let hub = hub.clone();
+                match tokio::task::spawn_blocking(move || hub.restore_bot_fields(&rollback_id, &before, &applied)).await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(rollback)) => {
+                        tracing::warn!(
+                            bot = %id,
+                            error = format!("{rollback:#}"),
+                            "failed to roll back bot settings after avatarImage save failure"
+                        );
+                    }
+                    Err(panic) => {
+                        tracing::warn!(
+                            bot = %id,
+                            error = format!("{panic:#}"),
+                            "bot rollback task panicked after avatarImage save failure"
+                        );
+                    }
+                }
+            }
+            return Err(err.context("couldn't save avatarImage; settings were rolled back"));
+        }
+    }
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
     let saved = {
-        let (hub, id, name, bot) = (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone());
+        let (hub, id, bot) = (hub.clone(), id.clone(), manager.bot.id.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
-            let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
-            if !fields.is_empty() {
-                let mut patch = Value::Object(fields);
-                patch["id"] = id.clone().into();
-                // Again under the save's lock: a change the user makes in a client meanwhile isn't written over.
-                hub.update_bot_if(&patch, |row| writing.check_fields(&row.config, &name, &seen, &bot))?;
-            }
             // ponytail: routines are checked under the team lock, not the routines' own, so a routine the user saves
             // for this bot in the same instant as this write isn't seen; check inside `Routines::change` if it matters.
             let saved = save_routines(&hub, &id, &routines);
@@ -289,10 +378,16 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         .await??
     };
     if saved.iter().any(|r| r["error"].is_null()) {
-        changed.push("routines".into());
+        changed.insert("routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &manager.caller.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
+        let labels = FIELDS
+            .iter()
+            .filter(|(key, _)| changed.contains(*key))
+            .map(|(_, label)| label.to_lowercase())
+            .chain(changed.contains("routines").then(|| "routines".to_owned()))
+            .collect::<Vec<_>>();
+        notice(hub, &manager.caller.id, &format!("Updated {}: {}", target.name, labels.join(", ")));
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
 }
@@ -486,6 +581,67 @@ fn save_routines(hub: &Arc<Hub>, bot: &str, routines: &[Value]) -> Vec<Value> {
 fn notice(hub: &Hub, bot: &str, text: &str) {
     let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
     hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(bot), &json!({"text": text}));
+}
+
+enum AvatarChange {
+    Set { data: String },
+    Remove,
+}
+
+impl AvatarChange {
+    fn label(&self) -> Option<&'static str> {
+        match self {
+            Self::Set { .. } => Some("custom image"),
+            Self::Remove => None,
+        }
+    }
+}
+
+/// Validates `avatarImage` before creating or updating a bot so invalid/oversized images never pass approval or leave
+/// an orphan bot behind. Accepts standard `data:image/...;base64,...` URLs, raw base64 images, or `""` to remove.
+async fn parse_avatar_image(args: &Value) -> Result<Option<AvatarChange>> {
+    let raw = match &args["avatarImage"] {
+        Value::Null => return Ok(None),
+        Value::String(s) => s.trim(),
+        _ => return Err(Refused::error("avatar", "avatarImage must be text".to_owned())),
+    };
+    if raw.is_empty() {
+        return Ok(Some(AvatarChange::Remove));
+    }
+    let payload = if raw.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:")) {
+        let Some((header, data)) = raw[5..].split_once(',') else {
+            return Err(Refused::error(
+                "avatar",
+                "avatarImage must be a base64 data URL (e.g. data:image/png;base64,...) or base64 image".to_owned(),
+            ));
+        };
+        let mut parts = header.split(';');
+        let mime = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
+        if !mime.is_empty()
+            && !matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/svg+xml")
+        {
+            return Err(Refused::error("avatar", "avatarImage must be PNG, JPEG, WebP or SVG".to_owned()));
+        }
+        if !parts.any(|p| p.trim().eq_ignore_ascii_case("base64")) {
+            return Err(Refused::error("avatar", "avatarImage data URL must be base64-encoded".to_owned()));
+        }
+        data.trim()
+    } else {
+        raw
+    };
+    if payload.is_empty() {
+        return Err(Refused::error("avatar", "avatarImage cannot be empty base64 data".to_owned()));
+    }
+    if payload.len() > crate::icons::image::MAX_INPUT.div_ceil(3) * 4 {
+        return Err(Refused::error("avatar", "Choose an image up to 5 MiB".to_owned()));
+    }
+    let bytes = STANDARD
+        .decode(payload)
+        .map_err(|_| Refused::error("avatar", "avatarImage has invalid base64 encoding".to_owned()))?;
+    tokio::task::spawn_blocking(move || crate::icons::image::normalize(&bytes))
+        .await?
+        .map_err(|e| Refused::error("avatar", e.to_string()))?;
+    Ok(Some(AvatarChange::Set { data: payload.to_owned() }))
 }
 
 #[cfg(test)]

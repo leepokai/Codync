@@ -35,7 +35,7 @@ mod lifecycle;
 mod modes;
 mod opencode_logins;
 mod queue;
-mod race_gate;
+pub(crate) mod race_gate;
 mod rewind;
 mod session;
 mod sign_in;
@@ -672,6 +672,17 @@ impl Actor {
             Some(owner) => self.hub.paused(owner) || self.hub.pause.blocked(owner),
             None => self.hub.paused(&self.cfg.id) || self.hub.pause.blocked(&self.cfg.id),
         }
+    }
+
+    /// The pause generation a turn that begins now belongs to; none when the bot is paused.
+    ///
+    /// A turn that begins while the pause runs records no generation: the pause's own notice, queued behind whatever
+    /// began it, must not read as stale (`stale_pause_notice`) and must cancel it, and its cards are refused meanwhile
+    /// (`queue::card_epoch`). A turn that begins with admission open belongs to the generation now, as a prompt's turn
+    /// records at its start. Both a turn the agent begins by itself and one taken over from the last host's shim use
+    /// this: either can begin in the window between a pause's save and its notice reaching the actor.
+    fn begun_epoch(&self) -> Option<u64> {
+        (!self.paused()).then(|| self.hub.pause.epoch(self.cfg.owner()))
     }
 
     /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as

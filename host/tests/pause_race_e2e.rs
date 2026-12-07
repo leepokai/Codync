@@ -78,23 +78,19 @@ fn around(text: &str, needle: &str) -> String {
     text[start..end].to_owned()
 }
 
-/// Whether one request *turn* prompt carries `needle`: a single logged prompt that says "sent you this request" and
-/// the words. The asker's own `MESSAGE ...|needle` prompt never says that, and — unlike [`leaked`] — a box row never
-/// counts, so neither can satisfy it.
-fn in_a_request_turn(host: &Host, needle: &str) -> bool {
-    let Ok(bots) = std::fs::read_dir(host.home.join("bots")) else { return false };
-    bots.flatten().any(|bot| {
-        let path = bot.path().join("workspace").join("prompts.jsonl");
-        std::fs::read_to_string(path).is_ok_and(|log| {
-            log.lines().any(|line| {
-                let Some(entry) = serde_json::from_str::<Value>(line).ok() else { return false };
-                // The fixtures log a prompt as `text`; some log the ACP request shape.
-                let text = entry["text"]
-                    .as_str()
-                    .or_else(|| entry["params"]["prompt"][0]["text"].as_str())
-                    .unwrap_or_default();
-                text.contains("sent you this request") && text.contains(needle)
-            })
+/// Whether one request *turn* prompt in `bot`'s own log carries `needle`: a single logged prompt that says "sent you
+/// this request" and the words. The asker's own `MESSAGE ...|needle` prompt never says that, and — unlike [`leaked`] —
+/// a box row never counts, so neither can satisfy it. `bot` is the bot that was asked: its threads work in its folder
+/// and log there, so another bot's log (the asker's own turn, say) cannot stand in for the target's.
+fn in_a_request_turn(host: &Host, bot: &str, needle: &str) -> bool {
+    let path = host.workspace(bot).join("prompts.jsonl");
+    std::fs::read_to_string(path).is_ok_and(|log| {
+        log.lines().any(|line| {
+            let Some(entry) = serde_json::from_str::<Value>(line).ok() else { return false };
+            // The fixtures log a prompt as `text`; some log the ACP request shape.
+            let text =
+                entry["text"].as_str().or_else(|| entry["params"]["prompt"][0]["text"].as_str()).unwrap_or_default();
+            text.contains("sent you this request") && text.contains(needle)
         })
     })
 }
@@ -258,9 +254,9 @@ async fn a_request_caught_by_a_pause_is_refused_at_once_and_the_slot_takes_a_new
     });
     assert!(kept.is_none(), "a refused request stayed in the box: {kept:?}");
 
-    // The slot it held is free: a new request after the resume is answered. `in_a_request_turn` reads the prompt logs
-    // only — one turn that says "sent you this request" and carries the words — so neither the asker's outgoing
-    // message nor a box row can satisfy it.
+    // The slot it held is free: a new request after the resume is answered. `in_a_request_turn` reads the target's
+    // own log only — one turn that says "sent you this request" and carries the words — so neither the asker's
+    // outgoing message nor a box row can satisfy it.
     host.call(
         "send",
         json!({"botId": asker, "text": format!("MESSAGE {bot}|AFTER_PAUSE_REQUEST"), "clientNonce": "after"}),
@@ -268,7 +264,7 @@ async fn a_request_caught_by_a_pause_is_refused_at_once_and_the_slot_takes_a_new
     .await;
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        if in_a_request_turn(&host, "AFTER_PAUSE_REQUEST") {
+        if in_a_request_turn(&host, &bot, "AFTER_PAUSE_REQUEST") {
             break;
         }
         assert!(Instant::now() < deadline, "the new request never reached the target's agent");
@@ -1278,7 +1274,7 @@ async fn a_press_queued_before_a_pause_is_refused_after_the_resume() {
 }
 
 /// The same for a grant: an Allow click held at the actor, with a pause and resume completed before it is read, must
-/// not reach the agent â€” the turn it belonged to is gone.
+/// not reach the agent — the turn it belonged to is gone.
 #[tokio::test]
 async fn a_grant_queued_before_a_pause_is_refused_after_the_resume() {
     let gates = Gates::new();
@@ -1321,4 +1317,233 @@ async fn a_grant_queued_before_a_pause_is_refused_after_the_resume() {
         now["data"]["status"], "cancelled",
         "a grant from the turn the pause cancelled was not refused as cancelled: {history}"
     );
+}
+
+/// A press on `request_decision`'s card, which outlives its turn and waits through the pause, by generation: the card
+/// a turn raised belongs to the generation it was raised in, so a pause since — and the resume after it — refuses the
+/// press. Without that the card takes the generation now (`self.turn` is `None` between turns) and is answered as if
+/// nothing had stopped its turn.
+#[tokio::test]
+async fn a_press_on_a_card_that_outlived_its_turn_is_refused_after_a_pause() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Ada", "team_agent.py", "").await;
+    host.call("send", json!({"botId": bot, "text": "ASK Which?|Left|Right", "clientNonce": "ask"})).await;
+    let asked = card(&host, &bot).await;
+    // The turn that asked ends with the card open: it is a bot's own chat's card, answered whenever the user gets to
+    // it (`no_longer_asks` reads the chat idle between turns).
+    wait_for("the asking turn to end", async || common::bot(&host.snapshot().await, &bot)["status"] == "idle").await;
+
+    gates.arm("before_cmd");
+    let (base, token) = (host.base.clone(), host.token.clone());
+    let entry = asked["id"].as_str().unwrap().to_owned();
+    let press = tokio::spawn(async move {
+        let response = reqwest::Client::new()
+            .post(format!("{base}/api/respondDecision"))
+            .bearer_auth(token)
+            .json(&json!({"entryId": entry, "option": "Left"}))
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .expect("the press reaches the host");
+        let status = response.status().as_u16();
+        let body = response.text().await.unwrap_or_default();
+        (status, body)
+    });
+    gates.entered("before_cmd").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_cmd");
+    let (status, body) = press.await.expect("the press task ran");
+
+    // Refused at the actor, not expired by the pause's cleanup: the API answers an error that says why.
+    assert!(status >= 400, "a press on a card from before the pause was accepted after the resume: {status} {body}");
+    assert!(body.contains("paused"), "the refusal does not say why: {body}");
+    // And the pause's own cleanup ends the card (`pause_changed` → `expire_open_card`), rather than leaving it pending
+    // for ever with no turn to answer it. That is also what pins the expiry: without it the card stays pending.
+    wait_for("the pause to end the card", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| e["id"] == asked["id"])
+            .is_some_and(|e| e["data"]["status"] == "expired")
+    })
+    .await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let now = history["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["id"] == asked["id"])
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_ne!(now["data"]["status"], "answered", "the pre-pause card was answered after the resume: {history}");
+    assert!(
+        !history["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|e| e["kind"] == "user" && e["data"]["from"] == "decision"),
+        "the choice ran as the user's next message after the resume: {history}"
+    );
+}
+
+/// A typed answer the actor reads only after a pause *and* its resume have both completed does not answer the agent's
+/// question either: the pause caught the message, and the epoch says so while `paused_now` does not (a finished pause
+/// leaves the flag clear). The words wait as an ordinary message and go out after the resume; the card, and the call
+/// waiting on it, end with the turn the pause stopped.
+#[tokio::test]
+async fn a_typed_answer_read_after_a_resume_does_not_answer_the_agents_question() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Hermes", "elicitation_agent.py", "").await;
+    host.call("send", json!({"botId": bot, "text": "ASK_CHOICE", "clientNonce": "ask"})).await;
+    let asked = card(&host, &bot).await;
+
+    gates.arm("before_cmd");
+    host.call("send", json!({"botId": bot, "text": "postgres", "clientNonce": "answer"})).await;
+    gates.entered("before_cmd").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_cmd");
+    // Its turn ran after the resume: the answer arrived before the pause, so the words are the user's message then,
+    // not the card's answer.
+    wait_for("the answer to go out as a message after the resume", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, "postgres").as_deref() == Some("sent")
+    })
+    .await;
+
+    let history = host.call("history", json!({"botId": bot})).await;
+    let now = history["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["id"] == asked["id"])
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_ne!(
+        now["data"]["status"], "answered",
+        "the question the pause stopped was answered after the resume: {history}"
+    );
+    let responses = answered_log(&host, &bot);
+    assert!(
+        responses.iter().all(|r| r["result"]["action"] != "accept"),
+        "the question's asker was released with the user's answer after the resume: {responses:?}"
+    );
+}
+
+/// A request's brief that reached the new thread's actor before the pause, and is read only after the pause and its
+/// resume, is refused at once: the entry is cancelled, the bot that asked hears "this bot is paused" rather than
+/// waiting on a turn nothing runs, the task ends as stopped, and nothing of it reaches the target's agent.
+#[tokio::test]
+async fn a_brief_a_pause_caught_before_the_thread_read_it_is_refused() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
+    host.reply(&asker, "hello").await;
+
+    // The thread's actor holds its startup, so dispatch spawns it and posts the brief while it waits.
+    gates.arm("before_startup_pause_read");
+    host.call("send", json!({"botId": asker, "text": format!("MESSAGE {bot}|CAUGHT_BRIEF"), "clientNonce": "brief"}))
+        .await;
+    gates.entered("before_startup_pause_read").await;
+    // The brief is in the actor's channel. `before_cmd` is after the dequeue, so the actor has taken it.
+    gates.arm("before_cmd");
+    gates.release("before_startup_pause_read");
+    gates.entered("before_cmd").await;
+
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_cmd");
+
+    // The asker is told while nothing of the request runs.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let history = host.call("history", json!({"botId": asker})).await;
+        let refused = history["entries"].as_array().is_some_and(|entries| {
+            entries.iter().any(|e| {
+                e["kind"] == "notice"
+                    && e["data"]["status"] == "failed"
+                    && e["data"]["text"].as_str().is_some_and(|text| text.contains("this bot is paused"))
+            })
+        });
+        if refused {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the asker was never told the caught brief was refused: {history}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        assert!(
+            !in_a_request_turn(&host, &bot, "CAUGHT_BRIEF"),
+            "a brief the pause caught reached the target's agent after the resume"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // And the box keeps nothing of it alive.
+    let snapshot = host.snapshot().await;
+    let live = common::bot(&snapshot, &bot)["work"].as_array().and_then(|work| {
+        work.iter()
+            .find(|task| {
+                matches!(task["status"].as_str(), Some("working" | "waiting" | "needsYou"))
+                    && task.to_string().contains("CAUGHT_BRIEF")
+            })
+            .cloned()
+    });
+    assert!(live.is_none(), "a refused brief's task still works: {live:?}");
+}
+
+/// A pause that lands after a box pass has marked a request's task working, and before the pass posts its brief, hands
+/// nothing on: read at the post, the generation the pass planned under is not the one now, so the brief is never
+/// posted, the bot that asked hears why, and no prompt reaches the target's agent. (The queue's own case — a brief
+/// already posted when the pause lands — is `a_brief_a_pause_caught_before_the_thread_read_it_is_refused`.)
+#[tokio::test]
+async fn a_pause_between_a_pass_planning_a_request_and_its_brief_stops_it() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
+    host.reply(&asker, "hello").await;
+
+    // The pass planned the request (its task is working, its thread made) and has not posted the brief.
+    gates.arm("before_brief_post");
+    host.call(
+        "send",
+        json!({"botId": asker, "text": format!("MESSAGE {bot}|PLANNED_BRIEF"), "clientNonce": "planned"}),
+    )
+    .await;
+    gates.entered("before_brief_post").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_brief_post");
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let history = host.call("history", json!({"botId": asker})).await;
+        let refused = history["entries"].as_array().is_some_and(|entries| {
+            entries.iter().any(|e| {
+                e["kind"] == "notice"
+                    && e["data"]["status"] == "failed"
+                    && e["data"]["text"].as_str().is_some_and(|text| text.contains("this bot is paused"))
+            })
+        });
+        if refused {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the asker was never told the brief was refused: {history}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        assert!(
+            !in_a_request_turn(&host, &bot, "PLANNED_BRIEF"),
+            "a brief posted after the pause reached the target's agent"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }

@@ -57,12 +57,18 @@ impl Actor {
                     } else {
                         self.cancel_paused_message(&entry_id);
                     }
-                } else if paused_now || self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text)
+                } else if paused_now
+                    || pause_began_after_arrival
+                    || self.cfg.is_thread()
+                    || !self.try_decision_message(&lane, &entry_id, &mut text)
                 {
                     // A message this actor reads only during a pause is an ordinary message to the bot:
                     // a card that was open is being cancelled with the turn, and the words wait for the
-                    // resume as any other message that arrived before the pause does.
-                    if paused_now {
+                    // resume as any other message that arrived before the pause does. A message that
+                    // arrived before a pause does not answer a card either, even once the resume has
+                    // completed: the card belonged to the turn the pause stopped (the epoch, not
+                    // `paused_now`, says so — a finished pause leaves `paused_now` false).
+                    if pause_began_after_arrival {
                         tracing::debug!(arrived_epoch, "holding a message that arrived before this pause");
                     }
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
@@ -121,13 +127,14 @@ impl Actor {
                 // epoch — refuses the press, and a pause that begins from here waits for the answer it admits. A card
                 // no running turn owns (a plan's, kept open after its task, or one a host turn raised before a turn
                 // began) is admitted against the generation now: `turn_epoch` outlives its turn and would otherwise
-                // refuse the press long after a resume.
+                // refuse the press long after a resume. `request_decision`'s card outlives its turn too, so it records
+                // the generation it was raised in (`OpenCard::epoch`): a pause since then ended its offer, and a press
+                // after the resume that follows is refused.
                 let hub = self.hub.clone();
                 let owner = self.cfg.owner().to_owned();
-                let admitted = match (self.turn, self.turn_epoch) {
-                    (Some(_), Some(epoch)) => hub.pause.admit_prompt(&owner, epoch),
-                    _ => hub.pause.admit_prompt(&owner, hub.pause.epoch(&owner)),
-                };
+                let open = self.open_card.as_ref().filter(|card| card.id == entry_id).map(|card| card.epoch);
+                let admitted = card_epoch(open, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
+                    .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
                 if !reply.is_closed() && admitted.is_none() {
                     let _ = reply.send(Err(anyhow!("this bot is paused")));
                 } else if !reply.is_closed() {
@@ -166,10 +173,8 @@ impl Actor {
                 let owner = self.cfg.owner().to_owned();
                 // The card belongs to the running turn; with none, the click is admitted against the generation now
                 // (`turn_epoch` outlives its turn).
-                let admitted = match (self.turn, self.turn_epoch) {
-                    (Some(_), Some(epoch)) => hub.pause.admit_prompt(&owner, epoch),
-                    _ => hub.pause.admit_prompt(&owner, hub.pause.epoch(&owner)),
-                };
+                let admitted = card_epoch(None, self.turn, self.turn_epoch, hub.pause.epoch(&owner))
+                    .and_then(|epoch| hub.pause.admit_prompt(&owner, epoch));
                 if admitted.is_some() {
                     self.answer_permission(&entry_id, option_id).await;
                 }
@@ -682,6 +687,10 @@ impl Actor {
             // does not put the message back.
             if !self.stale_pause_notice(notice_epoch) {
                 self.cancel_turn().await;
+                // `request_decision`'s card outlives its turn, but not a pause: the offer it made ended with the turn
+                // the pause stopped, and answering it after the resume would send the asker into work that no longer
+                // stands. (A press already read is refused by `card_epoch`, which recorded the card's generation.)
+                self.expire_open_card(crate::chat::decision::Expiry::Stopped);
             }
             // The running turn is stopped. A resume can admit new work before the queue is refused.
             super::race_gate::wait("before_refuse_paused").await;
@@ -716,17 +725,20 @@ impl Actor {
     /// brief is host work of the bot's own. Only a thread with a request task of its own has one.
     fn host_brief(&self, entry_id: &str) -> bool {
         self.cfg.in_box()
-            && self.hub.store.entry(entry_id).is_some_and(|e| e.data["from"] == "host")
-            && work::in_request(&self.hub, &self.cfg)
+            && self.hub.store.entry(entry_id).is_some_and(|e| {
+                // The brief says what it is (`dispatch::begin`), so it is still one when its task is no longer in the
+                // box: a task stopped or removed between the post and this read leaves no row for `in_request`.
+                e.data["from"] == "host" && (e.data["brief"] == "request" || work::in_request(&self.hub, &self.cfg))
+            })
     }
 
     /// A host brief a pause caught before it started: cancelled in the chat, its request ended with the pause's
     /// reason, and its task ended as stopped — so the bot that asked hears why at once and nothing of it starts after
     /// the resume. This closes the window between dispatch posting the brief and the thread's actor reading it (and
-    /// the queued case `refuse_paused` drops). No test drives either branch: the e2e harness cannot hold a live
-    /// thread's first command (the gate that would also holds the command that dispatches the thread), so this half is
-    /// guarded, not pinned; the box-row refusals the harness can drive are pinned by
-    /// `a_request_caught_by_a_pause…` and `a_request_waiting_in_the_box…` and do not exercise it.
+    /// the queued case `refuse_paused` drops). Pinned by `a_brief_a_pause_caught_before_the_thread_read_it_is_refused`,
+    /// which holds the new thread's actor at `before_cmd` with its first command already dequeued. The box-row path
+    /// (a request never dispatched) is pinned by `a_request_caught_by_a_pause…` and `a_request_waiting_in_the_box…`;
+    /// `dispatch::begin` refuses the pass that would post the brief after a pause.
     fn refuse_host_brief(&mut self, entry_id: &str) {
         self.cancel_paused_message(entry_id);
         work::refuse_request(&self.hub, &self.cfg, "this bot is paused");
@@ -918,14 +930,47 @@ impl Actor {
     }
 }
 
+/// The pause generation a press or a grant against a card is admitted under (`Cmd::Decision`, `Cmd::Permission`).
+///
+/// A card raised by a turn belongs to that turn's generation, and a pause since it began — a resume after it too,
+/// which does not move the epoch — refuses the answer. `request_decision`'s card outlives its turn, so it passes the
+/// generation it recorded when it asked (`open`). A card no turn of this actor owns (a plan's, kept open after its
+/// task, or one a host turn raised before a turn began) is admitted against the generation now (`now`).
+///
+/// `None` — refused — when a running turn recorded no generation. Admitting it against `now` is exactly what let a
+/// restored turn's card through after a pause: `adopt::restore_turn` set `turn` without `turn_epoch`, so the grant
+/// matched `(Some, None)`, took the current epoch, and reached the agent while pause cleanup found no card to cancel.
+fn card_epoch(open: Option<u64>, turn: Option<i64>, turn_epoch: Option<u64>, now: u64) -> Option<u64> {
+    match (open, turn) {
+        (Some(epoch), _) => Some(epoch),
+        (None, Some(_)) => turn_epoch,
+        (None, None) => Some(now),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Cmd;
+    use super::{Cmd, card_epoch};
     use crate::hub::{BotStatus, Hub};
     use crate::store::{BotConfig, Store};
     use serde_json::json;
     use std::sync::Arc;
     use std::time::Duration;
+
+    #[test]
+    fn a_card_is_admitted_under_the_generation_its_own_turn_was_raised_in() {
+        // A running turn's card: its turn's generation, not the one now.
+        assert_eq!(card_epoch(None, Some(7), Some(3), 9), Some(3));
+        // `request_decision`'s card records its own, even with no turn running (it outlives the turn).
+        assert_eq!(card_epoch(Some(4), None, None, 9), Some(4));
+        assert_eq!(card_epoch(Some(4), Some(7), Some(3), 9), Some(4), "the open card's own generation wins");
+        // A card no turn of this actor owns is admitted against the generation now.
+        assert_eq!(card_epoch(None, None, None, 9), Some(9));
+        assert_eq!(card_epoch(None, None, Some(3), 9), Some(9), "`turn_epoch` outlives its turn");
+        // A running turn with no recorded generation is refused, never admitted against the generation now: a
+        // restored or agent-begun turn used to answer a pause's card that way.
+        assert_eq!(card_epoch(None, Some(7), None, 9), None);
+    }
 
     /// A host on a temp store with one bot on the work fixture agent, started as a host starts it: it logs each prompt
     /// to `prompts.jsonl`, and `HOLD:<name>` keeps its turn open until the test writes `release-<name>`.

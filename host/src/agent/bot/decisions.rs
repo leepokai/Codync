@@ -27,6 +27,9 @@ pub(super) struct OpenCard {
     pub(super) id: String,
     /// The turn that asked it (its runtime's `started_at`): it asks one question.
     asked_in: i64,
+    /// The pause generation the card was raised in. The card outlives its turn, but not a pause: a press is admitted
+    /// against this generation, so a pause since — and a resume after it — refuses the answer (`queue::card_epoch`).
+    pub(super) epoch: u64,
 }
 
 impl Actor {
@@ -42,8 +45,12 @@ impl Actor {
             self.asked.is_empty() && !asked_here,
             "a decision is already waiting: ask one question at a time; its answer comes as a message"
         );
+        // The turn's own generation, read before the card is published: a pause that lands while the card goes up moves
+        // the generation now, and a card stamped with that one would be admitted by a press from before it. A turn with
+        // none (it began while the bot was paused) asks nothing: the pause is stopping it.
+        let epoch = self.turn_epoch.ok_or_else(|| anyhow!("request_decision needs a turn of the bot's own"))?;
         let card = self.post_decision(data, Asker::Tool).ok_or_else(|| anyhow!("couldn't save the card"))?;
-        self.open_card = Some(OpenCard { id: card.id.clone(), asked_in: started_at });
+        self.open_card = Some(OpenCard { id: card.id.clone(), asked_in: started_at, epoch });
         Ok(card.id)
     }
 

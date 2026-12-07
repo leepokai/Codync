@@ -42,6 +42,35 @@ fn dir() -> Option<&'static PathBuf> {
     DIR.get_or_init(|| std::env::var_os("CODYNC_RACE_GATE_DIR").map(PathBuf::from)).as_ref()
 }
 
+/// [`wait`]'s blocking form, for a caller that isn't async: the dispatcher's pass (`chat::work::dispatch::run`),
+/// which marks a task working and has not posted its thread's brief yet. Same files and same limit; a sync caller has
+/// no async worker to hand the file checks to, and the poll only runs while a test's hold file exists.
+pub(crate) fn hold_blocking(name: &str) {
+    #[cfg(debug_assertions)]
+    hold_armed_blocking(name);
+    #[cfg(not(debug_assertions))]
+    let _ = name;
+}
+
+#[cfg(debug_assertions)]
+fn hold_armed_blocking(name: &str) {
+    let Some(dir) = dir() else { return };
+    let hold = dir.join(format!("{name}.hold"));
+    if std::fs::metadata(&hold).is_err() {
+        return;
+    }
+    let _ = std::fs::write(dir.join(format!("{name}.entered")), "1");
+    let deadline = Instant::now() + HOLD_LIMIT;
+    while std::fs::metadata(&hold).is_ok() {
+        if Instant::now() >= deadline {
+            tracing::warn!(gate = name, "a pause race gate was still held; continuing");
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_file(dir.join(format!("{name}.entered")));
+}
+
 /// Blocks while `<name>.hold` exists in the gate directory. No-op in a release build, when the
 /// directory is unset, or when that file is absent. A hold that outlives [`HOLD_LIMIT`] is logged
 /// and the actor continues.

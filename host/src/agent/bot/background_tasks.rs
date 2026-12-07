@@ -134,6 +134,12 @@ impl Actor {
         }
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
+        // A turn begun by the agent while the bot is paused is not one of a running bot's: it records no generation, so
+        // the pause's own notice (queued behind this update) is not stale for it and cancels it, as it did before
+        // restored and agent-begun turns recorded a generation at all. Begun while admission is open, it belongs to the
+        // generation now — as a prompt's turn records at its start — and a pause from here refuses its cards after the
+        // resume (`queue::card_epoch`).
+        self.turn_epoch = self.begun_epoch();
         self.agent_turn = Some(AgentTurn::Own(id));
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());

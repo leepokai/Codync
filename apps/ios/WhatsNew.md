@@ -9,6 +9,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ## 2.58.3
 ### zh-Hant
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
+- Bot 回覆中指向電腦上檔案（或網頁、email 以外位址）的連結，現在顯示為一般文字，不再是點了沒反應的底線連結。
 - 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
 - Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
 - Bot 在群組裡就是它的另一個聊天：工具和規則都跟它自己的聊天一樣。群組討論出結論後，成員 bot 可以直接開工，在群組貼出「已開始：…」（點一下打開那個 thread）；做完後報告回到群組，由 bot 自己跟大家說結果，它 @ 到的 bot 會接著回一次。在群組設的跟進，時間到也回到群組。群組定下的事（決定、分工、偏好），bot 會記進自己的記憶。這項工作也列在 bot 自己的工作裡，標示「從群組開始」。Bot 在群組裡分享的檔案和製作的 artifact 也直接貼在群組裡，artifact 同時收進它的「資料庫」。
@@ -41,6 +42,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ### en-US
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
+- Links in bot replies that point to a file on the computer (or any address other than a web page or email) now show as plain text instead of an underlined link that did nothing when tapped.
 - Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.
 - A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
 - A bot in a group is another chat of the bot's, with the same tools and rules as its own chat. Once the group settles on something, a member can start the work and posts Started: … there (tap it to open the thread); when it's done, the report comes back to the group and the bot tells everyone how it went, and the bots it @-mentions answer once. A follow-up set in a group comes back there too, and the bot keeps what the group decides (decisions, who does what, preferences) in its memory. The task is listed in the bot's own work, marked From group. Files and artifacts a bot shares in a group now appear right in the group, and its artifacts are in its Library too.

@@ -1,0 +1,78 @@
+import Foundation
+import Testing
+@testable import CodyncUI
+
+/// The links a reply's inline Markdown carries, as (visible text, destination).
+private func links(of source: String) -> [(String, String)] {
+    let text = MarkdownText.inline(source)
+    return text.runs.compactMap { run in
+        run.link.map { (String(text[run.range].characters), $0.absoluteString) }
+    }
+}
+
+@MainActor @Test func onlyWebAndMailLinksStayLinks() {
+    // #779: a path on the computer can't open on the phone, so its label is plain text.
+    let links = links(of: "[web](https://codync.dev) [mail](mailto:a@b.c) [report](/Users/me/report.md) [rel](report.md)")
+    #expect(links.map(\.0) == ["web", "mail"])
+    #expect(links.map(\.1) == ["https://codync.dev", "mailto:a@b.c"])
+}
+
+@MainActor @Test func bareWebUrlsLinkLikeMarkdownLinks() {
+    #expect(links(of: "see https://codync.dev/docs end").map(\.1) == ["https://codync.dev/docs"])
+    #expect(links(of: "http://localhost:3000/a?b=1&c=2#d").map(\.1) == ["http://localhost:3000/a?b=1&c=2#d"])
+    let several = links(of: "https://a.dev and https://b.dev/x")
+    #expect(several.map(\.0) == ["https://a.dev", "https://b.dev/x"])
+    #expect(several.map(\.1) == ["https://a.dev", "https://b.dev/x"])
+}
+
+@MainActor @Test func bareUrlsKeepTheirUnderline() {
+    let text = MarkdownText.inline("see https://codync.dev end")
+    let underlined = text.runs.filter { $0.underlineStyle != nil }.map { String(text[$0.range].characters) }
+    #expect(underlined == ["https://codync.dev"])
+}
+
+@MainActor @Test func aBareUrlLeavesItsTrailingPunctuationOut() {
+    for (source, url) in [
+        ("see https://a.dev/x.", "https://a.dev/x"),
+        ("see https://a.dev/x,", "https://a.dev/x"),
+        ("see https://a.dev/x!", "https://a.dev/x"),
+        ("see https://a.dev/x?", "https://a.dev/x"),
+        ("(https://a.dev/x)", "https://a.dev/x"),
+        ("https://a.dev/x)!", "https://a.dev/x"),
+        ("https://a.dev/x).", "https://a.dev/x"),
+    ] {
+        #expect(links(of: source).map(\.1) == [url], "\(source)")
+    }
+    // Brackets the URL itself opens stay in.
+    #expect(links(of: "https://en.wikipedia.org/wiki/A_(b)").map(\.1) == ["https://en.wikipedia.org/wiki/A_(b)"])
+    #expect(links(of: "https://en.wikipedia.org/wiki/A_(b))").map(\.1) == ["https://en.wikipedia.org/wiki/A_(b)"])
+    // The visible text keeps the punctuation outside the link.
+    let text = MarkdownText.inline("see https://a.dev/x.")
+    #expect(String(text.characters) == "see https://a.dev/x.")
+}
+
+@MainActor @Test func noBareLinkInCodeInsideAWordOrAnotherScheme() {
+    for source in [
+        "`https://a.dev`",
+        "xhttps://a.dev",
+        "1https://a.dev",
+        "ftp://a.dev",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+    ] {
+        #expect(links(of: source).isEmpty, "\(source)")
+    }
+}
+
+@MainActor @Test func gluedCjkLinksSinceItsProseHasNoSpaces() {
+    #expect(links(of: "见https://a.dev").map(\.1) == ["https://a.dev"])
+}
+
+@MainActor @Test func aMarkdownLinkNeverNestsABareUrl() {
+    let nested = links(of: "[https://a.dev](https://b.dev)")
+    #expect(nested.map(\.0) == ["https://a.dev"])
+    #expect(nested.map(\.1) == ["https://b.dev"])
+    let mixed = links(of: "[docs](https://b.dev) https://a.dev")
+    #expect(mixed.map(\.0) == ["docs", "https://a.dev"])
+    #expect(mixed.map(\.1) == ["https://b.dev", "https://a.dev"])
+}

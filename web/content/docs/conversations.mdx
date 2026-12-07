@@ -4,7 +4,7 @@ Each bot has one chat that keeps going. You send it work, it replies, and everyt
 
 The chat shows your messages, the bot's messages, approval cards, choice cards and short notices. A bot's message arrives complete; nothing streams in word by word. A bot can send several messages in one turn.
 
-Replies support Markdown, including **bold**, lists, headings, links and inline code. On the phones, bold labels also render when punctuation (such as a Chinese colon) or a space comes just before the closing `**`, as in `**Status: **ready`. Code and escaped asterisks stay literal. Web and email links open in your browser or mail app. A link to a file on the computer (a path like `/Users/me/report.md`) shows as plain text, since the file isn't on the device you're reading from: to get a file, ask the bot to send it to the chat.
+Replies support Markdown, including **bold**, lists, headings, links and inline code. On the phones, bold labels also render when punctuation (such as a Chinese colon) or a space comes just before the closing `**`, as in `**Status: **ready`. Code and escaped asterisks stay literal. Web and email links open in your browser or mail app. A bare web address written out in the text, like `https://codync.dev`, opens too; punctuation right after it (a comma, a stop, a bracket the address itself didn't open) stays out of the link, and nothing inside inline code or a code block links. In the terminal UI links can't open, but bare addresses underline like Markdown ones so the terminal can offer them. A link to a file on the computer (a path like `/Users/me/report.md`) shows as plain text, since the file isn't on the device you're reading from: to get a file, ask the bot to send it to the chat.
 
 ## Choice cards
 

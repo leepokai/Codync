@@ -114,7 +114,7 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
       await search.fill(nameB)
       await rows.filter({ hasText: nameB }).click()
       // One checked bot (A) is hidden by the filter: the notice says Apply leaves it alone.
-      await expect(sheet.getByText(/hidden by the filter/i)).toBeVisible()
+      await expect(sheet.getByText(/Hidden by the filter: 1\b/i)).toBeVisible()
       await sheet.getByRole('button', { name: 'Apply' }).click()
       await expect(rows.filter({ hasText: nameB })).toContainText('Applied', { timeout: 30_000 })
       await search.fill('')
@@ -224,7 +224,7 @@ test('the provider filter narrows the Bot Manager to one agent, and what it hide
       await rows.filter({ hasText: nameAgent }).click()
       await filter.click()
       await page.getByRole('menuitemradio', { name: agent!.name, exact: true }).click()
-      await expect(sheet.getByText(/hidden by the filter/i)).toBeVisible()
+      await expect(sheet.getByText(/Hidden by the filter: 1\b/i)).toBeVisible()
       await sheet.getByRole('button', { name: 'Pause checked', exact: true }).click()
       // No pause-text assertion on the visible row: this branch's host has no bot.paused, and "Not applied on this computer" is the echo guard's error, not behaviour to require.
       // Back to every provider: the hidden bot was left exactly as it was. No pause outcome on it.

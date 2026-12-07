@@ -2957,7 +2957,7 @@
   "Keep asking, won't write to the main chat…": "继续追问，不会写入主聊…",
   "Main conversation": "主对话",
   "Referenced {count} messages · {name}": "已引用 {count} 条消息 · {name}",
-  "Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.": "旁问需要无工具端点。请启动 Magpie 或设置 CODYNC_SIDE_FALLBACK_URL。",
+  "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "旁问需要 Claude Code 或设置 CODYNC_SIDE_FALLBACK_URL。",
   "The side question failed. Try again.": "旁问失败了，请再试一次。",
   "This computer doesn't support side questions yet. Update Codync and try again.": "这台电脑暂不支持旁问，请更新 Codync 后重试。"
 }

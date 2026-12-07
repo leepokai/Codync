@@ -97,7 +97,7 @@ export function SideAskPanel({ name, contextCount, session, onClose, onClear, qu
         </ComposerReveal>
         <form className="side-ask-composer" onSubmit={(event) => {
           event.preventDefault()
-          void session.ask(undefined, quote)
+          if (session.ask(undefined, quote)) onClearQuote?.()
         }}>
           <input
             ref={input}
@@ -124,7 +124,7 @@ function failureText(failure: SideAskFailure, tr: (text: string) => string): str
     case 'unsupported-host':
       return tr("This computer doesn't support side questions yet. Update Codync and try again.")
     case 'unsupported-agent':
-      return tr('Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.')
+      return tr('Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.')
     case 'failed':
       return tr('The side question failed. Try again.')
   }

@@ -2957,7 +2957,7 @@
   "Keep asking, won't write to the main chat…": "追加で質問（メインチャットには書き込まれません）…",
   "Main conversation": "メイン会話",
   "Referenced {count} messages · {name}": "{count} 件のメッセージを参照 · {name}",
-  "Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.": "サイド質問にはツール不要のエンドポイントが必要です。Magpie を起動するか CODYNC_SIDE_FALLBACK_URL を設定してください。",
+  "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "サイド質問には Claude Code または CODYNC_SIDE_FALLBACK_URL が必要です。",
   "The side question failed. Try again.": "サイド質問に失敗しました。もう一度お試しください。",
   "This computer doesn't support side questions yet. Update Codync and try again.": "このコンピュータはまだサイド質問に対応していません。Codync を更新して再試行してください。"
 }

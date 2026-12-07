@@ -813,3 +813,28 @@ fn a_members_task_line_asks_nobody_into_the_room() {
     let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));
     assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
 }
+
+#[tokio::test]
+async fn a_side_question_conclusion_reaches_the_room_without_an_entry() {
+    let room = Room::new();
+    let id = "side-ask:room-conclusion";
+    let sent = crate::api::dispatch(
+        &room.hub,
+        &Caller::Local,
+        "send",
+        json!({"botId": room.group, "text": "", "replyTo": id, "sideConclusion": "Use plan B"}),
+    )
+    .await
+    .unwrap();
+    let entry = room.hub.store.entry(sent["entry"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(entry.data["text"], "");
+    assert_eq!(entry.data["replyTo"], json!({"id": id, "author": "side-ask", "text": "Use plan B", "sideAsk": true}));
+    room.settle().await;
+    let prompts = |id: &str| std::fs::read_to_string(room.dir.join(id).join("prompts.jsonl")).unwrap();
+    assert!(
+        prompts("a").contains(r#"User: [Codync: brought back from a side question: \"Use plan B\"]"#),
+        "the room line carries the side conclusion: {}",
+        prompts("a")
+    );
+    room.shutdown().await;
+}

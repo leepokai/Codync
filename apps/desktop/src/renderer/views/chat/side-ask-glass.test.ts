@@ -11,7 +11,7 @@ test('floating side-ask shell uses Apple liquid glass tokens and reduced-transpa
   assert.match(floatingCss, /\.floating-side-ask\s*\{[^}]*background:\s*color-mix\(in\s+srgb,\s*var\(--frosted\)\s+72%,\s*transparent\);/s)
   assert.match(floatingCss, /\.floating-side-ask\s*\{[^}]*-webkit-backdrop-filter:\s*blur\(28px\)\s+saturate\(190%\);/s)
   assert.match(floatingCss, /\.floating-side-ask\s*\{[^}]*backdrop-filter:\s*blur\(28px\)\s+saturate\(190%\);/s)
-  assert.match(floatingCss, /\.floating-side-ask\s*\{[^}]*border:\s*1px\s+solid\s+color-mix\(in\s+srgb,\s*var\(--outline\)\s+72%,\s*transparent\);/s)
+  assert.doesNotMatch(floatingCss, /\.floating-side-ask\s*\{[^}]*\bborder:/s)
   assert.match(floatingCss, /--side-ask-glass-edge:\s*rgba\(255,\s*255,\s*255,\s*0\.34\)/)
   assert.match(floatingCss, /--side-ask-glass-glint:\s*rgba\(var\(--text-rgb\),\s*0\.1\)/)
   assert.match(floatingCss, /--side-ask-glass-sheen:\s*rgba\(255,\s*255,\s*255,\s*0\.2\)/)
@@ -43,7 +43,8 @@ test('floating side-ask removes resize-hover and active-resize border highlight 
   assert.doesNotMatch(floatingCss, /\.floating-side-ask\.is-resizing\b/)
   assert.doesNotMatch(floatingCss, /:has\(\.floating-side-ask-resize:hover\)/)
   assert.doesNotMatch(floatingCss, /@supports\s+not\s+selector\(:has\(\*\)\)/)
-  assert.match(e2eSpec, /expect\(await panel\.evaluate\(\(el\) => getComputedStyle\(el\)\.borderColor\)\)\.toBe\(idleBorder\)/)
+  assert.match(e2eSpec, /expect\(await panel\.evaluate\(\(el\) => getComputedStyle\(el\)\.borderTopWidth\)\)\.toBe\('0px'\)/)
+  assert.match(e2eSpec, /expect\(await panel\.evaluate\(\(el\) => getComputedStyle\(el\)\.boxShadow\)\)\.toBe\(idleShadow\)/)
 })
 
 test('liquid glass refraction layer stays behind content and does not animate the backdrop filter', () => {

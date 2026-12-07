@@ -282,3 +282,106 @@ async fn a_threads_slash_side_is_an_ordinary_message() {
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[tokio::test]
+async fn a_read_only_side_question_uses_the_app_snapshot_and_history_without_writing_entries() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let cfg = bot(&cwd, "a");
+    let hub = hub(&dir, &cfg);
+    let before = hub.store.history("a", i64::MAX, 100).unwrap();
+    let context = [ContextLine { who: "User".into(), text: "first request".into() }];
+    let history = [HistoryTurn { question: "what changed?".into(), answer: "the build is green".into() }];
+    let answer = ask_read_only(&hub, "a", "TRY_ECHO why?", &context, &history).await.unwrap();
+    assert!(answer.contains("User: first request"), "{answer}");
+    assert!(answer.contains("Q: what changed?\nA: the build is green"), "{answer}");
+    assert!(answer.contains("Question: TRY_ECHO why?"), "{answer}");
+    let after = hub.store.history("a", i64::MAX, 100).unwrap();
+    assert_eq!(after.len(), before.len(), "no entry is written");
+    assert_eq!(after.iter().filter(|e| e.kind == "agent").count(), 0, "no agent turn");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn a_group_side_question_answers_from_the_app_snapshot_without_writing_entries() {
+    use axum::{Router, routing::post};
+
+    async fn completions() -> axum::Json<Value> {
+        axum::Json(json!({"choices": [{"message": {"content": "The group agreed on Friday."}}]}))
+    }
+
+    let app = Router::new().route("/v1/chat/completions", post(completions));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = temp();
+    let cwd = dir.join("g");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let group: BotConfig = serde_json::from_value(json!({
+        "id": "g", "name": "Crew", "kind": "group", "members": [], "backend": "codex", "cwd": cwd,
+    }))
+    .unwrap();
+    let hub = hub(&dir, &group);
+    let before = hub.store.history("g", i64::MAX, 100).unwrap().len();
+    let context = [ContextLine { who: "User".into(), text: "when do we ship?".into() }];
+    let fb = fallback::SideFallbackConfig::from_vars(Some(&format!("http://{addr}")), Some("group/fast"), None)
+        .unwrap()
+        .unwrap();
+    let answer = ask_read_only_with(&hub, "g", "when?", &context, &[], Some(fb)).await.unwrap();
+    assert_eq!(answer, "The group agreed on Friday.");
+    assert_eq!(hub.store.history("g", i64::MAX, 100).unwrap().len(), before, "no entry written");
+    server.abort();
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn a_remote_bot_side_question_answers_from_the_app_snapshot() {
+    use axum::{Router, routing::post};
+
+    async fn completions() -> axum::Json<Value> {
+        axum::Json(json!({"choices": [{"message": {"content": "It runs on Oracle."}}]}))
+    }
+
+    let app = Router::new().route("/v1/chat/completions", post(completions));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = temp();
+    let cfg = bot(&dir.join("a"), "a");
+    let hub = hub(&dir, &cfg);
+    let context = [ContextLine { who: "User".into(), text: "where does it run?".into() }];
+    let fb = fallback::SideFallbackConfig::from_vars(Some(&format!("http://{addr}")), Some("group/fast"), None)
+        .unwrap()
+        .unwrap();
+    let answer = ask_read_only_with(&hub, "chief@oracle", "where?", &context, &[], Some(fb)).await.unwrap();
+    assert_eq!(answer, "It runs on Oracle.");
+    server.abort();
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn a_read_only_side_question_without_claude_or_fallback_says_unsupported() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let cfg: BotConfig = serde_json::from_value(json!({
+        "id": "c1", "name": "Codex", "backend": "codex", "cwd": &cwd, "notify": false,
+    }))
+    .unwrap();
+    let hub = hub(&dir, &cfg);
+    let err = ask_read_only_with(&hub, "c1", "why?", &[], &[], None).await.unwrap_err().to_string();
+    assert!(err.contains("Claude Code"), "{err}");
+    assert!(err.contains(fallback::ENV_URL), "{err}");
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}

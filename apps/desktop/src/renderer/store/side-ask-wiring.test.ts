@@ -82,6 +82,8 @@ test('BotStore sends and retries an empty message that carries a reply quote', a
   assert.equal(calls[0]!.args.sideConclusion, sideQuote.text)
   assert.equal(calls[0]!.args.sideAsk, true)
   assert.equal(await store.send('', 'b', { nonce: 'n2' }), false)
+  assert.equal(await store.send('', 'b', { nonce: 'n3', replyTo: { id: 'e1', author: 'user', text: 'hi' } }), false)
+  assert.equal(calls.length, 1, 'ordinary reply-only empty send is refused')
 
   const failed = store.entries.get('b')?.find((e) => e.data.clientNonce === 'n1')
   assert.ok(failed)

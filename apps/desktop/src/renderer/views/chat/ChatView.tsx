@@ -131,14 +131,15 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const covered = panelOpen && filled
   const chatEntries = store.allEntries(botId)
   const sideContextLines = useMemo(() => sideContext(chatEntries, bot?.name ?? ''), [botId, bot?.name, chatEntries])
-  const sideAsk = useSideAsk(botId, sideContextLines, bot?.kind === 'group')
-  const showSideAsk = useCallback((quote: ReplyQuote | null, question?: string) => {
+  const sideAsk = useSideAsk(botId, sideContextLines)
+  const showSideAsk = useCallback((quote: ReplyQuote | null, question?: string): boolean => {
     setSideQuote(quote)
     setFloatingSideAsk(true)
     setSideFocus((focus) => focus + 1)
-    if (question) void sideAsk.ask(question, quote)
+    if (question && !sideAsk.ask(question, quote)) return false
+    return true
   }, [sideAsk])
-  const startSideQuestion = useCallback((quote: ReplyQuote) => showSideAsk(quote), [showSideAsk])
+  const startSideQuestion = useCallback((quote: ReplyQuote) => { showSideAsk(quote) }, [showSideAsk])
   const openSideAsk = useCallback((question?: string, quote?: ReplyQuote | null) => showSideAsk(quote ?? null, question), [showSideAsk])
   const closeSideAsk = useCallback(() => {
     setFloatingSideAsk(false)
@@ -379,14 +380,15 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact:
   const [floatingSideAsk, setFloatingSideAsk] = useState(false)
   const chatEntries = store.allEntries(botId)
   const sideContextLines = useMemo(() => sideContext(chatEntries, bot?.name ?? ''), [botId, bot?.name, chatEntries])
-  const sideAsk = useSideAsk(botId, sideContextLines, bot?.kind === 'group')
-  const showSideAsk = useCallback((quote: ReplyQuote | null, question?: string) => {
+  const sideAsk = useSideAsk(botId, sideContextLines)
+  const showSideAsk = useCallback((quote: ReplyQuote | null, question?: string): boolean => {
     setSideQuote(quote)
     setFloatingSideAsk(true)
     setSideFocus((focus) => focus + 1)
-    if (question) void sideAsk.ask(question, quote)
+    if (question && !sideAsk.ask(question, quote)) return false
+    return true
   }, [sideAsk])
-  const startSideQuestion = useCallback((quote: ReplyQuote) => showSideAsk(quote), [showSideAsk])
+  const startSideQuestion = useCallback((quote: ReplyQuote) => { showSideAsk(quote) }, [showSideAsk])
   const openSideAsk = useCallback((question?: string, quote?: ReplyQuote | null) => showSideAsk(quote ?? null, question), [showSideAsk])
   const closeSideAsk = useCallback(() => {
     setFloatingSideAsk(false)

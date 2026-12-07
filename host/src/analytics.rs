@@ -40,7 +40,7 @@ pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use reported::track;
-pub use side::{SideOutcome, side_answered, side_asked};
+pub use side::{SideOutcome, panel_side_answered, panel_side_asked, side_answered, side_asked};
 pub use turns::{
     Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome,
     TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_skills_remarked,

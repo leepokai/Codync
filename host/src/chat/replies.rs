@@ -14,6 +14,15 @@ const QUOTE_BYTES: usize = 500;
 /// How much of a selected part it keeps: the user picked it on purpose, so it gets more room than a whole message.
 const PART_BYTES: usize = 4000;
 
+/// A conclusion brought back from a side question: it is text, not a message in this chat, so it never hits
+/// `store.entry`. It gets the selected-part budget so a long answer survives intact enough for the model.
+pub fn side_ask_quote(id: &str, conclusion: &str) -> Result<Value> {
+    ensure!(!id.trim().is_empty(), "empty side question quote id");
+    let text = conclusion.trim();
+    ensure!(!text.is_empty(), "empty side question conclusion");
+    Ok(json!({"id": id, "author": "side-ask", "text": acp::truncate(text, PART_BYTES), "sideAsk": true}))
+}
+
 /// What `send` stores as `replyTo`: the message answered (`id`, in `chat`), who wrote it (`"user"` or a bot id), its
 /// text (or its files' names), and the artifact when it's an artifact card. With `part`, the text the user selected in
 /// that message, the quote is that part (`part: true`). The part is taken as sent: it comes from the user's own app, and
@@ -70,6 +79,10 @@ pub fn with_quote(mut data: Value, quote: Option<Value>) -> Value {
 /// card, where that artifact is (`artifacts::note`). Coming from Codync, it stands even when the quoted message is no longer
 /// in the agent's session.
 pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<String> {
+    if reply["sideAsk"] == true || reply["author"] == "side-ask" {
+        let text = reply["text"].as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+        return Some(format!("[Codync: brought back from a side question: \"{text}\"]"));
+    }
     if reply["author"] == me
         && let Some(note) =
             reply["artifact"].as_str().and_then(|artifact| crate::chat::artifacts::note(&hub.store, me, artifact))
@@ -165,5 +178,22 @@ mod tests {
         let long = "x".repeat(PART_BYTES + 100);
         let kept = quote(&store, "b", &reply.id, Some(&long)).unwrap();
         assert!(kept["text"].as_str().unwrap().len() <= PART_BYTES + 4, "a long part is cut");
+    }
+
+    #[test]
+    fn side_ask_quotes_preserve_conclusion_text_without_store_lookup() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let quote = side_ask_quote("side-ask:1", "  Use plan B  ").unwrap();
+        assert_eq!(quote, json!({"id": "side-ask:1", "author": "side-ask", "text": "Use plan B", "sideAsk": true}));
+        assert!(hub.store.entry("side-ask:1").is_none(), "a side conclusion is not a message in the chat");
+        let long = "x".repeat(PART_BYTES + 100);
+        let kept = side_ask_quote("side-ask:long", &long).unwrap();
+        assert!(kept["text"].as_str().unwrap().len() <= PART_BYTES + 4, "a long conclusion is truncated cleanly");
+        assert_eq!(
+            note(&hub, "b", &quote).as_deref(),
+            Some("[Codync: brought back from a side question: \"Use plan B\"]")
+        );
+        assert!(side_ask_quote("side-ask:empty", "  ").is_err(), "empty conclusions are refused");
+        assert!(side_ask_quote("  ", "Use plan B").is_err(), "empty quote ids are refused");
     }
 }

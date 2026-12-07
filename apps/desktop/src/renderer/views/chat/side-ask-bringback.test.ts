@@ -28,9 +28,14 @@ test('back attaches the raw conclusion as an explicit side-ask reply quote', () 
   assert.match(composer, /title="Cancel reply" icon="xmark" size=\{24\} onClick={cancelReply}/)
 })
 
-test('a quote alone sends, carrying replyTo and clearing the quote bar', () => {
-  assert.match(composer, /const empty = !draft\.trim\(\) && !files\.length && !reply/)
+test('only a side-question quote sends alone, carrying replyTo and clearing the quote bar', () => {
+  assert.match(composer, /const sideReply = !!reply && isSideAskQuote\(reply\)/)
+  assert.match(composer, /const empty = !draft\.trim\(\) && !files\.length && !sideReply/)
+  assert.match(composer, /const bare = !draft && !files\.length && !sideReply/)
   assert.match(composer, /const canSend = !empty && !starting/)
+  assert.match(composer, /if \(!onSideAsk\) \{\s*setDraft\(`\/\$\{command\.name\} `\)\s*break\s*\}/)
+  assert.match(composer, /const side = !thread && onSideAsk \? sideQuestionOf\(draft\) : null/)
+  assert.match(composer, /if \(onSideAsk\(side \|\| undefined, quote\) !== false\)/)
   assert.match(composer, /replyTo: reply \?\? \(about && artifactQuote\(about\)\)/)
   assert.match(composer, /const sent = \(\) => \{\s*cancelReply\?\.\(\)/)
 })
@@ -46,7 +51,9 @@ test('all ten language catalogs stay aligned, without the removed quote-prefix k
   const keysets = LANGUAGES.map((language) => {
     const catalog = JSON.parse(readFileSync(new URL(`../../../../../ios/Kit/Sources/CodyncKit/Resources/Languages/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>
     assert.ok(!('Side question conclusion: {text}' in catalog), `${language} still has the old prefix`)
+    assert.ok(!('Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.' in catalog), `${language} still mentions Magpie`)
     assert.ok(catalog['Side question']?.trim(), `${language} is missing the side question label`)
+    assert.ok(catalog['Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.']?.trim(), `${language} is missing the fallback hint`)
     assert.equal(Object.keys(catalog).length, new Set(Object.keys(catalog)).size, `${language} has duplicate keys`)
     assert.ok(Object.values(catalog).every((value) => typeof value === 'string' && value.trim()), `${language} has empty values`)
     return Object.keys(catalog).sort().join('\n')

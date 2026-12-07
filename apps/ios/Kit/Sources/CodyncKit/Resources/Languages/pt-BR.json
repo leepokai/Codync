@@ -2957,7 +2957,7 @@
   "Keep asking, won't write to the main chat…": "Continuar perguntando, sem escrever no chat principal…",
   "Main conversation": "Conversa principal",
   "Referenced {count} messages · {name}": "{count} mensagens citadas · {name}",
-  "Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.": "A pergunta à parte precisa de um endpoint sem ferramentas. Inicie o Magpie ou defina CODYNC_SIDE_FALLBACK_URL.",
+  "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "A pergunta à parte precisa do Claude Code ou de CODYNC_SIDE_FALLBACK_URL.",
   "The side question failed. Try again.": "A pergunta lateral falhou. Tente novamente.",
   "This computer doesn't support side questions yet. Update Codync and try again.": "Este computador ainda não oferece perguntas laterais. Atualize o Codync e tente novamente."
 }

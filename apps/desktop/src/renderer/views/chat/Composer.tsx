@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifacts'
-import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
+import { isGroup, isSideAskQuote, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { IconButton } from '../../components/Controls'
 import { RecordingPill } from '../../components/RecordingPill'
@@ -72,7 +72,7 @@ export function Composer({ botId, reply = null, about = null, thread = null, can
   /** Interrupts the bot while it is speaking in a voice call. */
   onInterrupt?: (() => void) | null
   /** Opens the floating side-ask window, optionally with a question and a quoted message. */
-  onSideAsk?: (question?: string, quote?: ReplyQuote | null) => void
+  onSideAsk?: (question?: string, quote?: ReplyQuote | null) => boolean | void
   /** A rising number focuses the box when a side conclusion is brought back. */
   focusRequest?: number
 }) {
@@ -83,7 +83,7 @@ export function Composer({ botId, reply = null, about = null, thread = null, can
 }
 
 function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall, onInterrupt, onSideAsk, focusRequest }: {
-  botId: string; reply: ReplyQuote | null; about: Artifact | null; thread: ThreadBox | null; cancelReply?: () => void; onCall?: (() => void) | null; onInterrupt?: (() => void) | null; onSideAsk?: (question?: string, quote?: ReplyQuote | null) => void; focusRequest: number
+  botId: string; reply: ReplyQuote | null; about: Artifact | null; thread: ThreadBox | null; cancelReply?: () => void; onCall?: (() => void) | null; onInterrupt?: (() => void) | null; onSideAsk?: (question?: string, quote?: ReplyQuote | null) => boolean | void; focusRequest: number
 }) {
   const store = useStore()
   const tr = useTr()
@@ -105,8 +105,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const canAttach = thread ? !!thread.files : !!bot
   const attach = useComposerFiles(canAttach, thread?.keepFiles ?? draftKey)
   const files = attach.files
-  // A brought-back quote alone is enough to send; the user's typed words stay their own.
-  const empty = !draft.trim() && !files.length && !reply
+  // A brought-back side conclusion alone is enough to send; ordinary replies still require text or files.
+  const sideReply = !!reply && isSideAskQuote(reply)
+  const empty = !draft.trim() && !files.length && !sideReply
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
   const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
@@ -159,9 +160,14 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
     if (!bot) return
     switch (command.action.kind) {
       case 'side':
-        setDraft('')
-        cancelReply?.()
-        onSideAsk?.(undefined, reply)
+        if (!onSideAsk) {
+          setDraft(`/${command.name} `)
+          break
+        }
+        if (onSideAsk(undefined, reply) !== false) {
+          cancelReply?.()
+          setDraft('')
+        }
         break
       case 'plan':
         setDraft(`/${command.name} `)
@@ -182,15 +188,16 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const commandMenu = useComposerMenu(draft, trigger?.end ?? -1, commands, run, (c) => returnRuns(c, trigger?.query ?? ''))
 
   const submit = () => {
-    const side = thread ? null : sideQuestionOf(draft)
-    const command = side || files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
-    if (!side && !command && !canSend) return
-    // `/side …` opens the floating window; it never becomes a turn of the main chat.
-    if (side) {
+    const side = !thread && onSideAsk ? sideQuestionOf(draft) : null
+    const command = side !== null || files.length || thread ? null : builtInCommand(bot, draft, hostVersion, store.hasPlanThreads)
+    if (side === null && !command && !canSend) return
+    // `/side …` opens the floating window when supported here; it never becomes a turn of the main chat.
+    if (side !== null && onSideAsk) {
       const quote = reply ?? null
-      cancelReply?.()
-      setDraft('')
-      onSideAsk?.(side || undefined, quote)
+      if (onSideAsk(side || undefined, quote) !== false) {
+        cancelReply?.()
+        setDraft('')
+      }
       return
     }
     // Sent once the words still on their way are in the box, with what was typed.
@@ -212,7 +219,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
   const submitLater = useSubmitAfterRender(submit)
   useVoiceShortcut(dictation, draft, submitLater, () => field.current?.focus())
 
-  const trailing: Trailing = onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
+  const bare = !draft && !files.length && !sideReply
+  const trailing: Trailing = onInterrupt && bare ? 'interrupt' : working && bare ? 'stop' : onCall && bare ? 'call' : 'send'
   const [symbol, label] = ({
     interrupt: ['stop.fill', 'Interrupt'],
     stop: ['stop.fill', tr('Stop')],

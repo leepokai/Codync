@@ -110,13 +110,15 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     expect(corner.height).toBe(16)
     expect(await panel.locator('[data-resize="se"]').evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
 
-    // Border hairline stays quiet at rest and on resize-handle hover (no accent flash).
+    // Borderless liquid-glass shell stays quiet at rest and on resize-handle hover.
     await page.mouse.move(6, 6)
     await frames(page, 3)
-    const idleBorder = await panel.evaluate((el) => getComputedStyle(el).borderColor)
+    const idleShadow = await panel.evaluate((el) => getComputedStyle(el).boxShadow)
+    expect(await panel.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px')
     await panel.locator('[data-resize="e"]').hover()
     await frames(page, 3)
-    expect(await panel.evaluate((el) => getComputedStyle(el).borderColor)).toBe(idleBorder)
+    expect(await panel.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px')
+    expect(await panel.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(idleShadow)
     const se = await boxOf(panel.locator('[data-resize="se"]'))
     await page.mouse.move(center(se).x, center(se).y)
     await page.mouse.down()
@@ -304,7 +306,10 @@ test('side ask has a back entry, eight resizable edges, hairline feedback and sa
     await back.click()
     await expect(panel).toHaveCount(0)
     await expect(page.locator('.composer-reply-quote')).toContainText(`Side question: “${conclusion}”`)
-    // Empty body with only the quote bar: send carries the conclusion to the host and clears the bar.
+    // Empty body with only the quote bar: Send button is enabled and carries the conclusion to the host.
+    const sendButton = page.locator('.composer .composer-send')
+    await expect(sendButton).toHaveAttribute('aria-label', 'Send')
+    await expect(sendButton).toBeEnabled()
     await draft.press('Enter')
     await expect(page.locator('.composer-reply-quote')).toHaveCount(0)
     await expect(transcript.locator('.bubble.user').last()).toContainText(`Side question: “${conclusion}”`)

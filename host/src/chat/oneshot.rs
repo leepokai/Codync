@@ -34,6 +34,13 @@ impl std::fmt::Display for ToolsCannotBeOff {
 
 impl std::error::Error for ToolsCannotBeOff {}
 
+/// Whether `cfg` may open a tool-free session (`Tools::Off`): Claude Code (whose adapter accepts `tools: []`),
+/// or a custom command whose adapter is verified after `initialize`.
+pub(crate) fn can_suppress_tools(cfg: &BotConfig) -> bool {
+    cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
+        || codync_agent::backends::agent_id(&cfg.backend) == "claude"
+}
+
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
 /// Claude gets a real system prompt, no tools, no settings and no saved session; an agent with ACP
 /// `systemPrompt` gets the instructions there, other harnesses inline. None of them may remember the job: an agent
@@ -72,6 +79,9 @@ async fn job(
     tools: Tools,
     model: JobModel,
 ) -> Result<String> {
+    if tools == Tools::Off && !can_suppress_tools(cfg) {
+        return Err(anyhow::Error::new(ToolsCannotBeOff));
+    }
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();

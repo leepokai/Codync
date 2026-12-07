@@ -427,13 +427,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             let text = b["text"].as_str().unwrap_or_default().trim();
             let uploads = attachment_ids(&b);
-            if text.is_empty() && uploads.is_empty() {
+            let reply_id = b["replyTo"].as_str().filter(|id| !id.is_empty());
+            let side_conclusion = b["sideConclusion"].as_str();
+            if text.is_empty() && uploads.is_empty() && (reply_id.is_none() || side_conclusion.is_none()) {
                 bail!("empty message");
             }
             let nonce = b["clientNonce"].as_str().unwrap_or_default();
             // `taskId`: to the thread of one of the bot's own tasks, where a running turn makes it wait as here.
             if let Some(task) = b["taskId"].as_str() {
-                if !b["replyTo"].is_null() || !b["call"].is_null() {
+                if !b["replyTo"].is_null() || !b["sideConclusion"].is_null() || !b["call"].is_null() {
                     return Err(work::ThreadRefused::error("unsupported", "a thread takes no quotes or calls"));
                 }
                 let hub = hub.clone();
@@ -451,9 +453,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // A thread is written to through its bot and task (`taskId`), never by its own id.
             let row = hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread());
             let row = row.ok_or_else(|| anyhow!("unknown bot"))?;
-            // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
-            let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
-                Some(id) => Some(crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?),
+            // `replyTo`: the message of this chat it answers, or a side question's conclusion sent with `sideConclusion`.
+            let reply = match reply_id {
+                Some(id) => Some(if let Some(conclusion) = side_conclusion {
+                    crate::chat::replies::side_ask_quote(id, conclusion)?
+                } else {
+                    crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?
+                }),
                 None => None,
             };
             let attachments = crate::chat::uploads::resolve_all(&crate::chat::uploads::root(&row.config), &uploads)?;
@@ -479,6 +485,39 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 crate::chat::calls::heard(hub, bot, call, caller.device_key())?;
             }
             json!({"entry": crate::chat::messages::post(hub, &row.config, data)?})
+        }
+        // One question beside the chat: the app keeps the side conversation and sends the main chat's snapshot;
+        // nothing is written to the chat's entries.
+        "sideAsk" => {
+            let bot = str_arg(&b, "botId")?;
+            let question = b["question"].as_str().unwrap_or_default().trim();
+            if question.is_empty() {
+                bail!("empty question");
+            }
+            let context: Vec<crate::chat::side::ContextLine> = b["context"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|line| {
+                    Some(crate::chat::side::ContextLine {
+                        who: line["who"].as_str()?.to_owned(),
+                        text: line["text"].as_str()?.to_owned(),
+                    })
+                })
+                .collect();
+            let history: Vec<crate::chat::side::HistoryTurn> = b["history"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|turn| {
+                    Some(crate::chat::side::HistoryTurn {
+                        question: turn["question"].as_str()?.to_owned(),
+                        answer: turn["answer"].as_str()?.to_owned(),
+                    })
+                })
+                .collect();
+            let answer = crate::chat::side::ask_read_only(hub, bot, question, &context, &history).await?;
+            json!({"answer": answer})
         }
         // A voice call is on (its audio flows): the lead speaks first.
         "callStarted" => {
@@ -640,4 +679,89 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn send_accepts_an_empty_message_with_a_side_question_conclusion_only() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = crate::chat::calls::context::tests::bot("b1", "b", "/tmp");
+        hub.store.save_bot(&bot).unwrap();
+        let chat = Lane::main("b1");
+        let earlier = hub.add_entry(&chat, EntryKind::Agent, 1, &json!({"text": "Plan ready", "final": true})).unwrap();
+        hub.spawn_bot(bot);
+
+        let id = "side-ask:api-conclusion";
+        let sent = match call(
+            &hub,
+            &Caller::Local,
+            "send",
+            json!({"botId": "b1", "text": "", "clientNonce": "side-conclusion", "replyTo": id, "sideConclusion": "Use plan B"}),
+        )
+        .await
+        .unwrap()
+        {
+            ControlFlow::Break(value) => value,
+            ControlFlow::Continue(_) => panic!("send handled"),
+        };
+        assert_eq!(sent["entry"]["data"]["text"], "");
+        assert_eq!(
+            sent["entry"]["data"]["replyTo"],
+            json!({"id": id, "author": "side-ask", "text": "Use plan B", "sideAsk": true})
+        );
+        let stored = hub.store.entry(sent["entry"]["id"].as_str().unwrap()).unwrap();
+        assert_eq!(stored.data["replyTo"], sent["entry"]["data"]["replyTo"]);
+
+        let empty = call(&hub, &Caller::Local, "send", json!({"botId": "b1", "text": ""})).await;
+        assert!(empty.is_err(), "nothing to send is still refused");
+
+        let reply_only =
+            call(&hub, &Caller::Local, "send", json!({"botId": "b1", "text": "", "replyTo": earlier.id})).await;
+        assert!(reply_only.is_err(), "ordinary reply-only message without text or attachments is refused");
+    }
+
+    #[tokio::test]
+    async fn side_ask_rpc_validates_and_answers_without_writing_entries() {
+        let dir = std::env::temp_dir().join(format!("codync-api-side-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+        let cfg: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "b1", "name": "Tester", "backend": "fixture", "cwd": &dir,
+            "command": codync_agent::shell::python(&agent), "notify": false,
+        }))
+        .unwrap();
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.save_bot(&cfg).unwrap();
+
+        let empty_q = call(&hub, &Caller::Local, "sideAsk", json!({"botId": "b1", "question": "   "})).await;
+        assert!(empty_q.is_err(), "empty question must be rejected");
+
+        let answered = match call(
+            &hub,
+            &Caller::Local,
+            "sideAsk",
+            json!({
+                "botId": "b1",
+                "question": "TRY_ECHO why?",
+                "context": [{"who": "User", "text": "ship it"}],
+                "history": [{"question": "first?", "answer": "yes"}],
+            }),
+        )
+        .await
+        .unwrap()
+        {
+            ControlFlow::Break(value) => value,
+            ControlFlow::Continue(_) => panic!("sideAsk handled"),
+        };
+        let answer = answered["answer"].as_str().unwrap();
+        assert!(answer.contains("User: ship it"), "{answer}");
+        assert!(answer.contains("Q: first?\nA: yes"), "{answer}");
+        assert!(answer.contains("Question: TRY_ECHO why?"), "{answer}");
+        assert!(hub.store.history("b1", i64::MAX, 100).unwrap().is_empty(), "sideAsk writes no entries");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

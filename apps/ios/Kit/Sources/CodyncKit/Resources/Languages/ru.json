@@ -2957,7 +2957,7 @@
   "Keep asking, won't write to the main chat…": "Продолжить спрашивать, не записывая в основной чат…",
   "Main conversation": "Основной разговор",
   "Referenced {count} messages · {name}": "Использовано сообщений: {count} · {name}",
-  "Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.": "Для побочного вопроса нужна точка доступа без инструментов. Запустите Magpie или задайте CODYNC_SIDE_FALLBACK_URL.",
+  "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "Для побочного вопроса нужен Claude Code или CODYNC_SIDE_FALLBACK_URL.",
   "The side question failed. Try again.": "Боковой вопрос не удался. Повторите попытку.",
   "This computer doesn't support side questions yet. Update Codync and try again.": "Этот компьютер пока не поддерживает боковые вопросы. Обновите Codync и повторите попытку."
 }

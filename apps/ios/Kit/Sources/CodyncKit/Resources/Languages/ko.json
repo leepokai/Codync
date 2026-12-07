@@ -2957,7 +2957,7 @@
   "Keep asking, won't write to the main chat…": "계속 질문하기, 메인 채팅에는 쓰지 않습니다…",
   "Main conversation": "기본 대화",
   "Referenced {count} messages · {name}": "메시지 {count}개 참조 · {name}",
-  "Side question needs a tool-free endpoint. Start Magpie or set CODYNC_SIDE_FALLBACK_URL.": "곁질문에는 도구 없는 엔드포인트가 필요합니다. Magpie를 시작하거나 CODYNC_SIDE_FALLBACK_URL을 설정하세요.",
+  "Side question needs Claude Code or CODYNC_SIDE_FALLBACK_URL.": "곁질문에는 Claude Code 또는 CODYNC_SIDE_FALLBACK_URL이 필요합니다.",
   "The side question failed. Try again.": "곁질문에 실패했습니다. 다시 시도하세요.",
   "This computer doesn't support side questions yet. Update Codync and try again.": "이 컴퓨터는 아직 곁질문을 지원하지 않습니다. Codync를 업데이트한 후 다시 시도하세요."
 }

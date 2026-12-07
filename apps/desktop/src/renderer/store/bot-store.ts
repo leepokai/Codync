@@ -1,4 +1,5 @@
 import {
+  isSideAskQuote,
   isWorking,
   needsYou,
   normalizeBot,
@@ -91,7 +92,7 @@ export class BotStore extends BotSync {
 
   send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}): Promise<boolean> {
     const trimmed = text.trim()
-    if ((!trimmed && !files.length && !replyTo) || this.retired) return Promise.resolve(false)
+    if ((!trimmed && !files.length && !(replyTo && isSideAskQuote(replyTo))) || this.retired) return Promise.resolve(false)
     this.lastSentNonce = nonce
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (call) data.call = call
@@ -142,7 +143,7 @@ export class BotStore extends BotSync {
     const files = filesToResend(entry, this.outgoingFiles)
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
     const text = entry.data.text ?? ''
-    if (!text && !files.length && !entry.data.replyTo) return
+    if (!text && !files.length && !(entry.data.replyTo && isSideAskQuote(entry.data.replyTo))) return
     this.dropEntry(entry)
     this.send(text, entry.botId, { files, nonce: entry.data.clientNonce, replyTo: entry.data.replyTo })
   }

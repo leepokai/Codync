@@ -102,7 +102,8 @@ import java.io.IOException
  */
 @Composable internal fun ModelChipLabel(registry: String, model: String?, modifier: Modifier = Modifier, enabled: Boolean = true,
     fallback: Boolean = false, back: Boolean = false, open: () -> Unit) {
-    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = "Model" }) {
+    val modelLabel = tr("Model")
+    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = modelLabel }) {
         if (fallback) FallbackMark(back)
         AgentIcon(registry, 14.dp)
         Text(model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

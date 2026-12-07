@@ -258,5 +258,5 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     val started = step.startedAt
     val ended = step.endedAt
     if (open || started == null || ended == null) return verb
-    return "$verb · ${workflowStamp(ended)} · ${workflowDuration(started, ended)}"
+    return "$verb · ${workflowStamp(ended, appLocale())} · ${workflowDuration(started, ended)}"
 }

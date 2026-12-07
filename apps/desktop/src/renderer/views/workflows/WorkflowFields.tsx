@@ -14,6 +14,9 @@ import { RoutineScheduleFields } from '../routines/RoutineScheduleFields'
 import { errorText, type RoutineScheduleDraft, type RoutineSchedulePreview } from '../routines/routine'
 import { currentZone } from '../routines/time-zones'
 
+const SHAPE_LABELS: Record<(typeof SHAPES)[number], string> = { rectangle: 'Rectangle', ellipse: 'Ellipse', diamond: 'Diamond', triangle: 'Triangle' }
+const TONE_LABELS: Record<(typeof NOTE_TONES)[number], string> = { yellow: 'Yellow', green: 'Green', blue: 'Blue', violet: 'Violet', orange: 'Orange', gray: 'Gray' }
+
 export function WorkflowFields({ node, readOnly, onChange }: { node: Node; readOnly: boolean; onChange: (node: Node) => void }) {
   const tr = useTr()
   const patch = (fields: Node['fields'], schedule?: Node['schedule']) => {
@@ -45,7 +48,7 @@ export function WorkflowFields({ node, readOnly, onChange }: { node: Node; readO
     case 'shape':
       return (
         <VStack gap={8}>
-          <ChoicePicker selection={fieldString(node.fields, 'shape') || 'rectangle'} options={SHAPES.map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1) }))} onChange={(shape) => patch({ shape })} />
+          <ChoicePicker selection={fieldString(node.fields, 'shape') || 'rectangle'} options={SHAPES.map((id) => ({ id, label: SHAPE_LABELS[id] }))} onChange={(shape) => patch({ shape })} />
           <Area label="Text" value={fieldString(node.fields, 'text')} readOnly={readOnly} onChange={(text) => patch({ text })} />
           <Tones value={fieldString(node.fields, 'fill') || 'gray'} readOnly={readOnly} onChange={(fill) => patch({ fill })} />
         </VStack>
@@ -61,10 +64,11 @@ function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { lab
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {
+  const tr = useTr()
   return (
     <HStack gap={6}>
       {NOTE_TONES.map((tone) => (
-        <button key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} aria-pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
+        <button key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tr(TONE_LABELS[tone as (typeof NOTE_TONES)[number]])} aria-pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
       ))}
     </HStack>
   )

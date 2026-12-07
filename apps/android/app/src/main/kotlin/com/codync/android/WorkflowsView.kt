@@ -162,7 +162,7 @@ private sealed class WorkflowPage {
     val line = when {
         status == null -> tr("Never run")
         workflow.running != null || ended == null -> tr(status)
-        else -> "${tr(status)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ended))}"
+        else -> "${tr(status)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM, appLocale()).format(Date(ended))}"
     }
     val tint = when (status) {
         "Failed" -> Palette.danger
@@ -216,8 +216,8 @@ private sealed class WorkflowPage {
 internal fun AppState.workflowBotName(id: String?): String? =
     id?.let { wanted -> bots.firstOrNull { it.id == wanted && !it.deleted }?.name }
 
-internal fun workflowStamp(milliseconds: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(milliseconds))
+internal fun workflowStamp(milliseconds: Long, locale: java.util.Locale): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(milliseconds))
 
 internal fun workflowDuration(startedAt: Long, endedAt: Long): String {
     val seconds = maxOf(0L, (endedAt - startedAt) / 1000)
@@ -230,6 +230,6 @@ internal fun workflowDuration(startedAt: Long, endedAt: Long): String {
     val ended = endedAt ?: return tr(label)
     return tr("{status} · {time} · {duration}")
         .replace("{status}", tr(label))
-        .replace("{time}", workflowStamp(ended))
+        .replace("{time}", workflowStamp(ended, appLocale()))
         .replace("{duration}", workflowDuration(startedAt, ended))
 }

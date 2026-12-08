@@ -198,8 +198,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   (null otherwise), which every app shows above the dream log; PostHog gets `dream_failed`. A run that failed for
   want of a sign-in or an installed agent (`sign_in`, `not_installed`) isn't retried until the bot finishes a
   turn again, which shows its agent works. Every run sends `dream_ran`: its `outcome` (`skipped`: nothing the
-  user typed worth reading; `waited`: near the usage limit; `nothing`, `wrote`, `conflict`, `failed`), what it
-  wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
+  user typed worth reading; `waited`: near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
+  memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
+  it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
   **Tidying:** when a `MEMORY.md` the bot sees is nine-tenths full (`codync_mem::dream::full`), a run moves its
   detail word for word into the notes of their topics (`moveOut`), a topic's lines together, the user's lines too,
   and leaves one line per topic that sums it up and points to its note, the way `CLAUDE.md` points into `docs/`
@@ -207,7 +208,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the first that passes `MEMORY.md`'s checks and fits; when none does, the topic gets no line and the index still
   lists the note, so a pointer never costs the run its other changes. A topic that already points to its note
   keeps that line unless the run sums it up anew and the user didn't write it; a pointing line never moves itself.
-  A move keeps the line, so it doesn't count toward the quarter. It runs for this even with no new conversation,
+  A move keeps the line, so it doesn't count toward the quarter. A layer's moves are taken only while its
+  `MEMORY.md` is still the one the run read: changed meanwhile (a line the user took out, say), they're rejected and
+  no note gets their lines. It runs for this even with no new conversation,
   and again after each run that moved something, until there is room or a run moves nothing (`tidied` in `kv`
   holds, per layer, the hash of the `MEMORY.md` a run last saw nearly full). Runs of bots that see the shared
   layer take turns, so one run tidies it and the others find it tidied. It waits while the agent is near its usage limit ([what counts](work.md#the-usage-guard)). It writes the files

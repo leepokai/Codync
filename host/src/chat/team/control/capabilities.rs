@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 pub async fn capabilities(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let p = me.principal;
-    let mut agents: Vec<Value> = codync_agent::backends::list()
+    let mut agents: Vec<Value> = codync_agent::backends::list_async()
+        .await?
         .into_iter()
         .filter(|a| a["installed"] == true)
         .map(|a| json!({"id": a["id"], "name": a["name"], "installed": a["installed"], "signedIn": a["signedIn"]}))

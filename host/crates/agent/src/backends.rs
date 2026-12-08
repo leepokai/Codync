@@ -175,6 +175,11 @@ pub fn list() -> Vec<Value> {
     out
 }
 
+/// [`list`] off an async worker thread so probing `agy --version` never blocks Tokio.
+pub async fn list_async() -> anyhow::Result<Vec<Value>> {
+    Ok(tokio::task::spawn_blocking(list).await?)
+}
+
 /// `program` is some other harness's CLI (not `backend`'s own).
 pub fn belongs_to_other(backend: &str, program: &str) -> bool {
     // WorkBuddy's CLI shares CodeBuddy Code's file name. The app path decides which one it is.

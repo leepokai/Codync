@@ -102,12 +102,13 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|value| value["reader"].as_str().map(str::to_owned));
-    let use_agy_cli = match reader.as_deref() {
-        Some("agy-cli") => true,
-        Some("legacy-acp") => false,
-        _ => agent.id == "antigravity" && backends::antigravity::cli().is_some(),
-    };
+    let agent_id = agent.id;
     let (on_disk, email) = tokio::task::spawn_blocking(move || {
+        let use_agy_cli = match reader.as_deref() {
+            Some("agy-cli") => true,
+            Some("legacy-acp") => false,
+            _ => agent_id == "antigravity" && backends::antigravity::cli().is_some(),
+        };
         let on_disk = if use_agy_cli {
             Some(codync_agent::accounts::antigravity_cli_signed_in(&dir))
         } else {

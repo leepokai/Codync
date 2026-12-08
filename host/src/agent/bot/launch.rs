@@ -434,6 +434,34 @@ mod tests {
         assert_eq!(cli_cmd.program, "/bin/agy acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp");
         assert_eq!(cli_cmd.args, "");
 
+        // Real resolver chain: `antigravity_candidates()` already emits `acp --app-data-dir antigravity-acp`,
+        // and `resolve_candidate` -> `command_for_env` must not duplicate those flags.
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let dir = std::env::temp_dir().join(format!("codync-launch-agy-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let agy = dir.join("agy");
+            std::fs::write(&agy, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.5.25\"; fi\n")
+                .expect("write mock agy");
+            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod mock agy");
+            let candidates = {
+                let _path = backends::TestSearchPath::set(dir.clone());
+                backends::launch_candidates("antigravity").expect("launch candidates")
+            };
+            let first = candidates.into_iter().next().expect("Ready candidate");
+            assert!(matches!(first, Candidate::Ready(_)));
+            let (resolved, is_official) =
+                resolve_candidate("antigravity", false, first, &env, |_| {}).await.expect("resolve real candidate");
+            assert!(is_official);
+            assert_eq!(
+                resolved.acp(),
+                format!("{} acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp", agy.to_string_lossy())
+            );
+            assert_eq!(resolved.program.matches(" acp").count(), 1);
+            assert_eq!(resolved.program.matches("--app-data-dir antigravity-acp").count(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         let (custom_cmd, custom_official) = resolve_candidate(
             "antigravity",
             true,

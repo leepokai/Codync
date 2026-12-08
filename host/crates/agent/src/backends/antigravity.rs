@@ -33,7 +33,41 @@ impl CheckedCli {
     }
 }
 
-static CHECKED_CLI: Mutex<Option<CheckedCli>> = Mutex::new(None);
+struct CliCache {
+    generation: u64,
+    checked: Option<CheckedCli>,
+}
+
+static CHECKED_CLI: Mutex<CliCache> = Mutex::new(CliCache { generation: 0, checked: None });
+
+/// Clears the cached `agy` probe so the next lookup re-checks the search path.
+pub fn clear_cache() {
+    clear_cache_in(&CHECKED_CLI);
+}
+
+fn clear_cache_in(cache: &Mutex<CliCache>) {
+    let mut guard = cache.locked();
+    guard.generation = guard.generation.wrapping_add(1);
+    guard.checked = None;
+}
+
+fn probe_cached(cache: &Mutex<CliCache>, use_cache: bool, probe: impl FnOnce() -> Option<Cli>) -> Option<Cli> {
+    let gen_before = {
+        let guard = cache.locked();
+        if use_cache && let Some(found) = guard.checked.as_ref() {
+            return found.clone().into_option();
+        }
+        guard.generation
+    };
+    let found = probe().map_or(CheckedCli::Missing, CheckedCli::Found);
+    if use_cache && !super::search_path::is_test_override() {
+        let mut guard = cache.locked();
+        if guard.generation == gen_before {
+            guard.checked = Some(found.clone());
+        }
+    }
+    found.into_option()
+}
 
 #[cfg(test)]
 type StartedHook = Box<dyn Fn() + Send + Sync>;
@@ -66,14 +100,7 @@ pub struct Cli {
 /// Finds `agy` on the search path and checks its version. A binary that can't
 /// be run, or that is older than `1.5.5`, is not a usable ACP candidate.
 pub fn cli() -> Option<Cli> {
-    if let Some(found) = CHECKED_CLI.locked().as_ref() {
-        return found.clone().into_option();
-    }
-    let found = find_cli().map_or(CheckedCli::Missing, CheckedCli::Found);
-    if !super::search_path::is_test_override() {
-        *CHECKED_CLI.locked() = Some(found.clone());
-    }
-    found.into_option()
+    probe_cached(&CHECKED_CLI, !super::search_path::is_test_override(), find_cli)
 }
 
 /// [`cli`] without blocking an async worker: `agy --version` runs on a blocking
@@ -169,7 +196,46 @@ pub fn command(cli: &Cli, env: &[(String, String)]) -> Cmd {
 /// Puts the ACP prefix in `program` and leaves `args` for the server's stdio
 /// transport. A registry `.par` fallback keeps its own command untouched.
 pub fn command_for_env(cli_cmd: &Cmd, env: &[(String, String)]) -> Cmd {
-    acp_command(&cli_cmd.program, env)
+    acp_command(base_program(&cli_cmd.program), env)
+}
+
+fn base_program(program: &str) -> &str {
+    let trimmed = program.trim();
+    let bytes = trimmed.as_bytes();
+    let (mut in_single, mut in_double, mut escaped) = (false, false, false);
+    for (i, &b) in bytes.iter().enumerate() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+            continue;
+        }
+        if in_double {
+            if b == b'\\' && !cfg!(windows) {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+            continue;
+        }
+        match b {
+            b'\'' => in_single = true,
+            b'"' => in_double = true,
+            b'\\' if !cfg!(windows) => escaped = true,
+            b' ' => {
+                let rest = &trimmed[i..];
+                if rest == " acp" || rest.starts_with(" acp ") {
+                    return &trimmed[..i];
+                }
+            }
+            _ => {}
+        }
+    }
+    trimmed
 }
 
 fn acp_command(program: &str, env: &[(String, String)]) -> Cmd {
@@ -352,6 +418,89 @@ mod tests {
         std::fs::write(&legacy_path, r#"{"authType":"gemini-api-key"}"#).unwrap();
         clear_stale_auth_state(dir.to_str());
         assert!(!legacy_path.exists());
-        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn command_for_env_does_not_duplicate_acp_prefix_from_candidate_cmd() {
+        let cli = Cli { path: PathBuf::from("/tmp/my acp dir/agy"), version: MIN_VERSION };
+        let candidate_cmd = command(&cli, &[]);
+        let quoted_path = shell::quote("/tmp/my acp dir/agy");
+        assert_eq!(candidate_cmd.program, format!("{quoted_path} acp --app-data-dir antigravity-acp"));
+
+        let default_env = command_for_env(&candidate_cmd, &[]);
+        assert_eq!(default_env.program, format!("{quoted_path} acp --app-data-dir antigravity-acp"));
+        assert_eq!(default_env.args, "");
+
+        let slotted = command_for_env(&candidate_cmd, &[("GEMINI_HOME".into(), "/tmp/slot one".into())]);
+        let quoted_slot = shell::quote("/tmp/slot one");
+        assert_eq!(
+            slotted.program,
+            format!("{quoted_path} acp --gemini-dir {quoted_slot} --app-data-dir antigravity-acp")
+        );
+        assert_eq!(slotted.args, "");
+
+        // Re-rewriting an already slotted command replaces --gemini-dir cleanly without stacking flags.
+        let reslotted = command_for_env(&slotted, &[("GEMINI_HOME".into(), "/tmp/slot two".into())]);
+        let quoted_slot_two = shell::quote("/tmp/slot two");
+        assert_eq!(
+            reslotted.program,
+            format!("{quoted_path} acp --gemini-dir {quoted_slot_two} --app-data-dir antigravity-acp")
+        );
+    }
+
+    #[test]
+    fn cli_cache_clears_and_guards_against_stale_in_flight_probe() {
+        let cache = Mutex::new(CliCache { generation: 0, checked: None });
+        let mut calls = 0;
+        assert_eq!(
+            probe_cached(&cache, true, || {
+                calls += 1;
+                None
+            }),
+            None
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(
+            probe_cached(&cache, true, || {
+                calls += 1;
+                Some(Cli { path: PathBuf::from("/bin/agy"), version: MIN_VERSION })
+            }),
+            None,
+            "Missing stays cached until cleared"
+        );
+        assert_eq!(calls, 1, "cached Missing avoids spawning again");
+
+        clear_cache_in(&cache);
+        let expected = Cli { path: PathBuf::from("/bin/agy"), version: MIN_VERSION };
+        let found = probe_cached(&cache, true, || {
+            calls += 1;
+            Some(expected.clone())
+        });
+        assert_eq!(found.as_ref(), Some(&expected));
+        assert_eq!(calls, 2);
+        assert_eq!(
+            probe_cached(&cache, true, || {
+                calls += 1;
+                None
+            }),
+            Some(expected.clone()),
+            "Found stays cached until cleared"
+        );
+        assert_eq!(calls, 2);
+
+        // Concurrent refresh while a probe is in-flight bumps generation so the stale probe result is discarded.
+        clear_cache_in(&cache);
+        let stale = probe_cached(&cache, true, || {
+            clear_cache_in(&cache);
+            None
+        });
+        assert_eq!(stale, None);
+        let after_race = probe_cached(&cache, true, || {
+            calls += 1;
+            Some(expected.clone())
+        });
+        assert_eq!(after_race, Some(expected));
+        assert_eq!(calls, 3, "stale in-flight result did not poison the refreshed cache generation");
     }
 }

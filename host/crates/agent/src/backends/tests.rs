@@ -225,3 +225,28 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
 
     registry::set_cache(None);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp_args() {
+    let dir = TempDir::new();
+    let agy = write_versioned_cli(&dir.0, "agy", "1.5.25");
+    let candidates = {
+        let _path = TestSearchPath::set(dir.0.clone());
+        launch_candidates("antigravity").expect("candidates")
+    };
+    let candidate = candidates.into_iter().next().expect("local agy Ready candidate");
+    assert!(matches!(&candidate, registry::Candidate::Ready(_)), "expected Candidate::Ready for installed agy 1.5.25");
+    let resolved = candidate.resolve(|_| {}).await.expect("resolve Ready candidate");
+
+    let agy_str = agy.to_string_lossy();
+    let without_slot = antigravity::command_for_env(&resolved, &[]);
+    assert_eq!(without_slot.acp(), format!("{agy_str} acp --app-data-dir antigravity-acp"));
+    assert_eq!(without_slot.program.matches(" acp").count(), 1);
+    assert_eq!(without_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
+
+    let with_slot = antigravity::command_for_env(&resolved, &[("GEMINI_HOME".into(), "/tmp/slot".into())]);
+    assert_eq!(with_slot.acp(), format!("{agy_str} acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"));
+    assert_eq!(with_slot.program.matches(" acp").count(), 1);
+    assert_eq!(with_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
+}

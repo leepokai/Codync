@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { needsYou, type Bot, type Entry } from '@shared/models'
 import { Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -53,14 +53,17 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
 function WorkingSteps({ steps }: { steps: Entry[] }) {
   const tr = useTr()
   const follow = useFollowEnd()
+  const nested = useMemo(() => nestedSteps(steps), [steps])
   return (
     <div ref={follow.ref} className="working-steps" onScroll={follow.onScroll}>
       <VStack gap={10}>
         {steps.length === 0 ? <Text tone="tertiary">{tr('Nothing yet.')}</Text> : null}
-        {nestedSteps(steps).map(({ entry, depth }) => (
-          <Nested key={entry.id} depth={depth}>
-            <TraceRow entry={entry} unfolded />
-          </Nested>
+        {nested.map(({ entry, depth }) => (
+          <div key={entry.id} className="trace-step">
+            <Nested depth={depth}>
+              <TraceRow entry={entry} unfolded />
+            </Nested>
+          </div>
         ))}
       </VStack>
     </div>

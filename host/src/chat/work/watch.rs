@@ -177,6 +177,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
 /// One look at every bot's working tasks; `awake`: since when the computer has been awake.
 fn look(hub: &Arc<Hub>, awake: i64) {
     let now = now_ms();
+    super::take_timed_out_stops(hub);
     let (mut threads, mut cards) = (HashSet::new(), HashSet::new());
     for bot in tasks::bots(&hub.store) {
         let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
@@ -186,7 +187,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);
-            if !task.seen_by_bot() || !hold_to_phase(hub, &bot, &task, &thread, phase, now) {
+            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.seen_by_bot() {
                 continue;
             }
             let open = hub.store.open_cards(&bot, &thread).unwrap_or_else(|error| {
@@ -578,6 +579,41 @@ mod tests {
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
         look(&hub, 0);
         assert_eq!((task().status, task().failure), (Status::Failed, Some(crate::chat::work::Failure::NoReport)));
+    }
+
+    /// A thread the user started isn't watched, but its report still has a deadline: a task that asked for one and
+    /// gave none must end, without waking anyone in the bot's chat.
+    #[tokio::test]
+    async fn a_user_thread_that_never_reports_fails_its_task_without_waking_the_bot() {
+        for (busy, age) in [(false, phase::SETTLE_DEADLINE_MS), (true, phase::SETTLE_HARD_CAP_MS)] {
+            let hub = looping(Some(json!({"kind": "user"})));
+            let late = phase::Settling { at: now_ms() - age, why: phase::SettleWhy::NoText };
+            tasks::change(&hub, "b1", |tasks| {
+                tasks[0].settling = Some(late);
+                Ok(())
+            })
+            .expect("saved");
+            hub.set_runtime("thread-1", |rt| {
+                if busy {
+                    rt.status = BotStatus::Working;
+                    rt.started_at = Some(now_ms());
+                } else {
+                    rt.status = BotStatus::Idle;
+                    rt.started_at = None;
+                }
+            });
+            let mut rx = hub.attach_bot_for_test("b1");
+            look(&hub, 0);
+            let task = tasks::load(&hub.store, "b1").remove(0);
+            assert_eq!(
+                (task.status, task.failure),
+                (Status::Failed, Some(crate::chat::work::Failure::NoReport)),
+                "a user thread's report is overdue at {age}ms (busy={busy})"
+            );
+            assert!(rx.try_recv().is_err(), "no watchdog turn for a failed report");
+            let memory = hub.work.watch.locked();
+            assert!(memory.woke.is_empty() && memory.skipped.is_empty(), "nobody is woken or held back");
+        }
     }
 
     #[test]

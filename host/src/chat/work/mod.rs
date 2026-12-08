@@ -82,6 +82,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tasks::Task;
 
 /// An ended task stays in its box this long, then goes to the [`archive`] with its thread, kept until the user's
@@ -97,6 +98,9 @@ const POINTER_MAX: usize = 200;
 pub const CUT_OFF: &str = "the computer's Codync restarted while it worked";
 /// Why a task whose thread's turn never began didn't finish; the error follows.
 const NOT_STARTED: &str = "it could not start: ";
+/// How long a stopped turn gets to report back before its task is closed anyway. A little wider than the actor's
+/// `CANCEL_GRACE`, so a turn ending at the grace boundary is still waited for; never a lock without an end.
+const STOP_CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What a task came to, for its bot.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -218,6 +222,19 @@ pub struct Work {
     pulls: pull::Looks,
     /// Bot → the header rings its `work` last carried (`plan_ring`).
     rings: plan_ring::Rings,
+    /// Thread → the close held until its asked-to-stop turn is over (the actor's own end, or the timeout).
+    stopping: Mutex<HashMap<String, PendingClose>>,
+}
+
+/// What follows a task's close, once its stopped turn has given the worktree back.
+type CloseThen = Box<dyn FnOnce(&Arc<Hub>) + Send>;
+
+/// A task's end held back until its running turn is no longer using the worktree.
+struct PendingClose {
+    at: Instant,
+    bot: String,
+    over: Over,
+    then: CloseThen,
 }
 
 impl Work {
@@ -460,6 +477,9 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
         }
     }
     dispatch::run(hub, bot, Some(bot));
+    if stopped {
+        close_after_stop(hub, bot);
+    }
 }
 
 /// Thread `cfg`'s turn ended: its task says how, its result goes where its source reads it (the bot's own work: a
@@ -573,19 +593,88 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
     });
     match ended {
         Ok(Some((over, why))) => {
-            if hub.runtime(thread).started_at.is_some() {
-                let _ = hub.send_cmd(thread, Cmd::Stop);
-            }
             if let Ok(Some(row)) = hub.store.bot(thread) {
                 settled_event(hub, &row.config, why, "overdue");
             }
             let (owner, thread) = (bot.to_owned(), thread.to_owned());
-            close(hub, bot, over, move |hub| dispatch::run(hub, &owner, Some(&thread)));
+            close_or_wait_for_stop(hub, bot, &thread.clone(), over, move |hub| {
+                dispatch::run(hub, &owner, Some(&thread));
+            });
         }
         Ok(None) => {}
         Err(error) => {
             host_error!(hub, "couldn't end a task whose report never came", thread, error = format!("{error:#}"));
         }
+    }
+}
+
+/// Ends `over` only once its thread's running turn has really stopped. `Cmd::Stop` only asks the actor: the agent
+/// may still be in its `CANCEL_GRACE`, with the worktree in use, when the send returns. The actor closes the held end
+/// from its own `turn_over` ([`close_after_stop`]); a missing actor or a turn that never reports back takes the timeout.
+fn close_or_wait_for_stop(
+    hub: &Arc<Hub>,
+    bot: &str,
+    thread: &str,
+    over: Over,
+    then: impl FnOnce(&Arc<Hub>) + Send + 'static,
+) {
+    let running = hub.runtime(thread).started_at.is_some();
+    let sent = running && hub.send_cmd(thread, Cmd::Stop).is_ok();
+    let mut stopping = hub.work.stopping.locked();
+    if !running || !sent || !hub.has_actor(thread) {
+        // Nothing is running to wait for, or nobody received the stop: a receipt can never come.
+        drop(stopping);
+        close(hub, bot, over, then);
+        return;
+    }
+    let pending = PendingClose { at: Instant::now(), bot: bot.to_owned(), over, then: Box::new(then) };
+    if let Some(older) = stopping.insert(thread.to_owned(), pending) {
+        // Two deadlines while one turn is stopping: the newer end replaces the older, which closes at once so a
+        // stream of stops can't hold a worktree forever.
+        drop(stopping);
+        close(hub, &older.bot, older.over, older.then);
+    }
+}
+
+/// The actor's turn ended after a stop: close what was held for it.
+fn close_after_stop(hub: &Arc<Hub>, thread: &str) {
+    if let Some(PendingClose { bot, over, then, .. }) = hub.work.stopping.locked().remove(thread) {
+        close(hub, &bot, over, then);
+    }
+}
+
+/// Closes stops whose turn never reported back. The watchdog's look calls it, so no other timer is needed and a
+/// lost actor can't leave a task waiting on a receipt forever.
+pub(crate) fn take_timed_out_stops(hub: &Arc<Hub>) {
+    let due: Vec<(String, PendingClose)> = {
+        let mut stopping = hub.work.stopping.locked();
+        let (due, kept) = stopping.drain().partition(|(_, pending)| pending.at.elapsed() >= STOP_CLOSE_TIMEOUT);
+        *stopping = kept;
+        due.into_iter().collect()
+    };
+    for (thread, PendingClose { bot, over, then, .. }) in due {
+        tracing::warn!(thread, "a stop took too long to report back; closing its work anyway");
+        close(hub, &bot, over, then);
+    }
+}
+
+/// Test handle: whether a close is held for `thread`'s stop.
+#[cfg(test)]
+pub(crate) fn stop_held(hub: &Hub, thread: &str) -> bool {
+    hub.work.stopping.locked().contains_key(thread)
+}
+
+/// Test handle: acts as the thread's actor reporting its stopped turn over.
+#[cfg(test)]
+pub(crate) fn stop_reported(hub: &Arc<Hub>, thread: &str) {
+    close_after_stop(hub, thread);
+}
+
+/// Test handle: makes a held stop old enough for the timeout sweep to take it.
+#[cfg(test)]
+pub(crate) fn expire_stop(hub: &Hub, thread: &str) {
+    if let Some(pending) = hub.work.stopping.locked().get_mut(thread) {
+        pending.at = Instant::now().checked_sub(STOP_CLOSE_TIMEOUT).expect("a timeout in the past");
     }
 }
 
@@ -1268,6 +1357,73 @@ mod tests {
             matches!(rx.try_recv(), Ok(Cmd::Stop)),
             "the running actor is stopped before its worktree can be cleaned up"
         );
+    }
+
+    /// A hard-capped turn is asked to stop, but its worktree must wait until the actor says the turn is over: the
+    /// stop is asynchronous and its `CANCEL_GRACE` can still be using the worktree.
+    #[tokio::test]
+    async fn a_hard_capped_report_waits_for_the_stop_before_anything_is_closed() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
+        let mut rx = hub.attach_bot_for_test("thread-1");
+        let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
+        let task = Task { settling: Some(late), ..working("i1", "thread-1") };
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+
+        overdue(&hub, "b1", "thread-1");
+        assert!(matches!(rx.try_recv(), Ok(Cmd::Stop)), "the actor is asked to stop");
+        assert!(stop_held(&hub, "thread-1"), "its close waits for the stop to finish");
+        let boxed = tasks::load(&hub.store, "b1");
+        assert_eq!(boxed.len(), 1, "the task stays until its running turn gives the worktree back");
+
+        stop_reported(&hub, "thread-1");
+        assert!(!stop_held(&hub, "thread-1"), "the turn's end released the close");
+        let ended = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::NoReport)));
+    }
+
+    #[tokio::test]
+    async fn a_stop_that_never_reports_back_is_closed_by_the_timeout() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
+        let mut rx = hub.attach_bot_for_test("thread-1");
+        let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
+        let task = Task { settling: Some(late), ..working("i1", "thread-1") };
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+
+        overdue(&hub, "b1", "thread-1");
+        assert!(matches!(rx.try_recv(), Ok(Cmd::Stop)));
+        assert!(stop_held(&hub, "thread-1"));
+        expire_stop(&hub, "thread-1");
+        take_timed_out_stops(&hub);
+        assert!(!stop_held(&hub, "thread-1"), "a lost stop receipt cannot hold a task forever");
+        let ended = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::NoReport)));
+    }
+
+    #[tokio::test]
+    async fn a_thread_with_no_actor_is_closed_without_waiting_for_a_stop() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let late = Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: SettleWhy::NoText };
+        let task = Task { settling: Some(late), ..working("i1", "thread-1") };
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+
+        overdue(&hub, "b1", "thread-1");
+        assert!(!stop_held(&hub, "thread-1"), "there is nothing to wait for");
+        let ended = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::NoReport)));
     }
 
     /// After a host restart a thread asked for its report is asked again, its deadline from then.

@@ -445,6 +445,7 @@ default is Auto: the host stays out and the harness compacts on its own.
 |---|---|---|
 | Auto (`"off"`, the default) | None | None: the harness's own auto-compaction is all there is |
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
+| Proactive (`"proactive"`) | `min(0.8 × size, size − 40k)` | Only past the trigger |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
@@ -479,8 +480,10 @@ to true "does not turn idle compaction on".
   "conversations being compacted over and over" in 2.1.301.
 - One issue reported 211 compactions in a single session.
 
-Group rooms and routines are never compacted early. Most are not revisited, so the cost isn't spent ahead
-of time.
+Group rooms and routine runs are never compacted early. Most are not revisited, so the cost isn't spent ahead
+of time. Work threads follow their bot's setting at end-of-turn boundaries; when rollover is due there, it is
+automatic because nobody is watching the thread's chat to edit a draft. Agents with reliable usage but no compact
+command receive the same preventive rollover with a handoff instead of a fake compaction.
 
 **Before a host-initiated compaction:**
 
@@ -496,6 +499,10 @@ How the keep-list is passed:
 
 - **Claude:** `/compact <instructions>`, which the SDK turns into `custom_instructions`.
 - **Codex:** `/compact` ignores trailing text, so the keep-list goes in as `compact_prompt` through `CODEX_CONFIG`.
+- **Grok:** `/compact` also ignores trailing instructions (verified on 1.0.107), so the refreshed opening is the
+  keep-list channel. Grok's response-completion notification carries per-response token use and its model metadata
+  carries the current model's window.
+- **Devin:** no host compact command; its usage informs visibility and its own compaction epochs are respected.
 
 The keep-list:
 

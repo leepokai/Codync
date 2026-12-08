@@ -350,25 +350,32 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps prompts
   cached is learned from turns that came after a pause (`cache.life.<bot>`); until then it is an hour for Claude
   on a subscription and five minutes otherwise. Each turn's cached read and write tokens are logged (`turn usage`).
-- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
-  only (never rooms, routines or bot requests):
+- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), at a safe end-of-turn
+  boundary in the bot's own chat and in its work threads. Rooms, routine runs and workflow steps are not compacted
+  mid-turn; their protection is the agent's own size setting or a rollover at a durable boundary:
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
   - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
 
   It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
-  it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
-  `CODEX_CONFIG` `compact_prompt`. Other harnesses compact on their own. The keep-list is also in the opening.
-  A compaction queued behind another turn runs only if it is still due when its turn comes.
+  it changed), then the compact command the agent advertised. Claude takes `/compact <keep-list>`; Codex's
+  keep-list is its `CODEX_CONFIG` `compact_prompt`; Grok takes plain `/compact` and gets the same keep-list from
+  the refreshed opening because its command ignores trailing instructions. Devin is agent-managed: the host reads
+  its usage and compaction epochs but sends no compact command. An agent with reliable usage but no compact command
+  does not fake compaction: at the threshold its next turn starts a fresh session with an automatic handoff. The
+  keep-list is also in the opening. A compaction queued behind another turn runs only if it is still due then.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
   bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
-  own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
+  own), Early (the rules above, unchanged for existing users), Proactive (`min(80% of the window, window − 40k)`),
+  Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
-  (`null` for other agents, or a custom command until it turns out to run Claude's or Codex's adapter) and
+  (`null` where there is no evidence of a compact command, except the legacy custom-backend window path) and
   `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept in
-  `context.window.<bot>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
+  `context.window.<bot>`). It also carries `context` (`{used, size}`, or `null`) only when the agent reliably
+  reported both; clients never estimate a percentage without them. A model or login change drops the remembered
+  window until the new one reports it. The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag
@@ -390,12 +397,14 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
   fewer than five turns ago, the host rolls over instead of compacting again.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired) or after eight hours away
-  with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,
-  the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill
-  the new conversation), the open plan, and a bookmark for `search_history`. The user can
+  with three compactions behind it. In a compaction-capable main chat a handoff card appears (`chat/handoff.rs`):
+  the last summary, the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted
+  document doesn't fill the new conversation), the open plan, and a bookmark for `search_history`. The user can
   edit it (`editHandoff`) or keep the conversation (`keepConversation`); otherwise their next message there starts
-  a new session that begins with it. A change of the threshold withdraws a card it no longer calls for (shown as
-  kept, not counted as the user turning it down).
+  a new session that begins with it. Threads and telemetry-only agents don't wait for review: at the same safe
+  boundary the host posts a settled handoff card, forgets the session, and prepends that handoff to the next turn.
+  A change of the threshold withdraws a draft card it no longer calls for (shown as kept, not counted as the user
+  turning it down).
 - **After every compaction** the host records a notice ("Earlier context was summarized to make room.", its
   `compaction` field carrying Claude's summary, which the next handoff starts from). The apps don't show it: the
   same conversation goes on.

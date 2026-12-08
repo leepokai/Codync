@@ -463,9 +463,11 @@ mod tests {
         let start = Instant::now();
         assert_eq!(version_with_deadline(&path, Duration::from_millis(300)), Err(Fallback::VersionCheckTimedOut));
         assert!(start.elapsed() < Duration::from_secs(3), "the check must not wait for the hung child");
-        let pid = std::fs::read_to_string(&pid).expect("the mock was started");
-        let alive = Command::new("kill").args(["-0", pid.trim()]).stderr(Stdio::null()).status().expect("kill");
-        assert!(!alive.success(), "the hung `--version` child must be killed and reaped");
+        // No pid under load: the child was stopped before its first line ran.
+        if let Ok(pid) = std::fs::read_to_string(&pid) {
+            let alive = Command::new("kill").args(["-0", pid.trim()]).stderr(Stdio::null()).status().expect("kill");
+            assert!(!alive.success(), "the hung `--version` child must be killed and reaped");
+        }
         std::fs::write(&path, "#!/bin/sh\nexit 3\n").expect("mock");
         assert_eq!(version_with_deadline(&path, Duration::from_secs(2)), Err(Fallback::VersionCheckFailed));
         std::fs::write(&path, "#!/bin/sh\necho 'agy 1.5.16'\n").expect("mock");

@@ -7,7 +7,7 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.59.0
+## 2.59.1
 ### zh-Hant
 - 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
 - 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
@@ -45,6 +45,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Thread 的選擇卡片在等你時，可以直接在聊天裡告訴 bot 你的答案（例如「照建議」「1 照建議，2 改成…」）或請它代答：bot 會替你回答那張卡片，thread 在原本的 session 繼續做，卡片顯示你的選擇並標示「已代你回答」。只有你的訊息這樣說時它才會代答，核准和登入卡片仍要你自己按。
 - Codync Cloud 新增 E2B 供應商。每個供應商的「新雲端電腦」的命名步驟會列出你帳號裡已有的機器，按 + 就照原樣加進 Codync；上面已有的 Codync 會把 bot 搬過來。這樣加入的電腦刪除時只會移出 Codync，機器留在你的供應商帳號。
 - Thread 列表中，每個 bot 底下的「Plans」標題現在可以點一下收起或展開，狀態會記在這台裝置上。
+- 排隊中的訊息每列多了「編輯」（鉛筆）：把它撤回輸入框，連同附件和引用，改完再送出，會重新排到最後。輸入框已有的字會接在後面；如果 bot 剛好已經拿走，會告訴你來不及撤回。需要電腦上的 Codync 2.59.1 以上。
 
 ### en-US
 - Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
@@ -83,6 +84,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - When a thread's choice card waits for you, you can tell the bot your answer in the chat ("pick the suggested one", "1 as suggested, 2 changed to ...") or ask it to answer for you: the bot answers the card, the thread goes on in the same session, and the card shows your choice marked Answered for you. It only does this when your message says so; approval and sign-in cards still wait for your tap.
 - Codync Cloud adds E2B as a provider. On every provider, the name step of New cloud computer lists the machines already in your account there: + adds one as it is, and a Codync already on it moves its bots over. Deleting one added this way only takes it out of Codync; the machine stays in your provider account.
 - In the Threads list, each bot's Plans heading now folds and unfolds with a tap, remembered on this device.
+- Each queued message now has Edit (the pencil): it comes back to the message box with its files and quote, so you can change it and send it again, at the end of the line. Anything you had typed stays after it; if the bot just took the message, it says it's too late. Needs Codync 2.59.1 on the computer.
 
 ## 2.57.2
 ### zh-Hant

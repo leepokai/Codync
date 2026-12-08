@@ -35,6 +35,7 @@ mod lifecycle;
 mod modes;
 mod opencode_logins;
 mod queue;
+mod recall;
 mod rewind;
 mod session;
 mod sign_in;
@@ -57,6 +58,8 @@ pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
+pub(crate) use recall::sweep_loop as recall_sweep_loop;
+pub use recall::{RecallAsk, RecallRefused, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
 
 use crate::agent::shim::{Kept, Unkept};

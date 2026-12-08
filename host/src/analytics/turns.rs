@@ -405,6 +405,33 @@ pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
 }
 
+/// What came of the user's Edit on a queued message (`queued_message_recalled`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recall {
+    /// It came back to the message box.
+    Recalled,
+    /// The agent has it or is taking it.
+    TooLate,
+    /// It isn't there any more, or the bot didn't answer.
+    Failed,
+}
+
+/// `queued_message_recalled`: what came of it, how many files came back with it, whether it waited in a task's
+/// thread and what the user pressed (`via`), and whether a draft was already in the box (`draftMerged`). Never the
+/// text.
+pub fn queued_message_recalled(
+    hub: &Hub,
+    outcome: Recall,
+    files: usize,
+    thread: bool,
+    ask: crate::agent::bot::RecallAsk,
+) {
+    let p =
+        json!({"outcome": outcome, "files": files, "thread": thread, "via": ask.via, "draftMerged": ask.draft_merged});
+    capture(hub, Event::QueuedMessageRecalled, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a
 /// composer chip), and how many: Codync's (`skills`), the agent's own named later in the text (`agent_skills`), and
 /// those of the agent's whose file was gone, so they went as plain text (`agent_skills_missing`).

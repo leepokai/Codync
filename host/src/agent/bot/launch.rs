@@ -61,10 +61,10 @@ pub(super) fn codex_config(cfg: &BotConfig) -> Value {
 }
 
 /// Ways to start the bot's agent over ACP, best first: its own command, else its backend's.
-pub(crate) fn launch_commands(cfg: &BotConfig) -> Result<Vec<Candidate>> {
+pub(crate) async fn launch_commands(cfg: &BotConfig) -> Result<Vec<Candidate>> {
     Ok(match cfg.command.as_deref().map(str::trim) {
         Some(c) if !c.is_empty() => vec![Candidate::Ready(Cmd { program: c.to_owned(), args: String::new() })],
-        _ => backends::launch_candidates(&cfg.backend)?,
+        _ => backends::launch_candidates_async(&cfg.backend).await?,
     })
 }
 
@@ -81,7 +81,7 @@ pub(crate) async fn resolve_candidate(
     let official_agy = backend == "antigravity" && !custom_command && matches!(candidate, Candidate::Ready(_));
     let mut cmd = candidate.resolve(progress).await?;
     if official_agy {
-        cmd = backends::antigravity::command_for_env(cmd, env);
+        cmd = backends::antigravity::command_for_env(&cmd, env);
     }
     Ok((cmd, official_agy))
 }
@@ -431,8 +431,8 @@ mod tests {
         .await
         .expect("resolve cli");
         assert!(official);
-        assert_eq!(cli_cmd.program, "/bin/agy");
-        assert_eq!(cli_cmd.args, "acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp");
+        assert_eq!(cli_cmd.program, "/bin/agy acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp");
+        assert_eq!(cli_cmd.args, "");
 
         let (custom_cmd, custom_official) = resolve_candidate(
             "antigravity",

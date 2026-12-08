@@ -260,6 +260,13 @@ pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
     Ok(out)
 }
 
+pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
+    if id == "antigravity" {
+        return tokio::task::spawn_blocking(antigravity_candidates).await?;
+    }
+    launch_candidates(id)
+}
+
 /// Native `agy acp` first, then the registry build only on a platform that has
 /// one. An old or missing CLI is not a reason to offer a build-less platform.
 fn antigravity_candidates() -> anyhow::Result<Vec<registry::Candidate>> {

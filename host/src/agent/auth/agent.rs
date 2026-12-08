@@ -20,11 +20,22 @@ pub(crate) struct Started {
     /// Its answer to `initialize`.
     pub(crate) init: Value,
     pub(crate) cmd: Cmd,
+    /// Whether the official `agy` CLI (not the registry `.par` fallback) wrote the login.
+    pub(crate) official_agy: bool,
 }
 
 /// Starts `backend` and completes `initialize`, trying each way to launch it.
 pub(super) async fn start(store: &Store, backend: &str) -> Result<Started> {
     start_with(store, backend, None, &[]).await
+}
+
+/// An installed CLI alone when there is one: resolving the registry build can mean a long download.
+/// Antigravity keeps the registry `.par` build in reserve so an unready or broken `agy` falls back cleanly.
+fn auth_candidates(backend: &str, mut candidates: Vec<Candidate>) -> Vec<Candidate> {
+    if backend != "antigravity" && matches!(candidates.first(), Some(Candidate::Ready(_))) {
+        candidates.truncate(1);
+    }
+    candidates
 }
 
 /// [`start`] on `login_profile` (none: the computer's own login), with `extra` added to the agent's environment.
@@ -34,12 +45,7 @@ pub(crate) async fn start_with(
     login_profile: Option<&str>,
     extra: &[(&str, &str)],
 ) -> Result<Started> {
-    let mut candidates = backends::launch_candidates(backend)?;
-    // The installed CLI alone when there is one: resolving the registry build can mean a long download.
-    // Antigravity keeps the registry `.par` build in reserve so an unready or broken `agy` falls back cleanly.
-    if backend != "antigravity" && matches!(candidates.first(), Some(Candidate::Ready(_))) {
-        candidates.truncate(1);
-    }
+    let candidates = auth_candidates(backend, backends::launch_candidates_async(backend).await?);
     let (mut env, grants) = launch_env(store, backend, login_profile)?;
     env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
     let dir = probe_dir();
@@ -68,7 +74,7 @@ async fn start_candidates(
             }
         };
         if official_agy {
-            cmd = backends::antigravity::command_for_env(cmd, env);
+            cmd = backends::antigravity::command_for_env(&cmd, env);
         }
         let turn = acp::first_session::turn(backend).await;
         let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), env) {
@@ -102,7 +108,7 @@ async fn start_candidates(
                     continue;
                 }
                 std::mem::take(&mut grants).held_by(&acp);
-                return Ok(Started { acp, inbox: rx, init, cmd });
+                return Ok(Started { acp, inbox: rx, init, cmd, official_agy });
             }
             Ok(Err(e)) => last = Some(backends::explain_exit(backend, e, &mut rx).await),
             Err(_) => last = Some(anyhow!("the agent didn't start within {}s", budget.as_secs())),
@@ -132,13 +138,30 @@ pub async fn authenticate(store: &Store, backend: &str, method: &str) -> Result<
 /// Signs account login profile `id` in the way its agent does itself: the first sign-in it offers that it runs on its
 /// own (a browser on this computer). The caller checks what came of it.
 pub(crate) async fn authenticate_account(store: &Store, backend: &str, id: &str) -> Result<()> {
-    let Started { acp, inbox, init, cmd } = start_with(store, backend, Some(id), &[]).await?;
+    let Started { acp, inbox, init, cmd, official_agy } = start_with(store, backend, Some(id), &[]).await?;
     let own = |m: &super::Method| matches!(m.kind, super::MethodKind::Agent);
     let Some(method) = acp::auth::methods(backend, &init, &cmd.program).into_iter().find(own) else {
         acp.kill().await;
         bail!("the agent offers no sign-in of its own");
     };
-    finish_sign_in(acp, inbox, &method.id).await
+    finish_sign_in(acp, inbox, &method.id).await?;
+    // Remember which server stored the token: `agy` and the legacy `.par` build
+    // write different files, and the CLI's presence alone cannot tell them apart.
+    if backend == "antigravity" {
+        let dir = crate::service::data_dir().join("login-profiles").join("antigravity").join(id);
+        let marker = dir.join("antigravity-acp/codync-token-reader.json");
+        if let Err(error) = std::fs::create_dir_all(marker.parent().expect("the marker has a folder")) {
+            tracing::warn!(error = format!("{error:#}"), "couldn't record which Antigravity server signed in");
+        } else if let Err(error) = tokio::fs::write(
+            &marker,
+            format!("{{\"reader\":\"{}\"}}\n", if official_agy { "agy-cli" } else { "legacy-acp" }),
+        )
+        .await
+        {
+            tracing::warn!(error = format!("{error:#}"), "couldn't record which Antigravity server signed in");
+        }
+    }
+    Ok(())
 }
 
 /// Waits for the agent to finish sign-in `method`, then stops it.
@@ -181,6 +204,17 @@ async fn sign_in(acp: &Acp, inbox: &mut mpsc::UnboundedReceiver<Incoming>, metho
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_auth_keeps_the_registry_fallback() {
+        let cmd = |program: &str| Candidate::Ready(Cmd { program: program.into(), args: String::new() });
+        let build = || Candidate::Build(json!({"id": "antigravity-acp"}));
+        let candidates = auth_candidates("antigravity", vec![cmd("/bin/agy"), build()]);
+        assert_eq!(candidates.len(), 2, "an old agy can still fall back to the registry build");
+        let candidates = auth_candidates("codex", vec![cmd("/bin/codex"), build()]);
+        assert_eq!(candidates.len(), 1, "other backends avoid the registry download");
+    }
+
     #[tokio::test]
     async fn antigravity_auth_start_rewrites_cli_args_and_falls_back_to_build() {
         crate::agent::init_runtime();
@@ -251,7 +285,6 @@ mod tests {
         assert_eq!(started.init["agentInfo"]["name"].as_str(), Some("legacy-par"));
         let logged_args = std::fs::read_to_string(&args_log).expect("args log");
         assert_eq!(logged_args.trim(), "acp --gemini-dir /tmp/agy-auth-slot --app-data-dir antigravity-acp");
-
         started.acp.kill().await;
         let _ = std::fs::remove_dir_all(&temp);
         let _ = std::fs::remove_dir_all(crate::service::data_dir().join("agents").join(&agent_id));

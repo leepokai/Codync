@@ -57,6 +57,7 @@ pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
 #[cfg(test)]
+#[expect(unused_imports, reason = "the test helper is used by test modules in sibling files")]
 pub(crate) use launch::start_agent;
 pub(crate) use launch::{
     Background, launch_commands, resolve_candidate, select_model, start_checked_agent, start_first, system_prompt,

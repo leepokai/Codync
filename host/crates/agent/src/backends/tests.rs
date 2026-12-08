@@ -220,7 +220,7 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     let candidates = launch_candidates("antigravity").unwrap();
     assert!(matches!(
         &candidates.first(),
-        Some(registry::Candidate::Ready(cmd)) if cmd.args == "acp --app-data-dir antigravity-acp"
+        Some(registry::Candidate::Ready(cmd)) if cmd.program == format!("{} acp --app-data-dir antigravity-acp", agy.to_string_lossy()) && cmd.args.is_empty()
     ));
 
     registry::set_cache(None);

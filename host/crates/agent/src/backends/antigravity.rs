@@ -1,17 +1,60 @@
 //! Launching Google Antigravity through its official `agy acp` server, with the
 //! registry build kept as a controlled fallback.
 
-use super::search_path::{is_executable, which};
+use super::search_path::is_executable;
+use crate::LockExt;
 use crate::registry::{self, Cmd};
 use crate::shell;
 use semver::Version;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const MIN_VERSION: Version = Version::new(1, 5, 5);
 const SERVER_NAME: &str = "Antigravity ACP Server";
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CheckedCli {
+    Found(Cli),
+    Missing,
+}
+
+impl CheckedCli {
+    fn into_option(self) -> Option<Cli> {
+        match self {
+            Self::Found(cli) => Some(cli),
+            Self::Missing => None,
+        }
+    }
+}
+
+static CHECKED_CLI: Mutex<Option<CheckedCli>> = Mutex::new(None);
+
+#[cfg(test)]
+type StartedHook = Box<dyn Fn() + Send + Sync>;
+
+#[cfg(test)]
+struct VersionHook {
+    started: StartedHook,
+}
+
+#[cfg(test)]
+static VERSION_HOOK: Mutex<Option<VersionHook>> = Mutex::new(None);
+
+#[cfg(test)]
+fn set_version_hook(hook: Option<VersionHook>) {
+    *VERSION_HOOK.locked() = hook;
+}
+
+#[cfg(test)]
+fn version_child_killed() -> bool {
+    VERSION_HOOK.locked().is_none()
+}
 
 /// A native `agy` binary that can serve ACP.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,8 +66,25 @@ pub struct Cli {
 /// Finds `agy` on the search path and checks its version. A binary that can't
 /// be run, or that is older than `1.5.5`, is not a usable ACP candidate.
 pub fn cli() -> Option<Cli> {
+    if let Some(found) = CHECKED_CLI.locked().as_ref() {
+        return found.clone().into_option();
+    }
+    let found = find_cli().map_or(CheckedCli::Missing, CheckedCli::Found);
+    if !super::search_path::is_test_override() {
+        *CHECKED_CLI.locked() = Some(found.clone());
+    }
+    found.into_option()
+}
+
+/// [`cli`] without blocking an async worker: `agy --version` runs on a blocking
+/// thread and is killed if it doesn't answer in time.
+pub async fn cli_async() -> Option<Cli> {
+    tokio::task::spawn_blocking(cli).await.ok().flatten()
+}
+
+fn find_cli() -> Option<Cli> {
     let mut seen = HashSet::new();
-    let candidates = which("agy").into_iter().chain(home_bin());
+    let candidates = super::search_path::which("agy").into_iter().chain(home_bin());
     for path in candidates {
         if !seen.insert(path.clone()) || !is_executable(&path) {
             continue;
@@ -47,11 +107,50 @@ fn home_bin() -> Option<PathBuf> {
 }
 
 fn version(path: &Path) -> Option<Version> {
-    let output = Command::new(path).arg("--version").output().ok()?;
-    if !output.status.success() {
-        return None;
+    version_with_deadline(path, VERSION_TIMEOUT)
+}
+
+fn version_with_deadline(path: &Path, timeout: Duration) -> Option<Version> {
+    let mut child = Command::new(path)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    #[cfg(test)]
+    if let Some(hook) = VERSION_HOOK.locked().as_ref() {
+        (hook.started)();
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let version = bounded_version(&mut child, timeout);
+    // An `agy` that hangs on `--version` must not stay behind as a zombie or keep a client waiting.
+    if child.try_wait().ok().flatten().is_none() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    #[cfg(test)]
+    if child.try_wait().ok().flatten().is_some() {
+        set_version_hook(None);
+    }
+    version
+}
+
+fn bounded_version(child: &mut Child, timeout: Duration) -> Option<Version> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().ok().flatten() {
+            if !status.success() {
+                return None;
+            }
+            break;
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut text = String::new();
+    child.stdout.take()?.read_to_string(&mut text).ok()?;
     let trimmed = text.split_whitespace().find(|part| part.starts_with(|c: char| c.is_ascii_digit()))?;
     Version::parse(trimmed).ok()
 }
@@ -59,20 +158,28 @@ fn version(path: &Path) -> Option<Version> {
 /// The ACP command for a checked CLI. `--app-data-dir antigravity-acp` is
 /// always passed so `agy acp` keeps its ACP state separate from `antigravity-cli`,
 /// and `--gemini-dir` repeats `GEMINI_HOME` when a login profile sets it.
+///
+/// The ACP prefix stays in `program`: ACP terminal sign-in methods rebuild their
+/// command from it plus their own login arguments, and must run `agy acp …` rather
+/// than a bare `agy --login`.
 pub fn command(cli: &Cli, env: &[(String, String)]) -> Cmd {
-    command_for_env(Cmd { program: shell::quote(&cli.path.to_string_lossy()), args: String::new() }, env)
+    acp_command(&shell::quote(&cli.path.to_string_lossy()), env)
 }
 
-/// Rewrites an `agy` candidate command to include `--gemini-dir` (from `env`)
-/// and `--app-data-dir antigravity-acp`, leaving its `program` untouched.
-pub fn command_for_env(cli_cmd: Cmd, env: &[(String, String)]) -> Cmd {
-    let mut args = "acp".to_owned();
+/// Puts the ACP prefix in `program` and leaves `args` for the server's stdio
+/// transport. A registry `.par` fallback keeps its own command untouched.
+pub fn command_for_env(cli_cmd: &Cmd, env: &[(String, String)]) -> Cmd {
+    acp_command(&cli_cmd.program, env)
+}
+
+fn acp_command(program: &str, env: &[(String, String)]) -> Cmd {
+    let mut prefix = format!("{program} acp");
     if let Some(slot) = gemini_home(env) {
-        args.push_str(" --gemini-dir ");
-        args.push_str(&shell::quote(&slot));
+        prefix.push_str(" --gemini-dir ");
+        prefix.push_str(&shell::quote(&slot));
     }
-    args.push_str(" --app-data-dir antigravity-acp");
-    Cmd { program: cli_cmd.program, args }
+    prefix.push_str(" --app-data-dir antigravity-acp");
+    Cmd { program: prefix, args: String::new() }
 }
 
 fn gemini_home(env: &[(String, String)]) -> Option<String> {
@@ -166,18 +273,63 @@ mod tests {
     fn the_command_points_at_the_profile_slot() {
         let cli = Cli { path: PathBuf::from("/bin/agy"), version: MIN_VERSION };
         let cmd = command(&cli, &[("GEMINI_HOME".into(), "/tmp/slot".into())]);
-        assert_eq!(cmd.program, "/bin/agy");
-        assert_eq!(cmd.args, "acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp");
+        assert_eq!(cmd.program, "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp");
+        assert_eq!(cmd.args, "");
+        assert_eq!(cmd.acp(), "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp");
         let default = command(&cli, &[]);
-        assert_eq!(default.args, "acp --app-data-dir antigravity-acp");
+        assert_eq!(default.program, "/bin/agy acp --app-data-dir antigravity-acp");
         let empty = command(&cli, &[("GEMINI_HOME".into(), "   ".into())]);
-        assert_eq!(empty.args, "acp --app-data-dir antigravity-acp");
+        assert_eq!(empty.program, "/bin/agy acp --app-data-dir antigravity-acp");
+        let cmd = Cli { path: PathBuf::from("/path/with space/agy"), version: MIN_VERSION };
+        let quoted = command(&cmd, &[("GEMINI_HOME".into(), "/tmp/other".into())]);
+        assert_eq!(quoted.program, "'/path/with space/agy' acp --gemini-dir /tmp/other --app-data-dir antigravity-acp");
         let rewritten = command_for_env(
-            Cmd { program: "'/path/with space/agy'".into(), args: "acp --app-data-dir antigravity-acp".into() },
+            &Cmd { program: "'/path/with space/agy'".into(), args: String::new() },
             &[("GEMINI_HOME".into(), "/tmp/other".into())],
         );
-        assert_eq!(rewritten.program, "'/path/with space/agy'");
-        assert_eq!(rewritten.args, "acp --gemini-dir /tmp/other --app-data-dir antigravity-acp");
+        assert_eq!(
+            rewritten.program,
+            "'/path/with space/agy' acp --gemini-dir /tmp/other --app-data-dir antigravity-acp"
+        );
+    }
+
+    #[test]
+    fn acp_terminal_sign_in_keeps_the_acp_prefix() {
+        let cli = Cli { path: PathBuf::from("/bin/agy"), version: MIN_VERSION };
+        let cmd = command(&cli, &[("GEMINI_HOME".into(), "/tmp/slot".into())]);
+        let init = json!({"authMethods": [{"id": "login", "name": "Log in", "type": "terminal", "args": ["--login"]}]});
+        let methods = crate::acp::auth::methods("antigravity", &init, &cmd.program);
+        let crate::acp::auth::MethodKind::Terminal { command } = &methods[0].kind else {
+            panic!("terminal sign-in lost");
+        };
+        assert_eq!(
+            command,
+            "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp --login"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_version_check_that_never_answers_times_out_and_stops_the_child() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("codync-agy-version-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("agy");
+        std::fs::write(&path, "#!/bin/sh\nsleep 30\n").expect("write mock");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let start = Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let hook = VersionHook { started: Box::new(move || {
+            let _ = tx.send(());
+        }) };
+        set_version_hook(Some(hook));
+        assert_eq!(version_with_deadline(&path, Duration::from_millis(100)), None);
+        assert!(start.elapsed() < Duration::from_secs(3), "the check must not wait for the hung child");
+        rx.try_recv().expect("the mock was started");
+        assert!(version_child_killed(), "the hung `--version` child must be killed");
+        set_version_hook(None);
+        std::fs::remove_dir_all(&dir).expect("remove temp");
     }
 
     #[test]

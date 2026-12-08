@@ -242,7 +242,7 @@ async fn probe(store: &Store, backend: &str) -> Result<Status> {
     if backends::agent_checks_off() {
         return Ok(Status::default());
     }
-    let Started { acp, mut inbox, init, cmd } = start(store, backend).await?;
+    let Started { acp, mut inbox, init, cmd, .. } = start(store, backend).await?;
     let methods = methods(backend, &init, &cmd.program);
     // Held until the check below is done.
     let (vars, _grants) = launch_env(store, backend, None)?;

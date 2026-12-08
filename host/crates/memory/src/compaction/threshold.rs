@@ -101,13 +101,13 @@ impl Threshold {
     }
 
     /// The context use that compacts a conversation in a window of `window` tokens at the end of a turn; `None` when
-    /// the user turned that off. A window too small for a size gets Early's.
+    /// the user turned that off.
     pub(super) fn trigger(self, window: u64) -> Option<u64> {
         let early = (window / 4 * 3).min(TURN_END_CAP);
         let max = max_tokens(window);
         match self {
             Self::Early => Some(early),
-            Self::Proactive => Some(max.map_or(early, |_| (window / 5 * 4).min(window.saturating_sub(HEADROOM)))),
+            Self::Proactive => Some((window / 5 * 4).min(window.saturating_sub(HEADROOM))),
             Self::NearLimit => Some(max.map_or(early, |max| max.max(early))),
             Self::Off => None,
             Self::Tokens(n) => Some(max.map_or(early, |max| n.clamp(MIN_TOKENS, max))),
@@ -191,7 +191,9 @@ mod tests {
         assert_eq!(Threshold::Proactive.trigger(1_000_000), Some(800_000), "not Early's 200k cap");
         assert_eq!(Threshold::Proactive.trigger(200_000), Some(160_000), "80% and the headroom meet there");
         assert_eq!(Threshold::Proactive.trigger(128_000), Some(88_000), "the compaction turn keeps 40k");
-        assert_eq!(Threshold::Proactive.trigger(64_000), Some(48_000), "too small for a size: Early's");
+        assert_eq!(Threshold::Proactive.trigger(89_000), Some(49_000), "the headroom is lower below a 200k window");
+        assert_eq!(Threshold::Proactive.trigger(64_000), Some(24_000), "the exact headroom even in a small window");
+        assert_eq!(Threshold::Proactive.trigger(32_000), Some(0), "a window under the headroom is always full");
         assert_eq!(Threshold::Early.trigger(1_000_000), Some(200_000), "the existing choice is unchanged");
     }
 

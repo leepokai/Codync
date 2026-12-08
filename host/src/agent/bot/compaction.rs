@@ -246,11 +246,12 @@ impl Actor {
         if self.cfg.backend != self.base.backend {
             return;
         }
-        let window = match (self.adapter(), size) {
-            (Adapter::Other, _) => None,
-            (_, 0) => return,
-            (_, size) => Some(size),
-        };
+        if size == 0 {
+            return;
+        }
+        let window = (self.adapter() != Adapter::Other
+            || capabilities_of(&self.hub.store, &self.cfg, self.adapter()).compact.is_some())
+        .then_some(size);
         self.set_context_window(window);
     }
 

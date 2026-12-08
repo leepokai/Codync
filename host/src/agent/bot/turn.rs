@@ -33,10 +33,9 @@ impl Actor {
         // (a recap after a switch of model or agent).
         if self.cfg.plain {
             self.session_fresh = false;
-            return Ok(match self.relay.carried.take() {
-                Some(carried) => format!("{carried}\n\n{text}"),
-                None => text.to_owned(),
-            });
+            let first =
+                [self.relay.carried.take(), self.handoff.take()].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+            return Ok(if first.is_empty() { text.to_owned() } else { format!("{first}\n\n{text}") });
         }
         let instructions = self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions);
         let mut snapshot = self.snapshot(sid).await?;

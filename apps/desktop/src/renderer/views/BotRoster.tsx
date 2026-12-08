@@ -228,11 +228,13 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     const name = agent ? `${item.bot.name}, ${item.store.backendName(agent)}` : item.bot.name
     const heading = many ? `${item.bot.name} · ${item.store.hostName}` : item.bot.name
     const tip = rosterTip(item.bot, heading, item.store.hello?.backends ?? [], (id) => item.store.backendName(id))
+    // The row's own text says Paused, but a button's label replaces it for a screen reader: say it here too.
+    const spoken = item.bot.paused && !isGroup(item.bot) ? `${name}, ${tr('Paused')}` : name
     return (
       <RosterRow
         key={key}
         hovered={hovered === key || held}
-        label={many ? `${name}, on ${item.store.hostName}` : name}
+        label={many ? `${spoken}, on ${item.store.hostName}` : spoken}
         title={tip}
         selected={isSelected}
         dragKey={key}

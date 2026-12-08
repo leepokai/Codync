@@ -263,7 +263,7 @@ pub fn watch_rests(hub: &std::sync::Arc<Hub>) {
     let hub = std::sync::Arc::clone(hub);
     tokio::spawn(async move {
         let mut last = crate::store::now_ms();
-        let mut tick = tokio::time::interval(std::time::Duration::from_mins(1));
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
         loop {
             tick.tick().await;
             let now = crate::store::now_ms();

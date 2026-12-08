@@ -1,5 +1,5 @@
 {
-  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry.",
+  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry.",
   "agents": {
     "claude": {
       "backend": "claude",
@@ -35,9 +35,30 @@
         }
       }
     },
+    "agy": {
+      "backend": "antigravity",
+      "registry": false,
+      "server": "cli",
+      "mode": "default",
+      "known": {
+        "mcp": {
+          "reason": "the read_memory call completes, but aimock reads Antigravity's tool results (sent in a model turn) as an empty message, so the scripted model can't see the memory it brought back (model.mjs toolResult)",
+          "match": "didn't bring the memory back: done without the memory: (\\n|$)"
+        },
+        "stop-subagent": {
+          "reason": "agy acp (1.5.16) never runs the subagent's command, so the stop has nothing to stop, a row of docs/upstream-agents/antigravity.md",
+          "match": "timed out waiting for the subagent's command"
+        },
+        "stop-early": {
+          "reason": "agy acp (1.5.16) sometimes ignores a cancel sent right after the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/antigravity.md",
+          "match": "s to end \\(the host's kill, not the agent\\)"
+        }
+      }
+    },
     "antigravity-acp": {
       "backend": "antigravity",
       "version": "1.5.2",
+      "server": "registry",
       "mode": "default",
       "known": {
         "mcp": {

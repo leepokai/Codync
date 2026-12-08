@@ -15,8 +15,9 @@ pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
     if !server_here && let Some(windows) = from_language_server().await {
         return Some(windows);
     }
+    // The registry build's id, so its server answers: `agy acp` (1.5.16) has no `/usage` command.
     if signed_in_or_unknown()
-        && let Some(windows) = super::acp_read::command_reading(app, "antigravity", "usage", parse_report).await
+        && let Some(windows) = super::acp_read::command_reading(app, "antigravity-acp", "usage", parse_report).await
     {
         return Some(windows);
     }
@@ -27,14 +28,8 @@ pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
 /// browser, so its reading needs a saved login (off macOS the adapter keeps it only in these files).
 #[cfg(windows)]
 fn signed_in_or_unknown() -> bool {
-    let home = std::env::var_os("GEMINI_HOME")
-        .filter(|home| !home.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".gemini")));
-    home.is_some_and(|home| {
-        ["antigravity-oauth-token", "jetski-cli-oauth-token", "acp_token.json", "acp_business_token.json"]
-            .iter()
-            .any(|file| home.join("antigravity-acp").join(file).is_file())
+    crate::backends::antigravity::gemini_dir(&[]).is_some_and(|home| {
+        crate::accounts::antigravity_cli_signed_in(&home) || crate::accounts::antigravity_registry_signed_in(&home)
     })
 }
 

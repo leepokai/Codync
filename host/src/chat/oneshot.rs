@@ -81,16 +81,14 @@ async fn job(
     }
     let (env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
-    let custom_command = cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty());
     let workspace = cwd.as_str();
-    let mut conn = crate::agent::bot::start_first(hub, candidates, &env, |candidate, mut env, _| async move {
-        let (cmd, official_agy) =
-            crate::agent::bot::resolve_candidate(&cfg.backend, custom_command, candidate, &env, |_| {}).await?;
+    let mut conn = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
+        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
         let mut command = [cmd.acp()];
         crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
-        crate::agent::bot::start_checked_agent(
+        crate::agent::bot::start_agent(
             &cfg.backend,
-            official_agy,
+            server,
             &command[0],
             workspace,
             &env,

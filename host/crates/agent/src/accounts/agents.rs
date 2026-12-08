@@ -35,8 +35,12 @@ pub enum SignedIn {
 const ANTIGRAVITY_CLI_TOKEN_FILES: &[&str] =
     &["antigravity-acp/antigravity-oauth-token", "antigravity-acp/jetski-cli-oauth-token"];
 
+/// Token files the registry build (`antigravity-acp`) writes. `agy` can't read them.
+const ANTIGRAVITY_REGISTRY_TOKEN_FILES: &[&str] =
+    &["antigravity-acp/acp_token.json", "antigravity-acp/acp_business_token.json"];
+
 /// Token files accepted for an Antigravity login slot across both `agy` (`>= 1.5.5`) and the
-/// legacy `.par` fallback.
+/// registry build: a login signed in through either is signed in.
 const ANTIGRAVITY_TOKEN_FILES: &[&str] = &[
     "antigravity-acp/antigravity-oauth-token",
     "antigravity-acp/jetski-cli-oauth-token",
@@ -47,6 +51,11 @@ const ANTIGRAVITY_TOKEN_FILES: &[&str] = &[
 /// Whether `slot` holds a saved token written by the official `agy` CLI (`>= 1.5.5`).
 pub fn antigravity_cli_signed_in(slot: &Path) -> bool {
     ANTIGRAVITY_CLI_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
+}
+
+/// Whether `slot` holds a saved token written by the registry build.
+pub fn antigravity_registry_signed_in(slot: &Path) -> bool {
+    ANTIGRAVITY_REGISTRY_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
 }
 
 pub struct Agent {
@@ -250,6 +259,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_login_signed_in_through_either_server_is_signed_in() {
+        let both = [ANTIGRAVITY_CLI_TOKEN_FILES, ANTIGRAVITY_REGISTRY_TOKEN_FILES].concat();
+        assert_eq!(ANTIGRAVITY_TOKEN_FILES, both.as_slice());
+    }
+
+    #[test]
     fn each_agent_points_its_own_variables_at_the_slot() {
         let slot = Path::new("/slots/a1");
         let env = |id: &str| agent(id).unwrap().env(slot, "a1");
@@ -289,6 +304,7 @@ mod tests {
         std::fs::write(slot.join("antigravity-acp/acp_token.json"), "{}").unwrap();
         assert_eq!(antigravity.signed_in_on_disk(&slot), Some(true), "legacy .par token");
         assert!(!antigravity_cli_signed_in(&slot), "agy CLI cannot reuse legacy .par acp_token.json");
+        assert!(antigravity_registry_signed_in(&slot));
         std::fs::write(slot.join("antigravity-acp/antigravity-oauth-token"), "tok").unwrap();
         assert_eq!(antigravity.signed_in_on_disk(&slot), Some(true));
         assert!(antigravity_cli_signed_in(&slot), "agy CLI token");

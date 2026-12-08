@@ -32,11 +32,123 @@ pub use sign_in::{
 };
 pub use workbuddy::{move_saved_session_aside, session_proves_sign_in};
 
-/// Variables every Antigravity ACP process gets, whatever login it runs on.
+/// Variables a harness's process gets, whatever login it runs on.
 pub fn apply_process_env(id: &str, env: &mut Vec<(String, String)>) {
     workbuddy::apply_process_env(id, env);
-    if id == "antigravity" && !env.iter().any(|(name, _)| name == "AGY_CLI_DISABLE_AUTO_UPDATE") {
-        env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
+    antigravity::apply_process_env(id, env);
+}
+
+/// What a launch candidate runs: some harnesses start differently on their own CLI and on the registry build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Server {
+    /// A command the user set for the bot, run as it is.
+    Custom,
+    /// The harness's own installed CLI (its ACP mode).
+    Cli,
+    /// The ACP registry build.
+    Registry,
+}
+
+impl Server {
+    /// The server `candidate` runs; `custom` when it is the bot's own command.
+    pub fn of(candidate: &registry::Candidate, custom: bool) -> Self {
+        match candidate {
+            _ if custom => Self::Custom,
+            registry::Candidate::Ready(_) => Self::Cli,
+            registry::Candidate::Build(_) => Self::Registry,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Custom => "custom",
+            Self::Cli => "cli",
+            Self::Registry => "registry",
+        }
+    }
+}
+
+/// `cmd` made ready to run `id` on `server` with the launch environment `env`. An error means this
+/// candidate can't serve that login: the next one is tried.
+pub fn prepare_launch(
+    id: &str,
+    server: Server,
+    cmd: registry::Cmd,
+    env: &[(String, String)],
+) -> anyhow::Result<registry::Cmd> {
+    // `antigravity-acp` too: the registry build alone, which usage readings run on.
+    if agent_id(id) == "antigravity" { antigravity::prepare(server, cmd, env) } else { Ok(cmd) }
+}
+
+/// Checks `acp`, `id` started on `server` in `env`, from its `initialize` answer `init`: an `agy` that isn't the
+/// official server with the session operations Codync needs, or that can't read the login the registry build signed
+/// in, fails, so the registry build is tried next.
+pub async fn check_start(
+    id: &str,
+    server: Server,
+    acp: &acp::Acp,
+    init: &Value,
+    env: &[(String, String)],
+) -> anyhow::Result<()> {
+    if id == "antigravity" && server == Server::Cli { antigravity::check_started(acp, init, env).await } else { Ok(()) }
+}
+
+/// Whether a sign-in or check keeps the registry build behind the installed CLI. Others start the
+/// CLI alone, as resolving the registry build can mean a long download; `agy` too often can't serve a
+/// login (too old, a profile signed in through the registry build) for Antigravity to.
+pub fn checks_fall_back(id: &str) -> bool {
+    id == "antigravity"
+}
+
+/// Ways to start a backend, best first ([`launch_candidates_async`]), and why its own CLI isn't among them.
+pub struct Launch {
+    pub candidates: Vec<registry::Candidate>,
+    pub cli_skipped: Option<antigravity::Fallback>,
+}
+
+impl From<Vec<registry::Candidate>> for Launch {
+    fn from(candidates: Vec<registry::Candidate>) -> Self {
+        Self { candidates, cli_skipped: None }
+    }
+}
+
+/// Which server a harness with a choice of two (Antigravity: `agy acp` or the registry build) started on, and why
+/// not its own CLI. `server` is `None` when nothing started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LaunchReport {
+    pub server: Option<Server>,
+    pub fallback: Option<antigravity::Fallback>,
+}
+
+/// Why `id`'s own CLI hasn't served a launch going through its candidates: ruled out before them, or failed when tried.
+#[derive(Clone, Copy, Debug)]
+pub struct LaunchTrail {
+    reports: bool,
+    fallback: Option<antigravity::Fallback>,
+}
+
+impl LaunchTrail {
+    pub fn new(id: &str, cli_skipped: Option<antigravity::Fallback>) -> Self {
+        Self { reports: id == "antigravity", fallback: cli_skipped }
+    }
+
+    /// The candidate on `server` failed with `error`.
+    pub fn failed(&mut self, server: Server, error: &anyhow::Error) {
+        if server == Server::Cli {
+            self.fallback = Some(antigravity::Fallback::of_launch(error));
+        }
+    }
+
+    /// What to report once the candidate on `server` started; `None` for a harness with one server or the bot's
+    /// own command.
+    pub fn started(&self, server: Server) -> Option<LaunchReport> {
+        let fallback = self.fallback.filter(|_| server == Server::Registry);
+        (self.reports && server != Server::Custom).then_some(LaunchReport { server: Some(server), fallback })
+    }
+
+    /// What to report when no candidate started.
+    pub fn gave_up(&self) -> Option<LaunchReport> {
+        self.reports.then_some(LaunchReport { server: None, fallback: self.fallback })
     }
 }
 
@@ -175,11 +287,6 @@ pub fn list() -> Vec<Value> {
     out
 }
 
-/// [`list`] off an async worker thread so probing `agy --version` never blocks Tokio.
-pub async fn list_async() -> anyhow::Result<Vec<Value>> {
-    Ok(tokio::task::spawn_blocking(list).await?)
-}
-
 /// `program` is some other harness's CLI (not `backend`'s own).
 pub fn belongs_to_other(backend: &str, program: &str) -> bool {
     // WorkBuddy's CLI shares CodeBuddy Code's file name. The app path decides which one it is.
@@ -239,9 +346,10 @@ pub fn is_known(id: &str) -> bool {
 /// Ways to start this backend, best first: the installed CLI's own ACP mode (Codync's own adapter for Claude Code and
 /// Codex), then the registry build, for a CLI that isn't installed, has no ACP mode of its own, or is too old for it.
 /// A harness Codync adapts itself never falls back to a registry build.
+/// Host code uses [`launch_candidates_async`]: this one runs `agy --version` on the calling thread.
 pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
     if id == "antigravity" {
-        return antigravity_candidates();
+        return antigravity_candidates().map(|launch| launch.candidates);
     }
     let h = harness(id);
     let build = match h {
@@ -265,20 +373,21 @@ pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
     Ok(out)
 }
 
-pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
+pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Launch> {
     if id == "antigravity" {
         return tokio::task::spawn_blocking(antigravity_candidates).await?;
     }
-    launch_candidates(id)
+    launch_candidates(id).map(Launch::from)
 }
 
 /// Native `agy acp` first, then the registry build only on a platform that has
 /// one. An old or missing CLI is not a reason to offer a build-less platform.
-fn antigravity_candidates() -> anyhow::Result<Vec<registry::Candidate>> {
+fn antigravity_candidates() -> anyhow::Result<Launch> {
     let h = harness("antigravity").expect("the catalog has Antigravity");
     let mut out = Vec::new();
-    if let Some(cli) = antigravity::cli() {
-        out.push(registry::Candidate::Ready(antigravity::command(&cli, &[])));
+    let cli = antigravity::cli();
+    if let Ok(cli) = &cli {
+        out.push(registry::Candidate::Ready(antigravity::command(cli)));
     }
     let build = h.registry.and_then(registry::agent);
     if let Some(build) = build.filter(|_| antigravity::registry_build_available()) {
@@ -290,7 +399,7 @@ fn antigravity_candidates() -> anyhow::Result<Vec<registry::Candidate>> {
             format!("{} isn't set up on this computer. {}", h.name, h.setup),
         ));
     }
-    Ok(out)
+    Ok(Launch { candidates: out, cli_skipped: cli.err() })
 }
 
 /// The registry build that *is* the harness's CLI (same npm package), so it can
@@ -325,11 +434,10 @@ pub async fn login_command(id: &str) -> anyhow::Result<String> {
     Ok(login.replace("{bin}", &bin))
 }
 
-/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app,
-/// or for `antigravity` via the version-checked `agy` (`>= 1.5.5`) lookup.
+/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app, or `agy` in `~/.local/bin`.
 fn installed_cli(h: &Harness) -> Option<std::path::PathBuf> {
     if h.id == "antigravity" {
-        return antigravity::cli().map(|cli| cli.path);
+        return antigravity::installed();
     }
     h.bins.iter().find_map(|b| which(b)).or_else(|| (h.id == "workbuddy").then(workbuddy::find).flatten())
 }

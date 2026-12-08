@@ -647,7 +647,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
 /// Makes a pending `identity.json` upgrade final once this host has run past the updater's
 /// 30-second health check: a rollback before then restarts an older host, which reads only v1.
 async fn commit_identity_upgrade() {
-    tokio::time::sleep(Duration::from_mins(2)).await;
+    tokio::time::sleep(Duration::from_secs(120)).await;
     let committed = tokio::task::spawn_blocking(|| identity::Identity::commit_upgrade(&service::data_dir())).await;
     if let Err(e) = committed.map_err(anyhow::Error::from).and_then(|r| r) {
         tracing::warn!(error = format!("{e:#}"), "couldn't finish upgrading identity.json");

@@ -96,27 +96,8 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
             .map(|out| out.status.success() && !String::from_utf8_lossy(&out.stdout).contains(none)),
         SignedIn::File(_) | SignedIn::Files(_) | SignedIn::Logins(_) => None,
     };
-    // A token marker tells which server actually signed this slot in: an old
-    // `agy` on PATH must not hide a legacy `.par` token, or vice versa.
-    let reader = std::fs::read_to_string(dir.join("antigravity-acp/codync-token-reader.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| value["reader"].as_str().map(str::to_owned));
-    let agent_id = agent.id;
-    let (on_disk, email) = tokio::task::spawn_blocking(move || {
-        let use_agy_cli = match reader.as_deref() {
-            Some("agy-cli") => true,
-            Some("legacy-acp") => false,
-            _ => agent_id == "antigravity" && backends::antigravity::cli().is_some(),
-        };
-        let on_disk = if use_agy_cli {
-            Some(codync_agent::accounts::antigravity_cli_signed_in(&dir))
-        } else {
-            agent.signed_in_on_disk(&dir)
-        };
-        (on_disk, agent.identity(&dir))
-    })
-    .await?;
+    let (on_disk, email) =
+        tokio::task::spawn_blocking(move || (agent.signed_in_on_disk(&dir), agent.identity(&dir))).await?;
     Ok((said.or(on_disk), email))
 }
 
@@ -124,18 +105,22 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
 mod tests {
     use super::*;
 
+    /// A profile signed in through the registry build before `agy acp` was launched stays signed in once `agy` is
+    /// installed: its launch goes to the registry build (`backends::antigravity`), which reads its token.
     #[tokio::test]
-    async fn a_legacy_token_stays_signed_in_with_a_new_agy_on_path() {
+    async fn a_registry_token_stays_signed_in_with_a_new_agy_on_path() {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let dir = slots().join("antigravity").join(&id);
         let server = dir.join("antigravity-acp");
         std::fs::create_dir_all(&server).expect("slot");
-        std::fs::write(server.join("acp_token.json"), "{}").expect("legacy token");
-        std::fs::write(server.join("codync-token-reader.json"), r#"{"reader":"legacy-acp"}"#).expect("reader marker");
         let account =
             Account { id, agent: "antigravity".into(), label: None, email: None, number: 2, signed_in: false };
-        let (signed_in, _) = state(&account).await.expect("state");
-        assert_eq!(signed_in, Some(true), "the fallback that signed in wrote the legacy token");
+        assert_eq!(state(&account).await.expect("state").0, Some(false));
+        std::fs::write(server.join("acp_token.json"), "{}").expect("registry token");
+        assert_eq!(state(&account).await.expect("state").0, Some(true), "no marker needed");
+        std::fs::remove_file(server.join("acp_token.json")).expect("rm");
+        std::fs::write(server.join("antigravity-oauth-token"), "tok").expect("agy token");
+        assert_eq!(state(&account).await.expect("state").0, Some(true));
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

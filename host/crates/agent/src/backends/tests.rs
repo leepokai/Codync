@@ -198,11 +198,13 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     let _path = TestSearchPath::set(dir.0.clone());
     registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp"}]})));
 
+    // An older agy still means Antigravity is set up, as before `agy acp`: it runs on the registry build.
     let old_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
-    assert_eq!(old_entry["installed"], false, "agy < 1.5.5 must not count as installed");
-    assert_eq!(old_entry["available"], false);
-    assert_eq!(old_entry["path"], Value::Null);
-    assert!(!installed("antigravity"));
+    assert_eq!(old_entry["installed"], true);
+    assert_eq!(old_entry["available"], true);
+    assert_eq!(old_entry["path"], agy.to_string_lossy().as_ref());
+    assert!(installed("antigravity"));
+    assert_eq!(antigravity::cli().err(), Some(antigravity::Fallback::TooOld));
     assert!(
         launch_candidates("antigravity")
             .unwrap_or_default()
@@ -210,6 +212,13 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
             .all(|candidate| !matches!(candidate, registry::Candidate::Ready(_))),
         "agy < 1.5.5 must not become a Ready candidate"
     );
+    let trail = LaunchTrail::new("antigravity", antigravity::cli().err());
+    assert_eq!(
+        trail.started(Server::Registry),
+        Some(LaunchReport { server: Some(Server::Registry), fallback: Some(antigravity::Fallback::TooOld) })
+    );
+    assert_eq!(trail.started(Server::Custom), None, "the bot's own command isn't reported");
+    assert_eq!(LaunchTrail::new("codex", None).gave_up(), None, "one server, nothing to report");
 
     let _ = write_versioned_cli(&dir.0, "agy", "1.5.25");
     let new_entry = list().into_iter().find(|item| item["id"] == "antigravity").unwrap();
@@ -220,7 +229,7 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     let candidates = launch_candidates("antigravity").unwrap();
     assert!(matches!(
         &candidates.first(),
-        Some(registry::Candidate::Ready(cmd)) if cmd.program == format!("{} acp --app-data-dir antigravity-acp", agy.to_string_lossy()) && cmd.args.is_empty()
+        Some(registry::Candidate::Ready(cmd)) if cmd.program == agy.to_string_lossy() && cmd.args.is_empty()
     ));
 
     registry::set_cache(None);
@@ -240,12 +249,13 @@ async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp
     let resolved = candidate.resolve(|_| {}).await.expect("resolve Ready candidate");
 
     let agy_str = agy.to_string_lossy();
-    let without_slot = antigravity::command_for_env(&resolved, &[]);
+    let without_slot = prepare_launch("antigravity", Server::Cli, resolved.clone(), &[]).expect("agy");
     assert_eq!(without_slot.acp(), format!("{agy_str} acp --app-data-dir antigravity-acp"));
     assert_eq!(without_slot.program.matches(" acp").count(), 1);
     assert_eq!(without_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
 
-    let with_slot = antigravity::command_for_env(&resolved, &[("GEMINI_HOME".into(), "/tmp/slot".into())]);
+    let with_slot = prepare_launch("antigravity", Server::Cli, resolved, &[("GEMINI_HOME".into(), "/tmp/slot".into())])
+        .expect("agy");
     assert_eq!(with_slot.acp(), format!("{agy_str} acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"));
     assert_eq!(with_slot.program.matches(" acp").count(), 1);
     assert_eq!(with_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);

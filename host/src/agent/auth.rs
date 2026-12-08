@@ -180,10 +180,6 @@ pub fn launch_env(
     // And its variables over the ones the user saved for the agent.
     env.retain(|(name, _)| !own.iter().any(|(set, _)| set == name));
     env.extend(own);
-    if backend == "antigravity" {
-        let gemini_home = env.iter().find(|(name, _)| name == "GEMINI_HOME").map(|(_, value)| value.as_str());
-        backends::antigravity::clear_stale_auth_state(gemini_home);
-    }
     Ok((env, grants))
 }
 
@@ -334,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_launch_env_clears_stale_api_key_state_inside_profile_slot() {
+    fn an_antigravity_launch_clears_stale_api_key_state_inside_profile_slot() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("store");
         let id = uuid::Uuid::new_v4().to_string();
         crate::agent::login_profiles::tests::insert(&store, &[(&id, "antigravity")]);
@@ -348,10 +344,13 @@ mod tests {
             env.iter().any(|(k, v)| k == "GEMINI_HOME" && v == &slot.to_string_lossy()),
             "profile GEMINI_HOME should be present in launch_env"
         );
+        let par = codync_agent::registry::Cmd { program: "/agents/agy_acp_server.par".into(), args: String::new() };
+        let launch = |cmd| backends::prepare_launch("antigravity", backends::Server::Registry, cmd, &env);
+        launch(par.clone()).expect("prepared");
         assert!(!auth_state.exists(), "stale gemini-api-key auth state in profile slot must be cleared");
 
         std::fs::write(&auth_state, r#"{"methodId":"oauth-personal"}"#).expect("write oauth auth state");
-        let _ = launch_env(&store, "antigravity", Some(&id)).expect("launch_env keeps oauth");
+        launch(par).expect("prepared");
         assert!(auth_state.exists(), "oauth-personal auth state in profile slot must be preserved");
         let _ = std::fs::remove_dir_all(&slot);
     }

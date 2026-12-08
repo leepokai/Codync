@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
 import { DropdownMenu, IconButton, RowLabel, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -6,26 +6,55 @@ import { ModalHeader, Sheet } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useCopied } from '../../lib/use-copied'
+import { reportBotFolderLayoutOverlap } from '../../store/analytics'
 import { useTr } from '../../lib/use-language'
+import { botFolderLayoutProblem } from './bot-folder-layout'
 import { lastPathComponent } from './drafts'
 import { WORKTREE_MODES, sharedFolderName, withDefaultProject, withSharedFolder, withoutProject, withoutSharedFolder } from './projects'
 
 /** The bot's own folder, where its chat, routines and files live: read-only, with a button that copies its path. */
 export function HomeFolderRow({ bot }: { bot: Bot }) {
   const [copied, copy] = useCopied()
+  const rowRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLSpanElement>(null)
+  const pathRef = useRef<HTMLElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const row = rowRef.current
+    const detail = detailRef.current
+    const path = pathRef.current
+    const copyButton = copyRef.current
+    if (!row || !detail || !path || !copyButton) return
+    const check = () => {
+      const problem = botFolderLayoutProblem(
+        detail.getBoundingClientRect(),
+        path.getBoundingClientRect(),
+        copyButton.getBoundingClientRect(),
+        { scrollWidth: row.scrollWidth, clientWidth: row.clientWidth },
+      )
+      if (problem) reportBotFolderLayoutOverlap(problem)
+    }
+    check()
+    const observer = new ResizeObserver(check)
+    for (const el of [row, detail, path, copyButton]) observer.observe(el)
+    return () => observer.disconnect()
+  }, [bot.cwd])
   return (
-    <VStack gap={8} align="stretch">
-      <RowLabel label="Bot's folder" detail="Its chat, routines and files live here." />
-      <HStack as="span" gap={8} className="value-row-value">
-        <Text truncate grow tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
-        <IconButton
-          title={copied ? 'Path copied' : 'Copy path'}
-          icon={copied ? 'checkmark' : 'square.on.square'}
-          size={24}
-          onClick={() => copy(bot.cwd)}
-        />
-      </HStack>
-    </VStack>
+    <div ref={rowRef}>
+      <VStack gap={8} align="stretch">
+        <RowLabel label="Bot's folder" detail="Its chat, routines and files live here." detailRef={detailRef} />
+        <HStack as="span" gap={8} className="value-row-value">
+          <Text ref={pathRef} truncate grow tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
+          <IconButton
+            buttonRef={copyRef}
+            title={copied ? 'Path copied' : 'Copy path'}
+            icon={copied ? 'checkmark' : 'square.on.square'}
+            size={24}
+            onClick={() => copy(bot.cwd)}
+          />
+        </HStack>
+      </VStack>
+    </div>
   )
 }
 

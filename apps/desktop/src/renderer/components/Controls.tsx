@@ -2,7 +2,7 @@ import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import { Children, Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { Children, Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Icon } from './Icon'
 import { IconButtonBase, usePresence } from './Overlay'
 import { AnchoredMenu, type MenuItem } from './Menu'
@@ -274,14 +274,14 @@ export function Hairline({ className, style }: { className?: string; style?: CSS
 }
 
 /** A row's title with an optional note under it (rows, fields and switches share it). */
-export function RowLabel({ label, detail, labelId, detailId, grow = false }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean }) {
+export function RowLabel({ label, detail, labelId, detailId, detailRef, grow = false }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; detailRef?: Ref<HTMLSpanElement>; grow?: boolean }) {
   const tr = useTr()
   const heading = typeof label === 'string' ? tr(label) : label
   const note = detail ? tr(detail) : detail
   return (
     <VStack as="span" gap={3} grow={grow} shrink>
       <Text id={labelId} tone="text">{heading}</Text>
-      {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
+      {note ? <span ref={detailRef} id={detailId} className="detail-note" title={note}>{note}</span> : null}
     </VStack>
   )
 }

@@ -283,6 +283,10 @@ pub enum Reported {
     /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
     /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
     MarkdownMarkerShown,
+    /// A desktop bot folder path squeezed, crossed or overflowed its fixed row layout again; never the path.
+    BotFolderLayoutOverlap {
+        kind: BotFolderLayoutProblem,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -829,6 +833,20 @@ pub enum SetupFailure {
     Other,
 }
 
+/// Which part of the bot folder row's fixed layout went wrong (`bot_folder_layout_overlap`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotFolderLayoutProblem {
+    /// The path levelled with or crossed its description instead of starting below it.
+    Description,
+    /// The path ran under Copy path.
+    Copy,
+    /// The row became wider than its box.
+    Overflow,
+    #[serde(other)]
+    Other,
+}
+
 /// Which kind of thread outside a bot's seats a row opened (`outside_thread_opened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1114,6 +1132,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
+            (
+                json!({"event": "bot_folder_layout_overlap", "app": "desktop", "kind": "description"}),
+                Event::BotFolderLayoutOverlap,
+            ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

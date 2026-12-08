@@ -35,6 +35,15 @@ export function reportMarkdownMarker() {
   analytics.track({ event: 'markdown_marker_shown' })
 }
 
+let botFolderLayoutReported = false
+
+/** `bot_folder_layout_overlap`, once per app session: the fixed bot folder row's geometry went wrong again. */
+export function reportBotFolderLayoutOverlap(kind: 'description' | 'copy' | 'overflow') {
+  if (botFolderLayoutReported) return
+  botFolderLayoutReported = true
+  analytics.track({ event: 'bot_folder_layout_overlap', kind })
+}
+
 /** Opens an outbound link in the browser, counted by what it leads to. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })

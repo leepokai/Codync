@@ -1,5 +1,5 @@
 import { Icon } from './Icon'
-import { agentPaint } from './agent-brands'
+import { agentPaint, isAgentPicture } from './agent-brands'
 import './agent-icon.css'
 
 // Agents' logos by ACP registry id, or by Codync's id for agents outside the registry
@@ -12,11 +12,12 @@ export function agentIconURL(registry: string | null | undefined) {
 }
 
 /**
- * An agent's logo in its official colors (the same in both themes; a black mark turns white in dark mode), or a
- * generic terminal when it has none.
+ * An agent's logo in its official colors (the same in both themes; a black mark turns white in dark mode; a picture
+ * in its own), or a generic terminal when it has none.
  */
 export function AgentIcon({ registry, size }: { registry?: string | null; size: number }) {
   const url = agentIconURL(registry)
   if (!url) return <Icon name="terminal" size={size * 0.8} scaled={false} color="var(--text)" />
+  if (isAgentPicture(registry)) return <img alt="" aria-hidden className="agent-icon agent-picture" src={url} width={size} height={size} />
   return <span aria-hidden className="agent-icon" style={{ width: size, height: size, background: agentPaint(registry), WebkitMaskImage: `url("${url}")` }} />
 }

@@ -372,7 +372,13 @@ async fn the_user_edits_memory_in_the_app_and_what_they_take_out_stays_forgotten
     assert!(host.refused("restoreMemoryFile", crossed).await.contains("no such version"));
 }
 
+// Unix only: the test points the host at its own home through `HOME`, which Windows' home lookup (the profile
+// folder) doesn't read.
+#[cfg(unix)]
 #[tokio::test]
+// The test moves the home with `HOME`, which Windows' `dirs::home_dir` doesn't read (it asks the shell for the
+// profile folder), so there the host would look in the runner's real Claude Code folder.
+#[cfg_attr(windows, ignore = "HOME doesn't move the home on Windows")]
 async fn claude_codes_own_memory_comes_in_as_notes_in_codyncs_layout() {
     let home = std::env::temp_dir().join(format!("codync-claude-home-{}", uuid::Uuid::new_v4()));
     let host = Host::start_with(&[("HOME", home.as_os_str())]).await;

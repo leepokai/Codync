@@ -7,9 +7,10 @@ use super::launch::{
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
+use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -222,7 +223,7 @@ impl Actor {
         if setup.is_err() {
             self.drop_unanswered().await;
         }
-        setup.context("session setup timed out")?
+        setup.map_err(|_| anyhow::Error::new(SetupTimedOut))?
     }
 
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;

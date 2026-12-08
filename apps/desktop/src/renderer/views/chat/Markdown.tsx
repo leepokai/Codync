@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from 'react'
 import { isWebLink } from '@shared/links'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
-import { openLink } from '../../store/analytics'
+import { boldMarkerBesideCode, parseInline, type Inline } from './markdown-inline.ts'
+import { openLink, reportMarkdownMarker } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -10,50 +11,35 @@ import './markdown.css'
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
 // `AttributedString(markdown:)`.
 
-/** Inline Markdown: `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url) when they open on the web or in mail. */
+/** Inline Markdown (`markdown-inline.ts`): `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url) when they open on
+ * the web or in mail. */
 export function inline(text: string, key = 'i'): ReactNode[] {
-  const out: ReactNode[] = []
-  // Code spans first: nothing inside them is styled.
-  text.split(/(`[^`\n]+`)/).forEach((part, i) => {
-    if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
-      out.push(
-        <code key={`${key}${i}`} className="md-code-span">
-          {part.slice(1, -1)}
-        </code>,
-      )
-    } else if (part) out.push(...emphasis(part, `${key}${i}-`))
-  })
-  return out
+  const pieces = parseInline(text)
+  if (boldMarkerBesideCode(pieces)) reportMarkdownMarker()
+  return pieces.map((piece, i) => draw(piece, `${key}${i}`))
 }
 
-const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|\*([^*\n]+)\*|(?<![\w])_([^_\n]+)_(?![\w])/
-function emphasis(text: string, key: string): ReactNode[] {
-  const out: ReactNode[] = []
-  let rest = text
-  let n = 0
-  while (rest) {
-    const m = pattern.exec(rest)
-    if (!m) {
-      out.push(rest)
-      break
-    }
-    if (m.index > 0) out.push(rest.slice(0, m.index))
-    const k = `${key}${n++}`
-    if (m[1] !== undefined) {
-      const url = m[2]!
-      const label = emphasis(m[1], `${k}-`)
+function draw(piece: Inline, key: string): ReactNode {
+  if (typeof piece === 'string') return piece
+  if (piece.kind === 'code') return <code key={key} className="md-code-span">{piece.text}</code>
+  const children = piece.children.map((child, i) => draw(child, `${key}-${i}`))
+  switch (piece.kind) {
+    case 'strong':
+      return <strong key={key} className="md-strong">{children}</strong>
+    case 'em':
+      return <em key={key}>{children}</em>
+    case 'strike':
+      return <s key={key}>{children}</s>
+    case 'link': {
+      const url = piece.url
       // A path or other address on the computer can't open from here: its label stays plain text.
-      out.push(isWebLink(url) ? (
-        <a key={k} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
-          {label}
+      return isWebLink(url) ? (
+        <a key={key} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
+          {children}
         </a>
-      ) : <span key={k}>{label}</span>)
-    } else if (m[3] !== undefined || m[4] !== undefined) out.push(<strong key={k} className="md-strong">{emphasis(m[3] ?? m[4]!, `${k}-`)}</strong>)
-    else if (m[5] !== undefined) out.push(<s key={k}>{emphasis(m[5], `${k}-`)}</s>)
-    else out.push(<em key={k}>{emphasis(m[6] ?? m[7]!, `${k}-`)}</em>)
-    rest = rest.slice(m.index + m[0].length)
+      ) : <span key={key}>{children}</span>
+    }
   }
-  return out
 }
 
 const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {

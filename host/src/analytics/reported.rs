@@ -210,6 +210,13 @@ pub enum Reported {
         outcome: CloudKeyRemoveOutcome,
         provider: CloudProvider,
     },
+    CloudComputerImported {
+        outcome: CloudImportOutcome,
+        provider: CloudProvider,
+    },
+    CloudBotsMoved {
+        outcome: CloudMoveOutcome,
+    },
     CloudSnapshotsDeleted {
         outcome: CloudDeleteOutcome,
         provider: CloudProvider,
@@ -273,6 +280,9 @@ pub enum Reported {
         source: ThreadSource,
         bot_status: bool,
     },
+    /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
+    /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
+    MarkdownMarkerShown,
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -582,6 +592,8 @@ pub enum Screen {
     Thread,
     /// Every bot's work on one page.
     AllWork,
+    /// A thread's Usage, from its header's plan usage ring.
+    ThreadUsage,
     #[serde(other)]
     Other,
 }
@@ -719,6 +731,30 @@ pub enum CloudCreateOutcome {
     Other,
 }
 
+/// How adding a machine from the provider account ended: added, turned down by the cloud with what to fix (the
+/// account's limit, the key), or failed otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudImportOutcome {
+    Imported,
+    Refused,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How moving the bots of the host an added machine ran before went: moved, or which side failed (the old host's
+/// export, which leaves its data where it was, or the import into Codync's host).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudMoveOutcome {
+    Moved,
+    ExportFailed,
+    ImportFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// How renaming a Codync Cloud computer ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -759,6 +795,7 @@ pub enum CloudKeyRemoveOutcome {
 pub enum CloudProvider {
     Boat,
     Instabox,
+    E2b,
     #[default]
     #[serde(other)]
     Other,
@@ -1076,6 +1113,7 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
+            (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
@@ -1125,6 +1163,11 @@ mod tests {
                 json!({"event": "cloud_snapshots_deleted", "app": "desktop", "outcome": "refused", "provider": "boat"}),
                 Event::CloudSnapshotsDeleted,
             ),
+            (
+                json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
+                Event::CloudComputerImported,
+            ),
+            (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (
                 json!({"event": "reach_account_answered", "app": "desktop", "outcome": "own_relay"}),
                 Event::ReachAccountAnswered,

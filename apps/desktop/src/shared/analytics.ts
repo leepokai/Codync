@@ -27,6 +27,7 @@ export type Screen =
   | 'artifact'
   | 'remote_screen'
   | 'thread'
+  | 'thread_usage'
   | 'all_work'
   | 'workflows'
   | 'workflow'
@@ -124,6 +125,7 @@ export type AnalyticsEvent =
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }
   | { event: 'cloud_key_saved'; outcome: 'saved' | 'refused' | 'failed'; provider: string }
   | { event: 'cloud_computer_created'; outcome: 'created' | 'refused' | 'failed'; provider: string }
+  | { event: 'cloud_computer_imported'; outcome: 'imported' | 'refused' | 'failed'; provider: string }
   | { event: 'cloud_offer_opened'; provider: string }
   | { event: 'cloud_computer_renamed'; outcome: 'renamed' | 'failed' }
   | { event: 'cloud_computer_deleted'; outcome: 'deleted' | 'refused' | 'failed'; provider: string }
@@ -139,12 +141,16 @@ export type AnalyticsEvent =
   | { event: 'panel_split'; on: boolean }
   /** A plan thread's plan shown in its panel tab: the version shown. */
   | { event: 'plan_viewed'; version: number }
+  /** A plan thread's `v<n>` button or `Plan saved` row, in that thread's tab of a bot's panel: its plan opened as a tab
+   * beside it, or `no_tab` when the panel had no tab for it (it showed the empty chooser before 2.59.0). */
+  | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
+  | { event: 'markdown_marker_shown' }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

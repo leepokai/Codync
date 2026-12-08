@@ -60,11 +60,18 @@
   flex: none;
 }
 
-/* As a tab of a bot's panel there is no window's bar: the thread's status sits on top of it, its tab names it. */
+/* As a tab of a bot's panel there is no window's bar: the thread's status sits on top of it across its width, its tab
+   names it; what it is leads, what a click reaches (pull request, usage ring, plan) ends the row. */
 .thread-chat-status {
   position: relative;
-  justify-self: start;
-  display: flex;
+  justify-self: stretch;
+  min-width: 0;
+}
+.thread-chat-status > * {
+  pointer-events: auto;
+}
+.thread-chat-status > .spacer {
+  pointer-events: none;
 }
 
 /* Under the title of a plan thread or a thread started from one (PlanLines.tsx): its lines in the chrome's second row,

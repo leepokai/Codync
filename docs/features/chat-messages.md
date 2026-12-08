@@ -34,8 +34,12 @@ Only exact double-asterisk runs in unchanged text nodes qualify; code spans, esc
 markers, entities, link destinations and existing emphasis remain owned by the parser.
 Nested inline styles and links keep their attributes, and whitespace stays in place.
 Unclosed pairs, pairs across lines and pairs split by a link's edge remain literal. Fenced
-code bypasses inline parsing. The desktop and terminal renderers already accept these
-boundaries.
+code bypasses inline parsing. The desktop (`markdown-inline.ts`) reads code spans first and
+holds each as one placeholder while it pairs emphasis, so a bold that opens or closes on a
+code span (`**`.env` keys**`) renders bold with its code inside; a `**` still shown right
+beside a code span sends `markdown_marker_shown` (once per app session). On the desktop and
+in the terminal (`host/src/tui/md.rs`) a single `*` opens or closes italics only with no
+whitespace just inside it, so `*.js and *.ts` keeps its stars.
 
 ## Markdown links
 

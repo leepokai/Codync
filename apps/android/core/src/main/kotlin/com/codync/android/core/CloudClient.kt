@@ -38,6 +38,11 @@ data class CloudPlacement(val provider: String, val providerName: String, val re
     val failed: Boolean get() = state == "failed"
 }
 
+/** A machine already in the user's provider account that New cloud computer offers to add
+ * (`/v1/cloud-computers/importable`, iOS `ImportableMachine`). */
+@Serializable
+data class ImportableMachine(val providerId: String, val name: String, val state: String)
+
 /** One of the account's cloud computers (`/v1/cloud-computers`, iOS `CloudMachine`): [computerId] stays null until it has
  * claimed itself into the account. */
 @Serializable
@@ -48,7 +53,9 @@ data class CloudMachine(val cloudComputerId: String,
     val computerId: String? = null, val backupAt: Long? = null, val createdAt: Long? = null,
     /** Whether its provider keeps snapshots (earlier states, a backup) that Delete snapshots erases; older clouds don't
      * say, and they all did. */
-    val snapshots: Boolean = true) {
+    val snapshots: Boolean = true,
+    /** Added from the provider account: deleting it leaves the machine there. */
+    val imported: Boolean = false) {
     val failed: Boolean get() = state == "failed"
     /** Created, and not yet in the account (nor failed): it's booting and installing the host. */
     val preparing: Boolean get() = computerId == null && !failed
@@ -307,6 +314,13 @@ class CloudClient private constructor(base: String, private val identity: Device
      * `409` at the limit or without that provider's key, `keyRefused` with what to fix). */
     suspend fun createCloudComputer(provider: String, name: String): CloudMachine = machine(
         request("POST", listOf("v1", "cloud-computers"), buildJsonObject { put("provider", provider); put("name", name) }))
+    /** The machines in the user's [provider] account Codync doesn't run yet. */
+    suspend fun importableCloudComputers(provider: String): List<ImportableMachine> = json.decodeFromJsonElement(
+        request("GET", listOf("v1", "cloud-computers", "importable"), query = "provider" to provider).getValue("machines"))
+    /** Adds [providerId], a machine already in the user's [provider] account, as a cloud computer named [name]: the
+     * cloud sets it up there. */
+    suspend fun importCloudComputer(provider: String, providerId: String, name: String): CloudMachine = machine(
+        request("POST", listOf("v1", "cloud-computers"), buildJsonObject { put("provider", provider); put("providerId", providerId); put("name", name) }))
     /** Its new [name], here and as its computer (its host takes it at its next look at the cloud). */
     suspend fun renameCloudComputer(id: String, name: String): CloudMachine =
         machine(request("PATCH", listOf("v1", "cloud-computers", id), buildJsonObject { put("name", name) }))
@@ -317,8 +331,12 @@ class CloudClient private constructor(base: String, private val identity: Device
 
     private fun machine(response: JsonObject): CloudMachine = json.decodeFromJsonElement(response.getValue("cloudComputer"))
 
-    private suspend fun request(method: String, path: List<String>, body: JsonObject? = null, signed: Boolean = false): JsonObject {
-        val url = baseUrl.newBuilder().apply { path.forEach(::addPathSegment) }.build()
+    private suspend fun request(method: String, path: List<String>, body: JsonObject? = null, signed: Boolean = false,
+        query: Pair<String, String>? = null): JsonObject {
+        val url = baseUrl.newBuilder().apply {
+            path.forEach(::addPathSegment)
+            query?.let { (k, v) -> addQueryParameter(k, v) }
+        }.build()
         val bytes = body?.toString()?.toByteArray() ?: byteArrayOf()
         val jwt = token()
         val builder = Request.Builder().url(url).header("Authorization", "Bearer $jwt").header("Codync-App", app)

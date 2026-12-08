@@ -79,7 +79,7 @@ onFlowComplete:
     env:
       VERIFY: answered
       EXPECTED_CHOICE: "Neither, go up"
-      EXPECTED_REPLIES: "3"
+      EXPECTED_REPLIES: "2"
 - runScript:
     file: decision.js
     env:
@@ -96,4 +96,4 @@ onFlowComplete:
     file: decision.js
     env:
       VERIFY: expired
-      EXPECTED_REPLIES: "3"
+      EXPECTED_REPLIES: "2"

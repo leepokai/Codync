@@ -1,4 +1,4 @@
-import { usedText, type UsageProvider, type UsageWindow } from '@shared/models'
+import { usedText, type UsageWindow } from '@shared/models'
 import { agentSolid } from '../../components/agent-brands'
 import { isDark } from '../../lib/theme'
 
@@ -7,13 +7,6 @@ export const providerTint = (id: string, dark = isDark()) => agentSolid(id === '
 
 /** CSS color for views (follows the scheme by itself). */
 export const providerTintCSS = (id: string) => (id === 'claude' ? agentSolid('claude-acp', false) : 'var(--accent)')
-
-/**
- * ACP registry id of the provider's agent, for its logo. A host that doesn't name it: Claude and
- * Codex run through ACP adapters, others go by their own id.
- */
-export const providerRegistry = ({ id, registry }: UsageProvider) =>
-  registry ?? (['claude', 'codex'].includes(id) ? `${id}-acp` : id)
 
 /** The character that stands for this provider. */
 export const mascotShape = (id: string) => (id === 'codex' ? 'hex' : 'blob')

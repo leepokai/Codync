@@ -52,7 +52,8 @@ pub(super) fn ends_value(before: &[Tok]) -> Option<bool> {
 /// strings and comments it doesn't know, a line end other than `\n` (JavaScript also ends a `//` comment at `\r`,
 /// U+2028 and U+2029), an HTML comment (`<!--`, `-->`), an escape that spells a character by number (`\x70ath` spells
 /// `path`), an unclosed string, a `/` right after `)` or `}` or one of [`EITHER`] (which JavaScript reads as a regular
-/// expression or a division by what comes before).
+/// expression or a division by what comes before), a number with a leading zero (`01`, read as octal) or a name
+/// character right after a number (`1constructor`, `0.constructor`).
 pub(super) fn lex(script: &str) -> Option<Vec<Tok>> {
     if script.contains(['\r', '\u{2028}', '\u{2029}']) {
         return None;
@@ -89,14 +90,12 @@ pub(super) fn lex(script: &str) -> Option<Vec<Tok>> {
             i = slash(&chars, i, &mut tokens)?;
         } else if c.is_ascii_alphabetic() || c == '_' || c == '$' {
             let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '$') {
+            while i < chars.len() && is_name_char(chars[i]) {
                 i += 1;
             }
             tokens.push(Tok::Name(chars[start..i].iter().collect()));
         } else if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(char::is_ascii_digit)) {
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_') {
-                i += 1;
-            }
+            i = number(&chars, i)?;
             tokens.push(Tok::Num);
         } else if let Some(p) = PUNCTS.iter().find(|p| starts(p)) {
             if let Some(depth) = templates.last_mut() {
@@ -117,6 +116,47 @@ pub(super) fn lex(script: &str) -> Option<Vec<Tok>> {
         }
     }
     templates.is_empty().then_some(tokens)
+}
+
+/// Whether `c` may stand in a name after its first character.
+fn is_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
+}
+
+/// Where the number at `start` ends, read the way JavaScript reads it, so a property after it (`0..constructor`,
+/// `0x1.constructor`) stays its own tokens; `None` for a leading zero before a digit (`01. in` is the octal `01`
+/// and a property, not a fraction) or when a name character follows it straight away.
+fn number(chars: &[char], start: usize) -> Option<usize> {
+    let digits = |mut i: usize, radix: u32| {
+        while chars.get(i).is_some_and(|c| c.is_digit(radix) || *c == '_') {
+            i += 1;
+        }
+        i
+    };
+    let mut i = start;
+    let prefixed = chars[i] == '0' && chars.get(i + 1).is_some_and(|c| "xXoObB".contains(*c));
+    if prefixed {
+        i = digits(i + 2, 16);
+    } else {
+        if chars[i] == '0' && chars.get(i + 1).is_some_and(|c| c.is_ascii_digit() || *c == '_') {
+            return None;
+        }
+        i = digits(i, 10);
+        if chars.get(i) == Some(&'.') {
+            i = digits(i + 1, 10);
+        }
+        if chars.get(i).is_some_and(|c| *c == 'e' || *c == 'E') {
+            i += 1;
+            if chars.get(i).is_some_and(|c| *c == '+' || *c == '-') {
+                i += 1;
+            }
+            i = digits(i, 10);
+        }
+    }
+    if chars.get(i) == Some(&'n') {
+        i += 1;
+    }
+    (!chars.get(i).copied().is_some_and(is_name_char)).then_some(i)
 }
 
 /// A `/` at `start` (not a comment): a division after a value, else a regular expression; `None` when what comes
@@ -276,6 +316,20 @@ mod tests {
             names("`a${/b/}c`"),
             [Tok::Template, Tok::Str("a".into()), Tok::Punct("${"), Tok::Regex, Tok::Str("c".into()), Tok::TemplateEnd]
         );
+    }
+
+    #[test]
+    fn a_property_after_a_number_is_its_own_token() {
+        let constructor = || Tok::Name("constructor".into());
+        assert_eq!(names("0..constructor"), [Tok::Num, Tok::Punct("."), constructor()]);
+        assert_eq!(names("1.5e-3.constructor"), [Tok::Num, Tok::Punct("."), constructor()]);
+        assert_eq!(names("0x1F.constructor"), [Tok::Num, Tok::Punct("."), constructor()]);
+        assert_eq!(names("0o7.constructor"), [Tok::Num, Tok::Punct("."), constructor()]);
+        assert_eq!(names("0b1.constructor"), [Tok::Num, Tok::Punct("."), constructor()]);
+        assert_eq!(names("10n + .5"), [Tok::Num, Tok::Punct("+"), Tok::Num]);
+        for script in ["1constructor", "01. in", "010.constructor"] {
+            assert_eq!(lex(script), None, "{script:?}");
+        }
     }
 
     #[test]

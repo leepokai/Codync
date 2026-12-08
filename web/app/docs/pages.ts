@@ -133,7 +133,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "codync-cloud",
         title: "Codync Cloud",
         description:
-          "Run your bots on a cloud computer on your own Boat or InstaBox account: free from Codync, asleep while idle, woken by a message.",
+          "Run your bots on a cloud computer on your own Boat, InstaBox or E2B account: free from Codync, asleep while idle, woken by a message.",
       },
       {
         slug: "linux-servers",

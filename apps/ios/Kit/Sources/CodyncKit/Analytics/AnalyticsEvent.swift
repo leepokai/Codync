@@ -26,6 +26,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case cloudKeySaved(CloudKeyOutcome, provider: String)
     /// The user made another Codync Cloud computer on `provider` (the cloud's id for it); never its name.
     case cloudComputerCreated(CloudCreateOutcome, provider: String)
+    /// The user added a machine already in their account with `provider` as a Codync Cloud computer.
+    case cloudComputerImported(CloudImportOutcome, provider: String)
     /// The user opened `provider`'s free plan from its key sheet (the cloud's id for it).
     case cloudOfferOpened(provider: String)
     /// The user renamed one of their Codync Cloud computers; never the name.
@@ -270,6 +272,15 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
 
+    /// `imported`; `refused`: the cloud said what to fix (the limit, the key); `failed`: anything else.
+    public enum CloudImportOutcome: String, Sendable {
+        case imported, refused, failed
+
+        public init(_ error: any Error) {
+            self = CloudCreateOutcome(error) == .refused ? .refused : .failed
+        }
+    }
+
     public enum CloudRenameOutcome: String, Sendable {
         case renamed, failed
     }
@@ -358,6 +369,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .addToAccountFailed: "add_to_account_failed"
         case .cloudKeySaved: "cloud_key_saved"
         case .cloudComputerCreated: "cloud_computer_created"
+        case .cloudComputerImported: "cloud_computer_imported"
         case .cloudOfferOpened: "cloud_offer_opened"
         case .cloudComputerRenamed: "cloud_computer_renamed"
         case .cloudComputerDeleted: "cloud_computer_deleted"
@@ -452,6 +464,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case let .cloudKeySaved(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .cloudComputerCreated(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
+        case let .cloudComputerImported(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .cloudOfferOpened(provider): return ["provider": .string(provider)]
         case let .cloudComputerRenamed(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .cloudComputerDeleted(outcome, provider), let .cloudSnapshotsDeleted(outcome, provider):

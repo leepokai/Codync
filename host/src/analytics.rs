@@ -78,6 +78,14 @@ pub enum NetworkStage {
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
     Migrate,
+    /// *Add to the network* for a cloud computer: the sealed invite didn't go, or the cloud computer couldn't open
+    /// or use it (`remote::network_invites`).
+    CloudInvite,
+}
+
+/// A cloud computer joined a network with the sealed invite another computer of the account sent it.
+pub fn network_joined_by_cloud(hub: &Hub) {
+    capture(hub, Event::NetworkJoined, Map::from_iter([("via".into(), "cloud".into())]));
 }
 
 /// Reports a network step that failed; never the error's text, a name or an address.
@@ -89,6 +97,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Receive => "receive",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
+        NetworkStage::CloudInvite => "cloud_invite",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }

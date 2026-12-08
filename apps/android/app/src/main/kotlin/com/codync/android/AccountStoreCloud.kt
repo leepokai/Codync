@@ -55,7 +55,7 @@ internal sealed interface CloudErrorPlace {
         fun of(action: String?): CloudErrorPlace? = when {
             action == null -> null
             action.startsWith(CLOUD_KEY) -> Key(action.removePrefix(CLOUD_KEY))
-            action == CLOUD_CREATE -> Create
+            action == CLOUD_CREATE || action.startsWith(CLOUD_IMPORT) -> Create
             CloudMachineAction.of(action) != null -> Card
             else -> null
         }
@@ -114,6 +114,34 @@ fun AccountStore.createCloudComputer(provider: String, name: String, created: ()
     }
     changeMachines { it + machine }
     created()
+}
+
+private const val CLOUD_IMPORT = "cloudImport:"
+
+/** The busy key while [providerId] is added from its provider account; its error shows in New cloud computer. */
+internal fun cloudImportAction(providerId: String) = "$CLOUD_IMPORT$providerId"
+
+/** Lists the machines in the user's [provider] account Codync doesn't run yet; a failure lists none (iOS
+ * `CloudMachineStore.loadImportable`). */
+fun AccountStore.loadImportable(provider: String) = action("cloudImportable:$provider") {
+    val client = cloud ?: return@action
+    try {
+        val list = client.importableCloudComputers(provider)
+        mutableState.update { it.copy(cloudImportable = it.cloudImportable + (provider to list)) }
+    } catch (error: IOException) {
+        android.util.Log.i("Codync", "Couldn't list $provider machines: ${error.message}")
+    }
+}
+
+/** Adds [machine], already in the user's [provider] account, under its own name: Codync sets it up there, moving the
+ * bots of a host it ran before. [added] runs once it's in. */
+fun AccountStore.importCloudComputer(provider: String, machine: ImportableMachine, added: () -> Unit) = action(cloudImportAction(machine.providerId)) {
+    val made = tracked(AnalyticsEvent.CloudComputerImported(CloudImportOutcome.Imported, provider), { AnalyticsEvent.CloudComputerImported(CloudImportOutcome.of(it), provider) }) {
+        it.importCloudComputer(provider, machine.providerId, machine.name)
+    }
+    mutableState.update { s -> s.copy(cloudImportable = s.cloudImportable + (provider to (s.cloudImportable[provider].orEmpty().filter { it.providerId != machine.providerId }))) }
+    changeMachines { it + made }
+    added()
 }
 
 /** First run: a cloud computer was made from the setup pages, so they wait for it until it's reached, which completes

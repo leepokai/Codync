@@ -1,5 +1,6 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
+use super::decisions::Picked;
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
@@ -75,11 +76,16 @@ impl Actor {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
-                        self.answer_open_card(&entry_id, &choice, by.as_ref())
+                        self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
                     };
                     let _ = reply.send(answer);
+                }
+            }
+            Cmd::AnswerForUser { answer, message, reply } => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.answer_for_user(&answer, &message));
                 }
             }
             Cmd::React { emoji, to, reply } => {
@@ -532,7 +538,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        let goes_on = self.end_task(|| Outcome::not_started(e));
+        let goes_on = self.end_task(|| Outcome::start_failed(e));
         self.forget_tried();
         // What the chain carried in (a recap, a takeover) was this turn's; the user's handoff waits for the next.
         self.relay.carried = None;

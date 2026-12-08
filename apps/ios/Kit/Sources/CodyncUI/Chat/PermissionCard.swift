@@ -32,9 +32,9 @@ struct PermissionCard: View {
     var body: some View {
         // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
         if !pending {
-            let n = Request.name(d.title ?? "")
+            let n = Request.words(d)
             VStack(alignment: .leading, spacing: 0) {
-                RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), name: n.name, source: n.source, literal: n.literal,
+                RequestLine(icon: Request.icon(kind: d.toolKind, title: d.title), data: d, name: n.name, source: n.source, literal: n.literal,
                             ending: showsEnding ? Request.outcome(d) : nil, expanded: open) {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
                 }
@@ -42,7 +42,11 @@ struct PermissionCard: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
                         if let command = d.command, !command.isEmpty { CodeBox(text: command) }
-                        if let detail = Request.detail(d.detail) { CodeBox(text: String(detail.prefix(2000))) }
+                        if let params = d.toolParams {
+                            ToolParams(params: params)
+                        } else if let detail = Request.detail(d.detail) {
+                            CodeBox(text: String(detail.prefix(2000)))
+                        }
                         ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     }
                     .padding(.leading, 24)
@@ -86,15 +90,25 @@ struct PermissionCard: View {
                         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     }
                 }
-                Text(d.title ?? "")
-                    .font(.subheadline.monospaced())
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(expanded ? nil : 3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                if let title = ToolLabels.title(d) {
+                    // A labeled tool: its mark and sentence, then its arguments in the well.
+                    HStack(spacing: 8) {
+                        ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
+                        Text(title).font(.body).foregroundStyle(Palette.text).lineLimit(2)
+                    }
                     .padding(.top, 4)
+                    if let params = d.toolParams { ToolParams(params: expanded ? params : Array(params.prefix(4))).padding(.top, 4) }
+                } else {
+                    Text(d.title ?? "")
+                        .font(.subheadline.monospaced())
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(expanded ? nil : 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.top, 4)
+                }
             }
             WorkThreadLine(data: d)
 
@@ -103,7 +117,7 @@ struct PermissionCard: View {
                     if let command = d.command, !command.isEmpty {
                         CodeBox(text: command)
                     }
-                    if let detail = Request.detail(d.detail) {
+                    if !showsParams, let detail = Request.detail(d.detail) {
                         CodeBox(text: String(detail.prefix(2000)))
                     }
                     ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
@@ -118,8 +132,12 @@ struct PermissionCard: View {
         .padding(.trailing, 40)
     }
 
+    /// The card draws a labeled tool's arguments in place of the request's raw detail.
+    private var showsParams: Bool { ToolLabels.title(d) != nil && d.toolParams != nil }
+
     private var hasDetail: Bool {
-        !(d.command ?? "").isEmpty || Request.detail(d.detail) != nil || !(d.diffs ?? []).isEmpty
+        !(d.command ?? "").isEmpty || (!showsParams && Request.detail(d.detail) != nil) || !(d.diffs ?? []).isEmpty
+            || (showsParams && (d.toolParams?.count ?? 0) > 4)
     }
 
     /// Ordered like Grok Bot: Allow once, Always allow, then Deny.

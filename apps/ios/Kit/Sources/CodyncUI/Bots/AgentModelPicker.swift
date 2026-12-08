@@ -269,10 +269,19 @@ private struct ScrollEdges: ViewModifier {
             }
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [.black.opacity(more.contains(.top) ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 32)
+                    LinearGradient(gradient: Self.fade(more.contains(.top)), startPoint: .top, endPoint: .bottom).frame(height: 48)
                     Color.black
-                    LinearGradient(colors: [.black, .black.opacity(more.contains(.bottom) ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 32)
+                    LinearGradient(gradient: Self.fade(more.contains(.bottom)), startPoint: .bottom, endPoint: .top).frame(height: 48)
                 }
             }
+    }
+
+    /// From the edge inward: nothing at the edge easing up to whole along a smoothstep, flat at both ends, so the fade
+    /// has no visible start or end (a linear ramp shows a band); whole throughout when there is nothing past it.
+    private static func fade(_ on: Bool) -> Gradient {
+        Gradient(stops: (0...10).map { step in
+            let t = Double(step) / 10
+            return .init(color: .black.opacity(on ? t * t * (3 - 2 * t) : 1), location: t)
+        })
     }
 }

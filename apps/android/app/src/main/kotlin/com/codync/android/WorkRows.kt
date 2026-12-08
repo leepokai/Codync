@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
-import com.codync.android.core.ReplyThread
+import com.codync.android.core.GroupChat
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.SourceKind
 import com.codync.android.core.WorkAction
@@ -75,16 +75,17 @@ private val Entry.waitsForUser: Boolean get() = when (val request = data["connec
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-/** A needs-you task's second line: what its [card] asks (an approval's title, a choice's question, the agent a sign-in waits on). */
+/** A needs-you task's second line: what its [card] asks (an approval's tool sentence or title, a choice's question, the
+ *  agent a sign-in waits on). */
 internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.data?.let { data ->
     when (val request = data["connectionRequest"] as? JsonObject) {
-        null -> data.string("title") ?: data.string("question")
+        null -> data.toolLabel?.title?.let(tr) ?: data.string("title") ?: data.string("question")
         else -> fill(tr("Needs {agent} sign-in"), "agent" to request.string("title").orEmpty())
     }
 }?.takeIf(String::isNotEmpty)
 
 /** How a card lists its tasks ([WorkRowsHost]): [Numbered] with each row's turn in the mark's place (the event box);
- *  [Outside] for the threads that take no seat, whose opening is counted (`outside_thread_opened`). */
+ *  [Outside] for the threads that take no seat, each with its ⓘ, whose opening is counted (`outside_thread_opened`). */
 internal enum class WorkRowList { Plain, Numbered, Outside }
 
 /**
@@ -115,7 +116,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
             }
             val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
             WorkRow(task, cardLine(card, translator()) ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
-                number = (index + 1).takeIf { list == WorkRowList.Numbered }, source = { SourceMark(task, state.bots) }) {
+                number = (index + 1).takeIf { list == WorkRowList.Numbered }, outside = list == WorkRowList.Outside, source = { SourceMark(task, state.bots) }) {
                 store.runWork(it, task, bot, ask = { question = it }, settings = openSettings)
             }
         }
@@ -153,10 +154,10 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 /**
  * One task (iOS `WorkRow`): its mark, title, what goes on ([subtitle]) and where it works, its time, and the action that matters most
  * (the first of [actions]); all of them are in its touch-and-hold menu. Tapping it runs [open]. [home]: the computer's, which its folder shows as `~`. [number]: its turn in
- * the event box, in the mark's place. [source]: where it came from, before its title.
+ * the event box, in the mark's place. [outside]: it takes no seat, and its ⓘ says so. [source]: where it came from, before its title.
  */
 @Composable internal fun WorkRow(task: WorkTask, subtitle: String, actions: List<WorkAction>, enabled: Boolean, open: (() -> Unit)?, home: String,
-    number: Int? = null, source: @Composable () -> Unit = {}, run: (WorkAction) -> Unit) {
+    number: Int? = null, outside: Boolean = false, source: @Composable () -> Unit = {}, run: (WorkAction) -> Unit) {
     val ended = task.status.ended
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).contextActions(onClick = open) {
         actions.map { action -> MenuItem(action.title, icon = action.symbol, destructive = action.destructive, enabled = enabled) { run(action) } }
@@ -176,6 +177,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
             WorkElapsed(task)
             if (open != null && ended) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
         }
+        if (outside) OutsideLimitInfo()
         val primary = actions.firstOrNull() ?: return@Row
         // Icon-only, but Cut in: no icon says it.
         if (primary == WorkAction.CutIn) Text(tr(primary.title), Modifier.plainButton(enabled) { run(primary) }.outline().pill(Color.Transparent),
@@ -196,11 +198,11 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 }
 
 /**
- * One of the bot's group reply threads at work (desktop `ReplyRow`): its mark, the group symbol and the group's name
- * (one of this computer's [bots]), what it does, its time. Its card row opens the group's chat, where its words and
- * cards are.
+ * One of the bot's group chats at work (desktop `GroupChatRow`): its mark, the group symbol and the group's name
+ * (one of this computer's [bots]), what it does, its time, its ⓘ (it is outside the limit). Its card row opens the
+ * group's chat, where its words and cards are.
  */
-@Composable internal fun ReplyRow(reply: ReplyThread, bots: List<Bot>) {
+@Composable internal fun GroupChatRow(reply: GroupChat, bots: List<Bot>) {
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WorkMark(reply.status)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -209,10 +211,19 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
                 Text(bots.firstOrNull { it.id == reply.group }?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(replyLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(groupChatLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         reply.startedAt?.let { Elapsed(it) }
+        OutsideLimitInfo()
     }
+}
+
+/** The ⓘ at the end of a row outside the limit (iOS `OutsideLimitInfo`): what that means, in a dialog. */
+@Composable private fun OutsideLimitInfo() {
+    var explaining by remember { mutableStateOf(false) }
+    IconButton("Outside the thread limit", "info.circle") { explaining = true }
+    CodyncDialog("Outside the limit", explaining, { explaining = false },
+        message = "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.", cancel = "OK") { emptyList() }
 }
 
 /** A thread the bot could still start, among the ones that run: one faint row, so the ceiling is visible. */

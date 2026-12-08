@@ -12,7 +12,8 @@ fn limited(f: &Fixture) {
 async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     let f = Fixture::new();
     limited(&f);
-    f.send_user("BLOCK user work").await;
+    // One thread at a time: the requests after this one wait in b's box, each holding a's place.
+    f.message("BLOCK running work").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
         let result = f.message("queued message");
@@ -28,9 +29,12 @@ async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     f.sending("c");
     let result = call(&f.hub, "c", "c", "message_bot", &json!({"botId": "b", "message": "another sender"}));
     assert!(result.is_ok());
-    f.hub.send_cmd("b", Cmd::Stop).unwrap();
-    f.until(|| f.hub.team.0.locked().messages == 0 && f.hub.runtime("b").status == BotStatus::Idle).await;
+    f.until(|| f.waiting("b") == MAX_PENDING_MESSAGES_PER_SENDER + 1).await;
+    f.stop_box("b");
+    f.until(|| f.hub.team.0.locked().messages == 0 && f.idle("b") && f.idle("a")).await;
     assert!(f.hub.team.0.locked().messages_by_sender.is_empty());
+    // The cancelled requests woke a, and its turn for them is over.
+    f.sending("a");
     let receipt = f.message("after capacity released").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
     assert_eq!(f.prompts().len(), 2);

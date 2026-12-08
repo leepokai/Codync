@@ -13,12 +13,12 @@ class LimitsTest {
 
     @Test fun `limits read from a host that has them, none from one that hasn't, and none are sent then`() {
         assertNull(bot().limits)
-        assertFalse("limits" in BotDraft.from(bot()).body())
+        assertFalse("limits" in BotDraft.from(bot()).body(null))
         val read = bot(limits).limits!!
         assertEquals(Limit(false, 20), read["waitingTasks"])
         assertEquals(Limit(true, 3), read["groupRounds"])
         assertEquals(3, read.size)
-        assertEquals(Json.parseToJsonElement("""{"on":true,"at":3}"""), BotDraft.from(bot(limits)).body().getValue("limits").jsonObject["groupRounds"])
+        assertEquals(Json.parseToJsonElement("""{"on":true,"at":3}"""), BotDraft.from(bot(limits)).body(null).getValue("limits").jsonObject["groupRounds"])
         assertEquals(listOf("waitingTasks"), WORK_LIMITS.map { it.key }.filter { it in read })
     }
 

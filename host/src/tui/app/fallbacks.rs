@@ -119,7 +119,7 @@ impl App {
     }
 
     /// Space on a fallback or on Threads' agent: its next model.
-    pub(super) fn cycle_step_model(&mut self, step: &mut Fallback) {
+    pub(in crate::tui) fn cycle_step_model(&mut self, step: &mut Fallback) {
         self.want_models(&step.backend, step.login_profile.as_deref());
         if let Some(model) =
             self.cycle_model(&step.backend, step.login_profile.as_deref(), step.model.as_deref().unwrap_or_default(), 1)
@@ -162,7 +162,7 @@ impl App {
     }
 
     /// Runnable agents a step can be on, in the pickers' order.
-    fn step_agents(&self) -> Vec<String> {
+    pub(in crate::tui) fn step_agents(&self) -> Vec<String> {
         self.agent_choices().into_iter().filter(|a| a != "custom").collect()
     }
 

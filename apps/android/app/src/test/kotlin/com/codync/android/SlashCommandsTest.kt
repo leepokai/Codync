@@ -3,7 +3,11 @@ package com.codync.android
 import com.codync.android.core.AgentCommand
 import com.codync.android.core.AgentStep
 import com.codync.android.core.Bot
+import com.codync.android.core.Computer
+import com.codync.android.core.Entry
 import com.codync.android.core.InstalledSkill
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,6 +43,22 @@ class SlashCommandsTest {
         assertEquals(listOf("plan"), SlashCommands.list(bot, "pl", emptyList(), planThreads = true).map { it.name })
         assertTrue("a group opens none", SlashCommands.list(Bot("g", "Team", kind = "group"), "", emptyList(), planThreads = true).none { it.name == "plan" })
         assertTrue("no skill mid-text", SlashCommands.list(bot, "pl", emptyList(), place = SlashPlace.MidText, planThreads = true).isEmpty())
+    }
+
+    @Test fun `a thread lists the skills and the agent's commands, not Codync's own, and its bubbles draw them`() {
+        val commands = listOf(AgentCommand("ego-browser", skill = true), AgentCommand("review"))
+        val skills = listOf(InstalledSkill("pdf", "PDF", "", "src", "/p"))
+        val claude = Bot("b", "Bot", backend = "claude", skills = listOf("pdf"), agentCommands = commands)
+        val thread = SlashCommands.list(claude, "", skills, planThreads = true, inThread = true)
+        assertEquals("/side, /new and /plan are the bot's own chat's", listOf("pdf", "ego-browser", "review"), thread.map { it.name })
+        assertEquals("ego-browser", SlashCommands.leading("/ego-browser 看我的 e2b", thread)?.command?.name)
+    }
+
+    @Test fun `a thread's bubble reads its bot's commands, not the thread's id the entry carries`() {
+        val claude = Bot("b", "Bot", backend = "claude", agentCommands = listOf(AgentCommand("ego-browser", skill = true)))
+        val entry = Entry("e1", 1, "thread-1", 1, "user", data = buildJsonObject { put("text", "/ego-browser 看我的 e2b") })
+        val (leading, _) = sentCommands(entry, claude, AppState(Computer("fixture", "Studio", "fixture")), inThread = true)
+        assertEquals("ego-browser", leading?.command?.name)
     }
 
     /** The trigger in [marked], whose `|` is the caret. */
@@ -92,7 +112,7 @@ class SlashCommandsTest {
         val list = SlashCommands.list(claude, "", skills)
         assertEquals(listOf("side", "new", "pdf", "review", "compact"), list.map { it.name })
         assertEquals("claude", list[3].agent)
-        assertEquals("terminal", list[3].icon)
+        assertEquals("the agent's own command shows its logo", "claude", list[3].logo)
         assertEquals("the hint stands in for a missing description", "what to keep", list[4].detail)
         assertEquals(listOf("review"), SlashCommands.list(claude, "rev", skills).map { it.name })
         val onFallback = claude.copy(agentStep = AgentStep(step = 1, agent = "codex"))
@@ -133,8 +153,8 @@ class SlashCommandsTest {
         val bot = Bot("b", "Bot", backend = "claude", skills = listOf("pdf"), agentCommands = listOf(AgentCommand("gstack", ""),
             AgentCommand("figma:figma-use", sourceName = "plugin"), AgentCommand("mcp:github:x", sourceName = "mcp")))
         val commands = SlashCommands.list(bot, "", skills, planThreads = true)
-        fun leading(text: String) = SlashCommands.leading(text, commands)?.let { listOf(it.command.icon, it.command.title, it.rest) }
-        assertEquals("an agent's own command", listOf("terminal", "gstack", ""), leading("/gstack "))
+        fun leading(text: String) = SlashCommands.leading(text, commands)?.let { listOf(it.command.logo ?: it.command.icon, it.command.title, it.rest) }
+        assertEquals("an agent's own command shows the agent's logo", listOf("claude", "gstack", ""), leading("/gstack "))
         assertEquals(listOf("puzzlepiece.extension", "figma:figma-use", "x"), leading("/figma:figma-use x"))
         assertEquals(listOf("point.3.connected.trianglepath.dotted", "mcp:github:x", ""), leading("/mcp:github:x"))
         assertEquals(listOf("book.pages", "PDF", "merge these"), leading("/pdf merge these"))
@@ -149,11 +169,11 @@ class SlashCommandsTest {
         assertEquals("the capsule and the rest make the text again", "/pdf  a", "/${c.command.name} ${c.rest}")
     }
 
-    @Test fun `each agent command shows the symbol of its source`() {
+    @Test fun `each agent command shows the agent's logo or the symbol of its source`() {
         val bot = Bot("b", "Bot", backend = "claude", agentCommands = listOf(AgentCommand("compact"), AgentCommand("tidy", skill = true),
             AgentCommand("eli5:eli5", skill = true, sourceName = "plugin"), AgentCommand("mcp:github:x", sourceName = "mcp")))
-        assertEquals(listOf("terminal", "doc.text", "puzzlepiece.extension", "point.3.connected.trianglepath.dotted"),
-            SlashCommands.list(bot, "", emptyList()).filter { it.agent != null }.map { it.icon })
+        assertEquals(listOf("claude", "claude", "puzzlepiece.extension", "point.3.connected.trianglepath.dotted"),
+            SlashCommands.list(bot, "", emptyList()).filter { it.agent != null }.map { it.logo ?: it.icon })
     }
 
     @Test fun `backspace at the end of a capsule takes the whole command`() {

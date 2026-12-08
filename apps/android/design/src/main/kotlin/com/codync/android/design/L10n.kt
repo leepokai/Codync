@@ -101,7 +101,7 @@ private fun parseTemplate(template: String): List<Piece>? {
     return if (pieces.any { it.token != null }) pieces else null
 }
 
-private val localizableSlots = setOf("{hint}", "{error}", "{setup}", "{kind}", "{when}", "{status}", "{reason}", "{shortcut}", "{changes}")
+private val localizableSlots = setOf("{hint}", "{error}", "{setup}", "{kind}", "{when}", "{status}", "{reason}", "{shortcut}", "{changes}", "{tool}")
 /** Slots that only ever hold a number, so free text ("…the host service isn't installed") never fills "{count} installed". */
 private val numericSlots = setOf("{count}", "{unread}", "{cap}")
 private val number = Regex("[\\d,.]+")

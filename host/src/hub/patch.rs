@@ -74,6 +74,28 @@ mod tests {
     }
 
     #[test]
+    fn dreamings_settings_stay_when_the_bot_changes_agent() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "dreamAgent": {"backend": "codex", "loginProfile": null, "model": "gpt-6-luna"},
+            "dreamModelRule": "perAgent", "dreamModels": {"claude": "sonnet", "codex": "gpt-6-luna"}}))
+        .expect("a bot config");
+        let moved = patched(&stored, &json!({"backend": "gemini", "loginProfile": "work"})).expect("a valid patch");
+        assert_eq!(moved.dream_agent, stored.dream_agent);
+        assert_eq!(moved.dream_model_rule, crate::store::DreamModelRule::PerAgent);
+        assert_eq!(moved.dream_models, stored.dream_models);
+        let follows = patched(&stored, &json!({"dreamAgent": null})).expect("a valid patch");
+        assert!(follows.dream_agent.is_none(), "null: the bot's own agent again");
+        let one = patched(&stored, &json!({"dreamModels": {"codex": "gpt-6-sol"}})).expect("a valid patch");
+        assert_eq!(one.dream_models.len(), 1, "the map sent is the whole map");
+        let default: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "dreamModelRule": null, "dreamModel": "sonnet"}),
+        )
+        .expect("a bot with an unknown key and a null rule");
+        assert_eq!(default.dream_model_rule, crate::store::DreamModelRule::Cheapest);
+        assert!(default.dream_agent.is_none() && default.dream_models.is_empty());
+    }
+
+    #[test]
     fn a_patch_keeps_the_saved_limits_it_leaves_out() {
         let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
             "limits": {"waitingRequests": {"on": true, "at": 32}}}))

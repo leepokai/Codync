@@ -81,6 +81,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class CloudComputerCreated(val outcome: CloudCreateOutcome, val provider: String) : AnalyticsEvent("cloud_computer_created") {
         override val properties get() = mapOf("outcome" to outcome.json, "provider" to JsonPrimitive(provider))
     }
+    /** The user added a machine already in their [provider] account as a Codync Cloud computer (iOS `cloudComputerImported`). */
+    data class CloudComputerImported(val outcome: CloudImportOutcome, val provider: String) : AnalyticsEvent("cloud_computer_imported") {
+        override val properties get() = mapOf("outcome" to outcome.json, "provider" to JsonPrimitive(provider))
+    }
     /** The user renamed one of their Codync Cloud computers; never the name (iOS `cloudComputerRenamed`). */
     data class CloudComputerRenamed(val outcome: CloudRenameOutcome) : AnalyticsEvent("cloud_computer_renamed") {
         override val properties get() = mapOf("outcome" to outcome.json)
@@ -221,6 +225,10 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
             "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** A message box's saved draft came back without [files] of its files: their copies were gone (iOS `draftFilesRestoreFailed`). */
+    data class DraftFilesRestoreFailed(val files: Int) : AnalyticsEvent("draft_files_restore_failed") {
+        override val properties get() = mapOf("files" to JsonPrimitive(files))
+    }
     /** Find in a conversation opened (iOS `conversationFindOpened`). */
     data object ConversationFindOpened : AnalyticsEvent("conversation_find_opened")
     /** A search in the find bar settled: whether it found anything, never the text (iOS `conversationFindSearched`). */
@@ -241,6 +249,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
         override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
     }
+    /** The Threads list moved as a computer's first answer came after launch (iOS `threadListMovedOnOpen`). The `_without_copy`
+     *  causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet. */
+    data class ThreadListMovedOnOpen(val cause: ThreadListMove) : AnalyticsEvent("thread_list_moved_on_open") {
+        override val properties get() = mapOf("cause" to cause.json)
+    }
     /** The Bots list's Hidden section was unfolded ([open]) or folded, on this device (iOS `hiddenSectionToggled`). */
     data class HiddenSectionToggled(val open: Boolean) : AnalyticsEvent("hidden_section_toggled") {
         override val properties get() = mapOf("open" to JsonPrimitive(open))
@@ -254,6 +267,11 @@ internal sealed class AnalyticsEvent(val name: String) {
      *  command. */
     data class SkillChipRemoved(val leading: Boolean) : AnalyticsEvent("skill_chip_removed") {
         override val properties get() = mapOf("place" to JsonPrimitive(if (leading) "start" else "text"))
+    }
+    /** A sent message in a chat starting with a `/command` found no bot to read its commands from, so its bubble drew them as
+     *  text (iOS `commandBubbleUnresolved`). Always `where: chat`: a thread's row is drawn with its bot ([PlainMessageRow]). */
+    data object CommandBubbleUnresolved : AnalyticsEvent("command_bubble_unresolved") {
+        override val properties get() = mapOf("where" to JsonPrimitive("chat"))
     }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
@@ -277,8 +295,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {
         override val properties get() = mapOf("target" to target.json)
     }
-    /** A row of a bot's Outside the limit card was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
-     *  group reply thread. */
+    /** A row of a bot's threads outside its seats was opened (iOS `outsideThreadOpened`): a thread that takes no seat, or a
+     *  group chat. */
     data class OutsideThreadOpened(val kind: OutsideThreadKind) : AnalyticsEvent("outside_thread_opened") {
         override val properties get() = mapOf("kind" to kind.json)
     }
@@ -286,17 +304,35 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
         override val properties get() = mapOf("target" to target.json)
     }
+    /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
+     *  (iOS `memoryBothOnAnswered`). */
+    data class MemoryBothOnAnswered(val confirmed: Boolean) : AnalyticsEvent("memory_both_on_answered") {
+        override val properties get() = mapOf("confirmed" to JsonPrimitive(confirmed))
+    }
 }
 
 /** One of a property's catalog values, as sent. */
 internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
-internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions") }
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
 
-/** Which row of the Outside the limit card was opened (`outside_thread_opened`'s `kind`). */
+/** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
+/** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */
+internal enum class ThreadListMove(override val wire: String) : CatalogValue {
+    StatusWithoutCopy("status_without_copy"), StatusSwitched("status_switched"), OlderWithoutCopy("older_without_copy");
+
+    companion object {
+        /** The first hello's switch ([now]) against the one the list opened sorted by ([shown], from the copy [cached]): null when they agree. */
+        fun status(shown: Boolean, cached: Boolean?, now: Boolean): ThreadListMove? =
+            if (shown == now) null else if (cached == null) StatusWithoutCopy else StatusSwitched
+
+        /** The first page since launch ([opening]) onto a list that listed none: null unless it brought rows. */
+        fun older(opening: Boolean, listed: Boolean, paged: Boolean): ThreadListMove? = OlderWithoutCopy.takeIf { opening && !listed && paged }
+    }
+}
 
 internal enum class NeedsYouTarget(override val wire: String) : CatalogValue { Thread("thread"), Card("card"), NoCard("no_card") }
 
@@ -361,6 +397,15 @@ internal enum class CloudCreateOutcome(override val wire: String) : CatalogValue
     companion object {
         fun of(error: Throwable): CloudCreateOutcome =
             if (error is CloudError && (error.status == 409 || error.code == "keyRefused")) Refused else Failed
+    }
+}
+
+/** `imported`; `refused`: the cloud said what to fix (the limit, the key); `failed`: anything else. */
+internal enum class CloudImportOutcome(override val wire: String) : CatalogValue {
+    Imported("imported"), Refused("refused"), Failed("failed");
+
+    companion object {
+        fun of(error: Throwable): CloudImportOutcome = if (CloudCreateOutcome.of(error) == CloudCreateOutcome.Refused) Refused else Failed
     }
 }
 
@@ -456,7 +501,7 @@ internal enum class PhoneSetting(override val wire: String) : CatalogValue { Pus
 /** What an outbound link leads to (`install_command`: an install command copied; `install_link`: the website link copied). */
 internal enum class OutboundLink(override val wire: String) : CatalogValue {
     Github("github"), Issues("issues"), AppStore("app_store"), Demo("demo"), Tailscale("tailscale"), Privacy("privacy"), InstallCommand("install_command"),
-    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"),
+    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"),
 }
 
 internal enum class LayoutList(override val wire: String) : CatalogValue { Bots("bots"), Threads("threads") }

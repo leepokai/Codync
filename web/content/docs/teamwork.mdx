@@ -28,7 +28,7 @@ The recipient's tool calls and thinking are in its own **Full conversation**.
 Bots never wait on each other. When one bot messages another:
 
 1. **The request is queued and the sender goes on at once.** It can finish its turn or keep working.
-2. **The recipient does the work** away from its chat, as a [task](/docs/conversations#work): its chat stays free, and the request waits for a free thread like its other tasks. A recipient with [computer use](/docs/computer-use) or **Manage the team** on does it in its chat instead, one thing at a time.
+2. **The recipient does the work** away from its chat, as a [task](/docs/conversations#work): its chat stays free, and the request waits for a free thread like its other tasks.
 3. **The answer goes back to the sender**, not to you. It shows in the conversation sheet and in the recipient's thread (in its **Details**), but not as a message in the recipient's chat.
 4. **The sender takes the answer as a new turn of its own** and replies to you in its chat, with the usual "done" notification. Answers that arrive while the sender is busy are taken together in one turn. A request that failed comes back the same way, so the sender can tell you.
 
@@ -64,7 +64,7 @@ On the first computer, choose **Create network** and give the network a name (fo
 
 Then add each other computer with a one-time invite, good for an hour while the inviting computer stays on: **Invite a computer** on the owner, then **Join with invite** on the new computer and paste it.
 
-On the desktop, the computers this one uses over SSH skip the invite: each network this computer can invite to lists the ones not in it yet, and **Add to the network** (+) puts one in. From then on the bots on both computers can message each other, and the network's card shows who may message the bots on each of them.
+On the desktop, the computers this one uses over SSH skip the invite: each network this computer can invite to lists the ones not in it yet, and **Add to the network** (+) puts one in. Your [Codync Cloud](/docs/codync-cloud) computers are listed there the same way, with the same **Add to the network** button: they never join on their own. From then on the bots on both computers can message each other, and the network's card shows who may message the bots on each of them.
 
 The network lists every computer with its role, whether it answers and how many bots it offers. The owner can make a computer an admin (**Make admin**), which can then invite computers and remove plain members too. **Remove** takes a computer out for good; **Remove with its invites** is for a stolen one, to also remove every computer it added. A computer that was off hears about a removal when it's back.
 

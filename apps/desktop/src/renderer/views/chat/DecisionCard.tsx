@@ -9,8 +9,9 @@ import { ThreadLine } from './PermissionCard'
 import './permission-card.css'
 
 /** The card a bot's `request_decision` puts in the chat: its question, a numbered row per option (the suggested one
- *  marked), a last row for the user's own words, and what was picked. A press goes back as the bot's answer
- *  (`respondDecision`); own words go as an ordinary message, which the computer takes as the answer. A thread's card
+ *  marked), a last row for the user's own words, and what was picked. The bot's call returned when it asked: a press
+ *  (`respondDecision`) reaches the bot as the user's next message; own words go as an ordinary message, which the
+ *  computer takes as the answer. The card stays open past the bot's turn until it is answered. A thread's card
  *  says which task it comes from and has no row for own words: a typed message goes to the bot in the chat, and only
  *  a press answers the thread. A plan thread's start card (`planStart`) lives in that thread, whose message box answers
  *  it in words. */
@@ -65,7 +66,9 @@ export function DecisionCard({ entry, answering, respond, reply }: {
           <HStack gap={6}>
             <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
             <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
-              {status === 'answered' && chosen ? chosen : trNow('No answer — the bot moved on')}
+              {status === 'answered' && chosen
+                ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
+                : trNow('No answer — the bot moved on')}
             </Text>
           </HStack>
         )}

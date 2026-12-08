@@ -1,7 +1,7 @@
 //! What threads are told, and what a bot is told about its box.
 
 use super::Report;
-use super::tasks::{Source, Task};
+use super::tasks::{Kind, Source, Task};
 use std::fmt::Write as _;
 
 /// What a bot is told about its box, in its instructions (and each turn, for a session opened before it).
@@ -20,9 +20,15 @@ id: tell_thread passes words on to it without starting its task over (what the u
 it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
 something (CI, a review), tell_thread it to go on rather than adding a new task. With reply, tell_thread asks a \
 working thread a question: you don't wait, its answer comes to you later as a message of its own (what a thread is \
-doing now, work_status shows without asking). A thread that asks you something (ask_chat) waits for answer_thread. \
+doing now, work_status shows without asking). A thread that asks you something (ask_chat) gets your answer_thread as a message; it doesn't wait in its call. \
+When a thread's choice card waits for the user (awaiting user) and the user's message gives you their answer or \
+asks you to answer it, answer_thread with forUser answers that card for them, and the thread goes on in its session: \
+don't stop the task and add a new one. Without their word you never choose for them. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
-thread's steps. Only quick answers and work of a few tool calls you do here yourself.";
+thread's steps. A plan thread the user opened from this chat (/plan, or your open_plan) is one of your threads too: \
+work_status lists it with kind plan. It only reads and plans with the user, takes no seat and never reports to you; \
+tell_thread passes words to it (with reply, it answers you), steer_task stop ends it, and only the user starts work \
+from its plan. Only quick answers and work of a few tool calls you do here yourself.";
 
 /// Said with each message in the bot's own chat: with the instructions alone, a real agent (Claude, 2026-11-15) did
 /// 90 seconds of reading in the chat's turn instead of handing the work on.
@@ -112,9 +118,22 @@ there). Take it into account and go on; your last message of this turn is again 
 const ASKED: &str = "the bot that gave you this task asks you this while you work on it. Answer it in one short \
 message, then go on with your task: your last message of this turn is still the report the chat gets.";
 
-/// The bot's question to its working task (`text`), as the thread hears it.
-pub fn asked(text: &str) -> String {
-    format!("{text}\n\n[Codync: {ASKED}]")
+/// Said after what the bot's chat passes on to a plan thread: it plans on, and never reports.
+const RELAYED_TO_PLAN: &str = "the chat this plan was opened from passed this on to you (it may carry what the user \
+said there). Take it into account and go on planning: this thread still only reads and plans, so save the plan again \
+if it changes.";
+
+/// Said after the bot's question to a plan thread.
+const ASKED_PLAN: &str = "the bot whose chat this plan was opened from asks you this. Answer it in one short message: \
+your answer goes back to that chat. Then go on planning if there is more to do.";
+
+/// The bot's question to its task's thread (`text`) of `kind`, as the thread hears it.
+pub fn asked(text: &str, kind: Kind) -> String {
+    let said = match kind {
+        Kind::Work => ASKED,
+        Kind::Plan => ASKED_PLAN,
+    };
+    format!("{text}\n\n[Codync: {said}]")
 }
 
 /// The turn a thread's answer to the bot's question (`tell_thread`'s `reply`) starts in its chat.
@@ -130,7 +149,7 @@ pub(super) fn answer(title: &str, task: &str, question: &str, answer: &str) -> S
 /// The turn a thread's question to its bot (`ask_chat`) starts in the bot's chat.
 pub(super) fn question(title: &str, task: &str, question: &str) -> String {
     format!(
-        "[Codync: the thread of your task \"{title}\" ({task}) asks you this while it works, and waits for your \
+        "[Codync: the thread of your task \"{title}\" ({task}) asks you this, and its task waits for your \
          answer:]\n{question}\n\n[Codync: this is your thread asking, not the user. Answer it with {}(thread, \
          answer) from what you know: this chat, your memory, the files. What only the user can decide, such as a \
          permission or their own preference, say so in your answer: the thread asks them itself. Once answered, reply with only (pass) \
@@ -139,9 +158,13 @@ pub(super) fn question(title: &str, task: &str, question: &str) -> String {
     )
 }
 
-/// What the bot's chat passed on to its working task (`text`), as the thread hears it.
-pub fn relayed(text: &str) -> String {
-    format!("{text}\n\n[Codync: {RELAYED}]")
+/// What the bot's chat passed on to its task's thread (`text`) of `kind`, as the thread hears it.
+pub fn relayed(text: &str, kind: Kind) -> String {
+    let said = match kind {
+        Kind::Work => RELAYED,
+        Kind::Plan => RELAYED_TO_PLAN,
+    };
+    format!("{text}\n\n[Codync: {said}]")
 }
 
 /// What the user wrote to a thread (`text`), as the thread hears it: after the work itself (`picked_up`) where
@@ -269,7 +292,7 @@ mod tests {
 
     #[test]
     fn what_the_chat_passes_on_says_it_is_not_the_user_there() {
-        let text = relayed("Also run the API tests.");
+        let text = relayed("Also run the API tests.", Kind::Work);
         assert!(text.starts_with("Also run the API tests.\n\n[Codync: your chat passed this on"), "{text}");
         assert!(text.ends_with("the report the chat gets.]"));
     }

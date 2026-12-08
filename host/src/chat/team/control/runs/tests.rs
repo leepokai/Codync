@@ -1,9 +1,10 @@
 use super::super::access::{Code, Level, Refusal, Scope};
-use super::super::call;
 use super::super::clients::Principal;
 use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
+use crate::hub::Hub;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 fn app(level: Level, bots: Option<Vec<String>>) -> Principal {
     let rows = vec![Row::new("app:a", "*", level)];
@@ -84,4 +85,9 @@ async fn workflows_are_not_limited_by_bot_and_a_run_names_its_workflow() {
     assert_eq!(listed, hub.workflows.list(&hub).unwrap());
     assert_eq!(listed["workflows"].as_array().unwrap().len(), 1);
     assert_eq!(code(&call(&hub, &a, "workflow_run", &json!({})).await.unwrap_err()), Code::InvalidRequest);
+}
+
+/// A worker tool call from a client that doesn't take tasks.
+async fn call(hub: &Arc<Hub>, p: &Principal, tool: &str, args: &Value) -> anyhow::Result<Value> {
+    super::super::call(hub, p, tool, args, super::super::tasks::Shape::Result).await
 }

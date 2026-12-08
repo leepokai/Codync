@@ -51,6 +51,11 @@ pub(crate) fn resumable(store: &Store, bot: &str) -> bool {
         .is_some_and(|turn| now_ms() - turn.started < STALE_RESUME_MS || crate::agent::shim::left_running(store, bot))
 }
 
+/// Unmarks `bot`'s running turn: the next actor doesn't resume it.
+pub(crate) fn forget_running_turn(store: &Store, bot: &str) -> anyhow::Result<()> {
+    store.kv_delete(&key(bot))
+}
+
 /// A cut-off turn older than this isn't resumed.
 const STALE_RESUME_MS: i64 = 60 * 60 * 1000;
 

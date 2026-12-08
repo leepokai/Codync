@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
 /// there. A leading `/` lists commands (a group's: its bots' skills), a `/` after a space mid-text the skills, each command
-/// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
-/// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
+/// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, its
+/// skills and agent commands (not `/side`, `/new` or `/plan`), and files where the computer takes them: no dictation or call. A new thread's (`start`) takes text only, with
 /// what the thread runs on in its row.
 struct Composer: View {
     let botId: String
@@ -37,8 +37,6 @@ struct Composer: View {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
     }
-    /// Files going out with the next message.
-    @State private var files: [OutgoingFile] = []
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -49,6 +47,8 @@ struct Composer: View {
 
     private var bot: Bot? { model.bots[botId] }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
+    /// Files going out with the next message, kept with the draft.
+    private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
     /// The task a thread's box writes to.
     private var threadTask: WorkTask? { thread.flatMap { thread in bot?.work.first { $0.id == thread.taskId } } }
     /// The turn its Stop is for: the chat's own, or the thread's task while it runs.
@@ -102,23 +102,23 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The commands a capsule may stand for: the bot's chat's whole `/` list.
+    /// The commands a capsule may stand for: the bot's chat's whole `/` list, or in a thread its skills and agent commands.
     private var capsuleCommands: [SlashCommand] {
-        guard thread == nil, start == nil else { return [] }
-        return SlashCommands.all(for: botId, in: model)
+        guard start == nil else { return [] }
+        return SlashCommands.all(for: botId, in: model, inThread: thread != nil)
     }
 
     /// Whether the computer's host reads a skill later in a message: else only a leading command is a capsule.
     private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
 
-    /// The `/partial` at the caret, in a bot's or group's own box.
-    private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
+    /// The `/partial` at the caret, in a bot's or group's own box or a thread's.
+    private var slash: SlashTrigger? { start == nil ? input.slashTrigger : nil }
 
     /// The bot's `/` commands while the draft is `/partial`; mid-text, its skills.
     private var commands: [SlashCommand] {
         guard let slash else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
-                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans)
+                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: thread != nil)
     }
 
     var body: some View {
@@ -129,7 +129,7 @@ struct Composer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
-                CommandList(commands: commands, agentName: model.backendName, pick: run)
+                CommandList(commands: commands, agentName: model.backendName, agentRegistry: model.agentRegistry, pick: run)
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -388,7 +388,7 @@ struct Composer: View {
                 ForEach(files) { file in
                     ComposerAttachment(file: file) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
-                            files.removeAll { $0.id == file.id }
+                            model.removeComposerFile(file.id, for: draftKey)
                         }
                     }
                 }
@@ -409,16 +409,16 @@ struct Composer: View {
     /// Adds what fits; returns how many were added.
     @discardableResult private func append(_ new: [OutgoingFile]) -> Int {
         guard canAttach else { return 0 }
-        var added = 0
+        var added: [OutgoingFile] = []
         for file in new {
             guard file.data.count <= OutgoingFile.maxSize else {
                 model.lastError = "\(file.name) is larger than 100 MB."
                 continue
             }
-            files.append(file)
-            added += 1
+            added.append(file)
         }
-        return added
+        model.addComposerFiles(added, for: draftKey)
+        return added.count
     }
 
     /// What a paste carries (+ → Paste, or the field's own Paste) goes out with the next message.
@@ -490,9 +490,8 @@ struct Composer: View {
         model.setComposerDraft(draft, for: draftKey)
         withAnimation(Motion.reduced(Motion.conversation, reduceMotion)) {
             guard model.sendComposerDraft(to: botId, draft: draftKey, replyTo: artifact?.replyQuote ?? replyingTo,
-                                          files: files, thread: thread) else { return }
+                                          thread: thread) else { return }
             draft = ""
-            files = []
             replyingTo = nil
         }
     }

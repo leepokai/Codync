@@ -71,19 +71,42 @@ class PlansTest {
         assertTrue("a plan no longer held links nowhere", planLinks(one, listOf(one)).isEmpty)
     }
 
-    @Test fun `plans list under Needs you, out of every other section, whatever the grouping`() {
+    @Test fun `a plan lists where its group puts it, before the group's other threads`() {
         val owner = bot(""","cwd":"/home/me/app"""").copy(work = listOf(
             WorkTask("work", "Work", WorkStatus.Done, createdAt = 1),
             WorkTask("plan", "Plan", WorkStatus.Working, createdAt = 2, kind = TaskKind.Plan, origin = ThreadOrigin.User),
             WorkTask("card", "Start card", WorkStatus.NeedsYou, createdAt = 3, kind = TaskKind.Plan, origin = ThreadOrigin.User, startCard = true),
             WorkTask("old", "Old plan", WorkStatus.Done, createdAt = 0, kind = TaskKind.Plan, folder = "/home/me/docs"),
         ))
+        val sections = { grouping: ThreadGrouping -> threadSections(listOf(owner), { it }, { it.id }, { "Mac" }, grouping) }
         for (grouping in ThreadGrouping.entries) {
-            val sections = threadSections(listOf(owner), { it }, { it.id }, { "Mac" }, grouping)
-            assertEquals(grouping.name, listOf("card"), sections.needsYou.map { it.task.id })
-            assertEquals(grouping.name, listOf("plan", "old"), sections.plans.map { it.task.id })
-            val elsewhere = sections.recent + sections.groups.flatMap { it.rows } + sections.byStatus.flatMap { it.second }
-            assertEquals(grouping.name, listOf("work"), elsewhere.map { it.task.id })
+            assertEquals(grouping.name, listOf("card"), sections(grouping).needsYou.map { it.task.id })
+            val listed = sections(grouping).let { all -> all.recent + all.groups.flatMap { it.rows } + all.byStatus.flatMap { it.second } }
+            assertEquals(grouping.name, setOf("work", "plan", "old"), listed.map { it.task.id }.toSet())
         }
+        for (grouping in listOf(ThreadGrouping.Bot, ThreadGrouping.Computer)) {
+            val group = sections(grouping).groups.single()
+            assertEquals(grouping.name, listOf("work"), group.threads.map { it.task.id })
+            assertEquals(grouping.name, listOf("plan", "old"), group.plans.map { it.task.id })
+            assertEquals(grouping.name, listOf("plan", "old", "work"), group.rows.map { it.task.id })
+        }
+        // By folder: a plan in another folder is that folder's plan; one in the bot's own folder is with the rest.
+        val byFolder = sections(ThreadGrouping.Folder)
+        assertEquals(listOf("old"), byFolder.groups.single().plans.map { it.task.id })
+        assertEquals(listOf("plan", "work"), byFolder.recent.map { it.task.id })
+    }
+
+    @Test fun `a plan not started yet stays open, in Threads and never in Recent or Done`() {
+        val tasks = work("""[
+            {"id":"o","title":"Open","status":"done","thread":"t-o","kind":"plan","seat":false,"planOpen":true,"origin":"user"},
+            {"id":"r","title":"Record","status":"done","thread":"t-r","kind":"plan","seat":false,"started":["w"],"origin":"user"}]""")
+        assertEquals(listOf(true, false), tasks.map { it.planOpen })
+        val sections = workSections(tasks, 2)
+        assertEquals(listOf("o"), sections.outside.map { it.id })
+        assertEquals("a plan work started from is a record", listOf("r"), sections.recent.map { it.id })
+        assertEquals(0, sections.inUse)
+        val owner = bot().copy(work = tasks)
+        val byStatus = threadSections(listOf(owner), { it }, { it.id }, { "Mac" }, ThreadGrouping.Status).byStatus
+        assertEquals(listOf(StatusGroup.Waiting to listOf("o"), StatusGroup.Rest to listOf("r")), byStatus.map { (group, rows) -> group to rows.map { it.task.id } })
     }
 }

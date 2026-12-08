@@ -68,16 +68,15 @@ impl SlashCommand {
     }
 
     /// The row's text after `/name`: a built-in command's title, else where the command comes from (the other apps'
-    /// row icon, in words), then what it does.
+    /// row icon, in words: the agent's name for its own commands and skills), then what it does.
     pub fn about(&self) -> String {
         let label = match self.action {
             SlashAction::Skill => "Codync",
-            SlashAction::Agent { source: CommandSource::Command, .. }
+            SlashAction::Agent { source: CommandSource::Command | CommandSource::Skill, .. }
             | SlashAction::DevServers
             | SlashAction::Side
             | SlashAction::NewSession
             | SlashAction::Plan => self.title.as_str(),
-            SlashAction::Agent { source: CommandSource::Skill, .. } => "skill",
             SlashAction::Agent { source: CommandSource::Plugin, .. } => "plugin",
             SlashAction::Agent { source: CommandSource::Mcp, .. } => "MCP",
         };
@@ -130,9 +129,8 @@ pub fn slash_trigger(text: &str, cursor: usize) -> Option<SlashTrigger<'_>> {
 }
 
 impl App {
-    /// The bots the commands reach: the selected bot, or a group's members.
-    fn reached(&self) -> Vec<&Bot> {
-        let Some(bot) = self.bot() else { return vec![] };
+    /// The bots `bot`'s commands reach: the bot, or a group's members.
+    fn reached<'a>(&'a self, bot: &'a Bot) -> Vec<&'a Bot> {
         if bot.group { bot.members.iter().filter_map(|m| self.bots.get(m)).collect() } else { vec![bot] }
     }
 
@@ -204,9 +202,28 @@ impl App {
     /// other the agent gets the text as typed. One later in the text counts only in the user's own words
     /// (`market::Words`) and on a host that reads it there, the host's rule (`market::expand_command`).
     pub fn capsule_pieces<'a>(&self, text: &'a str, words: crate::market::Words) -> Vec<(bool, &'a str)> {
-        let commands = self.all_commands();
+        self.pieces(text, words, &self.all_commands())
+    }
+
+    /// [`Self::capsule_pieces`] for a message in one of `bot`'s threads: its skills and its agent's commands, not
+    /// Codync's own (`/side`, `/new`, `/plan`: its chat's), as the apps' thread bubbles draw them.
+    pub fn thread_capsule_pieces<'a>(
+        &self,
+        bot: &Bot,
+        text: &'a str,
+        words: crate::market::Words,
+    ) -> Vec<(bool, &'a str)> {
+        self.pieces(text, words, &self.chat_commands(bot, &[]))
+    }
+
+    fn pieces<'a>(
+        &self,
+        text: &'a str,
+        words: crate::market::Words,
+        commands: &[SlashCommand],
+    ) -> Vec<(bool, &'a str)> {
         let lead = crate::market::slash_command(text).map(|(name, _)| name);
-        let later = lead.is_none_or(|name| is_codync_skill(&commands, name))
+        let later = lead.is_none_or(|name| is_codync_skill(commands, name))
             && words == crate::market::Words::User
             && crate::compat::at_least(&self.host_version, MID_TEXT_SKILL_SINCE);
         let (mut pieces, mut from, mut start) = (Vec::new(), 0, 0);
@@ -291,7 +308,14 @@ impl App {
 
     /// Every command the chat offers, before the `/partial` filter.
     fn all_commands(&self) -> Vec<SlashCommand> {
-        let bots = self.reached();
+        let built_in = self.built_in();
+        let rest = self.bot().map(|bot| self.chat_commands(bot, &built_in)).unwrap_or_default();
+        built_in.into_iter().chain(rest).collect()
+    }
+
+    /// `bot`'s skills (a group's: its members') and its agent's commands, but for those named like one of `built_in`.
+    fn chat_commands(&self, bot: &Bot, built_in: &[SlashCommand]) -> Vec<SlashCommand> {
+        let bots = self.reached(bot);
         let skills = self.plugins.1.iter().filter_map(|s| {
             let id = s["id"].as_str()?;
             bots.iter().any(|b| b.skills.iter().any(|on| on == id)).then(|| SlashCommand {
@@ -301,7 +325,7 @@ impl App {
                 action: SlashAction::Skill,
             })
         });
-        let agent = self.bot().filter(|b| !b.group).into_iter().flat_map(|bot| {
+        let agent = Some(bot).filter(|b| !b.group).into_iter().flat_map(|bot| {
             let named = self.agent_name(bot.agent_step.as_deref().unwrap_or(&bot.backend));
             bot.agent_commands.iter().map(move |c| SlashCommand {
                 name: c.name.clone(),
@@ -311,9 +335,8 @@ impl App {
             })
         });
         // An agent's command named like one of Codync's is the host's (`agent/bot/commands.rs` hides it there too).
-        let built_in = self.built_in();
-        let agent: Vec<SlashCommand> = agent.filter(|c| built_in.iter().all(|b| b.name != c.name)).collect();
-        built_in.into_iter().chain(skills).chain(agent).collect()
+        let agent = agent.filter(|c| built_in.iter().all(|b| b.name != c.name));
+        skills.chain(agent).collect()
     }
 
     /// Whether Esc closed the list on this chat's `draft`.
@@ -569,8 +592,8 @@ mod tests {
         let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
         assert_eq!(
             about,
-            ["Codync · PDFs", "custom · Shrink", "skill · Explain", "plugin", "MCP · A PR", "skill"],
-            "Codync's skill, the agent's command, then the sources in words; no source: skill decides"
+            ["Codync · PDFs", "custom · Shrink", "custom · Explain", "plugin", "MCP · A PR", "custom"],
+            "Codync's skill, the agent's name for its commands and skills, then the other sources in words"
         );
     }
 
@@ -748,5 +771,29 @@ mod tests {
         }
         assert_eq!(app.capsule_pieces("/pdf then /pdf", written), [(true, "/pdf"), (false, " then /pdf")]);
         assert_eq!(app.capsule_pieces("so /plan it", crate::market::Words::User), [(false, "so /plan it")]);
+    }
+
+    #[tokio::test]
+    async fn a_threads_message_draws_its_bots_skills_and_agent_commands_but_not_codyncs_own() {
+        let commands = json!([{"name": "ego-browser", "skill": true}, {"name": "review"}]);
+        let mut app = app_with(
+            &json!({"id": "b", "name": "Bot", "backend": "custom", "skills": ["pdf"], "agentCommands": commands}),
+        );
+        app.plan_threads = true;
+        // Read from wherever the thread is open: its bot's commands, not the selected chat's.
+        app.selected = None;
+        let bot = app.bots["b"].clone();
+        let user = crate::market::Words::User;
+        assert_eq!(
+            app.thread_capsule_pieces(&bot, "/ego-browser 看我的 e2b", user),
+            [(true, "/ego-browser"), (false, " 看我的 e2b")]
+        );
+        assert_eq!(
+            app.thread_capsule_pieces(&bot, "/pdf then /pdf", user),
+            [(true, "/pdf"), (false, " then "), (true, "/pdf")]
+        );
+        assert_eq!(app.thread_capsule_pieces(&bot, "/review it", user), [(true, "/review"), (false, " it")]);
+        assert_eq!(app.thread_capsule_pieces(&bot, "/plan x", user), [(false, "/plan x")], "the bot's own chat's");
+        assert_eq!(app.thread_capsule_pieces(&bot, "/new", user), [(false, "/new")]);
     }
 }

@@ -265,10 +265,23 @@ fn connectors_skills_and_agents() {
     );
     let (event, p) = published(json!({"path": "r.html", "artifact": "a1"}));
     let p = answered(event, p, &json!({"published": true, "card": "not posted"})).expect("published");
-    assert_eq!((p["change"].clone(), p["card"].clone()), (json!("update"), json!(false)), "a room's has no card");
+    assert_eq!(
+        (p["change"].clone(), p["card"].clone()),
+        (json!("update"), json!(false)),
+        "a bot request's has no card"
+    );
     let (event, p) = published(json!({"path": "r.html", "artifact": "a1", "notify": false}));
     let p = answered(event, p, &json!({"published": true, "quiet": true})).expect("published");
     assert_eq!((p["card"].clone(), p["quiet"].clone()), (json!(false), json!(true)), "a quiet update posts no card");
+    let (event, p) = published(json!({"path": "r.html", "artifact": "a1"}));
+    let unknown = crate::analytics::Refused::error("unknown_artifact", "no artifact a1");
+    let (event, p) = failed(event, p, &unknown).expect("a failed publish is reported");
+    assert_eq!(
+        (event, p["outcome"].clone(), p["error"].clone()),
+        (Event::ArtifactPublished, json!("failed"), json!("unknown_artifact"))
+    );
+    let (_, p) = failed(event, Map::new(), &anyhow::anyhow!("/secret/r.html: denied")).expect("reported");
+    assert_eq!(p["error"], "other", "never the message");
     assert_eq!(props("connectorSignIn", &json!({"id": "c"})).map(|(e, _)| e), Some(Event::ConnectorSigninStarted));
     assert_eq!(
         props("botTerminal", &json!({"botId": "b"})),
@@ -414,6 +427,25 @@ async fn a_resent_message_counts_once_and_names_its_agent() {
 }
 
 #[tokio::test]
+async fn a_published_artifact_names_the_chat_it_came_from() {
+    let (hub, dir) = temp_hub();
+    for (id, thread_of) in [("b1", None), ("groupchat-g.b1", Some("b1")), ("thread-1", Some("b1"))] {
+        let cfg = json!({"id": id, "name": "b", "backend": "codex", "cwd": "/tmp", "threadOf": thread_of});
+        hub.store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
+    }
+    let source = |chat: &str| {
+        let call = json!({"botId": chat, "name": "publish_artifact", "arguments": {"path": "r.html", "title": "R"}});
+        let (event, p) = observe_call(&hub, &Caller::Local, "chatCall", &call).expect("a publish is tracked");
+        assert_eq!(event, Event::ArtifactPublished);
+        p["source"].clone()
+    };
+    assert_eq!(source("b1"), "chat");
+    assert_eq!(source("groupchat-g.b1"), "group");
+    assert_eq!(source("thread-1"), "thread");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
 async fn store_lookups_add_fields_choice_and_platform() {
     let (hub, dir) = temp_hub();
     let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/tmp"})).unwrap();
@@ -441,6 +473,26 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
     assert_eq!(p["maxThreads"], json!(5));
+    // Memory settings: the switches turned, dreaming's pace, its agent and model rule.
+    let (_, p) = observe_call(
+        &hub,
+        &Caller::Local,
+        "updateBot",
+        &json!({"id": "b1", "rememberPerson": false,
+        "codyncMemory": false, "dreamIdleMinutes": 5, "dreamBatch": 40, "dreamModelRule": "perAgent",
+        "dreamModels": {"claude": "sonnet"}}),
+    )
+    .unwrap();
+    assert_eq!((p.get("rememberPerson"), p.get("codyncMemory")), (Some(&json!(false)), Some(&json!(false))));
+    assert_eq!(
+        (p.get("dreamIdleMinutes"), p.get("dreamBatch"), p.get("dreamModelRule"), p.get("dreamModels")),
+        (Some(&json!(5)), Some(&json!(40)), Some(&json!("perAgent")), Some(&json!(["claude"])))
+    );
+    let fixed = json!({"id": "b1", "dreamAgent": {"backend": "codex", "loginProfile": null, "model": "gpt-6-luna"}});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &fixed).unwrap();
+    assert_eq!(p.get("dreamAgent"), Some(&json!("codex")));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "dreamAgent": null})).unwrap();
+    assert!(p.get("dreamAgent").is_none(), "following the bot already");
     // Slow down near usage limit turned on; the apps' whole form with it unchanged says nothing of it.
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
     assert_eq!(p["slowNearLimit"], json!(true));
@@ -461,6 +513,26 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "limits": limits})).unwrap();
     assert_eq!((&p["waitingTasks"], &p["groupRoundsAt"]), (&json!(true), &json!(5)));
     assert!(p.get("waitingTasksAt").is_none() && p.get("groupRounds").is_none(), "unchanged: 20, off");
+    // #786: a save that clears the bot's own command on the agent it keeps.
+    let mut cfg = hub.store.bot("b1").unwrap().unwrap().config;
+    cfg.command = Some("/opt/codex --profile work".into());
+    hub.store.save_bot(&cfg).unwrap();
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "backend": "codex", "command": null}))
+            .unwrap();
+    assert_eq!(p["ownCommandCleared"], json!(true));
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "backend": "claude", "command": null}))
+            .unwrap();
+    assert!(p.get("ownCommandCleared").is_none(), "another agent");
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "name": "d"})).unwrap();
+    assert!(p.get("ownCommandCleared").is_none(), "left out");
+    cfg.backend = "custom".into();
+    hub.store.save_bot(&cfg).unwrap();
+    let (_, p) =
+        observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "backend": "custom", "command": null}))
+            .unwrap();
+    assert!(p.get("ownCommandCleared").is_none(), "a custom agent's command cleared on purpose");
     let wakes = json!({"on": true, "at": 6});
     let (e, p) = observe_call(&hub, &Caller::Local, "setSessionWakes", &wakes).unwrap();
     assert_eq!(
@@ -513,6 +585,10 @@ fn a_failed_network_call_reports_what_it_was_and_others_nothing() {
         failed_call("networkRemove", &json!({"computer": "desk"})),
         Some((Event::NetworkFailed, json!({"action": "remove", "client": "local", "stage": "action"})))
     );
+    assert_eq!(
+        failed_call("networkInviteCloud", &json!({"computer": "c", "boxKey": "k"})),
+        Some((Event::NetworkFailed, json!({"action": "invite_cloud", "client": "local", "stage": "action"})))
+    );
     assert_eq!(failed_call("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})), None);
     assert_eq!(failed_call("setCloudUrl", &json!({"url": "https://relay.example.com"})), None);
 }
@@ -548,7 +624,7 @@ fn a_refused_team_change_reports_why_never_what_it_said() {
     let b = json!({"name": "create_bot", "arguments": {"name": "Scout"}});
     let (event, p) = observe(&Caller::Local, "manageCall", &b).unwrap();
     let reported = |error: &anyhow::Error| failed(event, p.clone(), error).map(|(_, p)| p["error"].clone());
-    let denied = crate::chat::manage::Refused::error("denied", "the user didn't allow this change".into());
+    let denied = crate::chat::manage::Refused::error("denied", "the user didn't allow this change");
     assert_eq!(reported(&denied), Some(json!("denied")));
     assert_eq!(reported(&anyhow::anyhow!("nothing to change")), Some(json!("other")));
 }
@@ -567,7 +643,7 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
     assert_eq!((&default["default"], &default["options"]), (&json!(true), &json!(0)));
 
-    let refused = crate::chat::work::ThreadRefused::error("read_only", "\"Asked\" is another bot's request".into());
+    let refused = crate::chat::work::ThreadRefused::error("read_only", "\"Asked\" is another bot's request");
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("read_only")));
 }
@@ -579,7 +655,7 @@ fn a_thread_rename_reports_the_names_length_never_the_name() {
     assert_eq!(event, Event::ThreadRenamed);
     let renamed = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
     assert_eq!(renamed, json!({"client": "local", "length": 11, "outcome": "renamed"}));
-    let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty".into());
+    let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty");
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));
 }

@@ -14,6 +14,8 @@ struct SlashCommand: Identifiable, Equatable {
     let title: String
     let detail: String
     let action: Action
+    /// The agent whose logo shows in place of `icon`: its own commands and skills come from it (`CommandIcon`).
+    var logo: String?
 
     var id: Action { action }
 
@@ -33,11 +35,11 @@ struct SlashCommand: Identifiable, Equatable {
 }
 
 extension AgentCommand.Source {
-    /// The symbol an agent's command of this source shows (docs/design/visual-language.md, "Slash commands").
-    var symbol: String {
+    /// The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its
+    /// logo (docs/design/visual-language.md, "Slash commands").
+    var symbol: String? {
         switch self {
-        case .command: "terminal"
-        case .skill: "doc.text"
+        case .command, .skill: nil
         case .plugin: "puzzlepiece.extension"
         case .mcp: "point.3.connected.trianglepath.dotted"
         }
@@ -92,9 +94,10 @@ enum SlashCommands {
     /// title holds `query`, then a bot's agent's own commands whose name holds it. `members` are a group's bots;
     /// `hostVersion` is the computer's host's; `plans`, whether it opens plan threads (`hello.planThreads`).
     /// Mid-text (`place`), only the skills (the agent's own among them), and none on a host that reads a skill only at a
-    /// message's start.
+    /// message's start. `inThread`: a task's thread, where Codync's own commands (`/side`, `/new`, `/plan`, the bot's own
+    /// chat's) don't run, so only the skills and the agent's commands are there (the desktop's `chatCommands`).
     static func list(for bot: Bot?, members: [Bot] = [], query: String, place: SlashTrigger.Place = .wholeDraft,
-                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false) -> [SlashCommand] {
+                     skills: [InstalledSkill], hostVersion: String? = nil, plans: Bool = false, inThread: Bool = false) -> [SlashCommand] {
         guard let bot else { return [] }
         let owners = bot.isGroup ? members : [bot]
         let own = skills.filter { skill in owners.contains { $0.skills.contains(skill.id) } }.map {
@@ -104,14 +107,15 @@ enum SlashCommands {
             query.isEmpty || command.name.localizedCaseInsensitiveContains(query) || command.title.localizedCaseInsensitiveContains(query)
         }
         let agent = (bot.isGroup ? [] : bot.agentCommands.map {
-            SlashCommand(name: $0.name, icon: $0.source.symbol, title: $0.name,
+            SlashCommand(name: $0.name, icon: $0.source.symbol ?? "terminal", title: $0.name,
                          detail: $0.description.isEmpty ? $0.hint ?? "" : $0.description,
-                         action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill))
+                         action: .agent(name: $0.name, agent: bot.runningAgent, skill: $0.skill),
+                         logo: $0.source.symbol == nil ? bot.runningAgent : nil)
         }).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if place == .midText {
             return readsMidText(hostVersion) ? own.filter(matches) + agent.filter(\.isSkill) : []
         }
-        return (builtIn(bot, hostVersion: hostVersion, plans: plans) + own).filter(matches) + agent
+        return ((inThread ? [] : builtIn(bot, hostVersion: hostVersion, plans: plans)) + own).filter(matches) + agent
     }
 
     /// The list in runs by where each command comes from: Codync (`agent` nil), or the agent that lists it.
@@ -182,10 +186,19 @@ enum SlashCommands {
     }
 
     /// Every command that can start a message to `botId` (its chat's `/` list, unfiltered): what a capsule may stand for.
-    @MainActor static func all(for botId: String, in model: BotStore) -> [SlashCommand] {
+    @MainActor static func all(for botId: String, in model: BotStore, inThread: Bool = false) -> [SlashCommand] {
         let bot = model.bots[botId]
         return list(for: bot, members: bot.map(model.members(of:)) ?? [], query: "", skills: model.installedSkills,
-                    hostVersion: model.hostVersion?.version, plans: model.startsPlans)
+                    hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: inThread)
+    }
+
+    /// The bot whose commands a sent message's capsules stand for: a thread's entry carries the thread's id, so in a
+    /// task's `thread` its bot's.
+    static func botId(of entry: Entry, in thread: WorkThread?) -> String { thread?.botId ?? entry.botId }
+
+    /// What a sent message's capsules may stand for: its bot's chat's commands, or in a task's `thread` as its box offers them.
+    @MainActor static func sent(_ entry: Entry, in thread: WorkThread?, model: BotStore) -> [SlashCommand] {
+        all(for: botId(of: entry, in: thread), in: model, inThread: thread != nil)
     }
 
     /// The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's.

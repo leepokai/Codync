@@ -14,6 +14,9 @@ use crate::hub::Dot;
 use crate::store::DEFAULT_THREADS;
 pub use crate::store::MAX_THREADS;
 
+/// An open plan's row line between its turns (a catalog phrase).
+pub const PLAN_OPEN_LINE: &str = "Planning";
+
 /// The status in a word (a catalog phrase).
 pub fn word(status: WorkStatus) -> &'static str {
     match status {
@@ -106,6 +109,8 @@ pub struct WorkTask {
     pub hold: Option<Hold>,
     /// A plan's start card waits for the user (`startCard`).
     pub start_card: bool,
+    /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
+    pub plan_open: bool,
 }
 
 /// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
@@ -280,6 +285,7 @@ impl WorkTask {
             from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
             hold: Hold::deserialize(&v["hold"]).ok(),
             start_card: v["startCard"] == true,
+            plan_open: v["planOpen"] == true,
         })
     }
 
@@ -350,6 +356,7 @@ impl WorkTask {
                 None => tr(word(WorkStatus::Working)).into_owned(),
             },
             WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }
     }
@@ -450,10 +457,10 @@ pub fn can_cut_in(work: &[WorkTask], max_threads: Option<Threads>) -> bool {
         && threads_at_once(max_threads).is_some_and(|most| work.iter().filter(|i| i.takes_seat()).count() >= most)
 }
 
-/// A bot's group reply thread at work (`bot.replyThreads`): it answers in `group`, outside the bot's box and seats.
+/// A bot's group chat at work (`bot.groupChats`): it answers in `group`, outside the bot's box and seats.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReplyThread {
+pub struct GroupChat {
     pub group: String,
     /// Working, or waiting on the user (a card in its group).
     pub status: WorkStatus,
@@ -463,8 +470,8 @@ pub struct ReplyThread {
     pub started_at: Option<i64>,
 }
 
-impl ReplyThread {
-    /// A bot's `replyThreads`; none from a host before them.
+impl GroupChat {
+    /// A bot's `groupChats`; none from a host before them.
     pub fn list(v: &Value) -> Vec<Self> {
         Vec::deserialize(v).unwrap_or_default()
     }
@@ -479,13 +486,13 @@ impl ReplyThread {
     }
 }
 
-/// What a bot's Details page lists of its work: its box, its ceiling and its group reply threads at work.
+/// What a bot's Details page lists of its work: its box, its ceiling and its group chats at work.
 #[derive(Clone, Copy, Default)]
 pub struct BotWork<'a> {
     pub work: &'a [WorkTask],
     /// The most threads it runs at once; `None` from a host before the box.
     pub max_threads: Option<Threads>,
-    pub replies: &'a [ReplyThread],
+    pub group_chats: &'a [GroupChat],
 }
 
 impl<'a> BotWork<'a> {
@@ -494,7 +501,7 @@ impl<'a> BotWork<'a> {
         bot.map_or_else(Self::default, |b| Self {
             work: &b.work,
             max_threads: b.max_threads,
-            replies: &b.reply_threads,
+            group_chats: &b.group_chats,
         })
     }
 }
@@ -504,7 +511,7 @@ pub struct Sections<'a> {
     /// The threads that run now in the bot's seats: tasks that need the user, then the working ones.
     pub threads: Vec<&'a WorkTask>,
     /// The threads that run now outside its seats (`seat: false`: one the user or an outside app started), in the
-    /// same order: the Outside the limit section, with the bot's group reply threads.
+    /// same order: listed in Threads after the seated ones, each marked outside the limit.
     pub outside: Vec<&'a WorkTask>,
     /// What waits for a thread, in the order it will be taken.
     pub waiting: Vec<&'a WorkTask>,
@@ -515,12 +522,15 @@ pub struct Sections<'a> {
 impl<'a> Sections<'a> {
     pub fn of(work: &'a [WorkTask]) -> Self {
         let of = |status| work.iter().filter(move |i| i.status == status);
-        let (threads, outside) = of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).partition(|i| i.takes_seat());
+        let (threads, mut outside): (Vec<_>, Vec<_>) =
+            of(WorkStatus::NeedsYou).chain(of(WorkStatus::Working)).partition(|i| i.takes_seat());
+        // Open plans after them: a plan not started yet stays in Threads, never in Recent.
+        outside.extend(work.iter().filter(|i| i.plan_open));
         Self {
             threads,
             outside,
             waiting: of(WorkStatus::Waiting).collect(),
-            recent: work.iter().filter(|i| i.status.ended()).collect(),
+            recent: work.iter().filter(|i| i.status.ended() && !i.plan_open).collect(),
         }
     }
 }

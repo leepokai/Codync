@@ -1,6 +1,6 @@
 # Bots, projects and threads
 
-Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's reply thread, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
+Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's chat in the group, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
 the separate "bot home and projects" and "thread profile" plans. Answers part of stage A in
 [personal agent: daily and project work](personal-agent-experience.md). What is built, decided or only proposed:
 
@@ -397,7 +397,7 @@ thread only; the bot's own settings don't change. The bot itself still doesn't s
 | `team` (`list_bots`, `message_bot`) | ✗ | ✗ | ✔ | ✔ (`message_bot` refused with why, as in the chat) |
 | `computer`, `manage` | when the bot has them | when the bot has them | when the bot has them | when the bot has them |
 
-The routine and request columns are the rules of `work.md`, "Other sources", written as a profile. The `computer` and `manage` row was ✗ for every source until threads got both, under the computer lock and the team lock ([how a thread's session begins](../features/work.md#how-a-threads-session-begins)); a bot with either still keeps its routine runs and requests in its chat (`work::boxed`).
+The routine and request columns are the rules of `work.md`, "Other sources", written as a profile. The `computer` and `manage` row was ✗ for every source until threads got both, under the computer lock and the team lock ([how a thread's session begins](../features/work.md#how-a-threads-session-begins)); since then a bot with either takes its routine runs and requests in its box too, like every bot.
 
 ### The tools, by name
 
@@ -467,8 +467,8 @@ chat's prompt). A user's thread gets the bot's profile instead ([above](#a-users
 - `sources::from_chat` goes; `dispatch::fork_source`, `threads_fork`, `task.fork_from`, `task.fork_failed` and
   the actor's fork path in `agent/bot/session.rs` go with their tests and the `work.md` text about forks. A task
   that follows another (`after`) still goes on in that thread's session.
-- `capacity.chat_free` stays for the bot's own tasks: stopping the turn that added a task drops the task, and a
-  routine's run in the chat shares the actor, so a task still starts once that turn ends (a room's turn no longer does: it runs in the member's group reply thread). A user's thread
+- `capacity.chat_free` stays for the bot's own tasks: stopping the turn that added a task drops the task, so a
+  task still starts once that turn ends (a room's turn no longer does: it runs in the member's chat in the group). A user's thread
   doesn't wait for it ([§6](#6-a-users-thread-leaves-the-bots-queue)).
 - The brief carries the weight: `add_task`'s `brief` description and `work::BRIEF` say the thread knows nothing of
   the chat, so the brief has the goal, what is known, the user's words that matter and what done looks like. The
@@ -554,8 +554,7 @@ Each stage ships on its own, in this order; host-only stages need no client rele
    `market/verify.rs` keeps checking a connector in the bot's own folder, where the chat's agent starts it now.
    Clients built in the same change (the Projects section and Worktree mode on all four).
 6. **Migration** (§3). Needs 4 and 5. Built with 5 (`hub/projects/migrate.rs`). A routine stamped with the old folder
-   always runs in a thread, so on a bot that uses the computer or manages the team (whose runs were turns in its chat)
-   it loses those tools: that is the price of keeping the folder, kept as the plan says.
+   runs in a thread, as every run now does (threads get computer use and Manage the team from their bot).
 7. **A task's place, filling a new worktree, threads without a bot's own folder, asking a thread** (§4, §5, §8). Host
    and clients built, as [work](../features/work.md) says: the desktop's new-thread place menu (Here / New worktree)
    and Own folder, and the Shared folders editor under each git project on the desktop, iPhone, Android and TUI. Beyond the plan: the place is kept in the task's `setup`, so a task

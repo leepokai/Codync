@@ -43,6 +43,18 @@ class DraftBook(private val directory: File, computerId: String) {
         return drafts
     }
 
+    /**
+     * [drafts] without the files whose copies are gone (a draft left with nothing goes too), saved so; and how many
+     * files were left out.
+     */
+    @Synchronized fun withoutMissingFiles(drafts: List<ComposerDraft>): Pair<List<ComposerDraft>, Int> {
+        val kept = drafts.map { draft -> draft.copy(files = draft.files.filter { File(it.path).isFile }) }
+            .filter { it.text.isNotEmpty() || it.files.isNotEmpty() }
+        val lost = drafts.sumOf { it.files.size } - kept.sumOf { it.files.size }
+        if (lost > 0) save(kept)
+        return kept to lost
+    }
+
     @Synchronized fun save(drafts: Collection<ComposerDraft>) {
         validate(drafts)
         if (drafts.isEmpty()) { file.delete(); return }

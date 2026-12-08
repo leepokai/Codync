@@ -14,11 +14,13 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 mod catalog;
+mod codex_login;
 mod install_info;
 mod search_path;
 mod sign_in;
 mod workbuddy;
 pub use catalog::HARNESSES;
+pub(crate) use codex_login::codex_login;
 pub use install_info::install_info;
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
@@ -113,7 +115,7 @@ pub fn list() -> Vec<Value> {
     let registry = registry::agents();
     let mut out: Vec<Value> = HARNESSES
         .iter()
-        .filter(|h| workbuddy::offered(h.id))
+        .filter(|h| catalog::offered(h.id))
         .map(|h| {
             let path = installed_cli(h);
             let reg = h.registry.and_then(|id| registry.iter().find(|a| a["id"] == id));
@@ -134,6 +136,7 @@ pub fn list() -> Vec<Value> {
                 "node": node.map(node::State::name),
                 "command": h.local.unwrap_or_default(),
                 "registry": h.registry,
+                "cheapest": crate::models_chain::cheapest_model(h.id),
                 "curated": true,
             })
         })

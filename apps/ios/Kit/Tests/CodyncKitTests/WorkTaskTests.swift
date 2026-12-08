@@ -335,24 +335,36 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(sections(task("a"), task("b", .needsYou)).outside.isEmpty)
     }
 
-    @Test func aBotCarriesItsGroupReplyThreadsAndAnOlderHostNone() throws {
-        let replies = try bot(#","replyThreads":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).replyThreads
+    @Test func threadsShowWithWorkOrAGroupChatAndARowToShow() {
+        var mine = task("u")
+        mine.seat = false
+        #expect(!sections().showsThreads(maxThreads: 3, replying: false), "an idle bot has no Threads")
+        #expect(sections().showsThreads(maxThreads: 3, replying: true), "a group chat alone shows them")
+        #expect(sections().showsThreads(maxThreads: .unlimited, replying: true))
+        #expect(sections(mine).showsThreads(maxThreads: .unlimited, replying: false), "a thread outside the limit alone")
+        #expect(!sections(task("w", .waiting)).showsThreads(maxThreads: .unlimited, replying: false), "no row to show")
+        #expect(sections(task("w", .waiting)).showsThreads(maxThreads: 2, replying: false), "its free seats")
+    }
+
+    @Test func aBotCarriesItsGroupChatsAndAnOlderHostNone() throws {
+        let replies = try bot(#","groupChats":[{"group":"g1","status":"working","activity":"Reading","startedAt":5},{"group":"g2","status":"needsYou","activity":""},{"group":"g3","status":"sleeping","activity":""},{"status":"working"}]"#).groupChats
         #expect(replies == [
-            ReplyThread(group: "g1", status: .working, activity: "Reading", startedAt: 5),
-            ReplyThread(group: "g2", status: .needsYou),
+            GroupChat(group: "g1", status: .working, activity: "Reading", startedAt: 5),
+            GroupChat(group: "g2", status: .needsYou),
         ], "a status it doesn't know and one without a group are left out")
         #expect(replies.map(\.id) == ["g1", "g2"])
         #expect(replies[0].line(english) == "Reading")
         #expect(replies[1].line(english) == "Needs you")
         #expect(replies[1].status.mark == .needsYou)
-        #expect(ReplyThread(group: "g", status: .working).line(english) == "Replying in the group")
-        #expect(try bot("").replyThreads.isEmpty)
-        #expect(try bot(#","replyThreads":"nonsense""#).replyThreads.isEmpty, "one that doesn't read leaves the bot usable")
+        #expect(GroupChat(group: "g", status: .working).line(english) == "Replying in the group")
+        #expect(try bot("").groupChats.isEmpty)
+        #expect(try bot(#","groupChats":"nonsense""#).groupChats.isEmpty, "one that doesn't read leaves the bot usable")
     }
 
     @Test func theOutsideWordsAreInEveryLanguage() {
         for language in [AppLanguage.zh, .ja, .ko, .fr, .de, .es, .ptBR, .ru, .it] {
-            for word in ["Outside the limit", "Group chat", "Replying in the group"] {
+            for word in ["Outside the limit", "Outside the thread limit", "Group chat", "Replying in the group",
+                         "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."] {
                 #expect(L10n.tr(word, preference: language) != word, "\(word) in \(language)")
             }
         }
@@ -657,10 +669,12 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
             // A sign-in that holds the task's message, then an approval its running turn now waits on.
             try card("e11", #"{"task":"i11","connectionRequest":{"kind":"agent","status":"pending","title":"Kimi Code","botId":"b","entryIds":["m11"]}}"#, kind: "notice"),
             try card("e12", #"{"status":"pending","title":"npm run build","task":"i11"}"#),
+            try card("e13", #"{"status":"pending","title":"mcp__github__create_pull_request","task":"i13","tool":{"server":"github","name":"create_pull_request","title":"GitHub · Create pull request","icon":"mcp"}}"#),
         ]
         // An approval's title, a choice's question, the agent a sign-in waits on.
         #expect(chat.card(for: task("i1", .needsYou))?.ask == "npm test")
         #expect(chat.card(for: task("i5", .needsYou))?.ask == "Which branch?")
+        #expect(chat.card(for: task("i13", .needsYou))?.ask == "GitHub · Create pull request")
         #expect(chat.card(for: task("i7", .needsYou))?.ask == "Needs Kimi Code sign-in")
         #expect(chat.card(for: task("i9", .needsYou))?.id == "e9", "the card whose sign-in sends the work again")
         #expect(chat.card(for: task("i11", .needsYou))?.id == "e12", "the approval the running turn waits on")

@@ -17,7 +17,7 @@ use super::queue::{QueueKeys, queued_rows};
 use super::set_cursor;
 use super::style::theme;
 use super::time::elapsed;
-use super::trace::push_nested;
+use super::trace::{push_nested, thread_user_step};
 use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
@@ -415,6 +415,11 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
             told(&mut out, e, width, s.full);
         } else if e.queued() {
             // The user's message that waits for its turn: over the composer, not here.
+        } else if e.kind == Kind::User
+            && let Some(b) = app.bots.get(&s.bot)
+        {
+            from_chat(&mut out, e, width, s.full);
+            out.push(thread_user_step(app, b, e, depth, width));
         } else {
             from_chat(&mut out, e, width, s.full);
             push_nested(&mut out, app, e, depth, width, s.full);

@@ -58,13 +58,13 @@ pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
-    ACTIONS, Action, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode, FolderPicker,
-    Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, SHAPES, Toast, Toggle,
-    TraceMode, Width,
+    ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
+    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, SHAPES,
+    Toast, Toggle, TraceMode, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, BotWork, Folder, MAX_THREADS, Origin, PlanDoc, ReplyThread, Sections, Source, Threads, WorkStatus,
+    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PlanDoc, Sections, Source, Threads, WorkStatus,
     WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 

@@ -64,6 +64,49 @@ private let hello = #"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos"
         #expect(list.kept.isEmpty)
     }
 
+    @Test func aRestartKeepsTheRowsListedUntilTheFirstPageReplacesThem() throws {
+        var list = OlderThreadList()
+        list.add(try page([row("t1", endedAt: 50), row("t2", endedAt: 40)], more: true))
+        list.keep("b1", was: [WorkTask(id: "t3", title: "Kept", status: .done, endedAt: 60)], now: [])
+        list.restart()
+        #expect(list.stale && list.wantsFirstPage && list.cursor == nil, "the next page asked is the first")
+        #expect(Set(list.byBot["b1"]?.map(\.id) ?? []) == ["t1", "t2", "t3"], "still listed, so the list keeps its order")
+        // A thread leaving its bot's work during the catch-up stays over the first page.
+        list.keep("b1", was: [WorkTask(id: "t4", title: "Left", status: .done, endedAt: 70)], now: [])
+        list.add(try page([row("t1", endedAt: 50)], more: true))
+        #expect(!list.stale && list.cursor == 50)
+        #expect(list.byBot["b1"]?.map(\.id) == ["t4", "t1"], "the stale rows went with the first page")
+    }
+
+    @Test func theMirrorsCopyRoundTripsAndShowsUntilTheFirstPage() throws {
+        var list = OlderThreadList()
+        list.add(try page([row("t1", bot: "box", endedAt: 50)], more: true))
+        list.keep("b1", was: [WorkTask(id: "t3", title: "Kept", status: .done, endedAt: 60)], now: [])
+        let saved = try JSONDecoder().decode([OlderThread].self, from: JSONEncoder().encode(list.shown))
+        #expect(saved == list.shown)
+        let cached = OlderThreadList(cached: saved)
+        #expect(cached.byBot == list.byBot && cached.wantsFirstPage && cached.cursor == nil)
+    }
+
+    @Test func aThreadDroppedFromTheStaleRowsStaysOutOfTheFirstPage() throws {
+        var list = OlderThreadList(cached: try page([row("t1", endedAt: 50), row("t2", endedAt: 40)], more: true).threads)
+        list.remove("t1", of: "b1")
+        // The page was asked before the drop reached the computer.
+        list.add(try page([row("t1", endedAt: 50), row("t2", endedAt: 40)], more: true))
+        #expect(list.byBot["b1"]?.map(\.id) == ["t2"])
+    }
+
+    @Test func theListMovesOnOpenForTheseCauses() {
+        typealias Move = AnalyticsEvent.ThreadListMove
+        #expect(Move.status(shown: false, cached: nil, now: true) == .statusWithoutCopy)
+        #expect(Move.status(shown: false, cached: false, now: true) == .statusSwitched)
+        #expect(Move.status(shown: true, cached: true, now: true) == nil, "opened in the computer's order")
+        #expect(Move.older(opening: true, listed: false, paged: true) == .olderWithoutCopy)
+        #expect(Move.older(opening: true, listed: true, paged: true) == nil, "the copy listed them already")
+        #expect(Move.older(opening: false, listed: false, paged: true) == nil, "only the first page since launch")
+        #expect(Move.older(opening: true, listed: false, paged: false) == nil, "nothing to grow by")
+    }
+
     @Test func aRenamedOlderThreadTakesItsNameHere() {
         var list = OlderThreadList()
         list.add(OlderThreadsPage(threads: [OlderThread(botId: "b1", task: WorkTask(id: "t1", title: "Old", status: .done, endedAt: 5)),

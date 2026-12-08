@@ -7,7 +7,7 @@ stops a running turn, is described at the end.
 ## Scope
 
 - A bot's own chat, and the thread of a task the user may write to (their own threads and the bot's tasks: `talk`).
-- Not a group chat, a group's reply threads, or a read-only thread (a routine's run, another bot's request): the API
+- Not a group chat, a bot's chats in groups, or a read-only thread (a routine's run, another bot's request): the API
   refuses them (`api/bots.rs`, `rewind` / `rewindPoint`, a thread named by `botId` + `taskId` as for `steer`).
   A thread whose task ended has no actor running: it is started for the rewind and stopped again after
   (`work::wake` / `work::rest`), unless a message reopened the task meanwhile.

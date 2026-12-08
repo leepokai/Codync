@@ -96,6 +96,7 @@ const entries: SeedEntry[] = [
   tool('s3', 'scout', 57, 'Read src/pace.js', 'read'),
   { id: 's4', botId: 'scout', kind: 'tool', at: 57, data: { title: 'Edit src/pace.js', toolKind: 'edit', status: 'completed', author: 'scout', diffs: [{ path: 'src/pace.js', added: 10, removed: 0, isNew: false, startLine: 18, patch: weeklyPatch }] } },
   run('s5', 'scout', 56, 'npm test', '✓ isoWeek: mid year\n✓ isoWeek: first week\n✓ weeklyTotals: sums one week\n✓ weeklyTotals: week that crosses into 2027\n\n4 passing (12ms)'),
+  { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__team__message_bot', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'team', name: 'message_bot', title: 'Ask Pacer for help', icon: 'bot' }, input: { botId: 'pacer', message: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
   reply('s6', 'scout', 'scout', 55, 'I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `"2026-W53"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.'),
 
   // Reviewer looks it over.
@@ -175,7 +176,7 @@ export interface SeedThread {
   routine?: string
   result?: string
   said: { kind: 'user' | 'agent'; text: string }[]
-  /** A plan thread's saved plan: it lists under Plans and its plan opens beside it. */
+  /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
   plan?: { title: string; text: string }
 }
 
@@ -281,4 +282,27 @@ export function usage(now: number): Usage {
       { id: 'codex', name: 'Codex', shown: true },
     ],
   }
+}
+
+/** Where each agent comes from on the demo Mac (`agentInstall`): Claude Code through its ACP build, Codex's own CLI. */
+export function agentInstall(backend: string) {
+  switch (backend) {
+    case 'claude':
+      return { cli: { path: '/opt/homebrew/bin/claude', version: '2.1.4', addedBy: 'computer' }, build: { id: 'claude-acp', version: '0.18.0', launch: 'download', downloaded: true }, runs: 'build' }
+    case 'codex':
+      return { cli: { path: '/opt/homebrew/bin/codex', version: '0.98.0', addedBy: 'computer' }, build: null, runs: 'cli' }
+    default:
+      return { cli: null, build: null, runs: null }
+  }
+}
+
+/** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
+export const screenStatus = {
+  permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+  displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
+}
+
+/** The paired devices (`devices`): the user's iPhone, paired with the QR code, on the MacBook Pro only. */
+export function devices(computer: DemoComputer, now: number) {
+  return computer === macBook ? [{ key: 'demo-iphone', name: 'iPhone', platform: 'ios', source: 'local', createdAt: now - 20 * 86_400_000, lastSeenAt: now - 5 * 60_000, connected: true }] : []
 }

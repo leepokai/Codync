@@ -1,0 +1,90 @@
+# Editing a bot's memory on the phones (details > Memory > This bot): the heading's ⋯ adds a line, the line's ⋯ edits
+# it and forgets it, and the host's MEMORY.md follows each step. The phone must already be signed in and paired with the
+# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes
+# its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: memory-edit.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: memory-edit.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Memory"
+- tapOn: "This bot"
+# The layer's heading ⋯ sits beside its text; the bot has no lines or notes yet, so it is the only one there.
+- tapOn:
+    text: "More"
+    rightOf: "What this bot learned about the work.*"
+- tapOn: "Add a line"
+- inputText: "Likes green tea"
+- tapOn: "Save"
+- scrollUntilVisible:
+    element: "Likes green tea"
+- runScript:
+    file: memory-edit.js
+    env:
+      FACT: "Likes green tea"
+      PRESENT: "true"
+# The line's own ⋯: below the heading's ⋯ (Android centers that one on the two-line heading text, so "below the
+# heading text" still matches it), right of the line.
+- tapOn:
+    text: "More"
+    below:
+      text: "More"
+      rightOf: "What this bot learned about the work.*"
+    rightOf: "Likes green tea"
+- tapOn: "Edit"
+- eraseText: 20
+- inputText: "Likes oolong tea"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Likes oolong tea"
+- runScript:
+    file: memory-edit.js
+    env:
+      FACT: "Likes oolong tea"
+      PRESENT: "true"
+- runScript:
+    file: memory-edit.js
+    env:
+      FACT: "Likes green tea"
+      PRESENT: "false"
+- tapOn:
+    text: "More"
+    below:
+      text: "More"
+      rightOf: "What this bot learned about the work.*"
+    rightOf: "Likes oolong tea"
+- tapOn: "Forget"
+- assertVisible: "Forget this?"
+# The dialog's own button.
+- tapOn: "Forget"
+- extendedWaitUntil:
+    notVisible: "Likes oolong tea"
+- runScript:
+    file: memory-edit.js
+    env:
+      FACT: "Likes oolong tea"
+      PRESENT: "false"

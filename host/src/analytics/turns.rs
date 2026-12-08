@@ -299,9 +299,9 @@ pub fn handoff_carried(hub: &Hub, agent: &str, login_profile: bool, kind: Carrie
 pub enum Retired {
     /// Every session sat unused for its [`IdleStop`].
     Idle,
-    /// A routine run ended with no other session open.
+    /// A thread's turn (a routine's run among them) ended with no other session open.
     RoutineFinished,
-    /// A routine run ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
+    /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
@@ -420,6 +420,10 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         };
         return (kind, None);
     }
+    // A routine run's or workflow step's session setup ran past its time limit.
+    if e.is::<crate::chat::work::SetupTimedOut>() {
+        return ("setup_timeout", None);
+    }
     // The same two tests that put a sign-in card in the chat (`invite_sign_in`, `fall_back`).
     if codync_agent::acp::needs_sign_in(e) || reason::of(e) == Some(Reason::SignedOut) {
         return ("sign_in", None);
@@ -432,6 +436,11 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         // and a NotFound here is the host's own (a bot's missing folder).
         if cause.downcast_ref::<std::io::Error>().is_some() {
             return ("io", None);
+        }
+        // An HTTP request of the host's own failed while starting the agent: its download from the ACP registry, or
+        // Node.js's (#783).
+        if cause.downcast_ref::<reqwest::Error>().is_some() {
+            return ("download", None);
         }
     }
     ("other", None)
@@ -511,6 +520,9 @@ mod tests {
         let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "/Users/me/bin/agent");
         let spawn = Err::<(), _>(missing).context("starting `/Users/me/bin/agent`");
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
+        let request = reqwest::Client::new().get("not a url").build().expect_err("not a url");
+        let download = Err::<(), _>(request).context("downloading agent.zip for an-agent");
+        assert_eq!(code(&download.expect_err("failed")), ("download", None));
         let rpc_error = |code, message: &str, kind: Option<&str>| {
             anyhow::Error::new(RpcError { code, message: message.into(), kind: kind.map(Into::into) })
         };

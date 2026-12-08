@@ -1,4 +1,4 @@
-//! The bot's ACP sessions: starting its agent, new/reopen, routine runs' sessions.
+//! The bot's ACP sessions: starting its agent, new/reopen, workflow steps' sessions.
 
 use super::fast_mode::Listing;
 use super::launch::{
@@ -7,9 +7,10 @@ use super::launch::{
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
+use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
-use crate::store::{EntryKind, Lane, run_session_key};
-use anyhow::{Context, Result, anyhow, bail};
+use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
+use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -28,13 +29,10 @@ impl Actor {
         mcp_names::avoid_clashes(agent, servers, &self.cfg.cwd, home, crate::agent::APP).await
     }
 
-    /// Which session the running turn uses: a routine run has one of its own (by its slot); everything else uses
+    /// Which session the running turn uses: a workflow step has one of its own (by its slot); everything else uses
     /// the main one.
     pub(super) fn slot(&self) -> Option<String> {
-        self.active_workflow
-            .as_deref()
-            .map(crate::workflows::session_slot)
-            .or_else(|| self.active_routine.as_deref().map(crate::routines::session_slot))
+        self.active_workflow.as_deref().map(crate::workflows::session_slot)
     }
 
     pub(super) fn session_for(&mut self, slot: Option<&str>) -> Option<String> {
@@ -51,7 +49,7 @@ impl Actor {
     pub(super) fn set_session(&mut self, slot: Option<&str>, sid: Option<&str>) {
         let Some(slot) = slot else {
             // A thread's new conversation starts empty: its header's ring goes until its agent reports again.
-            if self.session_id.as_deref() != sid && crate::store::is_thread_id(&self.cfg.id) {
+            if self.session_id.as_deref() != sid && crate::store::is_side_id(&self.cfg.id) {
                 crate::chat::work::context_use::forget(&self.hub, &self.cfg.id);
             }
             self.session_id = sid.map(str::to_owned);
@@ -69,11 +67,11 @@ impl Actor {
             self.hub.store.kv_delete(&key)
         };
         if let Err(error) = stored {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the routine run's session");
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the workflow step's session");
         }
     }
 
-    /// Slots of the routine runs that have a session (stored or loaded).
+    /// Slots of the workflow steps that have a session (stored or loaded).
     pub(super) fn run_slots(&self) -> Vec<String> {
         let prefix = run_session_key(&self.cfg.id, "");
         let mut slots: Vec<String> = self.run_sessions.keys().cloned().collect();
@@ -92,7 +90,10 @@ impl Actor {
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
-        if !self.cfg.plain && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
+        if !self.cfg.plain
+            && memory::on(&self.base)
+            && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories)
+        {
             params["additionalDirectories"] = json!(memory::files::folders(&self.cfg.as_owner()));
         }
         params
@@ -139,18 +140,13 @@ impl Actor {
         let composio = crate::market::composio::enabled_for(&self.hub.store, &self.cfg.connectors)?;
         // A thread on the bot's own work or the user's gets neither `routines` nor `team`; a routine's run and a
         // request keep both, as that turn had them in the chat (a run saves its progress, sets follow-ups and may ask a
-        // bot; an asked bot runs its own routine, and its `message_bot` is refused with why).
-        let bots_own = !self.cfg.is_thread() || !self.task_source.own();
-        // A plan thread reads and plans: no routines, team, team management or computer.
-        let plan = self.cfg.plan;
-        let gets = |name: &str| match name {
-            "team" | "routines" | "manage" | "computer" | "workflows" | "connectors" | "composio" if plan => false,
-            "team" | "routines" => bots_own,
-            "manage" => self.cfg.manage_team,
-            "computer" => self.cfg.computer,
-            "composio" => composio,
-            _ => true,
-        };
+        // bot; an asked bot runs its own routine, and its `message_bot` is refused with why). The bot's chat in a group
+        // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
+        let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
+        // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
+        // the tools and dreaming are: a fallback agent without that switch changes nothing.
+        let memory = || memory::on(&self.base);
+        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory);
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
@@ -219,7 +215,7 @@ impl Actor {
         Ok(conn)
     }
 
-    /// `ensure_session` for the turn: a routine run's setup must end by its time limit, and setup cut short
+    /// `ensure_session` for the turn: a workflow step's or a routine run's setup must end by its time limit, and setup cut short
     /// mustn't leave the agent opening a session the host never learns of.
     pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
         let Some(deadline) = self.routine_deadline else { return self.ensure_session(slot).await };
@@ -227,10 +223,10 @@ impl Actor {
         if setup.is_err() {
             self.drop_unanswered().await;
         }
-        setup.context("routine session setup timed out")?
+        setup.map_err(|_| anyhow::Error::new(SetupTimedOut))?
     }
 
-    /// Makes sure the agent runs and `slot`'s session (main, or a routine run's) is live;
+    /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
     /// sets `turn_session`.
     async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
         let profile = self.cfg.login_profile.as_deref();
@@ -455,7 +451,7 @@ impl Actor {
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
     }
 
-    /// A routine's time limit cut a session request short. An agent that can resume stops, so a session it might
+    /// A time limit cut a session request short. An agent that can resume stops, so a session it might
     /// still open goes with its process; one that can't keeps running rather than lose the sessions it has.
     async fn drop_unanswered(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };
@@ -503,6 +499,21 @@ impl Actor {
     }
 }
 
+/// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own work (routines,
+/// team), `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
+/// and plans: no routines, team or team management, and the computer only to look at it.
+fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
+    match name {
+        "team" | "routines" | "manage" | "workflows" | "connectors" | "composio" if cfg.plan => false,
+        "team" | "routines" => bots_own,
+        "manage" => cfg.manage_team,
+        "computer" => cfg.computer,
+        "composio" => composio,
+        "memory" => memory(),
+        _ => true,
+    }
+}
+
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).
 async fn watch_servers(conn: &mut Conn) {
     if conn.servers == ServerWatch::Unseen && background_work::codync_servers_run(&conn.acp).await {
@@ -527,4 +538,23 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
         }
     }
     about_agent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_thread_gets_the_computer_to_look_at_and_nothing_that_changes_things() {
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp", "computer": true, "manageTeam": true,
+            "plan": true,
+        }))
+        .expect("valid bot");
+        let gets = |name: &str| gets_server(name, &cfg, true, true, || true);
+        assert!(gets("computer") && gets("chat") && gets("memory"));
+        for name in ["team", "routines", "manage", "workflows", "connectors", "composio"] {
+            assert!(!gets(name), "{name}");
+        }
+    }
 }

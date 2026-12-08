@@ -457,7 +457,7 @@ mod tests {
     fn a_threads_face_is_its_bots() {
         let hub = hub();
         let owner = bot("b1", "Bot", "/tmp");
-        let thread = crate::chat::work::as_thread(&owner, owner.clone(), "thread-1".into(), 0);
+        let thread = crate::chat::work::as_side(&owner, owner.clone(), "thread-1".into(), 0);
         assert_eq!(faces(&hub, &thread, None)[0]["id"], "b1");
     }
 

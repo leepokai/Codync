@@ -82,6 +82,8 @@ extension BotStore {
 
     /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
     public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+    /// Whether the computer's host takes memory edits (`memoryEditHost`); false before hello.
+    public var editsMemory: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, memoryEditHost) } ?? false }
 
     /// Whether a rewind to `entry` (in `thread`, else the bot's chat) can take the bot's folder back too.
     public func rewindPoint(_ entry: Entry, in thread: WorkThread?) async -> Bool {
@@ -357,6 +359,17 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    /// One of the bot's memory settings (Codync's memory, remembering the person, dreaming's model, quiet time,
+    /// messages a run), set on the draft and on the bot shown until the host's update lands.
+    public func setMemorySetting(_ bot: Bot, _ change: (inout BotDraft, inout Bot) -> Void) {
+        // The bot as the store has it now, not the view's copy, so a change that landed meanwhile stays.
+        guard var shown = bots[bot.id] else { return }
+        var d = BotDraft(shown)
+        change(&d, &shown)
+        bots[bot.id] = shown
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
     /// Saves the user's version of a handoff that hasn't been sent. Whether it did.
     public func editHandoff(_ entry: Entry, text: String) async -> Bool {
         do {
@@ -403,10 +416,13 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
-    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
-    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
-    /// (the cache keeps no hello).
-    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+    /// Whether this computer's bot-started threads show their status marks in the Threads list (`knownBotThreadStatus`),
+    /// hidden while unknown.
+    public var showsBotThreadStatus: Bool { knownBotThreadStatus ?? false }
+
+    /// *Show bot threads' status* as far as known: its switch (off by default), always on an older host, which has none
+    /// and hides nothing; before its hello, as the mirror last saved it; nil while neither says, which the cache keeps.
+    var knownBotThreadStatus: Bool? { hello.map { $0.botThreadStatus ?? true } ?? cachedBotThreadStatus }
 
     /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
     public func setBotThreadStatus(_ on: Bool) {

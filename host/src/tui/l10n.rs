@@ -387,6 +387,7 @@ fn templated_at(text: &str, table: &HashMap<String, String>, depth: u8) -> Optio
                     | "{reason}"
                     | "{shortcut}"
                     | "{changes}"
+                    | "{tool}"
             );
             let shown = if !localizable {
                 value

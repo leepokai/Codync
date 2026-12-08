@@ -66,13 +66,6 @@ impl Host {
         self.bot_fixture(name, "routine_agent.py").await
     }
 
-    /// A bot that takes its routine runs as turns in its chat, not as tasks in its box: one that manages the team.
-    async fn chat_run_bot(&self, name: &str) -> String {
-        let bot = self.stable_bot(name).await;
-        self.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
-        bot
-    }
-
     async fn bot_fixture(&self, name: &str, fixture: &str) -> String {
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
         self.call(
@@ -356,23 +349,6 @@ async fn an_agent_started_for_a_run_stops_when_the_run_ends() {
     // fixture has no MCP server of Codync's, so its job can't be told from a dev server (see `background_work`): the
     // thread's agent counts as busy, and the run's session closes before it stops.
     assert_eq!((count("initialize"), count("closed")), if cfg!(windows) { (2, 1) } else { (2, 0) });
-}
-
-#[tokio::test]
-async fn a_finished_run_closes_its_session_and_the_main_one_stays() {
-    let host = Host::start().await;
-    let bot = host.chat_run_bot("spent").await;
-    host.send(&bot, "MAIN_CHAT").await;
-    let main = host.wait_event("spent", "finished", "MAIN_CHAT").await;
-    let id = host.save(&bot, "one-off", "ONE_OFF", json!([{"type":"webhook"}]), 30).await;
-    host.call("runRoutine", json!({"botId":bot,"id":id})).await;
-    let run = host.wait_event("spent", "finished", "ONE_OFF").await;
-    let closed = host.wait_event("spent", "closed", "").await;
-    assert_eq!(closed["session"], run["session"]);
-    assert_ne!(run["session"], main["session"]);
-    host.send(&bot, "MAIN_AGAIN").await;
-    assert_eq!(host.wait_event("spent", "finished", "MAIN_AGAIN").await["session"], main["session"]);
-    assert_eq!(host.agent_events("spent").iter().filter(|e| e["event"] == "closed").count(), 1);
 }
 
 #[tokio::test]

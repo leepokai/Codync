@@ -1,8 +1,8 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
 use super::fast_mode::Listing;
-use super::tool_entry::{activity, mark_bookkeeping, merge_subagent, merge_tool_content};
-use super::{Actor, Reacted, Seg, SegKind};
+use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::chat::work::plan::gate;
 use crate::hub::BotStatus;
@@ -115,9 +115,10 @@ impl Actor {
                 });
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
-                mark_bookkeeping(&self.cfg, self.renamed(), &mut data);
+                self.label_tool(&mut data, call.input.as_ref(), true);
+                mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
-                let working = activity(&data, self.renamed()).to_owned();
+                let working = activity(&data).to_owned();
                 if let Some(e) = self.add(EntryKind::Tool, turn, data) {
                     self.tools.insert(tool_id, e.id);
                 }
@@ -137,9 +138,10 @@ impl Actor {
                 }
                 merge_tool_content(&mut e.data, call.content.as_deref());
                 merge_subagent(&mut e.data, call.parent, call.subagent);
-                mark_bookkeeping(&self.cfg, self.renamed(), &mut e.data);
+                self.label_tool(&mut e.data, call.input.as_ref(), true);
+                mark_bookkeeping(&self.cfg, &mut e.data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
-                let working = (e.data["status"] == "in_progress").then(|| activity(&e.data, self.renamed()).to_owned());
+                let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
                 self.hub.set_entry(&entry_id, &e.data);
                 if let Some(working) = working {
                     self.set_activity(&working);
@@ -206,7 +208,7 @@ impl Actor {
             .unwrap_or_else(|| "Use a tool".into());
         let mut detail = json!({"output": "", "diffs": []});
         merge_tool_content(&mut detail, tool.content.as_deref());
-        let data = json!({
+        let mut data = json!({
             "title": title,
             // The call it asks for: once allowed, its tool entry holds what it returned.
             "toolCallId": tool.id,
@@ -219,7 +221,11 @@ impl Actor {
             "status": "pending",
             "selected": Value::Null,
         });
-        self.show_card(&title, data, Answer::Agent(request));
+        // A call already on screen reported its label when it started.
+        let report = !self.tools.contains_key(&tool.id);
+        self.label_tool(&mut data, tool.input.as_ref(), report);
+        let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
+        self.show_card(&shown, data, Answer::Agent(request));
     }
 
     /// Answers a plan thread's request as the gate decided: its agent's allow or reject option.
@@ -229,8 +235,10 @@ impl Actor {
             gate::Verdict::Deny(reason) => (gate::reject(permission), "denied", Some(reason)),
         };
         tracing::info!(bot = %self.id(), verdict = verdict_name, kind = permission.tool.kind.as_deref(), "plan thread request");
+        let browser = permission.command.as_deref().is_some_and(gate::is_browser);
         let properties = json!({
             "kind": permission.tool.kind.as_deref().unwrap_or("other"), "verdict": verdict_name, "reason": reason,
+            "browser": browser,
         });
         crate::analytics::capture(
             &self.hub,
@@ -289,6 +297,21 @@ impl Actor {
         crate::chat::work::card_alert_target(&self.hub.store, &self.cfg, chat)
     }
 
+    /// Labels a tool call or approval (`tool`, `input`), and with `report` reports a Codync tool that fell back to its
+    /// own name.
+    fn label_tool(&self, data: &mut Value, input: Option<&Value>, report: bool) {
+        let names = HubNames { hub: &self.hub, bot: self.cfg.owner() };
+        let codex = self.adapter() == Adapter::Codex;
+        let fallback = merge_label(data, input, codex, self.renamed(), &names);
+        let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
+        let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
+        crate::analytics::capture(
+            &self.hub,
+            crate::analytics::Event::ToolTitleFallback,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
+    }
+
     /// Posts an approval card where the user is and tells them it needs them.
     fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
         self.close_seg();
@@ -300,12 +323,13 @@ impl Actor {
         }
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
+            // The apps translate the whole line, the tool's sentence in it too (its `{tool}` slot).
             r.activity = format!("Needs approval: {title}");
         });
         push::notify(
             &self.hub,
             &target,
-            // A group reply thread's card is its bot's, who asks in the room.
+            // A group chat's card is its bot's, who asks in the room.
             (!self.cfg.in_box()).then_some(self.author()),
             &format!("{} needs you", self.cfg.name),
             title,
@@ -355,8 +379,9 @@ impl Actor {
         }
     }
 
-    /// A `send_message`: the user's next bubble, in the turn's lane, right away. Only in the
-    /// bot's own chat; a room, a bot request or a routine reads the turn's reply. `quote`: the message it answers.
+    /// A `send_message`: the user's next bubble, in the turn's lane, right away. In a chat of the bot's, its own or a
+    /// group's (where the room reads it as the bot's message); a bot request or a routine reads the turn's reply.
+    /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
@@ -366,7 +391,7 @@ impl Actor {
                 "send_message isn't available in a bot request: your final reply goes to the requesting bot, so put your answer there {LATER}"
             );
         }
-        if self.active_group.is_some() || self.in_routine() || self.active_workflow.is_some() {
+        if self.in_routine() || self.active_workflow.is_some() {
             anyhow::bail!("send_message isn't available in this turn: write your answer as your reply {LATER}");
         }
         self.close_seg();

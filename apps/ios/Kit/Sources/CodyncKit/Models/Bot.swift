@@ -70,6 +70,22 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The harness keeps one memory for all its sessions that Codync can't turn off (Hermes Agent, Gemini CLI):
     /// every bot on it shares it. Nil from an older host.
     public var harnessMemoryShared: Bool?
+    /// Codync's own memory is on; off only beside the harness's own (`harnessMemory`). Nil from an older host.
+    public var codyncMemory: Bool?
+    /// The bot remembers things about the user as a person, not only the work. Nil from an older host.
+    public var rememberPerson: Bool?
+    /// The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all
+    /// bots share, unless its harness's own is its only memory): the line under the switch. Nil from an older host.
+    public var rememberingPerson: Bool?
+    /// Dreaming's own agent, login and model; nil: the bot's own agent, on the model `dreamModelRule` picks.
+    public var dreamAgent: BotFallback?
+    /// Which model of the bot's agent dreaming runs on; nil from an older host.
+    public var dreamModelRule: DreamModelRule?
+    /// The model dreaming runs on for each agent id under Per agent.
+    public var dreamModels: [String: String]?
+    /// Quiet minutes before dreaming runs, and messages it reads a run; nil is the host's default (20, 15).
+    public var dreamIdleMinutes: Int?
+    public var dreamBatch: Int?
     /// When Codync summarizes its chat ahead of time. Nil where it doesn't (an agent it can't ask, a group, an
     /// older host): no setting to show.
     public var compaction: CompactionThreshold?
@@ -107,9 +123,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var work: [WorkTask] = []
     /// The most threads it runs at once. Nil from an older host: no setting to show.
     public var maxThreads: ThreadLimit?
-    /// Its group reply threads that work now (or wait on the user in their group), oldest first: threads outside its
+    /// Its group chats that work now (or wait on the user in their group), oldest first: threads outside its
     /// box and its seats. Empty from an older host.
-    public var replyThreads: [ReplyThread] = []
+    public var groupChats: [GroupChat] = []
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
@@ -181,10 +197,36 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
     /// Its band in the list: pinned bots, then the rest. Dragging stays inside a band.
     public var band: Int { pinned ? 0 : 1 }
+    /// `rememberingPerson`, or the switch from an older host that doesn't say.
+    public var remembersPerson: Bool { rememberingPerson ?? rememberPerson ?? true }
     /// Where it works, as a list shows it: its default project's name, else its own folder, or (an older host) its
     /// project folder's name.
     public var folderName: String {
         projects?.first?.folderName ?? (managedWorkspace ? L10n.tr("Own folder") : (cwd as NSString).lastPathComponent)
+    }
+}
+
+/// Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent.
+public enum DreamModelRule: String, Codable, Hashable, Sendable, CaseIterable {
+    case same, cheapest, perAgent
+}
+
+/// Dreaming's agent as an edit sends it: the bot's own (`null` on the wire), or one the user picked.
+public enum DreamAgent: Codable, Hashable, Sendable {
+    case followsBot
+    case fixed(BotFallback)
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        self = c.decodeNil() ? .followsBot : .fixed(try c.decode(BotFallback.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .followsBot: try c.encodeNil()
+        case .fixed(let step): try c.encode(step)
+        }
     }
 }
 
@@ -238,6 +280,14 @@ extension Bot {
         sharedMemory = try c.decodeIfPresent(Bool.self, forKey: .sharedMemory)
         harnessMemory = try c.decodeIfPresent(Bool.self, forKey: .harnessMemory)
         harnessMemoryShared = try c.decodeIfPresent(Bool.self, forKey: .harnessMemoryShared)
+        codyncMemory = try? c.decodeIfPresent(Bool.self, forKey: .codyncMemory)
+        rememberPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberPerson)
+        rememberingPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberingPerson)
+        dreamAgent = try? c.decodeIfPresent(BotFallback.self, forKey: .dreamAgent)
+        dreamModelRule = (try? c.decodeIfPresent(String.self, forKey: .dreamModelRule)).flatMap { $0 }.map { DreamModelRule(rawValue: $0) ?? .cheapest }
+        dreamModels = try? c.decodeIfPresent([String: String].self, forKey: .dreamModels)
+        dreamIdleMinutes = try? c.decodeIfPresent(Int.self, forKey: .dreamIdleMinutes)
+        dreamBatch = try? c.decodeIfPresent(Int.self, forKey: .dreamBatch)
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
         agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
@@ -260,7 +310,7 @@ extension Bot {
             : (try? c.decodeIfPresent(Int.self, forKey: .maxThreads)).map {
                 .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
             }
-        replyThreads = (try? c.decodeIfPresent(ReplyThreadList.self, forKey: .replyThreads))?.threads ?? []
+        groupChats = (try? c.decodeIfPresent(GroupChatList.self, forKey: .groupChats))?.threads ?? []
         threadWorktrees = try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)
         slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
         slowNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .slowNearLimitPercent)

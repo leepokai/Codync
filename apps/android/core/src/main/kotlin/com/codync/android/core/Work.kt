@@ -195,6 +195,8 @@ data class WorkTask(
     val hold: PlanHold? = null,
     /** A plan's start card is open in its thread (its status then reads Needs you). */
     val startCard: Boolean = false,
+    /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
+    val planOpen: Boolean = false,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -220,78 +222,6 @@ fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkSta
  *  again once it failed or was stopped. Stop is the composer's, and the rest wait in the menu. */
 fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
     WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
-
-/** An ended thread from `olderThreads`: its bot ([botId], which may be the box of threads without a bot) and its task. */
-data class OlderThread(val botId: String, val task: WorkTask)
-
-/**
- * A computer's older threads (`olderThreads`, the ones past the day a bot's `work` keeps), newest first, page by page;
- * [more] while it holds older ones still.
- */
-data class OlderThreads(
-    val threads: List<OlderThread> = emptyList(),
-    val more: Boolean = true,
-    /** Ended threads that left their bot's `work` (past its last day) while connected, as they last read. */
-    val kept: List<OlderThread> = emptyList(),
-    /** Threads dropped here: their bot's next `work` without them doesn't keep them. */
-    val dropped: Set<Pair<String, String>> = emptySet(),
-) {
-    /** Where the next page starts: the end of the oldest paged; null before the first. */
-    val before: Long? get() = threads.mapNotNull { it.task.endedAt }.minOrNull()
-
-    /** [botId]'s tasks among them: a kept one over its paged row. */
-    fun of(botId: String): List<WorkTask> = (kept + threads).filter { it.botId == botId }.map { it.task }.distinctBy { it.id }
-
-    /** [page] after these, without a thread already held, and whether the computer has more. */
-    operator fun plus(page: OlderThreads): OlderThreads {
-        val held = threads.mapTo(HashSet()) { it.botId to it.task.id }
-        return copy(threads = threads + page.threads.filter { (it.botId to it.task.id) !in held }, more = page.more)
-    }
-
-    /** [botId]'s `work` went from [was] to [now]: an ended thread it no longer carries stays listed, as it last read. */
-    fun keep(botId: String, was: List<WorkTask>, now: List<WorkTask>): OlderThreads {
-        val carried = now.mapTo(HashSet()) { it.id }
-        val left = was.filter { it.endedAt != null && it.id !in carried && (botId to it.id) !in dropped }
-        if (left.isEmpty()) return this
-        val ids = left.mapTo(HashSet()) { it.id }
-        return copy(kept = kept.filterNot { it.botId == botId && it.task.id in ids } + left.map { OlderThread(botId, it) })
-    }
-
-    /** [taskId] of [botId] dropped (`dropWork`): out of the list, and not kept once it leaves its bot's `work`. */
-    fun drop(botId: String, taskId: String): OlderThreads = copy(
-        threads = threads.filterNot { it.botId == botId && it.task.id == taskId },
-        kept = kept.filterNot { it.botId == botId && it.task.id == taskId },
-        dropped = dropped + (botId to taskId),
-    )
-
-    /**
-     * [taskId] of [botId] renamed [title] (`renameWork`): an older thread leaves its bot's `work`, so no sync brings it.
-     * It reads as the computer saved it, on one line with single spaces.
-     */
-    fun retitle(botId: String, taskId: String, title: String): OlderThreads {
-        val saved = title.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
-        fun List<OlderThread>.named() = map { if (it.botId == botId && it.task.id == taskId) it.copy(task = it.task.copy(title = saved)) else it }
-        return copy(threads = threads.named(), kept = kept.named())
-    }
-
-    companion object {
-        /** A page as the computer answers it; each row is read on its own, so one this app can't read is left out alone. */
-        fun decode(value: JsonObject): OlderThreads = OlderThreads(
-            (value["threads"] as? JsonArray).orEmpty().mapNotNull { row ->
-                val botId = ((row as? JsonObject)?.get("botId") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
-                WireJson.decodeFromJsonElement(WorkSerializer, JsonArray(listOf(row))).firstOrNull()?.let { OlderThread(botId, it) }
-            },
-            (value["more"] as? JsonPrimitive)?.booleanOrNull == true,
-        )
-    }
-}
-
-/** A bot's [work] with the [older] tasks it doesn't hold after it: the bot's own row of a task wins. */
-fun mergedWork(work: List<WorkTask>, older: List<WorkTask>): List<WorkTask> {
-    if (older.isEmpty()) return work
-    val held = work.mapTo(HashSet()) { it.id }
-    return work + older.filter { it.id !in held }
-}
 
 /** The most threads a bot may run at once. */
 const val MAX_THREADS = 6
@@ -352,6 +282,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val started = (fields["started"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }
             val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
+            val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
                     - "fallback" - "pinned" - "phase" - "awaiting" - PLAN_FIELDS)) }.getOrNull()
@@ -359,13 +290,13 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
-                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard)
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen)
         }
     }
 }
 
 /** A plan's row fields, which [WorkSerializer] reads leniently on their own. */
-private val PLAN_FIELDS = setOf("kind", "planDoc", "started", "fromPlan", "hold", "startCard")
+private val PLAN_FIELDS = setOf("kind", "planDoc", "started", "fromPlan", "hold", "startCard", "planOpen")
 
 /** One of a task's `background` items; one without an id is unreadable. */
 private fun backgroundTask(item: JsonElement): BackgroundTask? {
@@ -459,6 +390,8 @@ val Bot.statusGroup: StatusGroup get() = when {
 /** A thread's place in Group by status below Needs you (desktop `threadStatusGroup`): a status that doesn't show counts as done. */
 private fun ThreadRow<*>.statusGroup(): StatusGroup = when {
     task.dot == NotificationDot.Unread || task.dot == NotificationDot.Failed -> StatusGroup.Unread
+    // An open plan waits for the user to start it: never done.
+    task.planOpen -> StatusGroup.Waiting
     !shown -> StatusGroup.Rest
     task.status == WorkStatus.Working -> StatusGroup.Working
     task.status == WorkStatus.Waiting -> StatusGroup.Waiting
@@ -474,13 +407,20 @@ const val OWN_FOLDER_GROUP = "folder:own"
 /** The one Threads group, by bot, of every computer's threads without a bot ([Bot.plain]), titled "No bot", a phrase the view looks up. */
 const val NO_BOT_GROUP = "bot:plain"
 
-/** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's. */
-data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>)
+/** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
+ *  its [plans], then its [threads]. */
+data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Its threads that aren't plans. */
+    val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
+    /** The key its Plans heading folds under, in the same set as its own. */
+    val plansKey: String get() = "plans/$key"
+    /** Its plan threads, which it lists first, apart above its other threads under a small Plans heading. */
+    val plans: List<ThreadRow<T>> get() = rows.filter { it.task.kind == TaskKind.Plan }
+}
 
-/** The Threads list's parts; [plans], under Needs you whatever the grouping: the plan threads that don't need the user,
- *  left out of every part after it; [byStatus], grouped by status: each [StatusGroup] below Plans that has rows, in order. */
+/** The Threads list's parts; [byStatus], grouped by status: each [StatusGroup] below Needs you that has rows, in order. */
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
-    val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList(), val plans: List<ThreadRow<T>> = emptyList())
+    val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList())
 
 /** Where a task's thread works: its folder, else its worktree's. */
 val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).firstOrNull { it.isNotEmpty() }
@@ -493,8 +433,8 @@ private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
  * [byActivity], else by when it was added): what needs the user, then the groups [grouping]
  * makes (folder grouping also gathers routines' runs; a bot's and a computer's groups keep the roster's order, the others
  * come newest first; every computer's threads without a bot are one group; by status: [ThreadSections.byStatus]), then the rest. [keyOf] tells bots apart across computers; [computerOf] names a bot's computer.
- * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you. Plan
- * threads list under Plans ([ThreadSections.plans]), right under Needs you.
+ * [botStatus]: whether a bot's computer shows bot threads' status; one that doesn't show isn't under Needs you. A plan
+ * thread lists where its group puts it; inside a group its plans come first, above its other threads ([ThreadGroup.plans]).
  */
 fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, computerOf: (T) -> String, grouping: ThreadGrouping,
     byActivity: Boolean = false, botStatus: (T) -> Boolean = { false }): ThreadSections<T> {
@@ -503,15 +443,12 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
     val order = compareByDescending<ThreadRow<T>> { time(it.task) }
     val rows = roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.map { ThreadRow(of, it, it.statusShown(shows)) } } }
     // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
-    val (needsYou, unplanned) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
-    // Plans list on their own, under Needs you (a plan's open start card keeps it there), whatever the grouping.
-    val (plans, rest) = unplanned.partition { it.task.kind == TaskKind.Plan }
+    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
     val groups = linkedMapOf<String, ThreadGroup<T>>()
     val recent = mutableListOf<ThreadRow<T>>()
     if (grouping == ThreadGrouping.Status) {
         val byStatus = rest.sortedWith(order).groupBy { it.statusGroup() }
-        return ThreadSections(needsYou.sortedWith(order), emptyList(), recent, StatusGroup.entries.mapNotNull { group -> byStatus[group]?.let { group to it } },
-            plans.sortedWith(order))
+        return ThreadSections(needsYou.sortedWith(order), emptyList(), recent, StatusGroup.entries.mapNotNull { group -> byStatus[group]?.let { group to it } })
     }
     for (row in rest.sortedWith(order)) {
         val (of, task) = row
@@ -534,8 +471,8 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
         ThreadGrouping.Bot -> roster.map(botKey).distinct().mapNotNull(groups::get)
         ThreadGrouping.Computer -> roster.map { "computer:${computerOf(it)}" }.distinct().mapNotNull(groups::get)
         else -> groups.values.toList()
-    }
-    return ThreadSections(needsYou.sortedWith(order), ordered, recent, plans = plans.sortedWith(order))
+    }.map { it.copy(rows = it.plans + it.threads) }
+    return ThreadSections(needsYou.sortedWith(order), ordered, recent)
 }
 
 /**
@@ -551,10 +488,10 @@ fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus
 
 /** The Details timeline's sections of tasks, each in the order its rows show. */
 data class WorkSections(
-    /** The threads that run now in the bot's seats: tasks that need the user, then the working ones. */
+    /** The threads that run now in the bot's seats: tasks that need the user, then the working ones (Threads' first card, with its free seats). */
     val threads: List<WorkTask>,
     /** The threads that run now outside its seats, as the host says (`seat: false`: one the user or an outside app
-     *  started), in the same order: the dashed Outside the limit card, with the bot's [ReplyThread]s. */
+     *  started), in the same order: Threads' second card, rows outside the limit, with the bot's [GroupChat]s. */
     val outside: List<WorkTask>,
     /** The seats taken, as the host says: the Threads heading's `2` of `2 / 3` (a thread the user started takes none). */
     val inUse: Int,
@@ -568,12 +505,19 @@ data class WorkSections(
 ) {
     /** The threads the bot could still start: the ceiling less the seats taken. */
     val free: Int get() = atOnce?.let { maxOf(0, it - inUse) } ?: 0
+
+    /** Whether the details show Threads: while the bot has work or a group chat ([replying]), and only with a row
+     *  to show; threads that take no seat alone leave an unlimited bot no free row. */
+    fun showsThreads(replying: Boolean): Boolean =
+        (threads.isNotEmpty() || outside.isNotEmpty() || box.isNotEmpty() || replying) && (threads.isNotEmpty() || outside.isNotEmpty() || replying || free > 0)
 }
 
 fun workSections(work: List<WorkTask>, maxThreads: Int?): WorkSections {
-    val (threads, outside) = (work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }).partition { it.takesSeat }
+    val (threads, live) = (work.filter { it.status == WorkStatus.NeedsYou } + work.filter { it.status == WorkStatus.Working }).partition { it.takesSeat }
+    // Open plans after them: a plan not started yet stays in Threads, never in Recent.
+    val outside = live + work.filter { it.planOpen }
     return WorkSections(threads, outside, inUse = work.count { it.takesSeat }, atOnce = (maxThreads ?: DEFAULT_MAX_THREADS).takeIf { it != UNLIMITED_THREADS },
-        box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended })
+        box = work.filter { it.status == WorkStatus.Waiting }, recent = work.filter { it.status.ended && !it.planOpen })
 }
 
 /** A stopped or failed task can go back to waiting: not another bot's request, which that bot asks again. A routine's runs the routine again. */

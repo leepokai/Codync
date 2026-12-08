@@ -72,6 +72,8 @@ public struct CloudMachine: Decodable, Hashable, Sendable, Identifiable {
     /// Whether its provider keeps snapshots (earlier states, a backup) that *Delete snapshots* erases; older clouds
     /// don't say, and they all did.
     public var snapshots: Bool
+    /// Added from the provider account: deleting it leaves the machine there.
+    public var imported: Bool
 
     public var id: String { cloudComputerId }
     /// Created, but not in the account yet (nor failed): it's booting and installing the host.
@@ -82,7 +84,7 @@ public struct CloudMachine: Decodable, Hashable, Sendable, Identifiable {
 
     public var start: Start { hosting.state == .failed ? .failed : isPreparing ? .preparing : .connecting }
 
-    private enum CodingKeys: String, CodingKey { case cloudComputerId, name, computerId, snapshots }
+    private enum CodingKeys: String, CodingKey { case cloudComputerId, name, computerId, snapshots, imported }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -90,9 +92,20 @@ public struct CloudMachine: Decodable, Hashable, Sendable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         computerId = try c.decodeIfPresent(ComputerID.self, forKey: .computerId)
         snapshots = try c.decodeIfPresent(Bool.self, forKey: .snapshots) ?? true
+        imported = try c.decodeIfPresent(Bool.self, forKey: .imported) ?? false
         // Provider, region and state sit beside `computerId`.
         hosting = try CloudHosting(from: decoder)
     }
+}
+
+/// A machine already in the user's provider account that New cloud computer offers to add
+/// (`GET /v1/cloud-computers/importable`).
+public struct ImportableMachine: Decodable, Hashable, Sendable, Identifiable {
+    public var providerId: String
+    public var name: String
+    public var state: CloudMachineState
+
+    public var id: String { providerId }
 }
 
 /// The account's Codync Cloud as the cloud describes it (`GET /v1/cloud-computers`).

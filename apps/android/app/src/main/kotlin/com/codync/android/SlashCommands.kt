@@ -9,22 +9,25 @@ import com.codync.android.core.runningAgent
 /**
  * A command in the composer's `/` list (iOS `SlashCommand`), drawn as a capsule where it acts ([SlashCommands.capsuleWords]): a
  * built-in, one of the bot's skills, or one of its agent's own commands ([agent]: the agent that lists it, whose heading names it).
- * [icon]: the symbol of where it comes from, the same in the list, the box and a sent bubble. [skill]: the skill's id, for Codync's
+ * [icon]: the symbol of where it comes from, the same in the list, the box and a sent bubble; [logo]: the agent whose logo shows in its
+ * place, for the agent's own commands and skills ([CommandIcon]). [skill]: the skill's id, for Codync's
  * skills and the agent's own the host hands over by file (`AgentCommand.skill`). [newSession]: `/new`, which runs here; every other
  * command fills in `/<name> `.
  */
 internal data class SlashCommand(val name: String, val icon: String, val title: String, val detail: String,
-    val skill: String? = null, val agent: String? = null, val newSession: Boolean = false) {
+    val skill: String? = null, val agent: String? = null, val newSession: Boolean = false, val logo: String? = null) {
     /** A skill is listed mid-text and a capsule there too; other commands only leading the message. */
     val isSkill: Boolean get() = skill != null
     /** One of Codync's skills, the only kind the host reads leading a message with more skills after it. */
     val isCodyncSkill: Boolean get() = isSkill && agent == null
 }
 
-/** The symbol an agent's command of this source shows (iOS `AgentCommand.Source.symbol`, docs/design/visual-language.md). */
-internal val CommandSource.symbol: String get() = when (this) {
-    CommandSource.Command -> "terminal"
-    CommandSource.Skill -> "doc.text"
+/**
+ * The symbol an agent's command of this source shows; none for the agent's own commands and skills, which show its logo (iOS
+ * `AgentCommand.Source.symbol`, docs/design/visual-language.md).
+ */
+internal val CommandSource.symbol: String? get() = when (this) {
+    CommandSource.Command, CommandSource.Skill -> null
     CommandSource.Plugin -> "puzzlepiece.extension"
     CommandSource.Mcp -> "point.3.connected.trianglepath.dotted"
 }
@@ -89,22 +92,25 @@ internal object SlashCommands {
      * Built-in commands, then the skills the bot has on (a group's: any member's), whose name or title holds `query`, then a bot's
      * agent's own commands whose name holds it. `members` are a group's bots; [hostVersion] is the computer's host's, and
      * [planThreads] whether it opens plan threads (`hello.planThreads`). Mid-text ([place]), only the skills (the agent's too,
-     * under its heading), and none on a host that reads a skill only at a message's start.
+     * under its heading), and none on a host that reads a skill only at a message's start. [inThread]: a task's thread, where
+     * Codync's own commands (`/side`, `/new`, `/plan`, the bot's own chat's) don't run, so only the skills and the agent's commands
+     * are there (the desktop's `chatCommands`).
      */
     fun list(bot: Bot, query: String, skills: List<InstalledSkill>, members: List<Bot> = emptyList(), hostVersion: String? = null,
-        place: SlashPlace = SlashPlace.WholeDraft, planThreads: Boolean = false): List<SlashCommand> {
+        place: SlashPlace = SlashPlace.WholeDraft, planThreads: Boolean = false, inThread: Boolean = false): List<SlashCommand> {
         val group = bot.kind == "group"
         val owners = if (group) members else listOf(bot)
         val own = skills.filter { skill -> owners.any { skill.id in it.skills } }.map { SlashCommand(it.id, "book.pages", it.name, it.description, it.id) }
         val matches = { command: SlashCommand -> query.isEmpty() || command.name.contains(query, true) || command.title.contains(query, true) }
         val agent = if (group) emptyList() else bot.agentCommands.map {
-            SlashCommand(it.name, it.source.symbol, it.name, it.description.ifEmpty { it.hint.orEmpty() },
-                skill = if (it.skill) it.name else null, agent = bot.runningAgent)
+            val symbol = it.source.symbol
+            SlashCommand(it.name, symbol ?: "terminal", it.name, it.description.ifEmpty { it.hint.orEmpty() },
+                skill = if (it.skill) it.name else null, agent = bot.runningAgent, logo = if (symbol == null) bot.runningAgent else null)
         }.filter { query.isEmpty() || it.name.contains(query, true) }
         if (place == SlashPlace.MidText) {
             return if (readsMidText(hostVersion)) own.filter(matches) + agent.filter { it.isSkill } else emptyList()
         }
-        return (builtIn(bot, hostVersion, planThreads) + own).filter(matches) + agent
+        return ((if (inThread) emptyList() else builtIn(bot, hostVersion, planThreads)) + own).filter(matches) + agent
     }
 
     /** The list in runs by where each command comes from: Codync (a null agent), or the agent that lists it (iOS `groups`). */
@@ -128,9 +134,11 @@ internal object SlashCommands {
     /** Whether the computer's host reads a skill later in a message (an unknown version is taken as current). */
     fun readsMidText(hostVersion: String?): Boolean = hostVersion == null || !AppVersion.isBelow(hostVersion, MID_TEXT_SKILL_HOST)
 
-    /** Every command that can start a message to [bot] (its `/` list, unfiltered): what a capsule may stand for (iOS `all`). */
-    fun all(bot: Bot, state: AppState): List<SlashCommand> =
-        list(bot, "", state.plugins?.skills.orEmpty(), bot.memberBots(state.bots), state.hello?.text("version"), planThreads = state.planThreads)
+    /** Every command that can start a message to [bot] (its `/` list, unfiltered; [inThread], its threads'): what a capsule may stand
+     *  for (iOS `all`). */
+    fun all(bot: Bot, state: AppState, inThread: Boolean = false): List<SlashCommand> =
+        list(bot, "", state.plugins?.skills.orEmpty(), bot.memberBots(state.bots), state.hello?.text("version"), planThreads = state.planThreads,
+            inThread = inThread)
 
     /**
      * The `/<name>` words of [text] drawn as capsules (the desktop's `draftPieces`, the host's `asked_ids`; iOS `capsuleWords`): each

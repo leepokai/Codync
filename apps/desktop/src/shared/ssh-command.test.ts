@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { PQ_KEX, infoArguments, kexOptions, listsPqKex, pqKexAlgorithms, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
 import type { SSHProfile } from './ssh.ts'
+import { readInfo } from '../main/ssh-parse.ts'
 
 // Remap absolute installation directories into an isolated filesystem fixture. Run the
 // command inside sh -c so the machine's login scripts cannot supply an installed host.
@@ -219,4 +220,19 @@ test('the PQ option keeps leftover tunnels recognizable', () => {
   // It sits after `-N -T`, so this copy still recognizes its own leftover tunnels.
   const tunnel = ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', pqKexAlgorithms(true, null), '/Users/me/.codync')].join(' ')
   assert.match(tunnel, new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync')))
+})
+
+test('a hung or unstartable ssh reads as an unreachable computer, never a missing host', () => {
+  const info = JSON.stringify({ name: 'Mini', computerId: 'c', signKey: 'k', token: 't', running: true })
+  for (const remembered of [false, true]) {
+    assert.equal(readInfo(-1, '', remembered).kind, 'unreachable')
+    assert.equal(readInfo(0, info, remembered).kind, 'info')
+  }
+  assert.equal(readInfo(127, '', false).kind, 'notInstalled')
+  assert.equal(readInfo(0, '', false).kind, 'notInstalled')
+  assert.equal(readInfo(1, 'boom', false).kind, 'noIdentity')
+})
+
+test('a computer that connected before is retried, never shown as one without the host', () => {
+  for (const [status, stdout] of [[127, ''], [0, ''], [1, 'boom']] as const) assert.equal(readInfo(status, stdout, true).kind, 'hostMissing')
 })

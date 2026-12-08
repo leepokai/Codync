@@ -15,6 +15,8 @@ pub enum Refusal {
     Flag,
     /// It names Codync's own data folder.
     DataFolder,
+    /// A browser script that may reach past the browser (`super::script`).
+    Script,
 }
 
 /// Commands that only read, whatever their arguments (but see [`refused_flag`]).
@@ -47,6 +49,9 @@ const GIT_READS: [&str; 17] = [
 
 /// Whether `command` (a shell command line) only reads: `Ok` to run it, else why not.
 pub fn readonly_command(command: &str) -> Result<(), Refusal> {
+    if let Some(verdict) = super::browser::judge(command) {
+        return verdict;
+    }
     let stages = split_pipes(command)?;
     for stage in stages {
         let words = shlex::split(&stage).ok_or(Refusal::Operator)?;
@@ -201,7 +206,9 @@ fn check_git(args: &[String]) -> Result<(), Refusal> {
     if !GIT_READS.contains(&sub.as_str()) {
         return Err(if sub.starts_with('-') { Refusal::Flag } else { Refusal::NotListed });
     }
-    let refused_prefix = ["--output", "--ext-diff", "--textconv", "--exec", "--open-files-in-pager", "--upload-pack"];
+    // `--filters` (`cat-file`) runs the configured smudge filters.
+    let refused_prefix =
+        ["--output", "--ext-diff", "--textconv", "--filters", "--exec", "--open-files-in-pager", "--upload-pack"];
     // A refused option, its abbreviation (`--open`), or `-O` (`git grep`'s pager), alone or in a cluster (`-nO…`).
     let refuses = |a: &String| {
         refused_prefix.iter().any(|p| a.starts_with(p) || (a.starts_with("--") && abbreviates(a, p)))
@@ -298,6 +305,8 @@ mod tests {
             "git -C /tmp log",
             "git diff --output=x",
             "git log --ext-diff",
+            "git cat-file --filters HEAD:a",
+            "git cat-file --filt HEAD:a",
             "git grep -O vim x",
             "git grep --open='touch pwned' hello a",
             "git grep -nO'touch pwned' hello a",

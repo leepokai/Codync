@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use crate::analytics::reported::UnhideSource;
+use crate::analytics::reported::{Reported, UnhideSource};
 
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
@@ -110,8 +110,12 @@ impl App {
                     match &c.act {
                         ConfirmAct::Delete(id) => self.call("deleteBot", json!({"botId": id}), After::Nothing),
                         ConfirmAct::NewSession(id) => self.call("newSession", json!({"botId": id}), After::Nothing),
-                        ConfirmAct::KeepHarnessMemory(id) => {
-                            self.call("updateBot", json!({"id": id, "harnessMemory": true}), changed);
+                        ConfirmAct::KeepBothMemories { bot, turn_on } => {
+                            self.track(Reported::MemoryBothOnAnswered { confirmed: true });
+                            self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
+                        }
+                        ConfirmAct::ForgetMemoryLine { .. } | ConfirmAct::DeleteMemoryFile { .. } => {
+                            self.memory_confirmed(&c.act);
                         }
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
@@ -148,7 +152,12 @@ impl App {
                     }
                     None
                 }
-                KeyCode::Esc | KeyCode::Char('q') => None,
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    if matches!(c.act, ConfirmAct::KeepBothMemories { .. }) {
+                        self.track(Reported::MemoryBothOnAnswered { confirmed: false });
+                    }
+                    None
+                }
                 _ => Some(Overlay::Confirm(c)),
             },
             Overlay::NewBot(n) => self.new_bot_key(n, k),

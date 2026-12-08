@@ -7,7 +7,7 @@ import type { BotStatusGroup } from '@shared/work'
 import { moveInOrder } from '../lib/computer-roster'
 import { MERGED } from '../lib/merged-roster'
 import { pointerDrag, type Point } from '../lib/pointer-drag'
-import { prefs, usePref } from '../lib/prefs'
+import { prefs, usePref, type AgentPortrait } from '../lib/prefs'
 import { chatsDot } from '../lib/notification-dot'
 import { sameRosterGroup } from '../lib/roster-sections'
 import { reduceMotion } from '../lib/theme'
@@ -26,6 +26,8 @@ import { useTr } from '../lib/use-language'
 import { AppFloorCard, UpdateNeededCard } from './UpdateNeededCard'
 import { canOpenWorkflows } from './workflows/pins'
 import { WorkflowPins } from './workflows/WorkflowPins'
+import { computerReconnect } from '../store/computer-reconnect'
+import { useSSH } from './settings/ssh-model'
 
 /** A bot being dragged among its block's bots (its computer's, or the merged list's), and the order (`refKey`s) it has made so far. */
 interface BotDrag {
@@ -63,9 +65,16 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
   openWorkflows: (computerId: string, workflowId?: string) => void
 }) {
   const app = useApp()
+  const ssh = useSSH()
+  /** Its heading's Reconnect while it reads Offline (`computer_heading_tapped` reconnect). */
+  const headingReconnect = (store: BotStore) => {
+    const { reconnect, connecting } = computerReconnect(store, ssh.state, (id) => window.codync.ssh.connect(id))
+    return { connecting, reconnect: reconnect && (() => { analytics.track({ event: 'computer_heading_tapped', target: 'reconnect' }); reconnect() }) }
+  }
   const tr = useTr()
   const selected = app.selection
   const [agentLogos] = usePref(prefs.agentLogos)
+  const [agentPortrait] = usePref(prefs.agentPortrait)
   const [hovered, setHovered] = useState<string | null>(null)
   const [botDrag, setBotDragState] = useState<BotDrag | null>(null)
   // The drag's handlers outlive the render that started it, so they read the latest drag here.
@@ -216,8 +225,8 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     // The held row shows as hovered, or as an empty slot while its lifted copy follows the pointer.
     const held = sameRef(botDrag?.item.ref ?? null, item.ref)
     const many = roster.sections.length > 1
-    const agent = logoAgent(item, agentLogos)
-    const name = agent ? `${item.bot.name}, ${item.store.backendName(agent)}` : item.bot.name
+    const mark = rosterMark(item, agentLogos, agentPortrait)
+    const name = mark.agent ? `${item.bot.name}, ${item.store.backendName(mark.agent)}` : item.bot.name
     const heading = many ? `${item.bot.name} · ${item.store.hostName}` : item.bot.name
     const tip = rosterTip(item.bot, heading, item.store.hello?.backends ?? [], (id) => item.store.backendName(id))
     return (
@@ -236,7 +245,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
         dimmed={hidden}
         drag={hidden ? undefined : pointerDrag({ start: (from) => liftRow(item, scope, siblings, from), over: dragOver, drop, cancel: endDrag })}
       >
-        <RosterBotRow item={item} agent={agent} />
+        <RosterBotRow item={item} agent={mark.agent} portrait={mark.portrait} />
       </RosterRow>
     )
   }
@@ -265,6 +274,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     if (!roster.grouped) return <div key={computer.id}>{pins}{notice}{rows}{hiddenRows(computer.id)}</div>
     return (
       <ComputerRosterSection key={computer.id} store={store} dot={chatsDot(items.map((item) => item.bot))}
+        {...headingReconnect(store)}
         openExtensions={store.shownConnection.kind === 'online' && !store.mismatch ? () => openExtensions(computer.id) : undefined}
         openScreen={app.canOpenScreen(store) ? () => app.openScreen(computer.id) : undefined}
         openWorkflows={canOpenWorkflows(store) ? () => openWorkflows(computer.id) : undefined}
@@ -297,31 +307,35 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
       {sections}
       {merged}
       {all ? hiddenRows(MERGED) : null}
-      {lift ? <RosterGhost key={lift.seq} lift={lift} ghost={ghost} logos={agentLogos} /> : null}
+      {lift ? <RosterGhost key={lift.seq} lift={lift} ghost={ghost} logos={agentLogos} portrait={agentPortrait} /> : null}
     </>
   )
 }
 
 /** The lifted row or heading under the pointer (iOS's lifted cell): a smaller, translucent copy that follows it. */
-function RosterGhost({ lift, ghost, logos }: { lift: Lift; ghost: RefObject<HTMLDivElement | null>; logos: boolean }) {
+function RosterGhost({ lift, ghost, logos, portrait }: { lift: Lift; ghost: RefObject<HTMLDivElement | null>; logos: boolean; portrait: AgentPortrait }) {
   const card = 'item' in lift.held ? 'roster-row' : 'computer-roster-toggle'
   return createPortal(
     <div ref={ghost} className="roster-ghost" style={{ width: lift.width, translate: ghostTranslate(lift.at, lift.grab) }}>
       <div className={`${card} roster-ghost-card`} style={{ transformOrigin: `${lift.grab.x}px ${lift.grab.y}px` }}>
-        {'item' in lift.held ? <RosterBotRow item={lift.held.item} agent={logoAgent(lift.held.item, logos)} /> : <ComputerHeadingLabel store={lift.held.store} collapsed />}
+        {'item' in lift.held ? <RosterBotRow item={lift.held.item} {...rosterMark(lift.held.item, logos, portrait)} /> : <ComputerHeadingLabel store={lift.held.store} collapsed />}
       </div>
     </div>,
     document.body,
   )
 }
 
-/** The agent whose logo marks a bot's avatar: only while its computer's bots mix agents, and never a group's. */
-function logoAgent(item: RosterItem, logos: boolean): string | null {
-  return logos && !isGroup(item.bot) && item.store.mixesAgents ? runningAgent(item.bot) : null
+/** The agent named on a bot, and whether its picture replaces the icon. A logo marks the avatar only while the
+ * computer's bots mix agents, and never a group's. Original picture still names the agent when logos are off. */
+function rosterMark(item: RosterItem, logos: boolean, style: AgentPortrait): { agent: string | null; portrait: boolean } {
+  const portrait = style === 'original'
+  if (isGroup(item.bot)) return { agent: null, portrait }
+  const running = runningAgent(item.bot)
+  return { agent: portrait || (logos && item.store.mixesAgents) ? running : null, portrait }
 }
 
-function RosterBotRow({ item, agent }: { item: RosterItem; agent: string | null }) {
-  return <BotRow bot={item.bot} store={item.store} usingComputer={item.store.screen?.agentBot === item.bot.id} members={isGroup(item.bot) ? item.store.members(item.bot) : noMembers} agent={agent} />
+function RosterBotRow({ item, agent, portrait }: { item: RosterItem; agent: string | null; portrait: boolean }) {
+  return <BotRow bot={item.bot} store={item.store} usingComputer={item.store.screen?.agentBot === item.bot.id} members={isGroup(item.bot) ? item.store.members(item.bot) : noMembers} agent={agent} portrait={portrait} />
 }
 
 /** One roster button: drags to reorder, and slides when the others move. */

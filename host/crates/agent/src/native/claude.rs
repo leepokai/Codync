@@ -38,6 +38,12 @@ pub struct Reader {
     failure: Option<String>,
     /// Each background task's last reported activity, so a repeat reports nothing.
     activity: HashMap<String, String>,
+    /// The tasks started and not ended yet, each with whether it runs in the background (a foreground command is a
+    /// task too, for as long as its tool call runs).
+    running: HashMap<String, bool>,
+    /// A background task ended after Claude Code's latest model request began: the model hasn't heard of it, so
+    /// Claude Code begins a turn of its own about it once the current one ends ([`Self::take_unheard`]).
+    unheard: bool,
 }
 
 impl Reader {
@@ -62,11 +68,17 @@ impl Reader {
         let parent = text(&line["parent_tool_use_id"]);
         let events = match kind.as_str() {
             "system/init" => text(&line["model"]).map(|model| Event::Model { model }).into_iter().collect(),
-            "system/status" => self.status(&line),
+            "system/status" => {
+                if line["status"] == "requesting" {
+                    self.unheard = false;
+                }
+                self.status(&line)
+            }
             "system/compact_boundary" => self.compacted(),
             "system/task_started" | "system/task_progress" | "system/task_updated" | "system/task_notification" => {
                 self.task(&kind, &line).map(Event::Task).into_iter().collect()
             }
+            "system/background_tasks_changed" => self.listed(&line["tasks"]),
             k if k.starts_with("stream_event:") => self.streamed_event(&line, parent),
             "assistant" => self.assistant(&line, parent.as_deref()),
             "user" if line["isCompactSummary"] == true => self.summarized(&line),
@@ -114,10 +126,48 @@ impl Reader {
         Event::Compaction(Compaction { id: format!("claude-{}", self.compactions), done, summary: None })
     }
 
+    /// Whether a background task ended that the model hasn't heard of yet, and forgets it: Claude Code begins a turn
+    /// of its own about it after the current one, whose end is then the turn's real end.
+    pub fn take_unheard(&mut self) -> bool {
+        std::mem::take(&mut self.unheard)
+    }
+
+    /// The tasks still running, forgotten: Claude Code exited, and whatever it ran went with it (#774).
+    pub fn lose_running(&mut self) -> Vec<String> {
+        self.unheard = false;
+        self.running.drain().map(|(id, _)| id).collect()
+    }
+
+    /// Claude Code's whole list of background tasks: one it ran in the background and no longer lists ended with no
+    /// word of it (dropped as its session went on, #774), so it ends as lost. A foreground command it lists went to
+    /// the background. An id it lists before its `task_started` comes with that.
+    fn listed(&mut self, tasks: &Value) -> Vec<Event> {
+        let listed: HashSet<&str> =
+            tasks.as_array().into_iter().flatten().filter_map(|t| t["task_id"].as_str()).collect();
+        let mut gone = Vec::new();
+        for (id, background) in &mut self.running {
+            if listed.contains(id.as_str()) {
+                *background = true;
+            } else if *background {
+                gone.push(id.clone());
+            }
+        }
+        gone.into_iter()
+            .map(|id| {
+                self.running.remove(&id);
+                Event::Task(Task { id, change: TaskChange::Ended(TaskEnd::Lost) })
+            })
+            .collect()
+    }
+
     fn task(&mut self, kind: &str, line: &Value) -> Option<Task> {
         let id = text(&line["task_id"])?;
         let change = match kind {
             "system/task_started" => {
+                if self.running.contains_key(&id) {
+                    return None;
+                }
+                self.running.insert(id.clone(), line["is_backgrounded"] != false);
                 let description = text(&line["description"]);
                 TaskChange::Started {
                     kind: task_kind(line["task_type"].as_str()),
@@ -126,14 +176,23 @@ impl Reader {
                     tool_call: text(&line["tool_use_id"]),
                 }
             }
-            "system/task_notification" => TaskChange::Ended(task_end(line["status"].as_str())?),
+            "system/task_notification" => self.ended(&id, task_end(line["status"].as_str())?),
             "system/task_updated" => match task_end(line["patch"]["status"].as_str()) {
-                Some(end) => TaskChange::Ended(end),
+                Some(end) => self.ended(&id, end),
                 None => self.progress(&id, text(&line["patch"]["description"]))?,
             },
             _ => self.progress(&id, text(&line["description"]))?,
         };
         Some(Task { id, change })
+    }
+
+    /// Task `id` ended. One that ran in the background and completed or failed is news to the model until its next
+    /// request (a stop it doesn't hear of).
+    fn ended(&mut self, id: &str, end: TaskEnd) -> TaskChange {
+        if self.running.remove(id) == Some(true) && matches!(end, TaskEnd::Completed | TaskEnd::Failed) {
+            self.unheard = true;
+        }
+        TaskChange::Ended(end)
     }
 
     /// A progress report, unless it says what the last one did.
@@ -409,7 +468,8 @@ fn task_end(status: Option<&str>) -> Option<TaskEnd> {
     match status? {
         "completed" => Some(TaskEnd::Completed),
         "failed" => Some(TaskEnd::Failed),
-        "killed" | "stopped" => Some(TaskEnd::Stopped),
+        // A paused task leaves Claude Code's list without an end of its own, so it is taken as stopped, not lost.
+        "killed" | "stopped" | "paused" => Some(TaskEnd::Stopped),
         _ => None,
     }
 }

@@ -99,7 +99,7 @@ struct TraceRow: View {
                 }
             }
         case "permission":
-            Label(d.title ?? "Approval", systemImage: "hand.raised")
+            Label(ToolLabels.title(d) ?? d.title ?? "Approval", systemImage: "hand.raised")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
         default:
@@ -136,13 +136,14 @@ struct ToolRow: View {
     }
 
     private var hasBody: Bool {
-        !(data.output ?? "").isEmpty || !(data.diffs ?? []).isEmpty
+        !(data.output ?? "").isEmpty || !(data.diffs ?? []).isEmpty || data.toolParams != nil
     }
 
     var body: some View {
         if hasBody {
             Disclosure(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let params = data.toolParams { ToolParams(params: params) }
                     ForEach(data.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     if let out = data.output, !out.isEmpty { CodeBox(text: out) }
                 }
@@ -153,9 +154,9 @@ struct ToolRow: View {
     }
 
     private var label: some View {
-        let title = data.title ?? "Tool"
+        let title = ToolLabels.title(data) ?? data.title ?? "Tool"
         return HStack(spacing: 8) {
-            Image(systemName: icon).frame(width: 18).foregroundStyle(Palette.secondary)
+            ToolMark(data: data, fallback: icon, size: 14).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title == "Tool" ? L10n.tr("Tool") : title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
                 if let line = data.subagent?.line {

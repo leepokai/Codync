@@ -40,6 +40,7 @@ fn inputs(cfg: &BotConfig) -> Value {
         "connectors": cfg.connectors,
         "fallbacks": cfg.fallbacks.iter().map(logins).collect::<Vec<_>>(),
         "threadAgent": cfg.thread_agent.as_ref().map(logins),
+        "dreamAgent": cfg.dream_agent.as_ref().map(logins),
     })
 }
 

@@ -18,25 +18,7 @@ use std::sync::Arc;
 const TOLD_KEPT: usize = 20;
 
 /// A message a thread didn't take, with why for analytics (`category`).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    pub fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// Whether `task` takes words at all: the bot's own work does; a routine's run and another bot's request have an
 /// owner for their result already.
@@ -265,14 +247,15 @@ pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
 /// message reopened its task meanwhile (looked at under the box's lock, which `send` holds to the actor).
 pub fn rest(hub: &Hub, bot: &str, thread: &str) {
     let _g = hub.work.boxes.locked();
-    if tasks::of_thread(&tasks::load(&hub.store, bot), thread).is_none() {
+    if !tasks::thread_works(&hub.store, bot, thread) {
         hub.stop_actor(thread);
     }
 }
 
-/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to.
+/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to. A plan thread,
+/// opened from the bot's chat, is the bot's too ([`Task::seen_by_bot`]).
 pub(super) fn bots_own(task: &Task) -> Result<()> {
-    if task.source.is_user() {
+    if !task.seen_by_bot() {
         let why = "that thread is one the user started: it's theirs to steer, not yours".to_owned();
         return Err(Refused::error("users", why));
     }

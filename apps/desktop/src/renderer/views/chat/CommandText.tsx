@@ -1,13 +1,37 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect } from 'react'
+import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { usePlugins } from '../marketplace/plugins'
-import { isGroup } from '@shared/models'
-import { Icon } from '../../components/Icon'
+import { isGroup, type Entry } from '@shared/models'
+import { CommandIcon } from './CommandIcon'
 import { capsuleShows, sentPieces } from './command-capsules'
 import { capsules as capsulesOf, chatCommands, slashCommands } from './slash-commands'
 
 /** Whether the messages below are a thread's, where only skills and the agent's commands act (`chatCommands`). */
 export const InThread = createContext(false)
+
+/** The messages `command_bubble_unresolved` went for this run: a bubble mounts again each time its chat opens. */
+const unresolvedReported = new Set<string>()
+
+/**
+ * A user message's text as its bubble shows it, in the bot's chat and in a thread alike: its commands drawn as capsules
+ * (`CommandText`), else the plain text. `botId`: the bot whose commands count (a thread's entry may carry another id).
+ */
+export function SentText({ entry, botId = entry.botId }: { entry: Entry; botId?: string }) {
+  const store = useStore()
+  const inThread = useContext(InThread)
+  const text = entry.data.text ?? ''
+  // A command with no bot to read it from shows as text: what this bubble once did in a thread (its entry carries the
+  // thread's id). Counted once per message, so a later version shows whether it still happens.
+  const unresolved = text.startsWith('/') && !store.bots.has(botId)
+  useEffect(() => {
+    if (!unresolved || unresolvedReported.has(entry.id)) return
+    unresolvedReported.add(entry.id)
+    analytics.track({ event: 'command_bubble_unresolved', where: inThread ? 'thread' : 'chat' })
+  }, [entry.id, unresolved, inThread])
+  if (!text.includes('/')) return <span data-find-text>{text}</span>
+  return <CommandText botId={botId} text={text} written={entry.data.from === 'host' || !!entry.data.mcp} />
+}
 
 /**
  * A sent message's text with each `/<name>` that acts there drawn as the composer's capsule (its source's symbol and
@@ -30,7 +54,7 @@ export function CommandText({ botId, text, written }: { botId: string; text: str
         const shown = capsuleShows(piece.name, capsules.get(piece.name))
         return (
           <span key={i} className="command-capsule" data-command={piece.name} data-icon={shown.icon} title={shown.tooltip}>
-            <span className="command-capsule-icon"><Icon name={shown.icon} size={12} /></span>
+            <span className="command-capsule-icon"><CommandIcon icon={shown.icon} size={12} /></span>
             <span>{shown.name}</span>
           </span>
         )

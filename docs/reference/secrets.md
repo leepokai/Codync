@@ -12,7 +12,7 @@ secrets.
   ends (a sender and a verifier), it is one key stored twice, and the table says so.
 - **A key leaves with the code that used it.** The change that stops using a key also deletes it everywhere it is
   stored (Cloudflare Worker or GitHub secret, provider console, local copy) and removes its row here. Keys made for tests
-  (Boat, InstaBox) are scoped to what the test needs, short-lived, and deleted once expired or replaced.
+  (Boat, InstaBox, E2B) are scoped to what the test needs, short-lived, and deleted once expired or replaced.
 - **Keys that can't be reissued keep one copy outside their service** (marked *no reissue*): a Cloudflare Worker or GitHub
   secret can't be read back, so the copy lives in `.env.development` / `.env.production`. Keys that can be reissued
   keep no copy: losing one means making a new one.
@@ -33,7 +33,7 @@ Bindings and plain vars: [cloud/README.md](../../cloud/README.md#deploy).
 | `CLERK_SECRET_KEY` | dev, main | Verifies session tokens (Clerk's JWKS) | Roll it in Clerk, put the new one |
 | `CLERK_WEBHOOK_SECRET` | dev, main | Verifies Clerk's `user.deleted` webhook | Roll it on the Clerk webhook endpoint |
 | `DEVICE_CERT_KEY` | dev, main | Signs device certificates; hosts compile in its public half (`host/src/environment.rs`) | *No reissue*: a new key needs a host release with the new public half. Copy: `CODYNC_DEVICE_CERT_KEY` |
-| `CLOUD_SECRET_KEYS` | dev, main (since 2026-11-09) | Seals the provider keys (Boat, InstaBox) users give Codync Cloud and each cloud computer's keeper vault key (`src/secrets.ts`, `src/cloud-machines.ts`); the first entry seals, any entry opens | *No reissue*: without it every saved provider key is unreadable (users paste theirs again) and every existing cloud computer's vault is locked (delete and recreate those machines, then enter their secrets again). Rotate by putting a new entry first; keep an old one until every machine created under it is deleted and every provider key sealed with it has been saved again. Copy: `CODYNC_CLOUD_SECRET_KEYS` |
+| `CLOUD_SECRET_KEYS` | dev, main (since 2026-11-09) | Seals the provider keys (Boat, InstaBox, E2B) users give Codync Cloud and each cloud computer's keeper vault key (`src/secrets.ts`, `src/cloud-machines.ts`); the first entry seals, any entry opens | *No reissue*: without it every saved provider key is unreadable (users paste theirs again) and every existing cloud computer's vault is locked (delete and recreate those machines, then enter their secrets again). Rotate by putting a new entry first; keep an old one until every machine created under it is deleted and every provider key sealed with it has been saved again. Copy: `CODYNC_CLOUD_SECRET_KEYS` |
 | `RELEASE_GATE_TOKEN` | main | GitHub token (*Actions: write*) that dispatches the release gate | Make a new fine-grained token |
 | `TURN_KEY_ID`, `TURN_KEY_API_TOKEN` | dev, main | Issue Cloudflare Realtime TURN credentials for remote screen | Make a new TURN key in Cloudflare |
 
@@ -69,6 +69,7 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 | `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD` | `release-desktop` | The Developer ID certificate that signs the Mac app | Revoke it, make a new one in Apple Developer |
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | `release-desktop`, `ios-submit`, `ios-dsyms` | App Store Connect API key: notarizing, submitting to App Review, fetching dSYMs | Revoke it, make a new one in App Store Connect |
 | `HOST_UPDATE_SIGNING_KEY` | `host` | Signs host update manifests, for tags and the dev release channel alike (a manifest names its channel's URL); the public half is `packaging/updates/host-public-key.txt` | *No reissue*: a new key breaks updates for every installed host. Copy: `CODYNC_HOST_UPDATE_SIGNING_KEY` |
+| `SIGNPATH_API_TOKEN` | `release-desktop` | API token of the SignPath CI user *CI builds* (submitter on the `Codync` project's `test-signing` and `release-signing` policies): sends the Windows installers to SignPath for signing ([Windows signing](../guides/development.md#windows-signing)) | SignPath → Users and Groups → CI builds → Regenerate token, then pipe it into `gh secret set SIGNPATH_API_TOKEN` |
 | `DEV_RELEASES_R2_KEY_ID`, `DEV_RELEASES_R2_SECRET` | `host` | R2 API token (*Object Read & Write* on the bucket `codync-releases-dev` only) that uploads the [dev release channel](../guides/development.md#dev-release-channel) | Delete the token under R2 → Manage API tokens, make a new one, set both again |
 | `TAP_TOKEN` | `auto-tag`, `release-gate` | Pushes the version tags and the Homebrew tap | Make a new token |
 | `ANDROID_UPLOAD_KEYSTORE`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | `android-submit` | The Play upload key that signs Android builds | Ask Play Console for an upload key reset (takes days); keep the file outside the repository |
@@ -96,6 +97,6 @@ Clerk holds these as an SSO connection's custom credentials ([accounts and SSH](
 |---|---|---|
 | `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, and `--prune` lists and deletes those `sandbox-*+clerk_test` accounts with it: without the key a prune fails, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
 | `.env.production` (same place) | The production copies of `CODYNC_DEVICE_CERT_KEY`, `CODYNC_CLOUD_SECRET_KEYS` and `CODYNC_HOST_UPDATE_SIGNING_KEY` | `.env.production.example` |
-| `~/.codync-e2e/` | The provider keys cloud computer tests use: a Boat key limited to its `codync` environment and 7 days, and an InstaBox key ([cloud computer testing](../guides/cloud-computer-testing.md)) | none |
+| `~/.codync-e2e/` | The provider keys cloud computer tests use: a Boat key limited to its `codync` environment and 7 days, an InstaBox key, and an E2B key (`e2b-key`, mode 600, made in the owner's E2B dashboard for these tests; `E2B_API_KEY_FILE` for `cloud:stack`) ([cloud computer testing](../guides/cloud-computer-testing.md)) | none |
 
 How the env files load: [local secrets](../guides/dev-app.md#local-secrets).

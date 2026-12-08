@@ -16,6 +16,8 @@ mod login_keys;
 mod market;
 mod mcp_access;
 mod memory;
+mod memory_edit;
+mod memory_import;
 mod network;
 mod network_assistants;
 mod network_rules;
@@ -49,6 +51,8 @@ pub use mcp_access::{
     days_left as mcp_days_left,
 };
 pub use memory::{MemoryMode, MemorySheet, Section};
+pub use memory_edit::MemoryEdit;
+pub use memory_import::{IMPORT_TYPES, Import};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
@@ -59,7 +63,7 @@ pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
-pub use work::{CutIn, DetailRow, DetailSection, Offers, Outline, WorkAct, giving_way};
+pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};
 pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name};
 pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowRun, WorkflowSheet};
@@ -83,6 +87,14 @@ pub enum Reply {
     MemorySaved(String),
     /// A note the bot's memory sheet has open.
     MemoryFile(String),
+    /// One of the user's own edits to that bot's memory (`editMemoryLine`, `saveMemoryFile`, …).
+    MemoryEdited(String),
+    /// A note fetched to open in its editor.
+    MemoryNote(String),
+    /// Claude Code's notes the bot could bring in (`memoryImportSources`).
+    MemoryImportSources(String),
+    /// `importMemory` for that bot.
+    MemoryImported(String),
     Routines(String),
     /// A page of a bot's older threads (`olderThreads`), for that request (`older::ask`).
     OlderThreads(String, u64),
@@ -340,6 +352,8 @@ pub enum Submit {
         login_profile: String,
         saved: Vec<String>,
     },
+    /// A bot's memory: a fact's line or a note.
+    Memory(MemoryEdit),
 }
 
 /// A few labeled text fields: an agent's keys, a connector's setup, a pasted MCP config.

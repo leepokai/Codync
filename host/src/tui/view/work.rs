@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use super::super::app::{App, Background, Bot, Origin, ReplyThread, Source, WorkStatus, WorkTask, word};
+use super::super::app::{App, Background, Bot, GroupChat, Origin, Source, WorkStatus, WorkTask, word};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{self, truncate, width as w};
@@ -91,6 +91,9 @@ fn asks(app: &App, bot: &str, task: &WorkTask) -> Option<String> {
     if let Some(agent) = card.data["connectionRequest"]["title"].as_str() {
         return Some(fill(&tr("Needs {agent} sign-in"), &[("agent", agent)]));
     }
+    if let Some(tool) = card.data["tool"]["title"].as_str() {
+        return Some(tr(tool).into_owned());
+    }
     card.data["title"].as_str().or_else(|| card.data["question"].as_str()).map(str::to_owned)
 }
 
@@ -127,20 +130,21 @@ fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> 
     }
 }
 
-/// A group reply thread's row on the Details page, on `base`: its mark, the group's name, what it does, its time.
+/// A group chat's row on the Details page, on `base`: its mark, the group's name, what it does, its time.
 pub(in crate::tui) fn reply_row(
     buf: &mut Buffer,
     inner: Rect,
     y: u16,
     (selected, base): (bool, Style),
     app: &App,
-    reply: &ReplyThread,
+    reply: &GroupChat,
 ) {
     let t = theme();
     let needs_you = reply.status == WorkStatus::NeedsYou;
     let (glyph, glyph_style) = if needs_you { ("◆", t.amber) } else { (spin(app), t.secondary) };
     let x = put(buf, inner.x, y, 3, glyph, glyph_style.patch(base)) + 1;
-    let end = rput(buf, inner.right(), y, &elapsed(reply.started_at), t.dim.patch(base)).saturating_sub(1);
+    let edge = outside_mark(buf, inner, y, base);
+    let end = rput(buf, edge, y, &elapsed(reply.started_at), t.dim.patch(base)).saturating_sub(1);
     // One not in this terminal's roster (yet) reads as a group chat, as on the apps.
     let name = app.bots.get(&reply.group).map_or_else(|| tr("Group chat").into_owned(), |g| g.name.clone());
     let title = if selected { t.bold } else { t.text };
@@ -153,6 +157,12 @@ pub(in crate::tui) fn reply_row(
         put(buf, x, y, 3, " · ", t.dim.patch(base));
         put(buf, x + 3, y, u(room), &truncate(line.lines().next().unwrap_or_default(), room), style.patch(base));
     }
+}
+
+/// At the end of a row outside the thread limit: a faint ⓘ (picking the row says what it means). Returns where the
+/// rest of the row's right side ends.
+fn outside_mark(buf: &mut Buffer, inner: Rect, y: u16, base: Style) -> u16 {
+    rput(buf, inner.right(), y, "ⓘ", theme().dim.patch(base)).saturating_sub(1)
 }
 
 /// A task's row on the Details page, on `base` (its background): its mark or place in line, its title, what it
@@ -177,15 +187,16 @@ pub(in crate::tui) fn work_row(
     if let Some(source) = source_mark(app, task) {
         x = put(buf, x, y, 14, &source, t.dim.patch(base)) + 1;
     }
-    let mut right = rput(buf, inner.right(), y, &time(task), t.dim.patch(base));
+    let edge = if row.outside() { outside_mark(buf, inner, y, base) } else { inner.right() };
+    let mut right = rput(buf, edge, y, &time(task), t.dim.patch(base));
     // Its pull request's number in its state's color, before the time.
     if let Some(pr) = &task.pr {
-        let gap = u16::from(right < inner.right());
+        let gap = u16::from(right < edge);
         right = rput(buf, right - gap, y, &format!("#{}", pr.number), pull_style(pr).patch(base));
     }
     // A plan's latest saved version, before the time.
     if let Some(doc) = &task.plan_doc {
-        let gap = u16::from(right < inner.right());
+        let gap = u16::from(right < edge);
         right = rput(buf, right - gap, y, &format!("v{}", doc.version), t.secondary.patch(base));
     }
     let end = right.saturating_sub(1);

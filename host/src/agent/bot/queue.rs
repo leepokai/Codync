@@ -1,10 +1,7 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
-use super::sign_in::Held;
-use super::{
-    Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, RoutineCompletion,
-    StartedBy,
-};
+use super::decisions::Picked;
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::memory;
@@ -21,7 +18,6 @@ impl Actor {
         match cmd {
             Cmd::RefreshTools => self.restart_stale(),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
-            Cmd::Routine(id) => self.enqueue(Queued::Routine(id), done_tx).await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
@@ -47,9 +43,9 @@ impl Actor {
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
-            // A group reply thread works for its room alone: the room's Stop is its Stop, which ends whatever it does
+            // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
-            Cmd::CancelGroup { .. } if self.cfg.is_room() => self.stop().await,
+            Cmd::CancelGroup { .. } if self.cfg.is_group_chat() => self.stop().await,
             Cmd::CancelGroup { chat } => {
                 // Dropping a queued turn's reply tells the room it won't come.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
@@ -57,27 +53,39 @@ impl Actor {
                     self.cancel_turn().await;
                 }
             }
-            // A task in its box, so the chat stays free; a bot that needs its chat's tools for it takes it here.
-            Cmd::BotRequest(request) if work::boxed(&self.base) => {
-                work::add_request(&self.hub, &self.cfg.id, request);
+            // A thread or a group has no box: dropped, the request is cancelled before it ran.
+            Cmd::BotRequest(request) if self.cfg.is_thread() || self.cfg.is_group() => {
+                tracing::warn!(bot = %self.cfg.id, "a bot request reached a thread or a group");
+                drop(request);
             }
-            Cmd::BotRequest(request) => self.enqueue(Queued::BotRequest(request), done_tx).await,
+            // A task in its box, so the chat stays free.
+            Cmd::BotRequest(request) => work::add_request(&self.hub, &self.cfg.id, request),
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
             Cmd::SendToUser { text, quote, reply } => {
                 let _ = reply.send(self.send_to_user(text, quote));
             }
-            Cmd::Ask { data, started_at, deadline, reply } => self.ask(data, started_at, deadline, reply),
+            Cmd::Ask { data, started_at, reply } => {
+                // A call that gave up waiting was told the card isn't up: it doesn't go up, or comes down again.
+                if !reply.is_closed() && reply.send(self.ask(data, started_at)).is_err_and(|posted| posted.is_ok()) {
+                    self.expire_open_card(crate::chat::decision::Expiry::Cancelled);
+                }
+            }
             Cmd::Decision { entry_id, choice, by, reply } => {
                 if !reply.is_closed() {
-                    // A call that just ran out leaves its card open: a press on it is the user's next message.
+                    // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
-                    let answer = if self.open_card.as_deref() == Some(&entry_id) {
-                        self.answer_open_card(&entry_id, &choice, by.as_ref())
+                    let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
+                        self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
                     };
                     let _ = reply.send(answer);
+                }
+            }
+            Cmd::AnswerForUser { answer, message, reply } => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.answer_for_user(&answer, &message));
                 }
             }
             Cmd::React { emoji, to, reply } => {
@@ -90,11 +98,16 @@ impl Actor {
                 let _ = reply.send(self.post_artifact(data));
             }
             Cmd::Stop => self.stop().await,
+            // A thread whose card is in the thread itself (a plan's) keeps it open: the user is there to answer it.
+            Cmd::TaskOver if self.cfg.cards_in_chat() => {
+                self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
+            }
+            Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
-                // routines still run, each in its own.
+                // workflow steps still run, each in its own.
                 self.cancel_turn().await;
                 self.forget_session();
                 let drawn = by == StartedBy::User;
@@ -127,7 +140,7 @@ impl Actor {
             }
             Cmd::Reconfigure(mut base) => {
                 // A task thread's folder is its own (`enter_worktree`): its bot's changes (`work::bot_changed`)
-                // keep it. A group reply thread answers in its bot's.
+                // keep it. A group chat answers in its bot's.
                 if self.cfg.in_box() {
                     base.cwd.clone_from(&self.base.cwd);
                 }
@@ -168,6 +181,8 @@ impl Actor {
                     // The project's agent config is read when the agent starts (`agent::project_settings`).
                     || crate::agent::project_settings::linked(&cfg) != crate::agent::project_settings::linked(&self.cfg)
                     || memory_changed
+                    // Codync's memory tools come or go with Codync's memory (`chat::memory::on`, of the bot as saved).
+                    || memory::on(&self.base) != memory::on(&old)
                     // The size the agent compacts at is read when it starts too (`compaction::agent_compact_at`; one
                     // under Claude Code's minimum, which it ignores, restarts it all the same).
                     || super::compaction::agent_compact_at(&cfg) != super::compaction::agent_compact_at(&self.cfg);
@@ -226,12 +241,12 @@ impl Actor {
 
     pub(super) async fn stop(&mut self) {
         self.hub.end_turn(&self.cfg.id);
-        if let Err(error) = self.hub.routines.cancel_queued(&self.hub.store, &self.cfg.id) {
-            tracing::error!(error = format!("{error:#}"), "couldn't cancel queued routines");
-        }
-        if self.active_routine.is_none() {
-            self.hub.routines.release(&self.cfg.id);
-        }
+        // A thread whose task waits between turns for an answer (its card's, its chat's) has no turn to cancel.
+        let waited = self.turn.is_none()
+            && self.cfg.is_thread()
+            && (self.open_card.is_some() || work::ask_chat::waits(&self.hub, &self.cfg.id));
+        // Stop means "stop everything": the question the bot left open goes too.
+        self.expire_open_card(crate::chat::decision::Expiry::Stopped);
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
             tracing::error!(error = format!("{error:#}"), "couldn't drop queued follow-ups");
         }
@@ -258,7 +273,11 @@ impl Actor {
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
-        if self.turn.is_none() && self.cfg.is_thread() && self.hub.runtime(&self.id()).status == BotStatus::NeedsYou {
+        if waited
+            || (self.turn.is_none()
+                && self.cfg.is_thread()
+                && self.hub.runtime(&self.id()).status == BotStatus::NeedsYou)
+        {
             self.hub.set_runtime(&self.id(), |r| {
                 r.status = BotStatus::Idle;
                 r.activity.clear();
@@ -317,9 +336,9 @@ impl Actor {
             self.restart_agent().await;
         }
         let main = Lane::main(&self.cfg.id);
-        while self.turn.is_none() && self.routine_completion.is_none() && !self.queue.is_empty() {
-            // What the rest of the queue works on is the user's, or this computer's own: only a bot request and
-            // bot replies carry another computer's text.
+        while self.turn.is_none() && !self.queue.is_empty() {
+            // What the rest of the queue works on is the user's, or this computer's own: only bot replies carry
+            // another computer's text.
             self.hub.ceilings.set(&self.cfg.id, Access::Allow);
             match self.queue.front() {
                 Some(Queued::WorkflowStep(_)) => {
@@ -344,44 +363,6 @@ impl Actor {
                             self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
-                    }
-                    continue;
-                }
-                Some(Queued::Routine(_)) => {
-                    let Some(Queued::Routine(id)) = self.queue.pop_front() else { unreachable!("front is a routine") };
-                    self.active_routine = Some(id.clone());
-                    self.routine_timed_out = false;
-                    match self.hub.routines.begin(&self.hub, &self.cfg.id, &id) {
-                        Ok(Some(prepared)) => {
-                            self.routine_deadline = Some(Instant::now() + prepared.timeout);
-                            let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
-                            if let Err(error) = result {
-                                self.start_error(error, done_tx).await;
-                            }
-                        }
-                        Ok(None) => {
-                            self.active_routine = None;
-                            self.hub.routines.release(&self.cfg.id);
-                        }
-                        Err(error) => {
-                            let why = crate::routines::could_not_start(format_args!("{error:#}"));
-                            self.finish_routine(crate::routines::Status::Failed, Some(why), None);
-                        }
-                    }
-                    continue;
-                }
-                Some(Queued::BotRequest(_)) => {
-                    let Some(Queued::BotRequest(mut request)) = self.queue.pop_front() else {
-                        unreachable!("front is a bot request")
-                    };
-                    let ids = [request.entry_id.clone()];
-                    let prompt = request.prompt.clone();
-                    self.hub.ceilings.set(&self.cfg.id, request.access());
-                    request.mark_started();
-                    self.active_request = Some(request);
-                    let result = self.start_turn(main.clone(), &ids, &prompt, false, done_tx).await;
-                    if let Err(e) = result {
-                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -501,10 +482,16 @@ impl Actor {
                         continue;
                     }
                     let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
+                    let reports = (turn.asked.kind == crate::chat::group::TurnKind::Report).then_some(turn.asked.hops);
                     self.active_group = Some(turn);
-                    let result = self.start_turn(lane, &[], &prompt, false, done_tx).await;
-                    if let Err(e) = result {
-                        self.start_error(e, done_tx).await;
+                    match self.start_turn(lane, &[], &prompt, false, done_tx).await {
+                        // A task a report's turn adds carries the chain on, as in the bot's own chat.
+                        Ok(()) => {
+                            if let Some(hops) = reports {
+                                self.hub.work.answering(&self.cfg.id, hops);
+                            }
+                        }
+                        Err(e) => self.start_error(e, done_tx).await,
                     }
                     continue;
                 }
@@ -546,15 +533,12 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        let why = crate::routines::could_not_start(format_args!("{e:#}"));
-        self.finish_routine(crate::routines::Status::Failed, Some(why), None);
-        self.complete_request(Err(crate::chat::team::no_reply::not_started(format_args!("{e:#}"))), false);
         self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
         if !self.invite_sign_in(e) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        let goes_on = self.end_task(|| Outcome::not_started(e));
+        let goes_on = self.end_task(|| Outcome::start_failed(e));
         self.forget_tried();
         // What the chain carried in (a recap, a takeover) was this turn's; the user's handoff waits for the next.
         self.relay.carried = None;
@@ -562,10 +546,8 @@ impl Actor {
         self.reply_hops = None;
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
-        if self.routine_completion.is_none() {
-            self.set_inflight(false);
-        }
-        let needs = goes_on.as_ref().and_then(Held::needs);
+        self.set_inflight(false);
+        let needs = self.needs_after(goes_on.as_ref());
         self.hub.set_runtime(&self.id(), |r| {
             r.status = if needs.is_some() { BotStatus::NeedsYou } else { BotStatus::Failed };
             r.activity = needs.unwrap_or_else(|| "Couldn't start".into());
@@ -620,88 +602,23 @@ impl Actor {
         }
     }
 
-    pub(super) fn complete_request(&mut self, result: Result<String>, cancelled: bool) {
-        if let Some(request) = self.active_request.take() {
-            request.complete(result, cancelled);
-        }
-    }
-
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
+            self.hub.work.answered(&self.cfg.id);
             let _ = turn.reply.send(result);
-        }
-    }
-
-    pub(super) fn finish_routine(
-        &mut self,
-        status: crate::routines::Status,
-        detail: Option<String>,
-        text: Option<String>,
-    ) {
-        if let Some(id) = self.active_routine.take() {
-            // The deadline also covers a session setup that ran out the clock before any turn began.
-            let timed_out = self.routine_timed_out || self.routine_deadline.is_some_and(|d| Instant::now() >= d);
-            self.routine_completion = Some(RoutineCompletion { id, status, detail, text, timed_out });
-            self.routine_deadline = None;
-            self.retry_routine_completion();
-        }
-    }
-
-    /// If SQLite is temporarily unavailable, keep the result and block this
-    /// actor's next turn until the durable completion has been saved.
-    pub(super) fn retry_routine_completion(&mut self) -> bool {
-        let Some(completion) = &self.routine_completion else {
-            return true;
-        };
-        let ran = crate::routines::Ran { timed_out: completion.timed_out, thread: None };
-        match self.hub.routines.complete(
-            &self.hub,
-            &completion.id,
-            completion.status,
-            completion.detail.clone(),
-            completion.text.clone(),
-            &ran,
-        ) {
-            Ok(()) => {
-                // A finished run's session is never resumed.
-                let slot = crate::routines::session_slot(&completion.id);
-                self.routine_completion = None;
-                self.set_session(Some(&slot), None);
-                true
-            }
-            Err(error) => {
-                tracing::error!(
-                    error = format!("{error:#}"),
-                    run = completion.id,
-                    "couldn't save routine result; will retry"
-                );
-                false
-            }
         }
     }
 
     /// Grok Bot's upgrade resume: the previous host process stopped mid-turn, so
     /// the agent is told, in the same session, to finish without redoing steps.
     pub(super) async fn resume_interrupted(&mut self, lane: Lane, done_tx: &mpsc::UnboundedSender<Done>) {
-        let follow_up = Inflight::load(&self.hub.store, &self.cfg.id)
-            .and_then(|turn| turn.follow_up)
-            .filter(|_| self.active_routine.is_none());
+        let follow_up = Inflight::load(&self.hub.store, &self.cfg.id).and_then(|turn| turn.follow_up);
         self.set_inflight(false);
-        let slot = self.slot();
-        if self.session_for(slot.as_deref()).is_none() {
-            self.finish_routine(
-                crate::routines::Status::Interrupted,
-                Some("No saved agent session is available".into()),
-                None,
-            );
+        if self.session_id.is_none() {
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
         }
-        let prompt = if self.active_routine.is_some() {
-            format!(
-                "{RESUME_PROMPT} This is still a scheduled routine run. If its instruction permits silence and there is nothing to report, return exactly (pass)."
-            )
-        } else if let Some(chain) = follow_up {
+        let prompt = if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
             // continues the chain it was in.
             self.host_turn = Some(HostTurn::FollowUp);
@@ -717,16 +634,13 @@ impl Actor {
         }
     }
 
-    /// Whether a host restart resumes the turn starting now. A bot request or room turn isn't (the room that waited is
-    /// gone): a request's persisted notices are marked interrupted instead of silently repeating work. Nor is a call's
+    /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
     /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A turn
     /// under a network rule's ceiling isn't: the ceiling doesn't outlive the host, and the turn that resumed it would
     /// work on the sender's text as the bot is set. Nor is a workflow step: its run doesn't outlive the host.
     pub(super) fn resumes(&self) -> bool {
-        self.active_request.is_none()
-            && !self.hub.ceilings.holds(&self.cfg.id)
+        !self.hub.ceilings.holds(&self.cfg.id)
             && self.active_group.is_none()
-            && self.active_routine.is_none()
             && self.host_turn.is_none_or(HostTurn::resumed)
             && self.active_workflow.is_none()
     }

@@ -66,6 +66,28 @@ public enum JSONValue: Hashable, Sendable {
     }
 }
 
+extension JSONValue: Encodable {
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case let .bool(value): try container.encode(value)
+        case let .number(value): try container.encode(value)
+        case let .string(value): try container.encode(value)
+        case let .array(value): try container.encode(value)
+        case let .object(value): try container.encode(value)
+        }
+    }
+
+    /// The value as a line of text: a string as it is, anything else as compact JSON.
+    public var text: String {
+        if case let .string(value) = self { return value }
+        if case let .number(value) = self, value.rounded() == value, abs(value) < 1e15 { return String(Int64(value)) }
+        guard let data = try? JSONEncoder().encode(self) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 extension JSONValue: Decodable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()

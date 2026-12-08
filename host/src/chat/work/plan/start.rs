@@ -32,6 +32,19 @@ pub struct Part {
     pub after: Option<String>,
 }
 
+/// The part `parts[i]` follows (`after`), by position; a part named after itself follows none.
+fn follows(parts: &[Part], i: usize) -> Option<usize> {
+    let title = parts[i].after.as_deref()?;
+    parts.iter().position(|p| p.title == title).filter(|at| *at != i)
+}
+
+/// Whether some parts follow each other round in a loop (A after B, B after A): each would wait on the other forever.
+pub(super) fn parts_loop(parts: &[Part]) -> bool {
+    (0..parts.len()).any(|start| {
+        std::iter::successors(follows(parts, start), |at| follows(parts, *at)).take(parts.len()).any(|at| at == start)
+    })
+}
+
 /// How a start card ended (`plan_work_answered`'s `outcome`).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -42,6 +55,8 @@ enum Answer {
     Changes,
     /// The plan was saved again: the card named an older version.
     Superseded,
+    /// The plan thread was stopped.
+    Stopped,
 }
 
 /// How work started (`plan_work_started`'s `via`).
@@ -167,7 +182,7 @@ fn claim(hub: &Hub, bot: &str, task_id: &str, from: Option<&str>, to: Option<&st
 fn answer_open(hub: &Arc<Hub>, card: &Entry, choice: &str) -> Result<Value> {
     let cfg = hub.store.bot(&card.bot_id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let mut data = card.data.clone();
-    decision::mark_answered(&mut data, choice);
+    decision::mark_answered(&mut data, choice, None);
     hub.set_entry(&card.id, &data);
     if choice != OPEN {
         return Ok(json!({"choice": choice}));
@@ -189,7 +204,7 @@ fn answer_open(hub: &Arc<Hub>, card: &Entry, choice: &str) -> Result<Value> {
 fn close(hub: &Hub, bot: &str, task_id: &str, card: &Entry, choice: Option<&str>) {
     let mut data = card.data.clone();
     match choice {
-        Some(choice) => decision::mark_answered(&mut data, choice),
+        Some(choice) => decision::mark_answered(&mut data, choice, None),
         None => decision::mark_expired(&mut data, "the plan moved on"),
     }
     hub.set_entry(&card.id, &data);
@@ -215,11 +230,21 @@ fn captured(hub: &Hub, outcome: Answer) {
 
 /// A new save of plan `task_id` ends its open start card `card`, which named the version before.
 pub(super) fn supersede(hub: &Hub, bot: &str, task_id: &str, card: &str) {
+    expire(hub, bot, task_id, card, Answer::Superseded);
+}
+
+/// Plan `task_id` was stopped: its open start card `card` ends, so no work starts from it.
+pub fn stopped(hub: &Hub, bot: &str, task_id: &str, card: &str) {
+    expire(hub, bot, task_id, card, Answer::Stopped);
+}
+
+/// Plan `task_id`'s start card `card` ends unanswered, if it is still open (`outcome`: why).
+fn expire(hub: &Hub, bot: &str, task_id: &str, card: &str, outcome: Answer) {
     if let Some(card) =
         hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
     {
         close(hub, bot, task_id, &card, None);
-        captured(hub, Answer::Superseded);
+        captured(hub, outcome);
     }
 }
 
@@ -286,9 +311,8 @@ fn start_work(
     } else {
         parts.iter().map(|p| working(&p.title, &super::prompts::work_brief(&plan.text, Some(&p.brief)))).collect()
     };
-    for (i, part) in parts.iter().enumerate() {
-        let after = part.after.as_deref().and_then(|t| parts.iter().position(|p| p.title == t)).filter(|at| *at != i);
-        made[i].after = after.map(|at| made[at].id.clone());
+    for i in 0..parts.len() {
+        made[i].after = follows(parts, i).map(|at| made[at].id.clone());
     }
     for task in &mut made {
         task.from_plan = Some(from.clone());

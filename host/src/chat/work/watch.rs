@@ -186,7 +186,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);
-            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) {
+            if !task.seen_by_bot() || !hold_to_phase(hub, &bot, &task, &thread, phase, now) {
                 continue;
             }
             let open = hub.store.open_cards(&bot, &thread).unwrap_or_else(|error| {
@@ -253,9 +253,11 @@ fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Op
 /// report included.
 fn see(hub: &Hub, thread: &str, phase: Option<Phase>, awake: i64, now: i64) -> Option<Signal> {
     let rt = hub.runtime(thread);
-    let running = matches!(phase, Some(Phase::Turn | Phase::Settling))
-        && matches!(rt.status, BotStatus::Working | BotStatus::NeedsYou)
-        && rt.started_at.is_some();
+    let running = match phase {
+        Some(Phase::Turn) => rt.started_at.is_some(),
+        Some(Phase::Settling) => rt.status == BotStatus::Working && rt.started_at.is_some(),
+        _ => false,
+    };
     let turn = rt.started_at.filter(|_| running);
     let entries = hub
         .store
@@ -516,6 +518,11 @@ mod tests {
         look(&own, 0);
         assert_eq!(own.work.watch.locked().skipped.get("thread-1"), Some(&Skip::Rests));
 
+        let user = looping(Some(json!({"kind": "user"})));
+        rests(&user);
+        look(&user, 0);
+        assert!(user.work.watch.locked().skipped.is_empty(), "a thread the user started is theirs, not the bot's");
+
         for source in [json!({"kind": "routine", "id": "r", "run": "u"}), json!({"kind": "request"})] {
             let hub = looping(Some(source.clone()));
             rests(&hub);
@@ -537,6 +544,11 @@ mod tests {
             rt.status = BotStatus::NeedsYou;
             rt.started_at = Some(START);
         });
+        assert_eq!(
+            see(&hub, "thread-1", Some(Phase::Settling), 0, NOW),
+            None,
+            "a report waiting on approval isn't stuck"
+        );
         assert!(see(&hub, "thread-1", Some(Phase::Turn), 0, NOW).is_some(), "a question mid-turn is watched");
     }
 

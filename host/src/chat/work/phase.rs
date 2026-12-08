@@ -172,7 +172,8 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
 /// chat): a settling thread's deadline holds while it does ([`Settling::overdue`]).
 pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
     let rt = hub.runtime(thread);
-    (matches!(rt.status, BotStatus::Working | BotStatus::NeedsYou) && rt.started_at.is_some())
+    (rt.status == BotStatus::Working && rt.started_at.is_some())
+        || rt.status == BotStatus::NeedsYou
         || crate::agent::fallback::resend::waits(&hub.store, thread)
         || hub.work.questions.locked().contains_key(thread)
 }
@@ -239,6 +240,6 @@ mod tests {
         hub.set_runtime("thread-1", |r| {
             *r = Runtime { status: BotStatus::NeedsYou, started_at: None, ..Default::default() }
         });
-        assert!(!busy(&hub, "thread-1"), "a NeedsYou card after its turn ended holds no deadline either");
+        assert!(busy(&hub, "thread-1"), "a NeedsYou card after its turn ended is still a wait");
     }
 }

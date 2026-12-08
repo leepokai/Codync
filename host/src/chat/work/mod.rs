@@ -573,6 +573,9 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
     });
     match ended {
         Ok(Some((over, why))) => {
+            if hub.runtime(thread).started_at.is_some() {
+                let _ = hub.send_cmd(thread, Cmd::Stop);
+            }
             if let Ok(Some(row)) = hub.store.bot(thread) {
                 settled_event(hub, &row.config, why, "overdue");
             }
@@ -1244,6 +1247,26 @@ mod tests {
             hub.store.history("thread-1", i64::MAX, 10).expect("thread chat").iter().all(|e| e.data["from"] != "host"
                 || !e.data["text"].as_str().is_some_and(|t| t.contains("message_bot request"))),
             "no request failure is misrouted into the thread's chat"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hard_capped_report_stops_its_running_turn_before_closing() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
+        let mut rx = hub.attach_bot_for_test("thread-1");
+        let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
+        let task = Task { settling: Some(late), ..working("i1", "thread-1") };
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+        overdue(&hub, "b1", "thread-1");
+        assert!(
+            matches!(rx.try_recv(), Ok(Cmd::Stop)),
+            "the running actor is stopped before its worktree can be cleaned up"
         );
     }
 

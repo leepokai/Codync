@@ -107,7 +107,7 @@ impl Threshold {
         let max = max_tokens(window);
         match self {
             Self::Early => Some(early),
-            Self::Proactive => Some((window / 5 * 4).min(window.saturating_sub(HEADROOM))),
+            Self::Proactive => Some((window * 4 / 5).min(window.saturating_sub(HEADROOM))),
             Self::NearLimit => Some(max.map_or(early, |max| max.max(early))),
             Self::Off => None,
             Self::Tokens(n) => Some(max.map_or(early, |max| n.clamp(MIN_TOKENS, max))),
@@ -190,6 +190,7 @@ mod tests {
     fn proactive_is_the_lower_of_eighty_percent_and_the_headroom() {
         assert_eq!(Threshold::Proactive.trigger(1_000_000), Some(800_000), "not Early's 200k cap");
         assert_eq!(Threshold::Proactive.trigger(200_000), Some(160_000), "80% and the headroom meet there");
+        assert_eq!(Threshold::Proactive.trigger(200_002), Some(160_001), "80% truncates only after multiplying");
         assert_eq!(Threshold::Proactive.trigger(128_000), Some(88_000), "the compaction turn keeps 40k");
         assert_eq!(Threshold::Proactive.trigger(89_000), Some(49_000), "the headroom is lower below a 200k window");
         assert_eq!(Threshold::Proactive.trigger(64_000), Some(24_000), "the exact headroom even in a small window");

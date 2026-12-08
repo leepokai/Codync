@@ -462,9 +462,10 @@ the opening alone would trip the trigger every few turns. The long-absence rollo
 the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
 lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept
-in `context.window.<bot>`); before that they offer only the three choices. A custom command that
-reported a window keeps its setting while its agent isn't running. Other agents have no setting (`compaction` is
-`null`) and get the default: no compaction or rollover from the host.
+in `context.window.<bot>`); before that they offer only the named choices. A custom command that
+reported a window keeps its setting while its agent isn't running. An agent without verified compaction support has
+no user setting (`compaction` is `null`); one that reliably reports its context use still gets the rollover-only
+safety net, while one that reports nothing gets neither compaction nor rollover from the host.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another
 turn may have gone first, or the user changed the setting). When the setting changes, a handoff card it no longer

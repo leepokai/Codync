@@ -278,6 +278,137 @@ async fn a_new_session_carries_no_fresh_conversation_already_drafted() {
     assert_eq!(card["data"]["handoff"]["status"], "kept", "the card is settled without being sent");
 }
 
+/// Runs one workflow agent step on `bot` whose prompt is `task`: the step's id.
+async fn run_step(host: &Host, bot: &str, task: &str) -> String {
+    let created = host.call("createWorkflow", json!({"title": "Step"})).await;
+    let workflow = created["workflow"]["id"].as_str().expect("workflow id").to_owned();
+    let graph = json!({
+        "nodes": [{"id": "a", "kind": "agent", "at": {"x": 80, "y": 80}, "fields": {"botId": bot, "task": task}}],
+        "edges": []
+    });
+    host.call("saveWorkflowGraph", json!({"id": workflow, "baseRevision": 1, "graph": graph})).await;
+    host.call("runWorkflowStep", json!({"id": workflow, "nodeId": "a", "requestId": uuid::Uuid::new_v4().to_string()}))
+        .await["step"]["id"]
+        .as_str()
+        .expect("step id")
+        .to_owned()
+}
+
+/// Waits until workflow step `id` is no longer running.
+async fn step_done(host: &Host, id: &str) {
+    common::eventually("the workflow step ended", Duration::from_secs(30), async || {
+        host.call("workflowStep", json!({"stepId": id})).await["step"]["status"] != "running"
+    })
+    .await;
+}
+
+/// An automatic rollover waits for the main chat's next turn. A workflow step of the same bot running first uses
+/// its own per-run session and must neither take nor consume that handoff.
+#[tokio::test]
+async fn a_workflow_step_does_not_steal_the_main_chats_rollover_handoff() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Workflow", "instructions_agent.py", "silent").await;
+    host.reply(&bot, "LATE_USAGE 810000 SIZE 1000000").await;
+    notice(&host, &bot, "handoff").await;
+
+    let step = run_step(&host, &bot, "workflow step").await;
+    step_done(&host, &step).await;
+    let prompts = host.prompts(&bot);
+    let workflow = prompts.iter().find(|p| p.contains("workflow step")).expect("the workflow prompt");
+    assert!(!workflow.contains("<handoff>"), "the workflow slot must not take the main chat's handoff: {workflow}");
+
+    host.reply(&bot, "after the workflow").await;
+    let prompts = host.prompts(&bot);
+    let last = prompts.last().unwrap();
+    assert!(last.contains("<handoff>") && last.contains("after the workflow"), "{last}");
+    assert_eq!(prompts.iter().filter(|p| p.contains("<handoff>")).count(), 1, "the handoff was accepted once");
+}
+
+/// A usage report for the main session can arrive while the same bot is inside a workflow step. The main session is
+/// still at a safe boundary, so its rollover is decided then; the workflow's own session is left alone.
+#[tokio::test]
+async fn late_usage_during_a_workflow_step_still_protects_the_main_chat() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Busy", "instructions_agent.py", "silent").await;
+    host.reply(&bot, "LATE_USAGE 810000 SIZE 1000000 LATE_USAGE_FILE").await;
+
+    let step = run_step(&host, &bot, "workflow HOLD").await;
+    common::eventually("the workflow step is holding", Duration::from_secs(30), async || {
+        host.prompts(&bot).iter().any(|p| p.contains("workflow HOLD"))
+    })
+    .await;
+    std::fs::write(host.workspace(&bot).join("fire_late_usage"), "").expect("fire the late usage report");
+    let card = notice(&host, &bot, "handoff").await;
+    assert_eq!(card["data"]["handoff"]["status"], "sent");
+    assert_eq!(host.call("workflowStep", json!({"stepId": step})).await["step"]["status"], "running");
+
+    release(&host, &bot);
+    step_done(&host, &step).await;
+    host.reply(&bot, "after the held step").await;
+    let last = host.prompts(&bot).last().unwrap().clone();
+    assert!(last.contains("<handoff>") && last.contains("after the held step"), "{last}");
+}
+
+/// A member compacting itself during a room turn is the member's own conversation maintenance, not a message in
+/// the room. The notice belongs in the member's group chat lane, never in the room's transcript.
+#[tokio::test]
+async fn a_group_members_compaction_notice_stays_out_of_the_room() {
+    let host = Host::start().await;
+    let member = host.fixture_bot("Member", "instructions_agent.py", "reporting").await;
+    let group =
+        host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member]})).await["bot"]["id"]
+            .as_str()
+            .expect("group id")
+            .to_owned();
+    host.call("send", json!({"botId": group, "text": "COMPACT_NOW then answer"})).await;
+    common::eventually("the member answered in the room", Duration::from_secs(30), async || {
+        common::steer::entries(&host, &group).await.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+    })
+    .await;
+
+    let room = common::steer::entries(&host, &group).await;
+    assert!(
+        !room.iter().any(|e| e["data"]["compaction"].is_object()),
+        "the room must not get the maintenance notice: {room:?}"
+    );
+    let chat = format!("groupchat-{group}.{member}");
+    common::eventually("the member's own lane has the notice", Duration::from_secs(10), async || {
+        common::steer::entries(&host, &chat).await.iter().any(|e| e["data"]["compaction"].is_object())
+    })
+    .await;
+}
+
+/// Routine runs are per-run slots: even when one reports a full window, the host records the telemetry but must not
+/// compact or roll over the run's session as if it were a long-lived work thread.
+#[tokio::test]
+async fn a_routine_run_reporting_a_full_context_is_not_rolled_over() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Routine", "routine_agent.py", "").await;
+    let routine = host
+        .call(
+            "saveRoutine",
+            json!({"botId": bot, "name": "Full", "instruction": "USAGE 950000 SIZE 1000000",
+                "triggers": [{"type": "webhook"}], "timeoutSeconds": 30}),
+        )
+        .await["routine"]["id"]
+        .as_str()
+        .expect("routine id")
+        .to_owned();
+    let run = host.call("runRoutine", json!({"botId": bot, "id": routine})).await;
+    let run_id = run["run"]["id"].as_str().expect("run id").to_owned();
+    common::eventually("the routine run finished", Duration::from_secs(30), async || {
+        host.call("routines", json!({"botId": bot})).await["runs"]
+            .as_array()
+            .is_some_and(|runs| runs.iter().any(|r| r["id"] == run_id && r["status"] == "succeeded"))
+    })
+    .await;
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let mut keys = db.prepare("SELECT k FROM kv WHERE k LIKE 'handoff.automatic.%'").expect("query handoffs");
+    let left: Vec<String> = keys.query_map([], |row| row.get(0)).expect("read handoffs").flatten().collect();
+    assert!(left.is_empty(), "a routine slot must not leave a rollover handoff: {left:?}");
+}
+
 /// Holds a turn that fills the conversation, queues "second" (held too) behind it and lets the first end: the
 /// compaction it called for waits in the queue while "second" runs.
 async fn compaction_queued_behind_a_turn(host: &Host, bot: &str) {

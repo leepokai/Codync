@@ -125,9 +125,10 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unfiled: codex_section::Unfiled::default(),
         profile_resend: HashSet::new(),
         compacting: None,
+        compacting_sessions: HashMap::new(),
         raw_prompt: false,
         handoff: None,
-        compaction_notice: None,
+        compaction_notice: HashMap::new(),
         applied_system: HashMap::new(),
         dreamer,
         turn_text: None,
@@ -337,12 +338,16 @@ struct Actor {
     profile_resend: HashSet<String>,
     /// The running turn is a compaction the host started (`Some(true)` while the user is away).
     compacting: Option<bool>,
+    /// Session -> whether the host compaction it hasn't reported yet was an idle one. Kept past the compaction
+    /// turn so a completion or usage drop that lands just after it still counts as the host's, and cleared by the
+    /// first ordinary turn of that session that saw no compaction.
+    compacting_sessions: HashMap<String, bool>,
     /// The next prompt goes as it is: a command such as `/compact`, with nothing put before or after it.
     raw_prompt: bool,
     /// What the next prompt carries from the conversation it starts over from.
     handoff: Option<String>,
-    /// The chat line of the last compaction, which a late summary fills in.
-    compaction_notice: Option<String>,
+    /// Session -> its compaction's chat line, which a late summary fills in.
+    compaction_notice: HashMap<String, String>,
     /// Session -> the instructions this process last handed Claude as its system prompt.
     applied_system: HashMap<String, String>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,

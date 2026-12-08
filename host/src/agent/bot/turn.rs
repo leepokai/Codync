@@ -33,7 +33,9 @@ impl Actor {
         // (a recap after a switch of model or agent).
         if self.cfg.plain {
             self.session_fresh = false;
-            let automatic = handoff::automatic_pending(&self.hub.store, &self.cfg.id);
+            let automatic = (self.active_workflow.is_none() && !self.in_routine())
+                .then(|| handoff::automatic_pending(&self.hub.store, &self.cfg.id).map(|kept| kept.text))
+                .flatten();
             let used_automatic = automatic.is_some();
             let first = [self.relay.carried.take(), automatic, self.handoff.take()]
                 .into_iter()
@@ -50,7 +52,9 @@ impl Actor {
         let known = codync_agent::backends::harness(&self.cfg.backend).is_some();
         let (missing, reminders) = reminders(&snapshot.system, &snapshot.told, own_chat, known);
         let mut prompt = text.to_owned();
-        let automatic = handoff::automatic_pending(&self.hub.store, &self.cfg.id);
+        let automatic = (self.active_workflow.is_none() && !self.in_routine())
+            .then(|| handoff::automatic_pending(&self.hub.store, &self.cfg.id).map(|kept| kept.text))
+            .flatten();
         let used_automatic = automatic.is_some();
         // The user's handoff first, then an automatic rollover's, then what the fallback chain carries in.
         for first in [self.relay.carried.take(), automatic, self.handoff.take()].into_iter().flatten() {
@@ -198,7 +202,9 @@ impl Actor {
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
         // An automatic rollover is durable across restarts. If the host stopped after recording it but before
         // forgetting the old session, the fresh session it belongs to starts now rather than carrying it backward.
-        if handoff::automatic_pending(&self.hub.store, &self.cfg.id).is_some() && self.session_id.is_some() {
+        if handoff::automatic_pending(&self.hub.store, &self.cfg.id)
+            .is_some_and(|kept| self.session_id.as_deref() == Some(kept.session.as_str()))
+        {
             self.forget_session();
         }
         let slot = self.slot();

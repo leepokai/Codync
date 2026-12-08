@@ -47,6 +47,12 @@ def prompt(request, stop):
             temp.write_text(json.dumps(sessions))
             temp.replace(sessions_file)
     log("resumed" if resumed else "started", sid, text)
+    usage = re.search(r"USAGE (\d+)", text)
+    if usage:
+        size = re.search(r"SIZE (\d+)", text)
+        send({"method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "usage_update", "used": int(usage[1]),
+            "size": int(size[1]) if size else 200000}}})
     if "VERIFY_ROUTINE_TOOLS" in text and "Scheduled routine:" not in text:
         try:
             verify_routine_tools()

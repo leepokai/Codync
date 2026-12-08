@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "reporting"
@@ -19,8 +20,12 @@ sessions = 0
 compactions = 0
 
 
+write_lock = threading.RLock()
+
+
 def send(value):
-    print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
+    with write_lock:
+        print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
 
 
 def update(session, value):
@@ -37,6 +42,14 @@ def new_session_id():
     with open("session_counter", "w", encoding="utf-8") as saved:
         saved.write(str(count))
     return f"s{count}"
+
+
+def delayed_usage(session, used, size):
+    while not os.path.exists("fire_late_usage"):
+        if os.getppid() != parent:
+            return
+        time.sleep(0.05)
+    update(session, {"sessionUpdate": "usage_update", "used": used, "size": size})
 
 
 def compact(session):
@@ -90,8 +103,12 @@ for line in sys.stdin:
             if not os.path.exists("late_usage_done"):
                 open("late_usage_done", "w").close()
                 size = re.search(r"SIZE (\d+)", text)
-                update(session, {"sessionUpdate": "usage_update", "used": int(late_usage.group(1)),
-                                 "size": int(size.group(1)) if size else 200000})
+                used = int(late_usage.group(1))
+                size = int(size.group(1)) if size else 200000
+                if "LATE_USAGE_FILE" in text:
+                    threading.Thread(target=delayed_usage, args=(session, used, size), daemon=True).start()
+                else:
+                    update(session, {"sessionUpdate": "usage_update", "used": used, "size": size})
             continue
         usage = re.search(r"USAGE (\d+)", text)
         if usage:

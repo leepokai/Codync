@@ -80,6 +80,14 @@ fn automatic_key(bot: &str) -> String {
     format!("handoff.automatic.{bot}")
 }
 
+/// An automatic rollover's durable handoff: the session it replaces and what the fresh one carries.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Automatic {
+    pub session: String,
+    pub text: String,
+}
+
 /// Where the harness's last summary of a session is kept.
 pub fn summary_key(bot: &str, session: &str) -> String {
     format!("compaction.summary.{bot}.{session}")
@@ -107,7 +115,8 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
 pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Result<String> {
     let text = build(&hub.store, &cfg.id, session)?;
     // The durable record comes first: a restart after the visible card must still carry the handoff exactly once.
-    hub.store.kv_set(&automatic_key(&cfg.id), &text)?;
+    let kept = Automatic { session: session.to_owned(), text: text.clone() };
+    hub.store.kv_set(&automatic_key(&cfg.id), &serde_json::to_string(&kept)?)?;
     let lane = Lane::main(&cfg.id);
     let data = json!({
         "text": reason.automatic_line(),
@@ -122,8 +131,9 @@ pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> R
 }
 
 /// An automatic rollover handoff not yet accepted into a fresh session's prompt.
-pub fn automatic_pending(store: &Store, bot: &str) -> Option<String> {
-    store.kv_get(&automatic_key(bot)).filter(|text| !text.is_empty())
+pub fn automatic_pending(store: &Store, bot: &str) -> Option<Automatic> {
+    let stored = store.kv_get(&automatic_key(bot))?;
+    serde_json::from_str(&stored).ok().filter(|kept: &Automatic| !kept.text.is_empty())
 }
 
 /// The fresh session accepted the automatic handoff's prompt: it must not be carried a second time.
@@ -280,7 +290,11 @@ mod tests {
         hub.store.insert_entry(&lane, EntryKind::User, 1, &json!({"text": "finish the migration"})).unwrap();
 
         let text = automatic(&hub, &cfg, "s1", Reason::Full).unwrap();
-        assert_eq!(automatic_pending(&hub.store, "b"), Some(text), "a restart reads the same handoff");
+        assert_eq!(
+            automatic_pending(&hub.store, "b").map(|kept| kept.text),
+            Some(text),
+            "a restart reads the same handoff"
+        );
         automatic_sent(&hub.store, "b");
         assert_eq!(automatic_pending(&hub.store, "b"), None, "accepted once, it is not carried again");
         drop(hub);

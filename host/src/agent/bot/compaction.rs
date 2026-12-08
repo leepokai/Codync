@@ -351,9 +351,9 @@ impl Actor {
                 self.hub.emit_bot(&self.cfg.id);
             }
         }
-        // During any turn the end-of-turn path decides. A report that arrives after it is already at a safe boundary:
-        // acting now keeps the safety net from lagging a whole turn behind.
-        if used > 0 && self.turn.is_none() {
+        // A session already in a turn is decided at that turn's end. Any other session is already at a safe
+        // boundary even while the actor is busy elsewhere: acting now keeps the safety net from lagging behind.
+        if used > 0 && (self.turn.is_none() || self.turn_session.as_deref() != Some(sid)) {
             let kind = self.usage_session_kind(sid);
             self.protect_conversation(sid, kind);
         }
@@ -388,22 +388,29 @@ impl Actor {
         if self.conn.as_ref().is_some_and(|c| c.instructions() == Instructions::FirstMessage) {
             self.profile_resend.insert(sid.to_owned());
         }
+        let by_host = self.compacting_sessions.remove(sid);
         let mut c = self.conversation(sid);
-        c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
+        c.compacted(by_host.is_some(), by_host == Some(true), now_ms());
         self.save_conversation(sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         let mut data = json!({
             "text": "Earlier context was summarized to make room.",
             "style": "info",
-            "compaction": {"summary": Value::Null, "byHost": self.compacting.is_some()},
+            "compaction": {"summary": Value::Null, "byHost": by_host.is_some()},
         });
-        let in_own_turn = self.turn.is_some() && self.turn_session.as_deref() == Some(sid);
-        self.compaction_notice = if in_own_turn {
+        let in_own_turn = self.turn.is_some()
+            && self.turn_session.as_deref() == Some(sid)
+            && !self.cfg.is_group_chat()
+            && self.active_group.is_none();
+        let notice = if in_own_turn {
             self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id)
         } else {
             data["author"] = self.author().into();
             self.add_between_turns(EntryKind::Notice, &data).map(|e| e.id)
         };
+        if let Some(notice) = notice {
+            self.compaction_notice.insert(sid.to_owned(), notice);
+        }
         if let Some(summary) = summary {
             self.keep_summary(sid, &summary);
         }
@@ -414,7 +421,7 @@ impl Actor {
         if let Err(error) = self.hub.store.kv_set(&handoff::summary_key(&self.cfg.id, session), summary) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep the summary");
         }
-        if let Some(id) = &self.compaction_notice
+        if let Some(id) = self.compaction_notice.get(session)
             && let Some(mut entry) = self.hub.store.entry(id)
         {
             entry.data["compaction"]["summary"] = summary.into();
@@ -463,6 +470,12 @@ impl Actor {
     /// never compacted or rolled over: their sessions are per-run and disappear when the run drops.
     pub(super) fn after_turn(&mut self, done: &Done) {
         let compacting = self.compacting.take();
+        if compacting.is_none()
+            && let Some(sid) = &self.turn_session
+        {
+            // One ordinary turn without a compaction report closes the host compaction that never reported.
+            self.compacting_sessions.remove(sid);
+        }
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {
@@ -622,6 +635,7 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't refresh the opening");
         }
         self.compacting = Some(idle);
+        self.compacting_sessions.insert(sid.clone(), idle);
         self.raw_prompt = true;
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
             self.compacting = None;

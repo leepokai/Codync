@@ -280,7 +280,8 @@ chat's own queue: nothing here is a second copy of it.
 - **While the thread's turn runs** the entry is `status: queued`, as in a chat, and leaves as `threadEntry` events like
   the rest of the transcript. **`steer {botId, taskId, entryId}`** sends it now: into the running turn where the
   agent can (`_session/steering`), else the turn is stopped for it. **`unqueue {botId, taskId, entryId}`** takes it
-  back (`status: cancelled`, `removed: true`; `threadEntries` no longer lists it). With no turn running the message
+  back (`status: cancelled`, `removed: true`; `threadEntries` no longer lists it), and **`recallQueued {botId, taskId,
+  entryId}`** brings it back to the thread's box to edit, as in a chat ([turns](context-and-memory.md#turns)). With no turn running the message
   starts one. The statuses are the chat's: `queued`, `sent`, `cancelled`, `failed`.
 - **What the chat passes on** (`tell_thread`) is a message in the thread too, the host's (`from: host`, `relay: true`):
   the thread reads it marked as passed on from its chat, and it never counts as the user's own words in the task's
@@ -758,7 +759,7 @@ thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host t
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
-a place in its group of the threads list before the group's other threads, under a small Plans label,
+a place in its group of the threads list before the group's other threads, under a small Plans label that folds (a chevron; kept per group on the device),
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
 ([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
 open, in Threads, never done)

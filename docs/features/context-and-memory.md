@@ -359,16 +359,18 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
   It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
   it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
-  `CODEX_CONFIG` `compact_prompt`. Other harnesses compact on their own. The keep-list is also in the opening.
+  `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
+  `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
+  keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
-- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
-  bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
-  (`null` for other agents, or a custom command until it turns out to run Claude's or Codex's adapter) and
-  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept in
-  `context.window.<bot>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
+  (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
+  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
+  `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag
@@ -413,9 +415,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory, a fallback's retry). An agent that then ends that turn `cancelled` on its own, before writing anything
   after the message, has dropped it (Codex, on a refused card): it goes back to `queued`, first in line
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
-  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Another agent's turn in the user's chat stops for it,
+  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
+  the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
   with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
-  never goes out, its files are deleted and the chat hides it (`removed`).
+  never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
+  taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
+  bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not
+  there `gone`), so a message is never both sent and recalled. It answers the text the user wrote (not the
+  `/skill`-expanded prompt), `attachments`, `replyTo` and `pasted`, and marks the entry `recalled` (when); asked again it
+  answers `gone`, so no client replays it after reconnecting. Every hour
+  the host deletes the files of messages recalled over a day ago that no message still shown, nor one recalled since,
+  names (`agent::bot::recall::sweep`). *New session* leaves a message Send now handed to the agent where it is. The box: [composer](../guides/composer.md#queued-messages).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
 - A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on

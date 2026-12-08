@@ -28,7 +28,7 @@ import { Composer } from './Composer'
 import { QueuedMessages } from './QueuedMessages'
 import { WorkCapsule } from './WorkCapsule'
 import { fill } from '@shared/fill'
-import { outsideQueue } from './queued-messages'
+import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { WindowBarSlots } from '../WindowBar'
@@ -210,11 +210,12 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
             // The artifact over the chat has its own box (two would both take the voice shortcut).
             <>
               <WorkCapsule botId={botId} open={openWork} />
-              <QueuedMessages botId={botId} />
+              <QueuedMessages botId={botId} restoreReply={setReplyTo} />
               <Composer
                 botId={botId}
                 reply={replyTo}
                 cancelReply={cancelReply}
+                recallLast={() => store.recallLast(waitingMessages(hidingCalls(store.allEntries(botId)), !!bot && isWorking(bot)).at(-1), { draftKey: botId, restoreReply: setReplyTo })}
                 onCall={!calling && bot ? () => setCalling(true) : null}
                 onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
               />

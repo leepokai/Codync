@@ -20,6 +20,11 @@ export function waitingMessages(entries: Entry[], botWorking: boolean): Entry[] 
   return botWorking ? entries.filter(waits) : []
 }
 
+/** The last of the user's messages queued in `entries`. */
+export function lastQueued(entries: Entry[]): Entry | undefined {
+  return entries.filter(waits).at(-1)
+}
+
 /** The chat's entries without the ones the queue shows. */
 export function outsideQueue(entries: Entry[], botWorking: boolean): Entry[] {
   return botWorking ? entries.filter((e) => !waits(e)) : entries

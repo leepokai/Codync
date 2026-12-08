@@ -177,7 +177,8 @@ import kotlinx.coroutines.delay
             else if (viewing == null) MessageComposer(bot, chatState, store, onCall = if (state.voice == null && state.actualConnection is LinkState.Ready) startCall else null,
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
-                queued = queuedMessages(state.chatEntries(bot), bot.isWorking))
+                queued = queuedMessages(state.chatEntries(bot), bot.isWorking),
+                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
         }
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,

@@ -369,7 +369,8 @@ internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: Pe
     progress: (Long) -> Unit = {}): List<String> {
     var completed = 0L
     return send.files.map { file ->
-        UUID.randomUUID().toString().also { id ->
+        // A recalled message's file is on the computer already.
+        file.upload ?: UUID.randomUUID().toString().also { id ->
             HostFiles(connection).upload(send.botId, id, file, taskId) { offset -> progress(completed + offset) }
             completed += file.size
             withContext(Dispatchers.IO) { attachments.cache(id, file) }
@@ -411,7 +412,7 @@ fun AppStore.decide(entry: Entry, option: String) = action("decision:" + entry.i
 }
 
 /** A queued message goes now: into the running turn when the agent can take it, else as the next turn (the host decides). */
-internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), "steer:" + entry.id)
+internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), queuedKey(entry))
 
 /** A queued message never goes out: gone at once, back if the computer refuses (its error shows). */
 internal fun AppStore.unqueue(entry: Entry) {

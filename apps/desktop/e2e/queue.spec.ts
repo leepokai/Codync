@@ -2,9 +2,10 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { canSteer } from '../src/renderer/views/chat/queued-messages.ts'
+import { canRecall } from '../src/shared/recall.ts'
 import { api, attach, steerBot, typeMessage } from './sandbox.ts'
 
-type History = { entries: { kind: string; data: { text?: string; status?: string } }[] }
+type History = { entries: { kind: string; data: { text?: string; status?: string; removed?: boolean; attachments?: { id: string }[] } }[] }
 
 /** Whether the turn answering `text` has started. */
 async function started(page: Page, botId: string, text: string): Promise<boolean> {
@@ -119,6 +120,60 @@ test('a message that joined a turn its agent then drops without a word goes out 
     await expect(queued).toHaveCount(0)
     const { entries } = await api<History>(page, 'history', { botId })
     expect(entries.filter((e) => e.kind === 'user' && e.data.text === 'second').map((e) => e.data.status)).toEqual(['sent'])
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('Edit brings a queued message back to the box with its file, before the draft; ↑ in an empty box brings the last', async () => {
+  const { browser, page } = await attach()
+  const name = `Queue edit e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { version } = await api<{ version: string }>(page, 'hello', {})
+    test.skip(!canRecall(version), `the sandbox host (${version}) can't recall yet`)
+    const bot = await steerBot(page, name, 60)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const queued = page.locator('.queued-row')
+    const input = page.locator('.composer .composer-input')
+
+    await api(page, 'send', { botId, text: 'first' })
+    await expect.poll(() => started(page, bot.id, 'first')).toBe(true)
+    const upload = crypto.randomUUID()
+    await api(page, 'upload', { botId, uploadId: upload, name: 'notes.txt', offset: 0, data: 'aGk=', done: true })
+    await api(page, 'send', { botId, text: 'update the README', attachments: [upload] })
+    await api(page, 'send', { botId, text: 'run the tests' })
+    await expect(queued).toHaveCount(2)
+
+    await input.click()
+    await page.keyboard.type('also this')
+    await queued.filter({ hasText: 'update the README' }).getByRole('button', { name: 'Edit' }).click()
+    await expect(queued).toHaveCount(1)
+    await expect(input).toHaveText('update the README\n\nalso this')
+    await expect(page.locator('.composer .file-chip', { hasText: 'notes.txt' })).toBeVisible()
+
+    // Sent again: it waits at the end of the queue, with the same file.
+    await input.click()
+    await page.keyboard.press('Enter')
+    await expect(queued).toHaveCount(2)
+    await expect(queued.last()).toContainText('update the README')
+    const { entries } = await api<History>(page, 'history', { botId })
+    const again = entries.filter((e) => e.data.text?.startsWith('update the README') && !e.data.removed)
+    expect(again.map((e) => e.data.attachments?.[0]?.id)).toEqual([upload])
+
+    // ↑ in the empty box: the last one comes back; again, the one before it, in front.
+    await input.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(queued).toHaveCount(1)
+    await expect(input).toHaveText('update the README\n\nalso this')
+    await page.keyboard.press('ArrowUp')
+    await expect(queued).toHaveCount(0)
+    await expect(input).toHaveText('run the tests\n\nupdate the README\n\nalso this')
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

@@ -4,7 +4,10 @@
 
 use std::collections::HashMap;
 
+use super::fallback::context_window;
 use super::{Actor, Adapter, Conn, Done, Instructions, Queued};
+use crate::agent::fallback::login;
+use crate::analytics::{CompactBy, CompactionFailure};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Lane, Store, now_ms};
 use codync_mem::compaction::{self as rules, CacheLife, Conversation, Decision, Threshold};
@@ -14,11 +17,13 @@ use serde_json::{Value, json};
 const COMPACTED_FROM: u64 = 20_000;
 
 /// Whether Codync summarizes the bot's chat ahead of time, so the apps offer the user a [`Threshold`] for it: its
-/// agent is Claude Code or Codex, or a custom command turned out to run one of their adapters.
+/// agent is Claude Code or Codex, or any other agent once it has reported its context window (ACP `usage_update`),
+/// which Codync then compacts with the command it lists for that ([`codync_agent::compaction`]) or, listing none,
+/// rolls over into a new conversation. An agent that never tells how full its context is can't be timed.
 pub fn offers_threshold(store: &Store, cfg: &BotConfig) -> bool {
     !cfg.is_group()
         && match harness_adapter(&cfg.backend) {
-            Adapter::Other => cfg.backend == "custom" && context_window(store, &cfg.id).is_some(),
+            Adapter::Other => context_window(store, cfg).is_some(),
             _ => true,
         }
 }
@@ -42,21 +47,15 @@ fn harness_adapter(backend: &str) -> Adapter {
     }
 }
 
-/// The user's threshold where Codync compacts the bot's chat: by the adapter running it, or with none running (a
-/// custom command released or not started yet) by what its agent last reported. Elsewhere the default: the agent's
-/// own compaction, and no rollovers.
+/// The user's threshold where Codync compacts the bot's chat: always under Claude's or Codex's adapter, under another
+/// (or with none running) once its agent reported its window. Elsewhere the default: the agent's own compaction, and
+/// no rollovers.
 fn threshold(store: &Store, cfg: &BotConfig, running: Option<Adapter>) -> Threshold {
-    let compacts = running.map_or_else(|| offers_threshold(store, cfg), |adapter| adapter != Adapter::Other);
+    let compacts = match running {
+        Some(Adapter::Claude | Adapter::Codex) => !cfg.is_group(),
+        _ => offers_threshold(store, cfg),
+    };
     if compacts { cfg.compaction } else { Threshold::default() }
-}
-
-fn window_key(bot: &str) -> String {
-    format!("context.window.{bot}")
-}
-
-/// The context window of the bot's own chat, as its agent last reported it; kept only for an agent Codync compacts.
-pub fn context_window(store: &Store, bot: &str) -> Option<u64> {
-    store.kv_get(&window_key(bot)).and_then(|v| v.parse().ok())
 }
 
 fn own_size_key(bot: &str) -> String {
@@ -81,6 +80,12 @@ fn read_agents_own_size(store: &Store, cfg: &BotConfig) -> Option<u64> {
         |m| [&m["name"], &m["description"]].into_iter().filter_map(Value::as_str).collect(),
     );
     home.own_compact_window(&names)
+}
+
+/// The session whose user kept it over a `long` handoff card: its agent lists no command to compact it, so it isn't
+/// offered a new conversation again after every turn, until the setting changes or another session starts.
+fn long_kept_key(bot: &str) -> String {
+    format!("compaction.longKept.{bot}")
 }
 
 fn conversation_key(bot: &str, session: &str) -> String {
@@ -168,32 +173,24 @@ impl Actor {
         self.conn.as_ref().map_or_else(|| harness_adapter(&self.cfg.backend), Conn::adapter)
     }
 
-    /// The command that makes the agent compact, with the keep-list where it takes one.
+    /// The command that makes the agent compact, with the keep-list where it takes one; for another agent, the one it
+    /// lists for that, if any ([`codync_agent::compaction::command`]).
     fn compact_command(&self) -> Option<String> {
         match self.adapter() {
             Adapter::Claude => Some(format!("/compact {}", rules::KEEP)),
             Adapter::Codex => Some("/compact".into()),
-            Adapter::Other => None,
+            Adapter::Other => {
+                let listed = super::commands::listed(&self.hub.store, &self.cfg, &self.cfg.backend);
+                codync_agent::compaction::command(
+                    &self.cfg.backend,
+                    listed.iter().filter(|c| !c.skill).map(|c| c.name.as_str()),
+                )
+            }
         }
     }
 
     fn threshold(&self) -> Threshold {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
-    }
-
-    /// Keeps the main chat's window for the apps, which offer sizes up to what it holds; none for an agent Codync
-    /// doesn't compact. Only the bot's own agent tells it: the sizes are for that agent's window, not a fallback's.
-    fn note_window(&self, size: u64) {
-        if self.cfg.backend != self.base.backend {
-            return;
-        }
-        let window = match (self.adapter(), size) {
-            (Adapter::Other, _) => None,
-            (_, 0) => return,
-            (_, size) => Some(size),
-        };
-        let was = context_window(&self.hub.store, &self.cfg.id);
-        self.record(&window_key(&self.cfg.id), was, window, "couldn't record the window");
     }
 
     /// Keeps `now` under `key` (none: drops it) and resyncs the bot, unless it already holds `was`, the same.
@@ -300,7 +297,7 @@ impl Actor {
     /// After a turn in the main chat: record it, learn the cache's life from it, and compact or prepare a rollover
     /// when that's due.
     pub(super) fn after_turn(&mut self, done: &Done) {
-        let compacting = self.compacting.take();
+        let compacting = self.settle_compaction(done);
         if let Ok(answer) = done
             && answer["usage"].is_object()
         {
@@ -323,8 +320,10 @@ impl Actor {
         let mut c = self.conversation(&sid);
         if let Some(&(used, size)) = self.conn.as_ref().and_then(|conn| conn.usage.get(&sid)) {
             c.usage(used, size);
-            self.note_window(size);
-            self.note_agent_window(size);
+            // The apps offer the setting once the bot's own agent tells its window, with sizes up to what it holds.
+            if self.note_agent_window(size) && login::of(&self.cfg) == login::of(&self.base) {
+                self.hub.emit_bot(&self.cfg.id);
+            }
         }
         // The compaction turn itself is no turn of the conversation: it neither counts nor resets the idle clock.
         if compacting.is_some() {
@@ -337,14 +336,62 @@ impl Actor {
         {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the cache's life");
         }
+        if c.rollover_declined
+            && let Err(error) = self.hub.store.kv_set(&long_kept_key(&self.cfg.id), &sid)
+        {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the kept conversation");
+        }
         c.turn_ended(now);
         self.save_conversation(&sid, &c);
-        match rules::at_turn_end(&c, self.threshold(), now) {
-            Decision::Compact if self.compact_command().is_some() => {
-                self.queue.push_back(Queued::Compact { idle: false });
+        let decision = rules::at_turn_end(&c, self.threshold(), now);
+        match self.rollover_reason(decision) {
+            Some(handoff::Reason::Long) if self.hub.store.kv_get(&long_kept_key(&self.cfg.id)) == Some(sid.clone()) => {
             }
-            Decision::Rollover => self.draft_handoff(&sid, handoff::Reason::Full),
-            _ => {}
+            Some(reason) => {
+                if self.draft_handoff(&sid, reason) && reason == handoff::Reason::Long {
+                    let at = self.threshold();
+                    crate::analytics::context_compacted(&self.hub, &self.cfg.backend, false, at, CompactBy::Rollover);
+                }
+            }
+            None if decision == Decision::Compact => self.queue.push_back(Queued::Compact { idle: false }),
+            None => {}
+        }
+    }
+
+    /// Settles the host's compaction turn that just ended, if this was one, and returns whether it was (idle or not).
+    /// An agent that sends no `compaction_update`, and whose usage didn't visibly fall, still ran the command it lists
+    /// for compacting: it counts, so the loop guard and the next turn's instructions see it.
+    fn settle_compaction(&mut self, done: &Done) -> Option<bool> {
+        self.compacting?;
+        let unconfirmed = done.is_ok()
+            && self.compaction_notice.is_none()
+            && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
+        if unconfirmed {
+            self.compacted(&format!("command-{}", now_ms()), None);
+            // The usage it last reported is from before the summary: the next report starts afresh, giving this
+            // compaction's result instead of reading as another compaction.
+            if let (Some(conn), Some(sid)) = (self.conn.as_mut(), self.turn_session.as_deref()) {
+                conn.usage.remove(sid);
+            }
+        }
+        let failure = match done {
+            Err(_) => Some(CompactionFailure::TurnFailed),
+            Ok(_) if unconfirmed => Some(CompactionFailure::Unconfirmed),
+            Ok(_) => None,
+        };
+        if let Some(reason) = failure {
+            crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
+        }
+        self.compacting.take()
+    }
+
+    /// The new conversation the end-of-turn decision starts from a handoff, and why: a rollover, or a compaction for
+    /// an agent that lists no command for it.
+    fn rollover_reason(&self, decision: Decision) -> Option<handoff::Reason> {
+        match decision {
+            Decision::Rollover => Some(handoff::Reason::Full),
+            Decision::Compact if self.compact_command().is_none() => Some(handoff::Reason::Long),
+            Decision::Compact | Decision::Keep => None,
         }
     }
 
@@ -381,10 +428,14 @@ impl Actor {
     /// The user changed when the chat is summarized: a fresh conversation the new setting doesn't call for is
     /// withdrawn, and the old one goes on.
     pub(super) fn threshold_changed(&self) {
+        if let Err(error) = self.hub.store.kv_delete(&long_kept_key(&self.cfg.id)) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't forget the kept conversation");
+        }
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
         let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
-        if !rules::rollover_due(&c, at, self.cache_life(), now) && rules::at_turn_end(&c, at, now) != Decision::Rollover
+        if !rules::rollover_due(&c, at, self.cache_life(), now)
+            && self.rollover_reason(rules::at_turn_end(&c, at, now)).is_none()
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
         }
@@ -399,12 +450,17 @@ impl Actor {
         }
     }
 
-    fn draft_handoff(&mut self, session: &str, reason: handoff::Reason) {
+    /// Puts a handoff card in the chat unless one is waiting already; returns whether it did.
+    fn draft_handoff(&mut self, session: &str, reason: handoff::Reason) -> bool {
         if handoff::pending(&self.hub.store, &self.cfg.id).is_some() {
-            return;
+            return false;
         }
-        if let Err(error) = handoff::draft(&self.hub, &self.cfg, session, reason) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't prepare the handoff");
+        match handoff::draft(&self.hub, &self.cfg, session, reason) {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't prepare the handoff");
+                false
+            }
         }
     }
 
@@ -424,12 +480,13 @@ impl Actor {
             c.idle_compacted = true;
             self.save_conversation(&sid, &c);
         }
-        crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at);
+        crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at, CompactBy::Command);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         if let Err(error) = context::refresh(&self.hub.store, self.cfg.owner(), &sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't refresh the opening");
         }
         self.compacting = Some(idle);
+        self.compaction_notice = None;
         self.raw_prompt = true;
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
             self.compacting = None;
@@ -517,17 +574,21 @@ mod tests {
     }
 
     #[test]
-    fn a_custom_command_keeps_its_threshold_while_no_agent_runs() {
+    fn an_agent_gets_its_threshold_once_it_told_its_window() {
         let path = std::env::temp_dir().join(format!("codync-threshold-{}.db", uuid::Uuid::new_v4()));
         let store = Store::open(&path).unwrap();
         let cfg: BotConfig =
             serde_json::from_value(json!({"id": "b", "name": "B", "backend": "custom", "compaction": "nearLimit"}))
                 .unwrap();
-        assert_eq!(threshold(&store, &cfg, None), Threshold::Off, "not known to run Claude's or Codex's adapter yet");
-        store.kv_set(&window_key("b"), "1000000").unwrap();
+        assert_eq!(threshold(&store, &cfg, None), Threshold::Off, "not known to report its context use yet");
+        super::super::fallback::set_context_window(&store, &cfg, 1_000_000);
         assert_eq!(threshold(&store, &cfg, None), Threshold::NearLimit, "released after it reported its window");
         assert_eq!(threshold(&store, &cfg, Some(Adapter::Claude)), Threshold::NearLimit);
-        assert_eq!(threshold(&store, &cfg, Some(Adapter::Other)), Threshold::Off, "now running another adapter");
+        assert_eq!(
+            threshold(&store, &cfg, Some(Adapter::Other)),
+            Threshold::NearLimit,
+            "any agent that told its window"
+        );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
         assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), CacheLife::FiveMinutes, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();

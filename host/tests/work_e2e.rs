@@ -2254,6 +2254,15 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     })
     .await;
 
+    // Edited, one comes back for the thread's box, named by its bot and task, and leaves the transcript too.
+    let third = tell(&host, &bot, &slow, "and the changelog").await["entry"].clone();
+    let back = host.call("recallQueued", json!({"botId": bot, "taskId": thread, "entryId": third["id"]})).await;
+    assert_eq!(back["text"], "and the changelog");
+    wait("the recalled message to go", async || {
+        thread_entry(&host, &bot, &slow, &third["id"]).await.is_none().then_some(())
+    })
+    .await;
+
     // The task's own turn ends: the task isn't over while a message waits. That message's turn is its end, in the
     // session that did the work, and its one report ends with the user's words.
     release(&host, &bot, "slow");

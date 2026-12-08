@@ -205,17 +205,17 @@ fn thread_composer(buf: &mut Buffer, inner: Rect, app: &App, s: &ThreadSheet, bo
         set_cursor(Position::new(inner.x + 2 + u(cursor.0), top + u(cursor.1.saturating_sub(first))));
     }
     // Files going with the next message: one row over the field, as in a chat.
-    let top = if s.files.is_empty() {
+    let top = if s.files.is_empty() && s.uploaded.is_empty() {
         top
     } else {
         let row = top.saturating_sub(1);
         let hint = if s.typing && s.draft.text.is_empty() { "⌫ removes" } else { "" };
         let room = rput(buf, inner.right(), row, hint, t.dim.patch(t.panel)).saturating_sub(inner.x + 2);
-        put(buf, inner.x + 2, row, room, &file_names(&s.files), t.secondary.patch(t.panel));
+        put(buf, inner.x + 2, row, room, &file_names(&s.files, &s.uploaded), t.secondary.patch(t.panel));
         row
     };
     let keys = if s.typing { QueueKeys::AfterEsc } else { QueueKeys::Ready };
-    let waiting = queued_rows(&app.thread_entries.queued(&s.thread), keys);
+    let waiting = queued_rows(&app.thread_entries.queued(&s.thread), keys, app.recalls_queued().then_some("E edits"));
     let strip = top.saturating_sub(u(waiting.len()));
     for (i, (text, hint)) in waiting.iter().enumerate() {
         let y = strip + u(i);
@@ -763,7 +763,7 @@ mod tests {
         assert!(at(&lines, "◷ Working · ~/code/app").is_some(), "where it works: {lines:?}");
         assert!(at(&lines, "you").is_some_and(|row| lines[row].contains("use tabs")), "what was sent is a step");
         let waits = at(&lines, "› and the tests").expect("what waits, over the composer");
-        assert!(lines[waits].ends_with("queued · S sends now · D removes"), "{lines:?}");
+        assert!(lines[waits].ends_with("queued · S sends now · D removes · E edits"), "{lines:?}");
         assert!(
             lines[waits + 1].starts_with("› Message this thread") && lines[waits + 1].ends_with("i to type"),
             "{lines:?}"
@@ -775,7 +775,7 @@ mod tests {
         own.draft.insert("one more");
         let lines = draw(&app, &own);
         let composer = at(&lines, "› one more").expect("the draft");
-        assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes"), "{lines:?}");
+        assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
         // Read-only threads: no composer, one quiet line saying why.

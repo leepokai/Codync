@@ -28,6 +28,8 @@ object Motion {
     fun <T> conversation(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, stiffness = 224f)
     /** A message going in at the end of a conversation pops in: `.24s cubic-bezier(.23,1,.32,1)` (Grok Bot's). */
     fun <T> arrival(): FiniteAnimationSpec<T> = tween(240, easing = arrivalEase)
+    /** A one-time outline flash fading out (a queued message back in the message box): `.7s cubic-bezier(.23,1,.32,1)`. */
+    fun <T> flash(): FiniteAnimationSpec<T> = tween(700, easing = arrivalEase)
     /** UIKit's push and sheet presentation: a 0.5 s critically damped spring. */
     fun <T> present(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, stiffness = 158f)
 

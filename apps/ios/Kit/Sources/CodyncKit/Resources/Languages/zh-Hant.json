@@ -1969,7 +1969,7 @@
   "Sizes show after the bot's next reply": "Bot 下次回覆後就能指定數量",
   "Auto (default)": "自動（預設）",
   "Summarize": "壓縮",
-  "Claude Code and Codex bots only": "只適用於 Claude Code 和 Codex 的 bot",
+  "Shows once the agent reports how full the chat is": "agent 回報對話用量後才會出現",
   "Custom size…": "自訂數量…",
   "Custom size": "自訂數量",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "以千 token 為單位，會取到 10K 的倍數，最多到模型裝得下的上限。",
@@ -2944,5 +2944,6 @@
   "Back in the message box to edit": "已放回輸入框，可以編輯",
   "Y edits": "Y 編輯",
   "E edits": "E 編輯",
-  "Update Codync on {host}: editing a queued message needs {version} or newer.": "請更新 {host} 上的 Codync：編輯排隊中的訊息需要 {version} 以上。"
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "請更新 {host} 上的 Codync：編輯排隊中的訊息需要 {version} 以上。",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "這是 bot 自己的設定，備援 agent 也照著用。要改請到設定。"
 }

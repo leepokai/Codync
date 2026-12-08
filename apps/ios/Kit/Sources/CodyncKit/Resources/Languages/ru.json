@@ -1969,7 +1969,7 @@
   "Sizes show after the bot's next reply": "Размеры появятся после следующего ответа бота",
   "Auto (default)": "Автоматически (по умолчанию)",
   "Summarize": "Сжатие",
-  "Claude Code and Codex bots only": "Только для ботов Claude Code и Codex",
+  "Shows once the agent reports how full the chat is": "Появится, когда агент сообщит, насколько заполнен чат",
   "Custom size…": "Свой размер…",
   "Custom size": "Свой размер",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "В тысячах токенов, с округлением до 10K, не больше, чем вмещает модель.",
@@ -2944,5 +2944,6 @@
   "Back in the message box to edit": "Возвращено в поле ввода для редактирования",
   "Y edits": "Y — изменить",
   "E edits": "E — изменить",
-  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Обновите Codync на {host}: для редактирования сообщения в очереди нужна версия {version} или новее."
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Обновите Codync на {host}: для редактирования сообщения в очереди нужна версия {version} или новее.",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Собственные настройки бота, которым следуют и его запасные агенты. Изменить их можно в настройках."
 }

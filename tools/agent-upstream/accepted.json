@@ -1,5 +1,5 @@
 {
-  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. mode: the bot mode in which its shell tool asks first.",
+  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry.",
   "agents": {
     "claude": {
       "backend": "claude",
@@ -23,21 +23,45 @@
     "opencode": {
       "backend": "opencode",
       "version": "2.4.1",
-      "mode": "build"
+      "mode": "build",
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools aren't in the model's tool list (2.4.6, seen 2026-12-08), a row of docs/upstream-agents/opencode.md",
+          "match": "no /read_memory\\$/u tool among"
+        }
+      }
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.93"
+      "version": "1.0.93",
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",
+          "match": "no /read_memory\\$/u tool among"
+        }
+      }
     },
     "antigravity-acp": {
       "backend": "antigravity",
       "version": "1.5.2",
-      "mode": "default"
+      "mode": "default",
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools sit behind Antigravity's own call_mcp_tool, not in the model's tool list by name, a row of docs/upstream-agents/antigravity.md",
+          "match": "no /read_memory\\$/u tool among"
+        }
+      }
     },
     "omp": {
       "backend": "omp",
       "registry": false,
-      "mode": "default"
+      "mode": "default",
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools aren't in the model's tool list (seen 2026-12-08), a row of docs/upstream-agents/oh-my-pi.md",
+          "match": "no /read_memory\\$/u tool among"
+        }
+      }
     },
     "dsh": {
       "backend": "dsh",
@@ -45,7 +69,13 @@
     },
     "hermes": {
       "backend": "hermes",
-      "registry": false
+      "registry": false,
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools aren't in the model's tool list (seen 2026-12-08), a row of docs/upstream-agents/hermes.md",
+          "match": "no /read_memory\\$/u tool among"
+        }
+      }
     }
   }
 }

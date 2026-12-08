@@ -22,6 +22,28 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 | An `interrupt` while the `UserPromptSubmit` hooks run drops the message without its `--replay-user-messages` echo; messages queued behind the running one (`still_queued`) run after the interrupt; an `interrupt` written before the message it was meant for stops nothing (2.1.339). A stopped turn waited 15 s (`CANCEL_GRACE`) for the echo, then the host killed the agent | `host/crates/agent/src/native/claude/session.rs`: a cancelled turn ends at its `result` whatever is unread; the `interrupt` sets `cancel_queued` (`interrupt_cancel_queued_v1`), so queued messages are cancelled, not run (a Claude Code without it runs them as a turn of its own); a prompt holds the turn lock while its message is written, so a cancel's `interrupt` follows it. `stop_forced` counts the kills that remain | none | Every message gets its echo or a `result` of its own, and an interrupt clears the queue |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
 
+## What the upstream check runs
+
+The daily [upstream check](../guides/test-stack.md#upstream-agents) runs Claude Code with aimock as its model, through
+every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that changes one of the rows above fails it:
+
+- The interrupt row: `stop-hook` (a `UserPromptSubmit` hook in the check's home holds the message), `stop-early`
+  (Stop right after sending) and `stop-queued` (a steered message behind the running one), next to `stop-tool` and
+  `stop-stream`. Against the host from before the fix (`cbc05a25d`), `stop-hook` and `stop-early` took 15.1 s and the
+  steered message ran after the Stop.
+- The system-prompt row: `compaction` (`/compact`, then a turn of the session loaded again).
+- The usage-limit row: `limit` (a 429 with the Agent SDK's wording; the check sets `CLAUDE_CODE_MAX_RETRIES=0`).
+- The MCP tool-search row: `mcp` (`read_memory` must be in the first request's tools).
+- The background row (#774): `background`, in a thread, whose session reports such work.
+- Not rows, but what the adapter relies on: `model` (`set_model`), `mode` (`set_permission_mode`), `commands`
+  (`initialize`'s `commands`, a user skill among them), `resume` (`--resume` after the host restarts), `deny`.
+
+Not run there: the sign-in and credential rows (they need a real login), the network row (an offline computer), the
+OAuth refresh row, `/usage` (no plan behind an API key), the prompt cache across a reopen (aimock has no cache),
+subagents and elicitation (not yet: each needs a second scripted conversation or an MCP server of the check's own) and shim adoption (the check runs with
+`CODYNC_AGENT_SHIMS=off`). A picture the user sends reaches Claude Code as a file path, not an image block, so there
+is no image scenario. Claude Code refuses a command that starts with a long `sleep`, so `stop-tool` waits in `perl`.
+
 ## Subagents
 
 Not a defect: what Codync reads to show which subagent did each step and what it cost. Claude Code runs a subagent as

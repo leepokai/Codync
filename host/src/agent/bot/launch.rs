@@ -5,7 +5,7 @@ use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Acp, Capabilities, Incoming};
-use codync_agent::backends;
+use codync_agent::backends::{self, Launch, LaunchTrail, Server};
 use codync_agent::registry::{Candidate, Cmd};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -61,11 +61,28 @@ pub(super) fn codex_config(cfg: &BotConfig) -> Value {
 }
 
 /// Ways to start the bot's agent over ACP, best first: its own command, else its backend's.
-pub(crate) fn launch_commands(cfg: &BotConfig) -> Result<Vec<Candidate>> {
+pub(crate) async fn launch_commands(cfg: &BotConfig) -> Result<Launch> {
     Ok(match cfg.command.as_deref().map(str::trim) {
-        Some(c) if !c.is_empty() => vec![Candidate::Ready(Cmd { program: c.to_owned(), args: String::new() })],
-        _ => backends::launch_candidates(&cfg.backend)?,
+        Some(c) if !c.is_empty() => vec![Candidate::Ready(Cmd { program: c.to_owned(), args: String::new() })].into(),
+        _ => backends::launch_candidates_async(&cfg.backend).await?,
     })
+}
+
+/// Resolves `candidate` to the command that starts the bot's agent on the login `env` holds, and the server it runs
+/// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login.
+pub(crate) async fn resolve_candidate(
+    cfg: &BotConfig,
+    candidate: Candidate,
+    env: &[(String, String)],
+    progress: impl Fn(&str),
+) -> Result<(Cmd, Server)> {
+    let server = Server::of(&candidate, has_own_command(cfg));
+    let cmd = candidate.resolve(progress).await?;
+    Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
+}
+
+fn has_own_command(cfg: &BotConfig) -> bool {
+    cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
 /// Switches a session (`session/new`, `session/load` or `session/resume` answered `res`) to the bot's
@@ -145,15 +162,19 @@ fn split_variant<'a>(res: &Value, model: &'a str) -> (&'a str, Vec<(&'a str, &'a
 /// ([`opencode_logins`](super::opencode_logins)).
 pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
     hub: &crate::hub::Hub,
-    candidates: Vec<Candidate>,
+    cfg: &BotConfig,
+    launch: impl Into<Launch>,
     env: &[(String, String)],
     mut start: impl FnMut(Candidate, Vec<(String, String)>, bool) -> F,
 ) -> Result<Conn> {
+    let Launch { candidates, cli_skipped } = launch.into();
     let mut env = env.to_vec();
     let (mut last_err, mut superseded, mut importing) = (None, None::<Conn>, None);
+    let mut trail = LaunchTrail::new(&cfg.backend, cli_skipped);
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
         let fallback_left = i + 1 < count;
+        let server = Server::of(&candidate, has_own_command(cfg));
         let started = start(candidate, env.clone(), fallback_left).await;
         drop(importing.take());
         match started {
@@ -181,9 +202,13 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                 if let Some(old) = superseded {
                     old.acp.kill().await;
                 }
+                crate::analytics::agent_server_started(hub, &cfg.backend, trail.started(server));
                 return Ok(conn);
             }
-            Err(e) => last_err = Some(e),
+            Err(e) => {
+                trail.failed(server, &e);
+                last_err = Some(e);
+            }
         }
     }
     if let Some(conn) = superseded {
@@ -191,6 +216,7 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
         tracing::warn!(error, "OpenCode 1.x: the registry build didn't start, so the installed one runs");
         return Ok(conn);
     }
+    crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());
     Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
 }
 
@@ -202,10 +228,12 @@ pub(crate) enum Background {
     Unreported,
 }
 
-/// Spawns `backend`'s ACP agent and completes the `initialize` handshake. An agent that quits during it fails
-/// with what it printed on the way out (`backends::exit_reason`).
+/// Spawns `backend`'s ACP agent on `server` and completes the `initialize` handshake. An agent that quits during it
+/// fails with what it printed on the way out (`backends::exit_reason`), one whose answer `server` can't use fails too
+/// (`backends::check_start`).
 pub(crate) async fn start_agent(
     backend: &str,
+    server: Server,
     command: &str,
     cwd: &str,
     env: &[(String, String)],
@@ -260,6 +288,10 @@ pub(crate) async fn start_agent(
             return Err(acp::Failure::error(acp::FailureKind::Timeout, message));
         }
     };
+    if let Err(e) = backends::check_start(backend, server, &acp, &init, env).await {
+        acp.kill().await;
+        return Err(e);
+    }
     Ok(Conn::new(acp, rx, init, command))
 }
 
@@ -303,6 +335,7 @@ mod tests {
         );
         let Err(e) = start_agent(
             "dsh",
+            Server::Custom,
             &command,
             env!("CARGO_MANIFEST_DIR"),
             &[],
@@ -321,17 +354,18 @@ mod tests {
     #[cfg(unix)]
     async fn first_of(versions: &[&str], env: &[(String, String)]) -> (bool, Vec<bool>) {
         const AGENT: &str = r#"read l; id=$(echo "$l" | sed 's/.*"id":\([0-9]*\).*/\1/'); printf '{"jsonrpc":"2.0","id":%s,"result":{"agentInfo":{"name":"OpenCode","version":"%s"}}}\n' "$id" "$0""#;
-        let candidates =
+        let candidates: Vec<_> =
             versions.iter().map(|v| Candidate::Ready(Cmd { program: (*v).to_owned(), args: String::new() })).collect();
         let hub = crate::chat::calls::context::tests::hub();
         let mut own_db = Vec::new();
-        let conn = start_first(&hub, candidates, env, |candidate, env, _| {
+        let conn = start_first(&hub, &bot("opencode", None), candidates, env, |candidate, env, _| {
             own_db.push(env.iter().any(|(k, _)| k == "OPENCODE_DB"));
             async move {
                 let Candidate::Ready(Cmd { program: version, .. }) = candidate else { unreachable!() };
                 anyhow::ensure!(version != "broken", "didn't start");
                 let command = format!("sh -c '{}' {version}", AGENT.replace('\'', "'\\''"));
-                start_agent("opencode", &command, "/tmp", &env, Duration::from_secs(10), Background::Unreported).await
+                let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                start_agent("opencode", Server::Cli, &command, "/tmp", &env, budget, background).await
             }
         })
         .await
@@ -379,6 +413,225 @@ mod tests {
         let left: i64 = db.query_row("SELECT COUNT(*) FROM migration", [], |row| row.get(0)).unwrap();
         assert_eq!(left, 0, "the registry build imports `b` on its start");
         let _ = std::fs::remove_dir_all(&slot);
+    }
+
+    #[cfg(unix)]
+    fn bot(backend: &str, command: Option<&str>) -> BotConfig {
+        serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-000000000002", "name": "Bot", "backend": backend, "cwd": "/tmp",
+            "command": command,
+        }))
+        .expect("valid bot")
+    }
+
+    /// An executable `sh` script that answers `initialize` with `result`; it logs its arguments to `MOCK_ARGS_LOG`.
+    #[cfg(unix)]
+    fn mock_agent(path: &std::path::Path, result: &Value) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let script = format!(
+            "#!/bin/sh\n[ -n \"$MOCK_ARGS_LOG\" ] && echo \"$*\" > \"$MOCK_ARGS_LOG\"\nread l\nid=$(echo \"$l\" | sed 's/.*\"id\":\\([0-9]*\\).*/\\1/')\nprintf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}}\\n' \"$id\" '{result}'\n"
+        );
+        std::fs::write(path, script).expect("write mock");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod mock");
+    }
+
+    /// A registry build installed under the data folder, so resolving it needs no download.
+    #[cfg(unix)]
+    fn installed_build(answer: &Value) -> (Value, std::path::PathBuf) {
+        let agent_id = format!("agy-test-par-{}", uuid::Uuid::new_v4().simple());
+        let root = crate::service::data_dir().join("agents").join(&agent_id);
+        let install_dir = root.join("1.0.0");
+        std::fs::create_dir_all(&install_dir).expect("mkdir");
+        mock_agent(&install_dir.join("par-server"), answer);
+        std::fs::write(install_dir.join(".installed"), "").expect("marker");
+        let platform = codync_agent::registry::platform().expect("platform");
+        let mut binary = serde_json::Map::new();
+        binary.insert(platform.to_owned(), json!({"cmd": "par-server", "archive": "https://example.invalid/a.tgz"}));
+        let build = json!({"id": agent_id, "name": "Antigravity Test Par", "version": "1.0.0",
+            "distribution": {"binary": binary}});
+        (build, root)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn antigravity_resolve_and_fallback_keep_custom_and_build_candidates_intact() {
+        crate::agent::init_runtime();
+        let env = vec![
+            ("GEMINI_HOME".to_owned(), "/tmp/agy-slot".to_owned()),
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_owned(), "1".to_owned()),
+        ];
+        let agy_bot = bot("antigravity", None);
+        let (cli_cmd, server) = resolve_candidate(
+            &agy_bot,
+            Candidate::Ready(Cmd { program: "/bin/agy".into(), args: String::new() }),
+            &env,
+            |_| {},
+        )
+        .await
+        .expect("resolve cli");
+        assert_eq!(server, Server::Cli);
+        assert_eq!(cli_cmd.program, "/bin/agy acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp");
+        assert_eq!(cli_cmd.args, "");
+
+        // Real resolver chain: `launch_candidates` gives the bare `agy`, `resolve_candidate` adds the ACP flags once.
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let dir = std::env::temp_dir().join(format!("codync-launch-agy-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let agy = dir.join("agy");
+            std::fs::write(&agy, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.5.25\"; fi\n")
+                .expect("write mock agy");
+            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod mock agy");
+            let candidates = {
+                let _path = backends::TestSearchPath::set(dir.clone());
+                backends::launch_candidates("antigravity").expect("launch candidates")
+            };
+            let first = candidates.into_iter().next().expect("Ready candidate");
+            assert!(matches!(first, Candidate::Ready(_)));
+            let (resolved, server) = resolve_candidate(&agy_bot, first, &env, |_| {}).await.expect("resolve");
+            assert_eq!(server, Server::Cli);
+            assert_eq!(
+                resolved.acp(),
+                format!("{} acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp", agy.to_string_lossy())
+            );
+            assert_eq!(resolved.program.matches(" acp").count(), 1);
+            assert_eq!(resolved.program.matches("--app-data-dir antigravity-acp").count(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        let custom = bot("antigravity", Some("/custom/my-agy acp"));
+        let own = Candidate::Ready(Cmd { program: "/custom/my-agy acp".into(), args: String::new() });
+        let (custom_cmd, server) = resolve_candidate(&custom, own, &env, |_| {}).await.expect("resolve custom");
+        assert_eq!(server, Server::Custom);
+        assert_eq!(custom_cmd.program, "/custom/my-agy acp");
+        assert_eq!(custom_cmd.args, "");
+
+        let par = json!({"protocolVersion": 1, "agentInfo": {"name": "legacy-par", "version": "0.1.0"}});
+        let (build_agent, build_root) = installed_build(&par);
+        let (build_cmd, server) =
+            resolve_candidate(&agy_bot, Candidate::Build(build_agent.clone()), &env, |_| {}).await.expect("build");
+        assert_eq!(server, Server::Registry);
+        assert!(!build_cmd.acp().contains("--gemini-dir"), "build fallback must not receive agy-only flags");
+
+        // An `agy` that answers without the session operations Codync needs falls back to the registry build.
+        let unready = json!({"protocolVersion": 1, "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.25"},
+            "agentCapabilities": {}});
+        let dir = std::env::temp_dir().join(format!("codync-unready-agy-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        mock_agent(&dir.join("agy"), &unready);
+        let unready_cmd = Cmd { program: dir.join("agy").to_string_lossy().into_owned(), args: String::new() };
+        let candidates = vec![Candidate::Ready(unready_cmd), Candidate::Build(build_agent)];
+        let hub = crate::chat::calls::context::tests::hub();
+        let conn = start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
+            let agy_bot = &agy_bot;
+            async move {
+                let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
+            }
+        })
+        .await
+        .expect("should fall back to legacy Build candidate");
+        assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("legacy-par"));
+        conn.acp.kill().await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(build_root);
+    }
+
+    /// A login profile signed in through the registry build skips `agy`, which can't read its token, and starts on
+    /// the registry build without spawning `agy`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_profile_signed_in_through_the_registry_build_starts_on_it() {
+        crate::agent::init_runtime();
+        let root = std::env::temp_dir().join(format!("codync-agy-registry-slot-{}", uuid::Uuid::new_v4().simple()));
+        let slot = root.join("slot");
+        std::fs::create_dir_all(slot.join("antigravity-acp")).expect("slot");
+        std::fs::write(slot.join("antigravity-acp/acp_token.json"), "{}").expect("registry token");
+        let ready = json!({"protocolVersion": 1, "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.25"},
+            "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}, "list": {}}}});
+        mock_agent(&root.join("agy"), &ready);
+        let par = json!({"protocolVersion": 1, "agentInfo": {"name": "antigravity-acp", "version": "1.5.2"}});
+        let (build_agent, build_root) = installed_build(&par);
+        let args_log = root.join("agy-args");
+        let env = vec![
+            ("GEMINI_HOME".to_owned(), slot.to_string_lossy().into_owned()),
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_owned(), "1".to_owned()),
+            ("MOCK_ARGS_LOG".to_owned(), args_log.to_string_lossy().into_owned()),
+        ];
+        let agy = Cmd { program: format!("{} acp", root.join("agy").to_string_lossy()), args: String::new() };
+        let agy_bot = bot("antigravity", None);
+        let candidates = vec![Candidate::Ready(agy.clone()), Candidate::Build(build_agent.clone())];
+        let hub = crate::chat::calls::context::tests::hub();
+        let start = |candidates| {
+            start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
+                let agy_bot = &agy_bot;
+                async move {
+                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                    let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                    start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
+                }
+            })
+        };
+        let conn = start(candidates).await.expect("the registry build starts");
+        assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("antigravity-acp"));
+        let ran = std::fs::read_to_string(&args_log).unwrap_or_default();
+        assert!(!ran.contains("--app-data-dir"), "agy never ran for a login it can't read: {ran}");
+        conn.acp.kill().await;
+        // Once signed in through agy, agy serves it.
+        std::fs::write(slot.join("antigravity-acp/antigravity-oauth-token"), "tok").expect("agy token");
+        let conn = start(vec![Candidate::Ready(agy), Candidate::Build(build_agent)]).await.expect("agy starts");
+        assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("Antigravity ACP Server"));
+        conn.acp.kill().await;
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(build_root);
+    }
+
+    /// A default login (its `agy` sign-in in the Keychain, nothing on disk to tell) that only the registry build signed
+    /// in: `agy` says it isn't signed in, so the registry build serves it; once `agy` is signed in, it does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_default_login_agy_cant_read_starts_on_the_registry_build() {
+        use std::os::unix::fs::PermissionsExt as _;
+        crate::agent::init_runtime();
+        let root = std::env::temp_dir().join(format!("codync-agy-default-{}", uuid::Uuid::new_v4().simple()));
+        let home = root.join("gemini");
+        std::fs::create_dir_all(home.join("antigravity-acp")).expect("home");
+        std::fs::write(home.join("antigravity-acp/acp_token.json"), "{}").expect("registry token");
+        // Answers `initialize` as the official server, then `session/list` signed out unless `$SIGNED_IN` is set.
+        let agy = root.join("agy");
+        let init = r#"{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.25"},"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"list":{}}}}"#;
+        let script = format!(
+            "#!/bin/sh\nid() {{ echo \"$1\" | sed 's/.*\"id\":\\([0-9]*\\).*/\\1/'; }}\nread l\nprintf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}}\\n' \"$(id \"$l\")\" '{init}'\nread l\nif [ -n \"$SIGNED_IN\" ]; then printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"sessions\":[]}}}}\\n' \"$(id \"$l\")\"; else printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{{\"code\":-32000,\"message\":\"Authentication required\"}}}}\\n' \"$(id \"$l\")\"; fi\nsleep 30\n"
+        );
+        std::fs::write(&agy, script).expect("mock agy");
+        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let par = json!({"protocolVersion": 1, "agentInfo": {"name": "antigravity-acp", "version": "1.5.2"}});
+        let (build_agent, build_root) = installed_build(&par);
+        let agy_bot = bot("antigravity", None);
+        let hub = crate::chat::calls::context::tests::hub();
+        let agy_cmd = Cmd { program: format!("{} acp", agy.to_string_lossy()), args: String::new() };
+        for (signed_in, expected) in [(false, "antigravity-acp"), (true, "Antigravity ACP Server")] {
+            let mut env = vec![("GEMINI_HOME".to_owned(), home.to_string_lossy().into_owned())];
+            if signed_in {
+                env.push(("SIGNED_IN".to_owned(), "1".to_owned()));
+            }
+            let candidates = vec![Candidate::Ready(agy_cmd.clone()), Candidate::Build(build_agent.clone())];
+            let conn = start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
+                let agy_bot = &agy_bot;
+                async move {
+                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                    let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                    start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
+                }
+            })
+            .await
+            .expect("an agent starts");
+            assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some(expected), "signed in to agy: {signed_in}");
+            conn.acp.kill().await;
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(build_root);
     }
 
     #[test]

@@ -147,7 +147,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 |---|---|---|
 | Claude | `claude -p /usage`, the status line, ACP rate-limit events | a real login |
 | Codex | the CLI's `account/rateLimits/read` ([Codex usage](marketplace.md#codex-usage)) | a real login |
-| Google Antigravity | its ACP server's `/usage`, or the running app's language server | a real login (ACP) |
+| Google Antigravity | the registry build's (`antigravity-acp`) `/usage` once that build is downloaded (`agy acp` has none), else the running app's language server | a real login (ACP) |
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |

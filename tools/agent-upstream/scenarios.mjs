@@ -319,7 +319,7 @@ const resume = {
 /** The bot's model changed: the agent's next request names it (Claude Code's `set_model`). */
 const model = {
   name: "model",
-  agents: ["claude"],
+  agents: ["claude", "antigravity"],
   model: () => ({ content: "ok" }),
   async run(t, mark) {
     const bot = await t.bot();

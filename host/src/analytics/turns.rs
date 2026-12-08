@@ -369,6 +369,18 @@ pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
     capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
+/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent.
+pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent::backends::LaunchReport>) {
+    let Some(report) = report else { return };
+    let server = report.server.map_or("none", codync_agent::backends::Server::as_str);
+    let mut p = json!({"agent": agent, "server": server});
+    if let Some(fallback) = report.fallback {
+        p["fallback"] = fallback.as_str().into();
+    }
+    capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `thread_phase_invalid`: a working task's thread was found in no phase (`found_by`: `idle`, `sweep`, `watchdog`).
 pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
     let p = json!({"agent": agent, "found_by": found_by});

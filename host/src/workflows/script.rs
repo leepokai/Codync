@@ -490,6 +490,30 @@ mod tests {
         );
     }
 
+    const TWO_STEP_BRANCH: &str = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, output }) {\n  const s = await agent(\"a\", \"first\");\n  if (match(s, \"X\")) {\n    const b = await agent(\"b\", s);\n    await output({ target: \"notify\", text: b });\n  } else {\n    await output({ target: \"notify\", text: s });\n  }\n  return \"\"\n}\n";
+
+    #[test]
+    fn steps_in_one_branch_follow_each_other() {
+        let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
+        let applied = prepare(TWO_STEP_BRANCH, &graph, "", &|_| BotState::Ok).unwrap();
+        assert_eq!(applied.source, "graph");
+        crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
+        let condition = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Condition).unwrap();
+        let second = applied
+            .graph
+            .nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Agent && field_str(&node.fields, "botId") == Some("b"))
+            .unwrap();
+        let edges = &applied.graph.edges;
+        let yes: Vec<_> =
+            edges.iter().filter(|edge| edge.from == condition.id && edge.branch == Some(Branch::Yes)).collect();
+        assert_eq!(yes.len(), 1, "{edges:?}");
+        assert_eq!(yes[0].to, second.id);
+        assert!(edges.iter().any(|edge| edge.from == second.id
+            && applied.graph.nodes.iter().any(|n| n.id == edge.to && n.kind == NodeKind::Output)));
+    }
+
     #[test]
     fn a_string_that_mentions_date_is_not_a_use_of_date() {
         let script = "export const meta = { name: \"Date note\", description: \"\" }\n\nexport default async function ({ output }) {\n  await output({ target: \"notify\", text: \"Date\" })\n  return \"\"\n}\n";

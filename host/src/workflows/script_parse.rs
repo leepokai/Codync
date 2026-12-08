@@ -294,18 +294,30 @@ pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
         }
     }
     let mut condition: Option<String> = None;
+    let mut branched: Vec<(String, Branch)> = Vec::new();
     for (id, step, _) in &body {
         if let Some(cond) = &condition
             && cond != id
         {
             for input in &step.inputs {
                 if let Input::Branch(branch) = input {
-                    edges.push(edge(cond, id, Some(*branch)));
+                    // A later step on the same side follows the step before it, not the condition.
+                    let follows = step.inputs.iter().any(|input| match input {
+                        Input::Var(name) | Input::Wait(name) => names
+                            .get(name.as_str())
+                            .is_some_and(|from| branched.iter().any(|(seen, side)| seen == from && side == branch)),
+                        _ => false,
+                    });
+                    if !follows {
+                        edges.push(edge(cond, id, Some(*branch)));
+                    }
+                    branched.push((id.clone(), *branch));
                 }
             }
         }
         if step.kind == NodeKind::Condition {
             condition = Some(id.clone());
+            branched.clear();
         }
     }
     Graph { nodes, edges, strokes: previous.strokes.clone() }

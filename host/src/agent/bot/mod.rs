@@ -53,8 +53,8 @@ pub use commands::{
     CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
     remark_saved as remark_agent_skills,
 };
-pub use compaction::{agents_own_size, context_window, offers_threshold};
-pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
+pub use compaction::{agents_own_size, offers_threshold};
+pub(crate) use fallback::{context_window, kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};

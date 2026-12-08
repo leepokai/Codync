@@ -375,12 +375,43 @@ pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
     capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
-/// which of the user's thresholds.
-pub fn context_compacted(hub: &Hub, agent: &str, idle: bool, threshold: codync_mem::compaction::Threshold) {
+/// How Codync summarizes a bot's chat (`context_compacted`'s `how`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactBy {
+    /// The agent's own command: Claude's and Codex's `/compact`, the one another agent lists.
+    Command,
+    /// A new conversation from a handoff, as the agent lists no command for it.
+    Rollover,
+}
+
+/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, at which of
+/// the user's thresholds, and how.
+pub fn context_compacted(
+    hub: &Hub,
+    agent: &str,
+    idle: bool,
+    threshold: codync_mem::compaction::Threshold,
+    how: CompactBy,
+) {
     let when = if idle { "idle" } else { "turn_end" };
-    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind()});
+    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind(), "how": how});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Why a compaction Codync ran with the agent's command came to nothing (`context_compaction_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionFailure {
+    /// The command's turn ended in an error.
+    TurnFailed,
+    /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
+    Unconfirmed,
+}
+
+pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
+    let p = json!({"agent": agent, "reason": reason});
+    capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
 }
 
 /// What became of a queued message the user had handled now (`message_steered`).

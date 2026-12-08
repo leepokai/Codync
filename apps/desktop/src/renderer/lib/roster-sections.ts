@@ -13,7 +13,7 @@ export function hostHasSections(version: string): boolean {
   return !isBelow(version, ROSTER_SECTIONS_HOST)
 }
 
-/** What placing a bot in the roster reads: its pin, the section the user put it in its chat's notification dot and whether it leads its computer. */
+/** A roster row's pin, section, notification dot and lead status. */
 interface Placed {
   pinned: boolean
   section?: string

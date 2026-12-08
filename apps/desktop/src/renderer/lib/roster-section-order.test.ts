@@ -33,7 +33,7 @@ test('merge into a newly created group keeps the destination in its displayed po
 // #608: the saved order has to hold every section, not only the ones on screen, or a section the freeze
 // hides drops out of it and `orderedSections` puts it last when the freeze is lifted.
 const hiddenItem = (id: string, section?: string, lead = false, pinned = false) =>
-  ({ bot: { id, section, pinned, unread: 0, waiting: 0, lead } })
+  ({ bot: { id, section, pinned, dot: null, lead } })
 
 test('renaming a section keeps a frozen lead\'s hidden section in the saved order, so unfreezing does not show it last (#608)', () => {
   const bots = [hiddenItem('lead', 'Lead', true), hiddenItem('a', 'Work'), hiddenItem('b', 'Work'), hiddenItem('c', 'Home')]

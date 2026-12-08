@@ -116,6 +116,8 @@ export const prefs = {
   /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
   botsByComputer: pref('botsByComputer', true),
   botsByStatus: pref('botsByStatus', false),
+  /** Keep the lead bot pinned at the very top of the Bots list on this device, ahead of the activity bumping. */
+  freezeLeadAtTop: pref('freezeLeadAtTop', false),
   /** How the Threads list groups what doesn't need the user: by folder (and routine), by bot, by computer, by status,
    * or not at all. */
   threadsGroup: pref<ThreadGrouping>('threadsGroup', 'folder'),

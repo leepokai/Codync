@@ -10,6 +10,14 @@ export const rosterBand = (b: Pick<Bot, 'pinned'>) => (b.pinned ? 0 : 1)
 /** Roster order: by band, then where the user dragged them, then most recent activity. */
 export const rosterOrder = (a: Ranked, b: Ranked) => rosterBand(a) - rosterBand(b) || a.position - b.position || b.lastAt - a.lastAt
 
+/** Move two rows while each frozen computer lead keeps its position in this list. */
+export function movePreservingFrozenLeads(ids: readonly string[], from: string, to: string, leads: ReadonlySet<string>): string[] {
+  if (leads.has(from) || leads.has(to)) return [...ids]
+  const movable = moveInOrder(ids.filter((id) => !leads.has(id)), from, to)
+  let next = 0
+  return ids.map((id) => leads.has(id) ? id : movable[next++]!)
+}
+
 /** Saved computers retain their order; newly connected computers follow them. */
 export function orderedComputers<T extends { id: string }>(computers: T[], order: string[]): T[] {
   const ranks = new Map(order.map((id, index) => [id, index]))

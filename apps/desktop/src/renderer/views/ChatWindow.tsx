@@ -232,6 +232,7 @@ function ChatSplitView() {
   const [listHidden, setListHidden] = usePref(prefs.listHidden)
   const [botsByComputer, setBotsByComputer] = usePref(prefs.botsByComputer)
   const [botsByStatus, setBotsByStatus] = usePref(prefs.botsByStatus)
+  const [freezeLead, setFreezeLead] = usePref(prefs.freezeLeadAtTop)
   const [threadsGroup, setThreadsGroup] = usePref(prefs.threadsGroup)
   const [threadsByActivity, setThreadsByActivity] = usePref(prefs.threadsByActivity)
   const [sidebarWidth, setSidebarWidth] = usePref(prefs.sidebarWidth)
@@ -602,6 +603,10 @@ function ChatSplitView() {
       : page !== 'bots' ? [] : [
           { title: 'Group by computer', selected: botsByComputer, keepsOpen: true, action: () => layOut('computer', !botsByComputer) },
           { title: 'Group by status', selected: botsByStatus, keepsOpen: true, action: () => layOut('status', !botsByStatus) },
+          { title: 'Freeze the lead bot at the top', selected: freezeLead, keepsOpen: true, action: () => {
+            analytics.track({ event: 'list_layout_changed', list: 'bots', option: 'freezeLead', on: !freezeLead })
+            setFreezeLead(!freezeLead)
+          } },
         ]),
     ...(ordering.length ? [{
       title: 'Sort by last active', selected: byActivity, keepsOpen: true,
@@ -612,7 +617,7 @@ function ChatSplitView() {
     }] : []),
   ]
   // Grouping or sorting the list another way slides its rows to their new places.
-  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
+  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}/${freezeLead}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>

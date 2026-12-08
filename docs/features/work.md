@@ -758,7 +758,7 @@ thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host t
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
-a place in its group of the threads list before the group's other threads, under a small Plans label,
+a place in its group of the threads list before the group's other threads, under a small Plans label that folds (a chevron; kept per group on the device),
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
 ([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
 open, in Threads, never done)

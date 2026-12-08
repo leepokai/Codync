@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
 import { isLive, threadEntries, type WorkTask } from '@shared/work'
 import { Button, IconButton, Reveal } from '../../components/Controls'
@@ -78,7 +79,7 @@ export function Folded({ label, text }: { label: string; text: string }) {
 }
 
 /** One of the user's messages to the thread: the chat's bubble, with what can be done while it waits or failed. */
-export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRef; rewind?: () => void }) {
+export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread: ThreadRef; draftKey?: string; rewind?: () => void }) {
   const status = entry.data.status
   return (
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
@@ -88,24 +89,27 @@ export function Mine({ entry, thread, rewind }: { entry: Entry; thread: ThreadRe
           <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}
-      <MineStatus entry={entry} thread={thread} />
+      <MineStatus entry={entry} thread={thread} draftKey={draftKey} />
       {/* Beside the bubble on hover, as in the chat. */}
       {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
     </VStack>
   )
 }
 
-/** Under a message that isn't simply sent: it waits behind the thread's turn (Send now, Remove), is on its way, didn't
- * arrive (Resend, Delete), or was dropped by Stop. */
-function MineStatus({ entry, thread }: { entry: Entry; thread: ThreadRef }) {
+/** Under a message that isn't simply sent: it waits behind the thread's turn (Edit back in the box `draftKey`, Send now,
+ * Remove), is on its way, didn't arrive (Resend, Delete), or was dropped by Stop. */
+function MineStatus({ entry, thread, draftKey }: { entry: Entry; thread: ThreadRef; draftKey?: string }) {
   const tr = useTr()
   const store = useStore()
-  const busy = store.answering.has(entry.id) || store.isOffline
+  const busy = store.answering.has(entry.id) || !!entry.data.steering || store.isOffline
   switch (entry.data.status) {
     case 'queued':
       return (
         <HStack as="span" gap={2}>
           <Text size="caption2" tone="tertiary" className="work-thread-mine-status">{tr('Queued')}</Text>
+          {draftKey && canRecall(store.hostVersion?.version) ? (
+            <IconButton title="Edit" icon="pencil" size={24} disabled={busy} onClick={() => store.recallQueued(entry, { thread, draftKey })} />
+          ) : null}
           <IconButton title="Send now" icon="arrow.turn.down.right" size={24} disabled={busy} onClick={() => store.steer(entry, thread)} />
           <IconButton title="Remove" icon="trash" size={24} disabled={busy} onClick={() => store.unqueue(entry, thread)} />
         </HStack>

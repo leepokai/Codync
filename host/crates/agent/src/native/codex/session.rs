@@ -187,6 +187,8 @@ impl Session {
         self.cancelled.store(false, Ordering::Release);
         *self.waiting.lock().await = Some(tx);
         let before = self.totals.lock().await.clone();
+        #[cfg(unix)]
+        let commands_before = self.command_sessions().await;
         let started = if input::is_compact(prompt) {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
@@ -198,23 +200,18 @@ impl Session {
             }
             started
         };
-        match started {
-            Ok(answer) => {
-                if let Some(turn) = answer["turn"]["id"].as_str() {
-                    *self.turn.lock().await = Some(turn.to_owned());
-                    // A cancel that came while the turn was starting stops it now.
-                    if self.cancelled.load(Ordering::Acquire) {
-                        self.interrupt(turn).await;
-                    }
-                }
-            }
-            Err(e) => {
-                self.waiting.lock().await.take();
-                return Err(rpc_error(&e));
-            }
+        if let Err(e) = started {
+            self.waiting.lock().await.take();
+            return Err(rpc_error(&e));
         }
         let ended = rx.await;
         self.turn.lock().await.take();
+        #[cfg(unix)]
+        if self.cancelled.load(Ordering::Acquire)
+            && let Some(kept) = &commands_before
+        {
+            self.end_stopped_commands(kept).await;
+        }
         match ended {
             Ok(Ended::Turn(end)) => {
                 let usage = turn_usage(&before, &*self.totals.lock().await);
@@ -281,8 +278,9 @@ impl Session {
         }
     }
 
-    /// Stops the running turn, which then answers `cancelled`; a turn still starting stops once it has its id, and
-    /// with none running the prompt it crossed with answers `cancelled`.
+    /// Stops the running turn, which then answers `cancelled`; a turn still starting stops once Codex says it started
+    /// (`turn/started`: before it Codex answers `turn/interrupt` "no active turn"), and with none running the prompt it
+    /// crossed with answers `cancelled`.
     pub async fn cancel(&self) {
         if self.waiting.lock().await.is_none() {
             *self.early_cancel.lock().await = Some(Instant::now());
@@ -298,6 +296,27 @@ impl Session {
     async fn interrupt(&self, turn: &str) {
         if let Err(e) = self.acp.request("turn/interrupt", json!({"threadId": self.id, "turnId": turn})).await {
             tracing::debug!(target: "agent", error = format!("{e:#}"), "interrupting Codex");
+        }
+    }
+
+    /// The sessions Codex's commands run in, so a stop ends only those its turn starts after; `None` when they can't
+    /// be listed, and a stop then ends none.
+    #[cfg(unix)]
+    async fn command_sessions(&self) -> Option<Vec<libc::pid_t>> {
+        let listed = crate::process::sessions_under(self.acp.pid()?).await;
+        listed
+            .inspect_err(|e| tracing::debug!(target: "agent", error = format!("{e:#}"), "listing Codex's commands"))
+            .ok()
+    }
+
+    /// Ends the commands a stopped turn left running, but those running before it (`kept`): Codex ends the turn but
+    /// not its command (openai/codex#42717).
+    #[cfg(unix)]
+    async fn end_stopped_commands(&self, kept: &[libc::pid_t]) {
+        if let Some(pid) = self.acp.pid()
+            && let Err(e) = crate::process::end_sessions_under(pid, kept).await
+        {
+            tracing::debug!(target: "agent", error = format!("{e:#}"), "ending a stopped Codex turn's commands");
         }
     }
 
@@ -351,6 +370,11 @@ impl Session {
         while let Some(incoming) = inbox.recv().await {
             match incoming {
                 Incoming::Notification { method, params } => {
+                    if let Some(turn) = self.started(&method, &params).await {
+                        // A cancel that came while the turn was starting stops it now.
+                        let session = self.clone();
+                        tokio::spawn(async move { session.interrupt(&turn).await });
+                    }
                     self.said(&mut reader, json!({"method": method, "params": params})).await;
                 }
                 Incoming::Request(request) => {
@@ -367,13 +391,15 @@ impl Session {
         }
     }
 
+    /// Notes the turn `turn/started` names as the running one; its id when a cancel waits to stop it.
+    async fn started(&self, method: &str, params: &Value) -> Option<String> {
+        let turn =
+            params["turn"]["id"].as_str().filter(|_| method == "turn/started" && params["threadId"] == *self.id)?;
+        *self.turn.lock().await = Some(turn.to_owned());
+        self.cancelled.load(Ordering::Acquire).then(|| turn.to_owned())
+    }
+
     async fn said(&self, reader: &mut Reader, line: Value) {
-        if line["method"] == "turn/started"
-            && let Some(turn) = line["params"]["turn"]["id"].as_str()
-            && line["params"]["threadId"] == self.id.as_str()
-        {
-            *self.turn.lock().await = Some(turn.to_owned());
-        }
         if line["method"] == "thread/tokenUsage/updated" {
             *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
         }

@@ -2939,5 +2939,12 @@
   "Existing on {provider}": "{provider} にあるもの",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "そのまま追加します。すでに入っている Codync のボットは移行されます。その Codync がアカウントにあった場合は、あとで古いコンピュータを削除してください。",
   "Add to Codync": "Codync に追加",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。",
+  "Already handed to the bot, too late to edit.": "すでに bot に渡したため、編集できません。",
+  "Handing it to the bot. Try again in a moment.": "bot に渡しています。少し待ってからもう一度お試しください。",
+  "That message isn't waiting anymore.": "このメッセージはもう待機中ではありません。",
+  "Back in the message box to edit": "入力欄に戻しました。編集できます",
+  "Y edits": "Y 編集",
+  "E edits": "E 編集",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "{host} の Codync をアップデートしてください。待機中のメッセージの編集には {version} 以降が必要です。"
 }

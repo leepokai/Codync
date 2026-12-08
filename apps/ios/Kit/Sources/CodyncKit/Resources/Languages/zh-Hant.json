@@ -2939,5 +2939,12 @@
   "Existing on {provider}": "{provider} 上現有的",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "照原樣加入：上面已有的 Codync 會把它的 bot 搬過來。如果那個 Codync 原本在你的帳號裡，之後再把它的舊電腦移除。",
   "Add to Codync": "加入 Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它從 Codync 移除。機器和上面的東西都會留在你的供應商帳號裡。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它從 Codync 移除。機器和上面的東西都會留在你的供應商帳號裡。",
+  "Already handed to the bot, too late to edit.": "已經交給 bot 了，來不及撤回。",
+  "Handing it to the bot. Try again in a moment.": "正在交給 bot，等一下再試。",
+  "That message isn't waiting anymore.": "這則訊息已經不在排隊了。",
+  "Back in the message box to edit": "已放回輸入框，可以編輯",
+  "Y edits": "Y 編輯",
+  "E edits": "E 編輯",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "請更新 {host} 上的 Codync：編輯排隊中的訊息需要 {version} 以上。"
 }

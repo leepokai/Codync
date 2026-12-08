@@ -540,6 +540,9 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   return { needsYou, groups: byBot, byStatus, recent }
 }
 
+/** The key a group's Plans heading folds under, in the same set as the group's own. */
+export const plansFoldKey = (group: { key: string }): string => `plans/${group.key}`
+
 /** A Threads group's two parts: its plan threads, which it lists first under a small Plans heading, and its threads. */
 export function groupParts<R extends { task: WorkTask }>(rows: R[]): { threads: R[]; plans: R[] } {
   return { threads: rows.filter((r) => !isPlan(r.task)), plans: rows.filter((r) => isPlan(r.task)) }

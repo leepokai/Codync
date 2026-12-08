@@ -2939,5 +2939,12 @@
   "Existing on {provider}": "Já na {provider}",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Adiciona como está: um Codync que já esteja nele transfere seus bots. Se ele estava na sua conta, remova depois o computador antigo.",
   "Add to Codync": "Adicionar ao Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Remove do Codync. A máquina e o que há nela continuam na sua conta do provedor."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Remove do Codync. A máquina e o que há nela continuam na sua conta do provedor.",
+  "Already handed to the bot, too late to edit.": "Já foi entregue ao bot, tarde demais para editar.",
+  "Handing it to the bot. Try again in a moment.": "Entregando ao bot. Tente de novo em instantes.",
+  "That message isn't waiting anymore.": "Essa mensagem não está mais na fila.",
+  "Back in the message box to edit": "De volta à caixa de mensagem para editar",
+  "Y edits": "Y edita",
+  "E edits": "E edita",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Atualize o Codync em {host}: editar uma mensagem na fila exige a versão {version} ou mais recente."
 }

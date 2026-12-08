@@ -122,7 +122,11 @@ pub enum Event {
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
+    /// Edit on a queued message (`recallQueued`): back to the message box, or too late.
+    QueuedMessageRecalled,
     TurnStopped,
+    /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
+    StopForced,
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
@@ -576,7 +580,9 @@ impl Event {
             Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
+            Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
+            Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
             Self::ChatModelPicked => "chat_model_picked",

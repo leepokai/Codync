@@ -2939,5 +2939,12 @@
   "Existing on {provider}": "{provider}에 있는 항목",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "있는 그대로 추가합니다. 이미 설치된 Codync의 봇은 옮겨집니다. 그 Codync가 계정에 있었다면 나중에 이전 컴퓨터를 제거하세요.",
   "Add to Codync": "Codync에 추가",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync에서 제거합니다. 머신과 그 안의 내용은 공급자 계정에 그대로 남습니다."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync에서 제거합니다. 머신과 그 안의 내용은 공급자 계정에 그대로 남습니다.",
+  "Already handed to the bot, too late to edit.": "이미 bot에 전달되어 편집할 수 없습니다.",
+  "Handing it to the bot. Try again in a moment.": "bot에 전달하는 중입니다. 잠시 후 다시 시도하세요.",
+  "That message isn't waiting anymore.": "이 메시지는 더 이상 대기 중이 아닙니다.",
+  "Back in the message box to edit": "입력란으로 돌아왔습니다. 편집할 수 있습니다",
+  "Y edits": "Y 편집",
+  "E edits": "E 편집",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "{host}의 Codync를 업데이트하세요. 대기 중인 메시지를 편집하려면 {version} 이상이 필요합니다."
 }

@@ -81,10 +81,11 @@ struct SetupTerminalView: View {
             if let error = session.error {
                 Text(L10n.tr(error)).foregroundStyle(Palette.danger)
             } else if let code = session.exitCode {
-                Image(systemName: code == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(code == 0 ? Palette.added : Palette.warning)
-                Text(code == 0 ? "Finished." : "Ended with an error (\(code)).")
-                    .foregroundStyle(Palette.secondary)
+                // A clean finish needs no word: Done says it. Only a failed one keeps its line.
+                if code != 0 {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Palette.warning)
+                    Text("Ended with an error (\(code)).").foregroundStyle(Palette.secondary)
+                }
             } else {
                 ThinkingOrb(size: 14, color: Palette.secondary)
                 Text(L10n.tr("Running on \(model.hostName). Links open on this device."))

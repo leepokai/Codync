@@ -491,6 +491,17 @@ mod tests {
     }
 
     #[test]
+    fn an_includes_condition_is_drawn() {
+        let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, output }) {\n  const a = await agent(\"a\", \"first\");\n  if (a.includes(\"ship\")) {\n    await output({ target: \"notify\", text: a });\n  }\n  return \"\"\n}\n";
+        let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
+        let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
+        assert_eq!(applied.source, "graph");
+        let condition = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Condition).unwrap();
+        assert_eq!(field_str(&condition.fields, "op"), Some("contains"));
+        assert_eq!(field_str(&condition.fields, "value"), Some("ship"));
+    }
+
+    #[test]
     fn a_string_that_mentions_date_is_not_a_use_of_date() {
         let script = "export const meta = { name: \"Date note\", description: \"\" }\n\nexport default async function ({ output }) {\n  await output({ target: \"notify\", text: \"Date\" })\n  return \"\"\n}\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };

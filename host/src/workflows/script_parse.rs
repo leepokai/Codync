@@ -1155,8 +1155,10 @@ fn static_if(
 
 fn condition(expr: &Expression, interner: &Interner, names: &HashSet<String>) -> Option<(String, String, String)> {
     if let Expression::Call(call) = expr {
-        let Expression::Identifier(id) = call.function() else { return None };
-        if text(interner, id.sym()) == "match" && call.args().len() == 2 {
+        if let Expression::Identifier(id) = call.function()
+            && text(interner, id.sym()) == "match"
+            && call.args().len() == 2
+        {
             let probe = bound_name(&call.args()[0], names, interner)?;
             let value = string_lit(&call.args()[1], interner)?;
             return Some((probe, "regex".into(), value));

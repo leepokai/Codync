@@ -122,11 +122,33 @@ pub struct Goto {
     pub cursor: usize,
 }
 
+/// Which memory a both-memories confirmation turns on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BothOn {
+    /// The harness's own, beside Codync's.
+    Harness,
+    /// Codync's, back on beside the harness's own.
+    Codync,
+}
+
+impl BothOn {
+    /// The `updateBot` field it sets.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Harness => "harnessMemory",
+            Self::Codync => "codyncMemory",
+        }
+    }
+}
+
 pub enum ConfirmAct {
     Delete(String),
     NewSession(String),
-    /// Keeps a bot's harness's own memory on beside Codync's.
-    KeepHarnessMemory(String),
+    /// Turns on one of a bot's two memories beside the other: asked first, as it leaves both on.
+    KeepBothMemories {
+        bot: String,
+        turn_on: BothOn,
+    },
     /// Forgets a fact: its line taken out of the layer's `MEMORY.md`.
     ForgetMemoryLine {
         bot: String,

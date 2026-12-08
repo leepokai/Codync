@@ -158,6 +158,7 @@ struct ThreadChatView: View {
             }
             // Seen while on screen, as a chat is read: its white or red dot goes on every device.
             .readingConversation(task.thread)
+            .readsInstalledSkills()
             // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it. A
             // plan's start card is in its own transcript.
             .task(id: task.status == .needsYou) { if task.status == .needsYou, !task.isPlan { _ = await model.card(for: task, in: botId) } }

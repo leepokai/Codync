@@ -10,7 +10,7 @@ import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
 import { botStatus, usedText, windowTitle, type Bot, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
-import { isPlan, planFieldsOf, type PlanFields } from './plans.ts'
+import { isOpenPlan, isPlan, PLAN_OPEN_LINE, planFieldsOf, type PlanFields } from './plans.ts'
 
 /** The six words for work, the same on the wire and in every client. */
 export type WorkStatus = 'waiting' | 'working' | 'needsYou' | 'done' | 'failed' | 'stopped'
@@ -163,6 +163,10 @@ export interface PlanRing {
   /** The agent's checks fail since this reading: the Usage page's "Out of date". */
   outOfDate: boolean
 }
+
+/** The ring's level for a window this full (iOS `PlanRing.Level(percent:)`): amber past the host's fixed 75%
+ * (`HEADROOM_PERCENT`), coral used up. */
+export const planLevel = (percent: number): PlanRing['level'] => (percent >= 100 ? 'exhausted' : percent > 75 ? 'near' : 'low')
 
 /** `Weekly · 42% used`, the window named as the Usage page names it (`Session` for the 5-hour one). */
 export function planLine(plan: PlanRing, tr: Translate): string {
@@ -446,6 +450,8 @@ export function botStatusGroup(bot: { status: string; outside: OutsideStatus | n
 /** A thread's place in Group by status (below Needs you): a status that doesn't show (`shown`) counts as done. */
 export function threadStatusGroup({ task, shown }: { task: WorkTask; shown: boolean }): StatusGroup {
   if (task.dot === 'unread' || task.dot === 'failed') return 'unread'
+  // An open plan waits for the user to start it: never done.
+  if (isOpenPlan(task)) return 'waiting'
   return !shown ? 'rest' : task.status === 'working' ? 'working' : task.status === 'waiting' ? 'waiting' : 'rest'
 }
 /** When a thread last moved: it ended, else it started, else it was added. */
@@ -488,7 +494,7 @@ export interface ThreadGroup<T> {
  * makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a routine's runs; or a
  * group per bot, in `roster`'s order, which is the bot list's; or a group per computer, `computerOf` naming it, in
  * the order the computers come), then the rest. A plan thread is listed where its group puts it; inside a group its
- * plans come after its other threads (`groupParts`). `keyOf` tells the bots apart.
+ * plans come first, above its other threads (`groupParts`). `keyOf` tells the bots apart.
  */
 export function threadSections<T extends { bot: { work: WorkTask[]; name: string; cwd?: string; plain?: boolean } }>(roster: T[], grouping: ThreadGrouping, keyOf: (of: T) => string, computerOf: (of: T) => string = () => '', byActivity = false, botStatus: (of: T) => boolean = () => false): {
   needsYou: ThreadRowOf<T>[]
@@ -529,12 +535,15 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   const byBot = (ordered ? [...new Set(ordered)].flatMap((key) => groups.get(key) ?? []) : [...groups.values()])
     .map((g) => {
       const { threads, plans } = groupParts(g.rows)
-      return { ...g, rows: [...threads, ...plans] }
+      return { ...g, rows: [...plans, ...threads] }
     })
   return { needsYou, groups: byBot, byStatus, recent }
 }
 
-/** A Threads group's two parts: its threads, then its plan threads, which it lists apart under a small Plans heading. */
+/** The key a group's Plans heading folds under, in the same set as the group's own. */
+export const plansFoldKey = (group: { key: string }): string => `plans/${group.key}`
+
+/** A Threads group's two parts: its plan threads, which it lists first under a small Plans heading, and its threads. */
 export function groupParts<R extends { task: WorkTask }>(rows: R[]): { threads: R[]; plans: R[] } {
   return { threads: rows.filter((r) => !isPlan(r.task)), plans: rows.filter((r) => isPlan(r.task)) }
 }
@@ -591,12 +600,13 @@ export function workSections(work: WorkTask[], maxThreads: MaxThreads): WorkSect
   const inUse = work.filter(takesSeat).length
   return {
     threads: live.filter(takesSeat),
-    outside: live.filter((t) => !takesSeat(t)),
+    // Open plans after them: a plan not started yet stays up here, never with the ended ones.
+    outside: [...live.filter((t) => !takesSeat(t)), ...work.filter(isOpenPlan)],
     inUse,
     atOnce,
     free: atOnce === null ? 0 : Math.max(0, atOnce - inUse),
     box: of('waiting'),
-    recent: work.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'stopped'),
+    recent: work.filter((t) => (t.status === 'done' && !isOpenPlan(t)) || t.status === 'failed' || t.status === 'stopped'),
   }
 }
 
@@ -735,6 +745,8 @@ export function taskLine(task: WorkTask, tr: Translate): string {
     case 'failed':
     case 'stopped':
       return task.result || tr(workStatusWord(task.status))
+    case 'done':
+      return tr(isOpenPlan(task) ? PLAN_OPEN_LINE : workStatusWord(task.status))
     default:
       return tr(workStatusWord(task.status))
   }
@@ -794,11 +806,12 @@ export function pendingCards(entries: Entry[]): Map<string, Entry> {
 }
 
 /** What each task that needs the user is asked, by task id: what its card waiting in the chat (`pendingCards`) says
- * (an approval's title, a choice's question, which agent to sign in to). */
+ * (an approval's tool sentence or title, a choice's question, which agent to sign in to). */
 export function pendingAsks(entries: Entry[], tr: Translate): Map<string, string> {
   const ask = (e: Entry) => {
     const request = e.data.connectionRequest
-    return request ? fill(tr('Needs {agent} sign-in'), { agent: String(request.title ?? '') }) : (e.data.title ?? e.data.question ?? '')
+    if (request) return fill(tr('Needs {agent} sign-in'), { agent: String(request.title ?? '') })
+    return e.data.tool ? tr(e.data.tool.title) : (e.data.title ?? e.data.question ?? '')
   }
   return new Map([...pendingCards(entries)].map(([task, e]) => [task, ask(e)]))
 }

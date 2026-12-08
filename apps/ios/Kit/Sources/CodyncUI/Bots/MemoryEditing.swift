@@ -92,7 +92,7 @@ struct MemorySheetContent: View {
                 try await memory.editFromSheet(.line(old: fact, new: nil, to: name), shared: shared)
             }
         case let .note(mode, shared): MemoryNoteEditor(memory: memory, mode: mode, shared: shared)
-        case .importClaude: MemoryImportSheet(memory: memory, rememberPerson: bot?.rememberPerson ?? true)
+        case .importClaude: MemoryImportSheet(memory: memory, rememberPerson: bot?.remembersPerson ?? true)
         case .source(let source): MemorySourceView(source: source)
         }
     }

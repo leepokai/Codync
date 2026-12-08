@@ -7,9 +7,10 @@ use super::launch::{
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
 use crate::analytics::{self, Retired};
+use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
-use crate::store::{EntryKind, Lane, run_session_key};
-use anyhow::{Context, Result, anyhow, bail};
+use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
+use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -142,19 +143,10 @@ impl Actor {
         // bot; an asked bot runs its own routine, and its `message_bot` is refused with why). The bot's chat in a group
         // is a chat of the bot's: both (there `message_bot` is refused, `work::acting_as`).
         let bots_own = !self.cfg.is_thread() || self.cfg.is_group_chat() || !self.task_source.own();
-        // A plan thread reads and plans: no routines, team, team management or computer.
-        let plan = self.cfg.plan;
-        let gets = |name: &str| match name {
-            "team" | "routines" | "manage" | "computer" | "workflows" | "connectors" | "composio" if plan => false,
-            "team" | "routines" => bots_own,
-            "manage" => self.cfg.manage_team,
-            "computer" => self.cfg.computer,
-            "composio" => composio,
-            // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as
-            // saved, as the tools and dreaming are: a fallback agent without that switch changes nothing.
-            "memory" => memory::on(&self.base),
-            _ => true,
-        };
+        // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
+        // the tools and dreaming are: a fallback agent without that switch changes nothing.
+        let memory = || memory::on(&self.base);
+        let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory);
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
@@ -231,7 +223,7 @@ impl Actor {
         if setup.is_err() {
             self.drop_unanswered().await;
         }
-        setup.context("session setup timed out")?
+        setup.map_err(|_| anyhow::Error::new(SetupTimedOut))?
     }
 
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
@@ -507,6 +499,21 @@ impl Actor {
     }
 }
 
+/// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own work (routines,
+/// team), `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
+/// and plans: no routines, team or team management, and the computer only to look at it.
+fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
+    match name {
+        "team" | "routines" | "manage" | "workflows" | "connectors" | "composio" if cfg.plan => false,
+        "team" | "routines" => bots_own,
+        "manage" => cfg.manage_team,
+        "computer" => cfg.computer,
+        "composio" => composio,
+        "memory" => memory(),
+        _ => true,
+    }
+}
+
 /// Marks Codync's MCP servers seen once a session opened with them shows them under the agent (`ServerWatch`).
 async fn watch_servers(conn: &mut Conn) {
     if conn.servers == ServerWatch::Unseen && background_work::codync_servers_run(&conn.acp).await {
@@ -531,4 +538,23 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
         }
     }
     about_agent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_thread_gets_the_computer_to_look_at_and_nothing_that_changes_things() {
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp", "computer": true, "manageTeam": true,
+            "plan": true,
+        }))
+        .expect("valid bot");
+        let gets = |name: &str| gets_server(name, &cfg, true, true, || true);
+        assert!(gets("computer") && gets("chat") && gets("memory"));
+        for name in ["team", "routines", "manage", "workflows", "connectors", "composio"] {
+            assert!(!gets(name), "{name}");
+        }
+    }
 }

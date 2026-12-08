@@ -7,14 +7,17 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.58.3
+## 2.59.0
 ### zh-Hant
+- 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
+- 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
+- Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。
 - 修正聊天訊息中緊接中文標點或結束標記前帶空白的粗體文字顯示成星號；程式碼、連結與跳脫字元保持原樣。
 - Bot 回覆中指向電腦上檔案的連結（網頁、email 以外的位址），現在顯示為一般文字，不再是點了沒反應的底線連結。
 - Bot 或 thread 請你做選擇（選擇卡片），或 thread 問 bot 問題時，不再停下來等答案：問完就繼續做別的事。卡片會一直開著直到你回答（不再四分半鐘後過期），你的選擇會成為下一則訊息送回去；thread 會等你的選擇再接著做。
 - Bot 在群組裡就是它的另一個聊天：工具和規則跟自己的聊天一樣。成員把結論變成自己的工作，在群組貼「已開始：…」，做完由 bot 在群組說結果；在群組設的跟進也回到群組，群組的決定會記進 bot 的記憶。檔案和 artifact 也直接貼在群組裡。
 - 手機和電腦之間的加密（連線、離線排隊的訊息、通知內容）改用後量子 X-Wing，日後的量子電腦也解不開現在錄下的流量。電腦需要 Codync 2.58.1 以上，較舊的會顯示「更新電腦上的 Codync」；不必重新配對。
-- 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工。
+- 新的計劃 thread：聊天打 /plan 加主題（或 + 選單「計劃」），bot 在另一個 thread 只讀不改地跟你擬計劃；你按「開始工作」才照計劃開工，在那之前計劃留在 Thread 列表上方，不會移到「完成」。
 - 只送出 /new 就開始新會話；聊天出現「新會話」分隔線，上面的訊息 agent 不再讀到。
 - 進行中的 thread 會顯示「在背景執行」「等待對話回覆」「正在寫報告」等狀態；背景工作不會被當成卡住，沒事做的 thread 會立刻被要求交報告。
 - 備援可選同帳號的另一個模型（Opus 用完改用 Sonnet），對話留在同一個 session。
@@ -36,16 +39,23 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agent logo 一律用官方顏色；黑色 logo 在深色模式下為白色。
 - Bot 的記憶現在像 Claude Code 一樣記工作：你糾正或確認過的做法會記成 feedback 筆記（規則、原因、怎麼套用），做出的決定和遇到的問題與解法記進專案筆記；筆記依工作主題分資料夾（每個專案或每類任務一個，例如求職申請、旅遊規劃），連派出去的 thread 也會看到筆記清單、把學到的解法記下來；同時照樣記得關於你的事。筆記不再有 20 則的上限，也不會被自動封存或刪除；筆記太多時，bot 開場只看每個資料夾的數量和最近改過的幾則，其餘需要時再查。記憶整理（dreaming）改成閒置 20 分鐘或累積 15 則訊息才跑；agent 沒登入或沒安裝時不再一直重試，等 bot 下次成功回覆後再試。
 - 開啟「使用電腦」或「管理團隊」的 bot，例行任務和其他 bot 的請求現在也交給 thread 去做，不再佔用聊天：你可以一邊和它聊，它一邊跑例行任務。
-- 記憶頁新增「記住關於你的事」開關（預設開，關掉只記工作）；agent 自己的記憶開著時可關掉「Codync 的記憶」。「夢境」可選它用的模型、閒置幾分鐘後執行（預設 20）和每次處理幾則（預設 15）。
+- 關於你個人的事只記在所有 bot 共用的「關於你」，bot 自己的記憶只記工作；「關於你」最上面新增「記住關於你的事」開關（每個 bot 各自設定，預設開，關掉只記工作，agent 自己的記憶也一樣）；agent 自己的記憶開著時可關掉「Codync 的記憶」，兩種記憶同時開啟前會先提醒可能重複、矛盾和多佔上下文。「夢境」可選它用的 agent（跟這個 bot 相同，或指定 agent、帳號和模型）和模型規則（跟 bot 相同、最便宜（預設）或依 agent 各指定），bot 換 agent 時不會重設；也可選閒置幾分鐘後執行（預設 20）和每次處理幾則（預設 15）。
 - 記憶可在 app 裡直接改：每行的 ⋯ 可編輯、刪除、看來源訊息或移到筆記；筆記可新增、改名、刪除、還原版本。刪掉的就是忘記，bot 和整理都不會寫回。記憶頁新增「從 Claude Code 匯入」，勾選 Claude Code 的筆記匯入成 Codync 筆記。
+- 在 thread（計劃 thread 也一樣）裡送出的技能或指令（例如 /ego-browser），現在和聊天一樣顯示成膠囊；thread 的輸入框打 / 也會列出 bot 的技能和 agent 的指令。
+- Thread 的選擇卡片在等你時，可以直接在聊天裡告訴 bot 你的答案（例如「照建議」「1 照建議，2 改成…」）或請它代答：bot 會替你回答那張卡片，thread 在原本的 session 繼續做，卡片顯示你的選擇並標示「已代你回答」。只有你的訊息這樣說時它才會代答，核准和登入卡片仍要你自己按。
+- Codync Cloud 新增 E2B 供應商。每個供應商的「新雲端電腦」的命名步驟會列出你帳號裡已有的機器，按 + 就照原樣加進 Codync；上面已有的 Codync 會把 bot 搬過來。這樣加入的電腦刪除時只會移出 Codync，機器留在你的供應商帳號。
+- Thread 列表中，每個 bot 底下的「Plans」標題現在可以點一下收起或展開，狀態會記在這台裝置上。
 
 ### en-US
+- Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
+- Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.
+- Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.
 - Fixed bold text showing literal asterisks around Chinese punctuation or spaces before the closing marker in chat replies, while preserving code, links and escaped characters.
 - Links in bot replies that point to a file on the computer (any address other than a web page or email) now show as plain text instead of an underlined link that did nothing when tapped.
 - A bot or thread that asks you to choose (a choice card), or a thread that asks its bot a question, no longer sits waiting for the answer: it asks and moves on. The card stays open until you answer (it no longer expires after four and a half minutes), and your choice reaches it as your next message; a thread waits for your choice, then goes on with it.
 - A bot in a group is another chat of the bot's, with its own chat's tools and rules: it turns the group's decision into its own task, posts Started: … and tells the group how it went; follow-ups set in a group come back there, and the group's decisions go into the bot's memory. Files and artifacts it shares show in the group.
 - Encryption between your phone and computers (the connection, messages waiting for an offline computer, notification text) is now post-quantum X-Wing, so traffic recorded today can't be opened later by a quantum computer. Computers need Codync 2.58.1 or newer; an older one shows Update Codync on it. No pairing again.
-- New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working.
+- New plan threads: /plan and a topic (or Plan in the + menu) plans the work with you in a thread that only reads; work starts only when you tap Start working, and until then the plan stays at the top of Threads, never in Done.
 - Send /new alone to start a new session; a New session divider marks where the agent stops reading.
 - A working thread shows what it waits on (In the background, Waiting for the chat's answer, Writing its report); background work is never taken for stuck, and an idle thread is asked for its report right away.
 - Fallbacks can use another model on one account.
@@ -67,8 +77,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agent logos keep their official colors everywhere; black marks turn white in dark mode.
 - A bot's memory now keeps the work, the way Claude Code's does: what you corrected or confirmed becomes a feedback note (the rule, why, and how to apply it), and decisions and problems solved go into notes sorted by topic, a folder for each project or kind of work (job applications, a trip); threads on a task see the list of notes and save what they learned too. It still remembers who you are. Notes no longer stop at 20, and none is archived or deleted on its own; when there are many, a bot starts with each folder's count and the notes changed last, and reads the rest when needed. Dreaming now runs after 20 quiet minutes or 15 of your messages, and no longer keeps retrying while the agent isn't signed in or installed: it tries again after the bot next replies.
 - Bots with Use the computer or Manage the team on now hand routine runs and other bots' requests to threads too, so their chat stays free while a routine runs.
-- Memory: a Remember things about you switch (on by default; off keeps only the work), and Codync's memory can go off beside the agent's own. Dreams picks dreaming's model, quiet time (20 min) and messages a run (15).
+- Memory: what is about you is kept only in About you, shared by your bots, and each bot keeps the work; a Remember things about you switch for each bot at the top of About you (on by default; off keeps only the work, in the agent's own memory too), and Codync's memory can go off beside the agent's own; turning both memories on first says it may repeat, disagree and take more context. Dreams picks dreaming's agent (the bot's own, or one you choose with its login and model) and model (the bot's, the cheapest by default, or one per agent), kept when the bot changes agent, plus its quiet time (20 min) and messages a run (15).
 - Edit memory in the app: each line's ⋯ edits, deletes, shows its source message or moves it into a note; notes can be created, renamed, deleted or restored. What you delete stays forgotten. Import from Claude Code brings the notes you pick in as Codync notes.
+- A skill or command you send in a thread (plan threads too), such as /ego-browser, now shows as a capsule, as in the chat; typing / in a thread's message box lists the bot's skills and the agent's commands.
+- When a thread's choice card waits for you, you can tell the bot your answer in the chat ("pick the suggested one", "1 as suggested, 2 changed to ...") or ask it to answer for you: the bot answers the card, the thread goes on in the same session, and the card shows your choice marked Answered for you. It only does this when your message says so; approval and sign-in cards still wait for your tap.
+- Codync Cloud adds E2B as a provider. On every provider, the name step of New cloud computer lists the machines already in your account there: + adds one as it is, and a Codync already on it moves its bots over. Deleting one added this way only takes it out of Codync; the machine stays in your provider account.
+- In the Threads list, each bot's Plans heading now folds and unfolds with a tap, remembered on this device.
 
 ## 2.57.2
 ### zh-Hant

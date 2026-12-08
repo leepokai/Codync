@@ -2,7 +2,7 @@
 // `routes/`; this module is what the router and the cron call.
 
 import { compareVersions } from "./app-versions";
-import { saveBackups, setUpPending } from "./cloud-machines";
+import { keepAwake, saveBackups, setUpPending } from "./cloud-machines";
 import { canSeal } from "./secrets";
 import { syncReleases } from "./host-releases";
 import type { Env } from "./index";
@@ -16,6 +16,7 @@ export * from "./routes/cloud-keeper";
 export * from "./routes/cloud-credentials";
 export * from "./routes/cloud-host";
 export * from "./routes/host";
+export { hostNetworkInviteDone, hostSendNetworkInvite } from "./routes/network-invites";
 export * from "./routes/pairing-codes";
 export * from "./routes/relay";
 export * from "./routes/webhooks";
@@ -49,6 +50,7 @@ export async function sweep(env: Env, now: number): Promise<void> {
        WHERE status = 'pending' AND expires_at <= ?`,
     ).bind(now),
     env.DB.prepare("DELETE FROM audit_events WHERE created_at <= ?").bind(now - 30 * 86_400_000),
+    env.DB.prepare("DELETE FROM network_invites WHERE expires_at <= ?").bind(now),
   ]);
   await cloudUpkeep(env, now);
 }
@@ -62,6 +64,7 @@ async function cloudUpkeep(env: Env, now: number): Promise<void> {
   await run("releases", syncReleases(env));
   await run("setups", setUpPending(env, now));
   await run("backups", saveBackups(env, now));
+  await run("keep awake", keepAwake(env, now));
   const floor = env.HOST_FLOOR;
   if (floor) {
     const { results } = await env.DB.prepare(

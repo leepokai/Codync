@@ -1,5 +1,5 @@
 # Plan threads on the phones (docs/plans/plan-threads.md): a plan the user opened lists on the Threads tab with its group
-# (grouped by bot: under its bot, below its other threads under a small Plans label);
+# (grouped by bot: under its bot, above its other threads under a small Plans label);
 # its page says `Planning · read only` (a tap explains what holds the agent: the test agent works on a throwaway copy),
 # has its plan in the bar (`v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start
 # working makes a working thread, which the plan links (`Working · …`) and which links back (`From plan · … · v1`).
@@ -87,13 +87,13 @@ onFlowComplete:
     when:
       platform: iOS
     commands:
-      - assertVisible: ".*Plan, Login PLAN:save PLAN:propose.*"
+      - assertVisible: ".*Plan, ${output.bot.topic}.*"
 - runFlow:
     when:
       platform: Android
     commands:
       - assertVisible: "Plan(, .*)?"
-# Grouped by bot, the plan is under its bot, below its working thread under the bot's small Plans label; then back to
+# Grouped by bot, the plan is under its bot, above its working thread under the bot's small Plans label; then back to
 # the default grouping, by folder.
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Group by bot"
@@ -104,14 +104,14 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Plans"
     timeout: 10000
-- assertVisible: ".*Login PLAN:save PLAN:propose.*"
+- assertVisible: ".*${output.bot.topic}.*"
 - assertVisible: ".*Fix the login.*"
 # Under the Plans label its row has no mark of its own.
 - runFlow:
     when:
       platform: iOS
     commands:
-      - assertNotVisible: ".*Plan, Login PLAN:save PLAN:propose.*"
+      - assertNotVisible: ".*Plan, ${output.bot.topic}.*"
 - runFlow:
     when:
       platform: Android

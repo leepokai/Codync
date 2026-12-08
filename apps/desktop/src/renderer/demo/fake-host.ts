@@ -65,7 +65,7 @@ export class FakeHost {
       const [task] = normalizeWork([{
         id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: startedAt + t.ran * 60_000,
         result: t.result ?? '', talk: t.origin === 'user', source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
-        ...(t.plan ? { kind: 'plan', hold: 'mode', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 } } : {}),
+        ...(t.plan ? { kind: 'plan', hold: 'mode', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 }, ...(t.status === 'done' ? { planOpen: true } : {}) } : {}),
       }])
       if (task) bot.work = [...bot.work, task]
       if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })

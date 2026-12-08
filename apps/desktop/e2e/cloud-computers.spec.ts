@@ -69,7 +69,7 @@ test('Codync Cloud runs named cloud computers on Boat and InstaBox side by side'
     await expect(section).toBeVisible()
     await expect(section.getByText('Cloud providers')).toHaveCount(0)
     await section.getByRole('button', { name: 'New cloud computer' }).click()
-    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(2)
+    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(3)
     await expect(providerRow('Boat')).toContainText('From $20 a month')
     await providerRow('InstaBox').click()
     await expect(newSheet.getByLabel('Boat API key')).toHaveCount(0)

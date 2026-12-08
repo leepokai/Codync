@@ -223,12 +223,13 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
-        // A message that starts with a command leads with its capsule, as the composer showed it; a skill later on is set off in the text.
+        val owner = state.bots.firstOrNull { it.id == entry.botId }
         // A stored stub shows its short label, so the capsule is taken from that label and a tap still opens the stored row.
-        val commands = if ('/' in shown) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
-        val leading = SlashCommands.leading(shown, commands)
-        val marks = SlashCommands.capsuleWords(shown, commands,
-            later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
+        val (leading, marks) = sentCommands(entry, owner, state, inThread = false, text = shown)
+        // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
+        LaunchedEffect(entry.id) {
+            if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
+        }
         if (shown.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = bubbleClick, preview = { SelectionContainer { UserText(shown, quote) } }) {
                 menu.textItems(textCopyItem(context, shown))
@@ -287,7 +288,28 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * user's files. Those entries are the thread's, never the chat's, so the chat's reactions and replies don't reach them.
  */
 /** [rewind]: Rewind to here, on a message of the user's in a thread they can write to. */
-@Composable internal fun PlainMessageRow(entry: Entry, state: AppState, store: AppStore, rewind: (() -> Unit)? = null) {
+/**
+ * A user message's commands as its bubble draws them: a message that starts with a command leads with its capsule, as the
+ * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
+ * thread's entry carries the thread's id, not its bot's). [text] is the shown stored-stub label when the row has one.
+ */
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean, text: String = entry.text): Pair<LeadingCommand?, List<IntRange>> {
+    val commands = if ('/' in text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
+    val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
+    return SlashCommands.leading(text, commands) to SlashCommands.capsuleWords(text, commands, later)
+}
+
+/** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
+private val unresolvedReported = mutableSetOf<String>()
+
+/** Loads the computer's skills, which a skill's capsule names (a box's and a sent bubble's), once it is reachable (iOS `readsInstalledSkills`). */
+@Composable internal fun ReadsInstalledSkills(state: AppState, store: AppStore) {
+    val online = state.actualConnection is LinkState.Ready
+    LaunchedEffect(online) { if (online && state.plugins == null) store.refreshPlugins() }
+}
+
+/** A thread's own message: the user's as the chat's bubble, its commands drawn as [bot]'s threads offer them ([sentCommands]). */
+@Composable internal fun PlainMessageRow(entry: Entry, bot: Bot, state: AppState, store: AppStore, rewind: (() -> Unit)? = null) {
     val context = LocalContext.current
     val user = entry.kind == "user"
     val shown = entry.stubLabel()
@@ -301,7 +323,10 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
-            if (shown.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu, onClick = openStub)) { UserText(shown) }
+            val (leading, marks) = sentCommands(entry, bot, state, inThread = true, text = shown)
+            if (shown.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu, onClick = openStub)) {
+                UserText(shown, leading = leading, marks = marks) { agentRegistry(state, it) }
+            }
             SendStatusLine(entry.status)
         } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
             .contextActions(preview = { AgentText(shown, selectable = true) }, items = menu, onClick = openStub)) { AgentText(shown, selectable = false) }

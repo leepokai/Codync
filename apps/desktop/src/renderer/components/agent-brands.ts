@@ -24,6 +24,12 @@ const brands: Record<string, AgentBrand> = {
   poolside: { color: '#4137FF' },
 }
 
+/** Logos that are pictures in their own colors, drawn as they are, not masked (iOS: an asset rendered as original;
+ * Android: `agentIconIsColor`). A test checks this is every logo with a fill other than black or white. */
+const pictures = new Set(['doubao'])
+
+export const isAgentPicture = (registry: string | null | undefined) => !!registry && pictures.has(registry)
+
 export const agentBrand = (registry: string | null | undefined): AgentBrand | null => (registry ? (brands[registry] ?? null) : null)
 
 /** The agent's paint for CSS (its color or gradient); ink (`--text`) for a black mark. */

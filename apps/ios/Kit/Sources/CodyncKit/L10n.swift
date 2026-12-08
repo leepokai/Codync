@@ -219,7 +219,7 @@ public enum L10n {
     }
 
     private static let localizableSlots: Set<String> = [
-        "{hint}", "{error}", "{setup}", "{kind}", "{when}", "{status}", "{reason}", "{shortcut}", "{changes}",
+        "{hint}", "{error}", "{setup}", "{kind}", "{when}", "{status}", "{reason}", "{shortcut}", "{changes}", "{tool}",
     ]
     /// Slots that only ever hold a number, so free text ("…the host service isn't installed") never fills "{count} installed".
     private static let numericSlots: Set<String> = ["{count}", "{unread}", "{cap}"]

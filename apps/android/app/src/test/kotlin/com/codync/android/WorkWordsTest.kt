@@ -257,6 +257,11 @@ class WorkWordsTest {
         assertNull(cardLine(card(""), english))
         assertNull(cardLine(card(null), english))
         assertNull(cardLine(null, english))
+        val labeled = Entry("c", 1, "b", 1, "permission", data = buildJsonObject {
+            put("title", "mcp__github__create_pull_request")
+            put("tool", buildJsonObject { put("title", "GitHub · Create pull request"); put("icon", "mcp") })
+        })
+        assertEquals("GitHub · Create pull request", cardLine(labeled, english))
     }
 
     @Test fun `the cut-in dialog names each live task, what it does and how long`() {

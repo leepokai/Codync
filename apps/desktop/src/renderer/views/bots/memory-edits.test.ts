@@ -41,6 +41,7 @@ test("the import groups Claude Code's notes by type, and picks what it hasn't br
 
 test('skipped notes say why in words', () => {
   for (const r of ['secret', 'instruction', 'hidden', 'prompt_link']) assert.equal(skipReason(r), 'Refused by the safety check')
+  assert.equal(skipReason('about_you'), "This bot doesn't use what your bots share")
   assert.equal(skipReason('exists'), 'A note with that name exists')
   assert.equal(skipReason('not_found'), "Couldn't import")
 })

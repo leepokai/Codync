@@ -45,10 +45,11 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
 
 /**
  * A centered card over a dimmed screen with the actions and Cancel: the replacement for
- * `confirmationDialog` and `alert`. `field`: what the user types for the actions (an alert's text field).
+ * `confirmationDialog` and `alert`. `field`: what the user types for the actions (an alert's text field). [onCancel]
+ * runs when it closes without an action (Cancel, Back, or a tap on the dim), after [onDismiss].
  */
 @Composable fun CodyncDialog(title: String, isPresented: Boolean, onDismiss: () -> Unit, message: String? = null,
-    cancel: String? = "Cancel", field: (@Composable () -> Unit)? = null, actions: () -> List<DialogAction>) {
+    cancel: String? = "Cancel", field: (@Composable () -> Unit)? = null, onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction>) {
     val shown = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(isPresented) }
     val focus = LocalFocusManager.current
@@ -59,10 +60,13 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
     if (!mounted) return
     val spokenTitle = tr(title)
     val dismiss by rememberUpdatedState(onDismiss)
-    BackHandler(isPresented && cancel != null) { dismiss() }
+    val cancelled by rememberUpdatedState(onCancel)
+    // Still on screen while it fades out: a second Cancel then runs nothing.
+    val cancelNow = { if (isPresented) { dismiss(); cancelled?.invoke() } }
+    BackHandler(isPresented && cancel != null) { cancelNow() }
     Overlay {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color.Black.copy(alpha = 0.35f))
-            .clickable(remember { MutableInteractionSource() }, null) { if (cancel != null) dismiss() }
+            .clickable(remember { MutableInteractionSource() }, null) { if (cancel != null) cancelNow() }
             .imePadding().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 320.dp).fillMaxWidth()
                 .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(22.dp); clip = true }
@@ -75,7 +79,7 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
                 }
                 field?.invoke()
                 DialogButtons(cancelFirst = cancel != null) {
-                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { dismiss() }
+                    if (cancel != null) DialogButton(tr(cancel), destructive = false, prominent = false) { cancelNow() }
                     for (action in actions()) DialogButton(if (action.verbatim) action.title else tr(action.title), action.destructive, prominent = true, enabled = action.enabled) {
                         // Still on screen while it fades out: a tap then (after Cancel or Back) runs nothing.
                         if (isPresented) { dismiss(); action.action() }

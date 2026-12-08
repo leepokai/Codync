@@ -213,6 +213,8 @@ MAP = {
     "xmark": "close",
     "xmark.circle": "cancel",
     "xmark.circle.fill": "cancel+",
+    "face.smiling": "sentiment_satisfied",
+    "server.rack": "dns",
 }
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

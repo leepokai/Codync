@@ -75,10 +75,11 @@ private val Entry.waitsForUser: Boolean get() = when (val request = data["connec
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-/** A needs-you task's second line: what its [card] asks (an approval's title, a choice's question, the agent a sign-in waits on). */
+/** A needs-you task's second line: what its [card] asks (an approval's tool sentence or title, a choice's question, the
+ *  agent a sign-in waits on). */
 internal fun cardLine(card: Entry?, tr: (String) -> String): String? = card?.data?.let { data ->
     when (val request = data["connectionRequest"] as? JsonObject) {
-        null -> data.string("title") ?: data.string("question")
+        null -> data.toolLabel?.title?.let(tr) ?: data.string("title") ?: data.string("question")
         else -> fill(tr("Needs {agent} sign-in"), "agent" to request.string("title").orEmpty())
     }
 }?.takeIf(String::isNotEmpty)

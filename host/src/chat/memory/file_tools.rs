@@ -10,8 +10,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub fn definitions() -> [Value; 2] {
-    let file =
-        json!({"type": "string", "description": "MEMORY.md, or a note's name like people.md or health/allergies.md."});
+    let file = json!({"type": "string", "description": "MEMORY.md, or a note's name like my-app/decisions.md."});
     let shared = json!({"type": "boolean", "description": "True for the memory all the user's bots share."});
     [
         json!({

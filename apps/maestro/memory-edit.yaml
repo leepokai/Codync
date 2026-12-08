@@ -36,7 +36,7 @@ onFlowComplete:
 # The layer's heading ⋯ sits beside its text; the bot has no lines or notes yet, so it is the only one there.
 - tapOn:
     text: "More"
-    rightOf: "What this bot learned about you.*"
+    rightOf: "What this bot learned about the work.*"
 - tapOn: "Add a line"
 - inputText: "Likes green tea"
 - tapOn: "Save"
@@ -53,7 +53,7 @@ onFlowComplete:
     text: "More"
     below:
       text: "More"
-      rightOf: "What this bot learned about you.*"
+      rightOf: "What this bot learned about the work.*"
     rightOf: "Likes green tea"
 - tapOn: "Edit"
 - eraseText: 20
@@ -75,7 +75,7 @@ onFlowComplete:
     text: "More"
     below:
       text: "More"
-      rightOf: "What this bot learned about you.*"
+      rightOf: "What this bot learned about the work.*"
     rightOf: "Likes oolong tea"
 - tapOn: "Forget"
 - assertVisible: "Forget this?"

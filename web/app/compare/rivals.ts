@@ -18,7 +18,7 @@ export type Rival = {
 
 const us = {
   price: "$0, every feature included. Apache 2.0 licensed.",
-  runs: "On your own computer: a Mac, a Windows PC, a Linux desktop or a headless server. Or a Codync Cloud computer (beta) on your own Boat or InstaBox account.",
+  runs: "On your own computer: a Mac, a Windows PC, a Linux desktop or a headless server. Or a Codync Cloud computer (beta) on your own Boat, InstaBox or E2B account.",
   agents:
     "Claude Code, Codex, Cursor, Gemini, Copilot, OpenCode and about 40 more over ACP, on the plans and logins you already have.",
   apps: "iPhone, Mac, Windows and Linux apps, plus a terminal UI over SSH.",

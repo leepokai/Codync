@@ -10,7 +10,9 @@ import type { Weight } from '../../lib/fonts'
 import { useStore } from '../../store/context'
 import { useScreenViewed } from '../../store/analytics'
 import { MarkdownText } from './Markdown'
-import { CodeBox, DiffView } from './PermissionCard'
+import { CodeBox, DiffView, ParamRows } from './PermissionCard'
+import { ToolMark } from './ToolMark'
+import { toolParams, toolTitle } from './tool-labels'
 import { useFollowEnd } from './follow-end'
 import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turns'
 import './trace.css'
@@ -139,7 +141,7 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
     case 'permission':
       return (
         <Label icon={<Icon name="hand.raised" size={11} color="var(--secondary)" />} tone="secondary">
-          {d.title ?? tr('Approval')}
+          {toolTitle(d, tr) ?? d.title ?? tr('Approval')}
         </Label>
       )
     case 'notice':
@@ -157,13 +159,14 @@ const toolOrb = (kind?: string): OrbState => ({ search: 'searching', fetch: 'con
 export function ToolRow({ data }: { data: EntryData }) {
   const tr = useTr()
   const [expanded, setExpanded] = useState(false)
-  const hasBody = !!data.output || !!data.diffs?.length
-  const title = data.title ?? 'Tool'
+  const params = toolParams(data)
+  const hasBody = !!data.output || !!data.diffs?.length || !!params
+  const title = toolTitle(data, tr) ?? data.title ?? 'Tool'
   const subagent = subagentLine(data.subagent, tr)
   const label = (
     <HStack as="span" gap={8} grow>
       <IconSlot width={18} tone="secondary">
-        <Icon name={toolIcon(data.toolKind)} size={10} />
+        <ToolMark data={data} size={10} fallback={toolIcon(data.toolKind)} />
       </IconSlot>
       <VStack gap={2} grow>
         <Text size="subheadline" tone="text" lines={2}>{title === 'Tool' ? tr('Tool') : title}</Text>
@@ -182,6 +185,7 @@ export function ToolRow({ data }: { data: EntryData }) {
   return (
     <Disclosure expanded={expanded} onToggle={() => setExpanded((x) => !x)} label={label}>
       <VStack gap={8}>
+        {params ? <ParamRows params={params} clamp={false} /> : null}
         {(data.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
         {data.output ? <CodeBox text={data.output} /> : null}
       </VStack>

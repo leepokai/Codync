@@ -42,6 +42,7 @@ import com.codync.android.core.MemoryFileDetail
 import com.codync.android.core.MemoryFiles
 import com.codync.android.design.*
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 
 private enum class MemorySection { Yours, Bot, Dreams, Harness }
 
@@ -56,6 +57,11 @@ private sealed interface MemoryAsk {
     data class Forget(val shared: Boolean, val fact: String) : MemoryAsk
     data class Delete(val shared: Boolean, val file: MemoryFile) : MemoryAsk
     data class Rename(val shared: Boolean, val file: MemoryFile) : MemoryAsk
+    /** Turning on one memory beside the other: both memories then, so it asks first. */
+    data class BothOn(val turnOn: Memory) : MemoryAsk
+
+    /** Which memory [BothOn] turns on: the harness's own, or Codync's (iOS `BothOn`). */
+    enum class Memory { Harness, Codync }
 }
 
 /** What a layer's rows can open: an editor, a question, a note to read. */
@@ -128,9 +134,32 @@ private class MemoryActions(val edit: (MemoryEdit) -> Unit, val ask: (MemoryAsk)
     }
     CodyncSheet(note, { note = null }) { MemoryNoteView(memory, it) }
     CodyncSheet(edit, { edit = null }) { shown ->
-        MemoryEditSheet(shown, memory, bot?.rememberPerson) { id -> state.bots.firstOrNull { it.id == id }?.name }
+        MemoryEditSheet(shown, memory, bot?.remembersPerson) { id -> state.bots.firstOrNull { it.id == id }?.name }
     }
     MemoryDialogs(ask, { ask = null }, memory)
+    if (bot != null) BothOnDialog(ask, { ask = null }, bot, harness, store)
+}
+
+/** Asks before a bot keeps both memories, its harness's own and Codync's: what that may bring (iOS `bothOn`). */
+@Composable private fun BothOnDialog(ask: MemoryAsk?, dismiss: () -> Unit, bot: Bot, harness: String, store: AppStore) {
+    val shown = lastOf(ask as? MemoryAsk.BothOn)
+    val title = when (shown?.turnOn) {
+        MemoryAsk.Memory.Codync -> tr("Turn on Codync's memory?")
+        else -> tr("Turn on {name}'s own memory?").replace("{name}", harness)
+    }
+    val message = tr("The bot may remember things twice, the two memories can disagree, and both take up room in its context.") + " " +
+        tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.").replace("{name}", harness)
+    CodyncDialog(title, ask is MemoryAsk.BothOn, dismiss, message,
+        onCancel = { Analytics.capture(AnalyticsEvent.MemoryBothOnAnswered(confirmed = false)) }) {
+        listOf(DialogAction("Turn on") {
+            Analytics.capture(AnalyticsEvent.MemoryBothOnAnswered(confirmed = true))
+            when (shown?.turnOn) {
+                MemoryAsk.Memory.Codync -> store.setMemorySetting(bot, "codyncMemory", JsonPrimitive(true))
+                MemoryAsk.Memory.Harness -> store.setHarnessMemory(bot, true)
+                null -> {}
+            }
+        })
+    }
 }
 
 /** Forget a line, delete a note (each confirmed), or rename one. */
@@ -171,20 +200,23 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
     lines: (String) -> Int, unfold: (String) -> Unit, actions: MemoryActions, aboutHarness: () -> Unit) {
     val layer = if (shared) view.yours else view.bot
     val notes = view.files?.let { (if (shared) it.yours else it.bot).files.filter { file -> !file.deleted } }.orEmpty()
-    if (shared && bot != null) row {
-        CodyncSwitch(bot.sharedMemory ?: view.shared, { store.setSharedMemory(bot, it) }, Modifier.fillMaxWidth()) {
-            Text(tr("Use what your bots share"), style = Type.body, color = Palette.text)
+    if (shared && bot != null) {
+        memoryPersonSwitch(bot, store)
+        row {
+            CodyncSwitch(bot.sharedMemory ?: view.shared, { store.setSharedMemory(bot, it) }, Modifier.fillMaxWidth()) {
+                Text(tr("Use what your bots share"), style = Type.body, color = Palette.text)
+            }
         }
     }
     // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
     if (!shared && bot != null && (bot.harnessMemory != null || bot.harnessMemoryShared == true)) row {
-        HarnessMemoryRow(bot, harness, store, aboutHarness)
+        HarnessMemoryRow(bot, harness, store, aboutHarness) { actions.ask(MemoryAsk.BothOn(MemoryAsk.Memory.Harness)) }
     }
-    if (!shared && bot != null) memoryBotSwitches(bot, harness, store)
+    if (!shared && bot != null) codyncMemorySwitch(bot, harness, store) { actions.ask(MemoryAsk.BothOn(MemoryAsk.Memory.Codync)) }
     row {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr(if (shared) "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot."
-                else "What this bot learned about you. {used} of {cap} in use. Edit it here or tell the bot.")
+                else "What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.")
                 .replace("{used}", "${layer.used}").replace("{cap}", "${layer.cap}"), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
             if (state.editsMemory) MoreMenu {
                 listOfNotNull(
@@ -196,7 +228,7 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
             }
         }
     }
-    if (layer.entries.isEmpty()) row { EmptyMemory("brain", if (shared) "Nothing shared yet." else "Nothing yet. What this bot learns about you shows up here.") }
+    if (layer.entries.isEmpty()) row { EmptyMemory("brain", if (shared) "Nothing shared yet." else "Nothing yet. What this bot learns about the work shows up here.") }
     for (entry in layer.entries) row {
         val menu = {
             listOfNotNull(
@@ -211,14 +243,15 @@ private fun CardRows.layerRows(view: BotMemory, bot: Bot?, shared: Boolean, stat
     view.files?.let { files -> noteRows(files, notes, shared, actions, state.editsMemory) }
 }
 
-@Composable private fun HarnessMemoryRow(bot: Bot, harness: String, store: AppStore, about: () -> Unit) {
+@Composable private fun HarnessMemoryRow(bot: Bot, harness: String, store: AppStore, about: () -> Unit, turnOn: () -> Unit) {
     val own = tr("{name}'s own memory").replace("{name}", harness)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(own, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(tr("About {name}'s own memory").replace("{name}", harness), "info.circle", action = about)
         Spacer(Modifier.weight(1f))
         val on = bot.harnessMemory
-        if (on != null) CodyncSwitch(on, { store.setHarnessMemory(bot, it) }, Modifier.width(34.dp)) {}
+        // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
+        if (on != null) CodyncSwitch(on, { if (it) turnOn() else store.setHarnessMemory(bot, false) }, Modifier.width(34.dp)) {}
         else Text(tr("Shared"), style = Type.body, color = Palette.secondary, maxLines = 1)
     }
 }

@@ -129,6 +129,12 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
     }
 }
 
+/// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
+/// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart.
+pub fn stop_forced(hub: &Hub, agent: &str, adapter: Option<&str>) {
+    capture(hub, Event::StopForced, obj(json!({"agent": agent, "adapter": adapter})));
+}
+
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
 /// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
 /// the next step is another model on the same login or another login.

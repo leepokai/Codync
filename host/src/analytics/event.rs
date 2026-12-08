@@ -123,6 +123,8 @@ pub enum Event {
     CodexSessionFiled,
     QueuedMessageRemoved,
     TurnStopped,
+    /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
+    StopForced,
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
@@ -577,6 +579,7 @@ impl Event {
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
+            Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
             Self::ChatModelPicked => "chat_model_picked",

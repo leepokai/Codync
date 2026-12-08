@@ -674,7 +674,7 @@ impl Actor {
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
-        let adapter = self.conn.as_ref().and_then(|c| c.sessions.name.as_deref());
+        let adapter = self.adapter_name();
         let end = TurnEnd {
             outcome,
             stop_reason,

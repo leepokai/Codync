@@ -4,8 +4,9 @@
 `FAKE_CLAUDE_LINES` names a capture (real ones in `host/crates/agent/src/native/fixtures/`, cut or made by hand in
 `host/tests/fixtures/`): each user message gets its lines, with the capture's message uuid swapped for the one sent,
 so the adapter reads its echo; `FAKE_CLAUDE_FIRST=<n>`: only its first `n` lines, and `FAKE_CLAUDE_EXIT`: it exits
-after them, as a Claude Code that died. `claude auth status` says signed out. Every control request is answered with
-an empty success.
+after them, as a Claude Code that died; `FAKE_CLAUDE_HOOK_DROP`: user messages get no lines (the `UserPromptSubmit`
+hooks still run), and an `interrupt` with `cancel_queued` drops them unechoed and writes the capture's first `result`.
+`claude auth status` says signed out. Every control request is answered with an empty success.
 """
 
 import json
@@ -33,7 +34,10 @@ for raw in sys.stdin:
     if message.get("type") == "control_request":
         response = {"subtype": "success", "request_id": message["request_id"], "response": {}}
         write(json.dumps({"type": "control_response", "response": response}))
-    elif message.get("type") == "user":
+        request = message.get("request", {})
+        if "FAKE_CLAUDE_HOOK_DROP" in os.environ and request.get("subtype") == "interrupt" and request.get("cancel_queued"):
+            write(next(line for line in LINES if json.loads(line).get("type") == "result"))
+    elif message.get("type") == "user" and "FAKE_CLAUDE_HOOK_DROP" not in os.environ:
         for line in LINES:
             write(line.replace(CAPTURED_UUID, message["uuid"]))
             time.sleep(0.01)

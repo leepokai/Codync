@@ -46,7 +46,7 @@ pub use turns::{
     TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_skills_remarked,
     agent_switched_by_user, chat_model_picked, context_compacted, fallback_flapped, handoff_carried, memory_notice,
     message_steered, model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, resend,
-    skill_command_sent, thread_phase_invalid, turn_finished,
+    skill_command_sent, stop_forced, thread_phase_invalid, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

@@ -460,6 +460,11 @@ struct Actor {
 type Done = Result<Value>;
 
 impl Actor {
+    /// The connected adapter's `agentInfo.name`, as analytics events name it.
+    fn adapter_name(&self) -> Option<&str> {
+        self.conn.as_ref().and_then(|c| c.sessions.name.as_deref())
+    }
+
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
         // Updates sent before the prompt response are already queued; apply them first.
@@ -543,6 +548,7 @@ impl Actor {
                     // The agent ignored the cancel: stop its process so the bot is free again.
                     if self.turn.is_some() && self.cancel_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                         self.cancel_deadline = None;
+                        crate::analytics::stop_forced(&self.hub, &self.cfg.backend, self.adapter_name());
                         self.kill_agent().await;
                     }
                     self.tend_own_turn();

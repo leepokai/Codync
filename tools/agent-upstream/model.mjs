@@ -14,7 +14,9 @@ export const textOf = (content) => (typeof content === "string" ? content : (con
 
 /** The scenario mark of `request`'s turn, its user message and what came after it, or null for a request of no scenario. */
 export function turnOf(request) {
-  const last = request.messages.findLastIndex((m) => m.role === "user");
+  // The last user message with a mark: an agent may add its own reminders as user messages after it (Grok's subagents).
+  const marked = request.messages.findLastIndex((m) => m.role === "user" && textOf(m.content).includes("CODYNC-"));
+  const last = marked >= 0 ? marked : request.messages.findLastIndex((m) => m.role === "user");
   const prompt = textOf(request.messages[last]?.content);
   // The last mark: a reopened session's first message may quote earlier ones before it.
   const mark = [...prompt.matchAll(/CODYNC-[A-Z0-9-]+/gu)].at(-1)?.[0] ?? null;
@@ -38,7 +40,14 @@ export function shellCall(request, command, extra = {}) {
 export function toolCall(request, name, args) {
   const tool = (request.tools ?? []).find((t) => name.test(t.function.name));
   if (!tool) return { content: `no ${name} tool among ${(request.tools ?? []).map((t) => t.function.name).join(", ")}` };
-  return call(tool, args);
+  return call(tool, { ...ownFields(tool.function.parameters), ...args });
+}
+
+/** The fields an agent adds to every tool for itself, filled where its schema has them (`agy acp` requires
+ * `toolSummary` on MCP tools too). */
+function ownFields(schema) {
+  const props = schema?.properties ?? {};
+  return Object.fromEntries([["toolSummary", "Scenario call"], ["toolAction", "Running the scenario"]].filter(([key]) => key in props));
 }
 
 /** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
@@ -69,7 +78,7 @@ const call = (tool, args) => ({ toolCalls: [{ name: tool.function.name, argument
 function shellArguments(schema, request, command) {
   const props = schema?.properties ?? {};
   const key = ["command", "cmd", "commands", "CommandLine"].find((k) => k in props) ?? Object.keys(props)[0];
-  const args = { [key]: props[key]?.type === "array" ? ["bash", "-lc", command] : command };
+  const args = { ...ownFields(schema), [key]: props[key]?.type === "array" ? ["bash", "-lc", command] : command };
   if ("description" in props) args.description = "Run the scenario's command";
   // Codex and DeepSeek Harness run commands in a sandbox where writing asks nothing: leaving it (Codex's
   // require_escalated, DeepSeek Harness's widest sandbox, its enum's last value) is what asks the user.
@@ -77,11 +86,12 @@ function shellArguments(schema, request, command) {
     const levels = props.sandbox_permissions.enum ?? ["require_escalated"];
     Object.assign(args, { sandbox_permissions: levels.includes("require_escalated") ? "require_escalated" : levels.at(-1), justification: "Run the scenario's command" });
   }
-  // Antigravity's run_command needs its working directory: the workspace its system prompt lists that isn't the bot's memory.
+  // Antigravity's run_command also wants its working folder (newer agy sets additionalProperties: false).
   if ("Cwd" in props) {
     const listed = systemText(request).match(/Active Workspaces:\n((?:- .*\n)+)/u)?.[1] ?? "";
     const cwd = listed.split("\n").map((line) => line.slice(2)).find((dir) => dir && !dir.endsWith("/bot-memory"));
-    Object.assign(args, { Cwd: cwd, WaitMsBeforeAsync: 10000, toolSummary: "Scenario command", toolAction: "Running the scenario" });
+    args.Cwd = cwd;
   }
+  if ("WaitMsBeforeAsync" in props) args.WaitMsBeforeAsync = 10000;
   return args;
 }

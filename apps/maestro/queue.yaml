@@ -1,5 +1,5 @@
 # A message sent while the bot works waits above the composer: Send now joins the running turn, whose reply answers it,
-# and Remove takes it back. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# Edit brings it back to the box to send again, and Remove takes it back. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow makes
 # its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
@@ -48,6 +48,19 @@ onFlowComplete:
 - assertVisible: "never sent"
 - tapOn: "Remove"
 - assertNotVisible: "never sent"
+- assertNotVisible: "Remove"
+# Edit brings it back to the box, which flashes; sent again it waits once more, at the end.
+- tapOn: "Queue a message for.*"
+- inputText: "edit me"
+- tapOn: "Send"
+- assertVisible: "Remove"
+- tapOn: "Edit"
+- assertNotVisible: "Remove"
+- assertVisible: "edit me"
+- takeScreenshot: queue-edited
+- tapOn: "Send"
+- assertVisible: "Remove"
+- tapOn: "Remove"
 - assertNotVisible: "Remove"
 # A long queue scrolls: its oldest message and the box both stay on screen, and every row can be reached.
 # Swipes start on the second row under the bot's status: the iPhone reports rows scrolled out of the box at their places

@@ -15,7 +15,9 @@ import kotlinx.serialization.json.jsonObject
 
 @Serializable
 data class ComposerDraft(val botId: String, val text: String = "",
-    val files: List<OutgoingFile> = emptyList(), val nonce: String = UUID.randomUUID().toString())
+    val files: List<OutgoingFile> = emptyList(), val nonce: String = UUID.randomUUID().toString(),
+    /** What of [text] was pasted (a recalled message's), sent marked so memory never takes it as the user's words. */
+    val pasted: List<String> = emptyList())
 
 /** One bounded draft book per account/computer; a draft's nonce also identifies its durable send. */
 class DraftBook(private val directory: File, computerId: String) {
@@ -48,7 +50,8 @@ class DraftBook(private val directory: File, computerId: String) {
      * files were left out.
      */
     @Synchronized fun withoutMissingFiles(drafts: List<ComposerDraft>): Pair<List<ComposerDraft>, Int> {
-        val kept = drafts.map { draft -> draft.copy(files = draft.files.filter { File(it.path).isFile }) }
+        // A file on the computer (`upload`) has no copy here to lose.
+        val kept = drafts.map { draft -> draft.copy(files = draft.files.filter { it.upload != null || File(it.path).isFile }) }
             .filter { it.text.isNotEmpty() || it.files.isNotEmpty() }
         val lost = drafts.sumOf { it.files.size } - kept.sumOf { it.files.size }
         if (lost > 0) save(kept)
@@ -75,7 +78,9 @@ class DraftBook(private val directory: File, computerId: String) {
             require(draft.files.size <= 20) { "Choose at most 20 files for one message." }
             for (attachment in draft.files) {
                 require(attachment.size in 0..MAX_FILE_BYTES && attachment.name.isNotBlank())
-                if (checkPaths) require(AttachmentFiles.inOutgoing(directory, attachment.path)) { "A draft attachment belongs to another account." }
+                if (checkPaths && attachment.upload == null) {
+                    require(AttachmentFiles.inOutgoing(directory, attachment.path)) { "A draft attachment belongs to another account." }
+                }
             }
         }
     }

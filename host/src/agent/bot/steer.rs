@@ -1,4 +1,5 @@
-//! The user's queued messages before their turn comes: handled now (`steer`) or taken back (`unqueue`).
+//! The user's queued messages before their turn comes: handled now (`steer`), taken back (`unqueue`) or brought back
+//! to the message box (`recallQueued`).
 
 use super::{Actor, Cmd, Done, Queued};
 use crate::analytics::{self, Steer, TurnSource};
@@ -31,7 +32,7 @@ fn steer_outcome(answer: &Result<Steered>) -> Steer {
 
 impl Actor {
     /// Where the user's queued message `entry_id` waits.
-    fn queued_at(&self, entry_id: &str) -> Option<usize> {
+    pub(super) fn queued_at(&self, entry_id: &str) -> Option<usize> {
         self.queue.iter().position(|q| matches!(q, Queued::User { entry_id: id, .. } if id == entry_id))
     }
 
@@ -89,6 +90,7 @@ impl Actor {
         // A question of its bot's: what the thread writes from here answers it, unless the agent leaves it for later.
         crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
+        self.mark_steering(&entry_id, true);
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
             let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));
@@ -96,6 +98,18 @@ impl Actor {
             let _ = hub.send_cmd(&bot, Cmd::Steered { entry_id, outcome });
         });
         true
+    }
+
+    /// The message's `steering` while the agent decides on it: the clients' Edit, Send now and Remove wait meanwhile.
+    fn mark_steering(&self, entry_id: &str, on: bool) {
+        let Some(mut e) = self.hub.store.entry(entry_id) else { return };
+        let Some(fields) = e.data.as_object_mut() else { return };
+        if on {
+            fields.insert("steering".into(), true.into());
+        } else if fields.remove("steering").is_none() {
+            return;
+        }
+        self.hub.set_entry(entry_id, &e.data);
     }
 
     /// Moves what waits at `at` first in line.
@@ -160,6 +174,7 @@ impl Actor {
     /// unless the user took it back meanwhile.
     fn steered(&mut self, entry_id: &str, outcome: &Result<Steered>) {
         let Some(steer) = self.steers_in_flight.remove(entry_id) else { return };
+        self.mark_steering(entry_id, false);
         if let Err(error) = outcome {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't steer; the message waits");
         }
@@ -241,17 +256,27 @@ impl Actor {
             steer.taken_back = true;
             return;
         }
-        let Some(at) = self.queued_at(entry_id) else { return };
-        self.queue.remove(at);
-        if let Some(mut e) = self.hub.store.entry(entry_id) {
-            e.data["status"] = json!(RequestStatus::Cancelled);
-            e.data["removed"] = true.into();
-            self.hub.set_entry(entry_id, &e.data);
-            crate::chat::work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
-            self.delete_uploads(&e.data);
-            // The roster previews the chat's newest message.
-            self.hub.emit_bot(&self.cfg.id);
+        if let Some(data) = self.take_out(entry_id, false) {
+            self.delete_uploads(&data);
         }
+    }
+
+    /// Takes the queued message out: it never goes out and the chat no longer shows it. Its saved `data`.
+    pub(super) fn take_out(&mut self, entry_id: &str, recalled: bool) -> Option<Value> {
+        let at = self.queued_at(entry_id)?;
+        self.queue.remove(at);
+        let mut e = self.hub.store.entry(entry_id)?;
+        e.data["status"] = json!(RequestStatus::Cancelled);
+        e.data["removed"] = true.into();
+        if recalled {
+            // When its files may go, unless a message sent again names them (`recall::sweep`).
+            e.data["recalled"] = crate::store::now_ms().into();
+        }
+        self.hub.set_entry(entry_id, &e.data);
+        crate::chat::work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
+        // The roster previews the chat's newest message.
+        self.hub.emit_bot(&self.cfg.id);
+        Some(e.data)
     }
 
     /// The user's messages still queued in the bot's own chat, written again as its newest entries (the old copies
@@ -260,6 +285,10 @@ impl Actor {
         let main = Lane::main(&self.cfg.id);
         for queued in &mut self.queue {
             let Queued::User { lane, entry_id, .. } = queued else { continue };
+            // With the agent, which may take it: `steered` finds it by this id.
+            if self.steers_in_flight.contains_key(entry_id.as_str()) {
+                continue;
+            }
             let Some(old) = self.hub.store.entry(entry_id).filter(|_| *lane == main) else { continue };
             let mut data = old.data.clone();
             // The clients' optimistic copy already gave way to the old entry.

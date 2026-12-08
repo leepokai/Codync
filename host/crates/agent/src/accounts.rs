@@ -13,7 +13,7 @@ mod agents;
 mod identity;
 mod slot;
 
-pub use agents::{Agent, SignIn, SignedIn, agent, agents};
+pub use agents::{Agent, SignIn, SignedIn, agent, agents, antigravity_cli_signed_in, antigravity_registry_signed_in};
 pub use identity::jwt_claims;
 
 use serde::{Deserialize, Serialize};

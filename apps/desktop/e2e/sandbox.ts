@@ -453,6 +453,19 @@ export function api<T>(page: Page, method: string, body: unknown): Promise<T> {
   }, [method, body] as const) as Promise<T>
 }
 
+/** POST /api/<method> on the sandbox host directly, for a spec whose busy renderer must not hold up a host control. */
+export async function hostApi<T>(method: string, body: unknown, timeoutMs = 30_000): Promise<T> {
+  const res = await fetch(`http://127.0.0.1:${sandbox().port}/api/${method}`, {
+    method: 'POST',
+    headers: { ...hostAuth(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(text || `Host error ${res.status}`)
+  return (text ? JSON.parse(text) : {}) as T
+}
+
 /** Waits `count` frames of the page's rendering: what a style or media change needs to reach the screen. */
 export async function frames(page: Page, count = 1) {
   await page.evaluate((count) => new Promise<void>((done) => {

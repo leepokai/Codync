@@ -31,7 +31,7 @@ pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec
         Start::New => args.extend(["--session-id".to_owned(), id.to_owned()]),
         Start::Resume => args.extend(["--resume".to_owned(), id.to_owned()]),
     }
-    // Lets a client switch to `bypassPermissions` later; it doesn't start in it. Claude Code refuses it as root.
+    // Lets a client switch to `bypassPermissions` later; it doesn't start in it. Claude Code refuses it to root outside a sandbox.
     if bypass_allowed {
         args.push("--allow-dangerously-skip-permissions".to_owned());
     }
@@ -61,8 +61,17 @@ pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec
     if let Some(model) = options["model"].as_str() {
         args.extend(["--model".to_owned(), model.to_owned()]);
     }
-    if options["settings"].is_object() {
-        args.extend(["--settings".to_owned(), options["settings"].to_string()]);
+    let mut settings = options["settings"].as_object().cloned().unwrap_or_default();
+    if !bypass_allowed {
+        // A `bypassPermissions` default in the user's settings would make Claude Code exit; this starts it in `default`.
+        let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
+        if !permissions.is_object() {
+            *permissions = json!({});
+        }
+        permissions["disableBypassPermissionsMode"] = json!("disable");
+    }
+    if !settings.is_empty() {
+        args.extend(["--settings".to_owned(), Value::Object(settings).to_string()]);
     }
     if let Some(servers) = mcp_config(&params["mcpServers"]) {
         args.extend(["--mcp-config".to_owned(), servers.to_string()]);
@@ -149,6 +158,28 @@ mod tests {
         let args = args("s1", Start::Resume, &json!({"cwd": "/w"}), false);
         assert!(args.windows(2).any(|w| w == ["--resume", "s1"]));
         assert!(!args.iter().any(|a| a.contains("skip-permissions") || a == "--mcp-config"));
+    }
+
+    #[test]
+    fn without_bypass_the_settings_disable_it_and_keep_codyncs_own() {
+        let meta =
+            crate::acp::claude::session_meta("", &json!({"settings": {"permissions": {"allow": ["mcp__chat"]}}}));
+        let settings = |params: &Value, bypass| {
+            let args = args("s1", Start::New, params, bypass);
+            let at = args.iter().position(|a| a == "--settings")?;
+            serde_json::from_str::<Value>(&args[at + 1]).ok()
+        };
+        let root = settings(&json!({"cwd": "/w", "_meta": meta}), false).expect("settings");
+        assert_eq!(root["permissions"], json!({"allow": ["mcp__chat"], "disableBypassPermissionsMode": "disable"}));
+        let plain = settings(&json!({"cwd": "/w"}), false).expect("settings");
+        assert_eq!(plain["permissions"]["disableBypassPermissionsMode"], "disable");
+        let odd = json!({"claudeCode": {"options": {"settings": {"permissions": "x", "autoMemoryEnabled": false}}}});
+        let odd = settings(&json!({"cwd": "/w", "_meta": odd}), false).expect("settings");
+        assert_eq!(
+            odd,
+            json!({"permissions": {"disableBypassPermissionsMode": "disable"}, "autoMemoryEnabled": false})
+        );
+        assert_eq!(settings(&json!({"cwd": "/w"}), true), None);
     }
 
     #[test]

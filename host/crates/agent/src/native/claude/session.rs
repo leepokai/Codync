@@ -634,17 +634,18 @@ async fn write_preview(input: &Value) -> Option<ToolContent> {
     Some(ToolContent::Diff { path: path.to_owned(), old_text, new_text })
 }
 
-/// Whether Claude Code may offer `bypassPermissions`: it refuses it to root.
+/// Whether Claude Code may offer `bypassPermissions`: it refuses it to root unless `IS_SANDBOX=1`.
 fn bypass_allowed() -> bool {
     #[cfg(unix)]
-    {
-        // SAFETY: `geteuid` reads the process's own id and can't fail.
-        unsafe { libc::geteuid() != 0 }
-    }
+    // SAFETY: `geteuid` reads the process's own id and can't fail.
+    let root = unsafe { libc::geteuid() == 0 };
     #[cfg(not(unix))]
-    {
-        true
-    }
+    let root = false;
+    bypass_allowed_for(root, std::env::var_os("IS_SANDBOX").as_deref())
+}
+
+fn bypass_allowed_for(root: bool, is_sandbox: Option<&std::ffi::OsStr>) -> bool {
+    !root || is_sandbox.is_some_and(|v| v == "1")
 }
 
 /// Why a session didn't start: a resumed one Claude Code doesn't have is ACP's resource-not-found. Claude Code says
@@ -802,5 +803,15 @@ mod tests {
         );
         assert_eq!(permission_answer(Some("reject"), &input, &request)["behavior"], "deny");
         assert_eq!(permission_answer(None, &input, &request)["interrupt"], true);
+    }
+
+    #[test]
+    fn root_gets_bypass_only_in_a_sandbox() {
+        use std::ffi::OsStr;
+        assert!(bypass_allowed_for(false, None));
+        assert!(!bypass_allowed_for(true, None));
+        assert!(!bypass_allowed_for(true, Some(OsStr::new(""))));
+        assert!(!bypass_allowed_for(true, Some(OsStr::new("true"))));
+        assert!(bypass_allowed_for(true, Some(OsStr::new("1"))));
     }
 }

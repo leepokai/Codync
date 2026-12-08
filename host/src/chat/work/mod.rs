@@ -102,6 +102,10 @@ const NOT_STARTED: &str = "it could not start: ";
 /// `CANCEL_GRACE`, so a turn ending at the grace boundary is still waited for; never a lock without an end.
 const STOP_CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How many extra twenty-second waits a stop gets when a continued turn still uses the worktree. Bounded so a
+/// stream of messages can't hold a checkout forever: after these, the actor is stopped before cleanup.
+const STOP_CLOSE_RETRIES: u32 = 2;
+
 /// What a task came to, for its bot.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -268,6 +272,10 @@ struct PendingClose {
     bot: String,
     over: Over,
     then: CloseThen,
+    /// How many times a timeout found a continued turn still using the worktree.
+    retries: u32,
+    /// `finished` kept this close because a message still waited: the timeout must re-check the continued turn.
+    guarded: bool,
 }
 
 impl Work {
@@ -531,9 +539,11 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let mut goes_on = false;
     let mut settled = None;
     let mut asked = None;
+    let mut unheard = false;
     let ended = tasks::change(hub, bot, |tasks| {
-        goes_on = thread::unheard(&hub.store, &cfg.id);
-        if goes_on {
+        unheard = thread::unheard(&hub.store, &cfg.id);
+        goes_on = unheard;
+        if unheard {
             return Ok(None);
         }
         let Some(task) = tasks::of_thread_mut(tasks, &cfg.id) else {
@@ -587,6 +597,11 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     if !goes_on && pending_close(hub, &cfg.id) {
         close_after_stop(hub, &cfg.id);
         drained = true;
+    } else if unheard
+        && pending_close(hub, &cfg.id)
+        && let Some(pending) = hub.work.stopping.locked().get_mut(&cfg.id)
+    {
+        pending.guarded = true;
     }
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
@@ -675,7 +690,15 @@ fn close_or_wait_for_stop(
         return;
     }
     let id = hub.work.stop_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let pending = PendingClose { at: Instant::now(), id, bot: bot.to_owned(), over, then: Box::new(then) };
+    let pending = PendingClose {
+        at: Instant::now(),
+        id,
+        bot: bot.to_owned(),
+        over,
+        then: Box::new(then),
+        retries: 0,
+        guarded: false,
+    };
     schedule_stop_timeout(hub, thread, id);
     if let Some(older) = stopping.insert(thread.to_owned(), pending) {
         // Two deadlines while one turn is stopping: the newer end replaces the older, which closes at once so a
@@ -714,13 +737,48 @@ fn schedule_stop_timeout(hub: &Arc<Hub>, thread: &str, id: u64) {
 fn take_stop_timeout(hub: &Arc<Hub>, thread: &str, id: u64) {
     let due = {
         let mut stopping = hub.work.stopping.locked();
-        let matches = stopping.get(thread).is_some_and(|pending| pending.id == id);
-        matches.then(|| stopping.remove(thread)).flatten()
+        if stopping.get(thread).is_none_or(|pending| pending.id != id) {
+            return;
+        }
+        let mut pending = stopping.remove(thread).expect("its identity matched");
+        if guard_continued_turn(hub, thread, &mut pending) {
+            stopping.insert(thread.to_owned(), pending);
+            return;
+        }
+        Some(pending)
     };
     if let Some(PendingClose { bot, over, then, .. }) = due {
         tracing::warn!(thread, "a stop took too long to report back; closing its work anyway");
         close(hub, &bot, over, then);
     }
+}
+
+/// A timeout is not a licence to settle a worktree a continued turn still reads: `Cmd::Stop` drains only the queue
+/// at the time it was sent, so a message arriving after it can start another turn. Stop that turn again and wait
+/// another bounded round; once the retries run out, stop the actor for good before letting cleanup proceed.
+fn guard_continued_turn(hub: &Arc<Hub>, thread: &str, pending: &mut PendingClose) -> bool {
+    let continued =
+        pending.guarded && (thread::unheard(&hub.store, thread) || hub.runtime(thread).started_at.is_some());
+    if !continued {
+        return false;
+    }
+    if pending.retries < STOP_CLOSE_RETRIES {
+        pending.retries += 1;
+        let _ = hub.send_cmd(thread, Cmd::Stop);
+        pending.at = Instant::now();
+        pending.id = hub.work.stop_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        schedule_stop_timeout(hub, thread, pending.id);
+        tracing::warn!(
+            thread,
+            retry = pending.retries,
+            "a continued turn still uses the worktree; stopping it and waiting again"
+        );
+        return true;
+    }
+    tracing::warn!(thread, "a continued turn outlasted every stop retry; stopping its actor before cleanup");
+    hub.stop_actor(thread);
+    hub.set_runtime(thread, |rt| rt.started_at = None);
+    false
 }
 
 /// Test handle: take the injected stop-timeout scheduler, yielding the handles it scheduled.
@@ -753,7 +811,12 @@ pub(crate) fn take_timed_out_stops(hub: &Arc<Hub>) {
         *stopping = kept;
         due.into_iter().collect()
     };
-    for (thread, PendingClose { bot, over, then, .. }) in due {
+    for (thread, mut pending) in due {
+        if guard_continued_turn(hub, &thread, &mut pending) {
+            hub.work.stopping.locked().insert(thread, pending);
+            continue;
+        }
+        let PendingClose { bot, over, then, .. } = pending;
         tracing::warn!(thread, "a stop took too long to report back; closing its work anyway");
         close(hub, &bot, over, then);
     }
@@ -774,6 +837,12 @@ fn pending_close(hub: &Hub, thread: &str) -> bool {
 #[cfg(test)]
 pub(crate) fn stop_reported(hub: &Arc<Hub>, thread: &str) {
     close_after_stop(hub, thread);
+}
+
+/// Test handle: the identity of the close currently held for `thread`, after a guarded timeout reschedules it.
+#[cfg(test)]
+pub(crate) fn pending_stop_id(hub: &Hub, thread: &str) -> Option<u64> {
+    hub.work.stopping.locked().get(thread).map(|pending| pending.id)
 }
 
 /// Test handle: makes a held stop old enough for the timeout sweep to take it.
@@ -1714,6 +1783,109 @@ mod tests {
 
         fire_stop_timeout(&hub, "thread-1", new_id);
         assert!(!stop_held(&hub, "thread-1"), "the replacement's own timeout closes it");
+    }
+
+    /// A stop whose `finished` kept its close because a user message waited must not settle the worktree while the
+    /// continued turn still uses it. The real timeout entry, not a test shortcut, makes the decision.
+    #[tokio::test]
+    async fn an_unheard_turn_keeps_its_worktree_when_the_stop_timeout_fires() {
+        let (hub, (thread_id, id), path) = unread_stop_with_worktree();
+
+        // Real timeout entry: it must re-check the continued turn before anything touches the worktree.
+        fire_stop_timeout(&hub, &thread_id, id);
+        // `settle_then` runs on a spawned task: give the broken code time to reach the filesystem.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(path.exists(), "a continued turn's worktree must not be settled by the timeout");
+        assert_eq!(tasks::load(&hub.store, "b1").len(), 1, "the task still owns the worktree");
+    }
+
+    /// Sets up the real unread-message + pending-close sequence with a fake worktree for a test to fire either
+    /// timeout entry. Returns the hub, the scheduled timer identity, and the worktree folder.
+    fn unread_stop_with_worktree() -> (Arc<Hub>, (String, u64), std::path::PathBuf) {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
+        let mut rx = hub.attach_bot_for_test("thread-1");
+        let timer = inject_stop_timer(&hub);
+        let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
+        let path = crate::service::data_dir().join("worktrees").join("b1").join("i1");
+        std::fs::create_dir_all(&path).expect("a worktree to protect");
+        let task = Task { settling: Some(late), ..working("i1", "thread-1") };
+        let mut row = serde_json::to_value(&task).expect("a task row");
+        row["worktree"] = json!({
+            "branch": "codync/i1", "path": path, "cwd": path, "base": "abc", "left": "inUse"
+        });
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([row]).to_string()).expect("saved");
+
+        overdue(&hub, "b1", "thread-1");
+        assert!(matches!(rx.try_recv(), Ok(Cmd::Stop)), "the actor is asked to stop");
+        assert!(stop_held(&hub, "thread-1"));
+        crate::chat::messages::save(&hub, &thread, json!({"text": "one more thing"})).expect("unread message");
+        finished(&hub, &thread, Outcome::Stopped);
+        assert!(stop_held(&hub, "thread-1"), "finished kept the close for the continued turn");
+        assert!(thread::unheard(&hub.store, "thread-1"), "the message is still unheard");
+        hub.set_runtime("thread-1", |rt| rt.started_at = Some(now_ms()));
+        let identity = timer.recv_timeout(Duration::from_secs(1)).expect("a scheduled 20s timeout");
+        assert_eq!(identity.0, "thread-1");
+        (hub, identity, path)
+    }
+
+    /// The watchdog's timeout sweep must apply the same guard as the independent timer.
+    #[tokio::test]
+    async fn an_unheard_turn_keeps_its_worktree_when_the_stop_sweep_runs() {
+        let (hub, _, path) = unread_stop_with_worktree();
+        expire_stop(&hub, "thread-1");
+        take_timed_out_stops(&hub);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(path.exists(), "the watchdog's sweep must not settle a continued turn's worktree");
+        assert_eq!(tasks::load(&hub.store, "b1").len(), 1, "the task still owns the worktree");
+        assert!(stop_held(&hub, "thread-1"), "the close waits for the continued turn");
+    }
+
+    /// The retries are bounded: after the last one the actor is stopped and cleanup proceeds, so a stream of
+    /// messages can't hold a worktree forever.
+    #[tokio::test]
+    async fn a_continued_turn_cannot_hold_the_worktree_forever() {
+        let (hub, (thread_id, mut id), path) = unread_stop_with_worktree();
+        for attempt in 0..STOP_CLOSE_RETRIES {
+            fire_stop_timeout(&hub, &thread_id, id);
+            assert!(path.exists(), "retry {attempt}: the worktree is still guarded");
+            assert!(stop_held(&hub, "thread-1"), "retry {attempt}: a new deadline is pending");
+            let next = pending_stop_id(&hub, "thread-1").expect("a rescheduled deadline");
+            assert_ne!(next, id, "each retry carries a fresh identity");
+            id = next;
+        }
+        fire_stop_timeout(&hub, &thread_id, id);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!path.exists(), "the bounded retries end in cleanup, not a permanent hold");
+        assert!(!stop_held(&hub, "thread-1"), "the close is released at the cap");
+    }
+
+    /// No continuation: the timeout still settles the worktree as before, with no extra deadline.
+    #[tokio::test]
+    async fn a_stop_without_a_continued_turn_is_closed_by_the_timeout() {
+        let (hub, (thread_id, id), path) = unread_stop_with_worktree();
+        let entry = hub.store.queued_messages("thread-1").expect("read messages").remove(0);
+        let mut data = entry.data;
+        data["status"] = "sent".into();
+        hub.set_entry(&entry.id, &data);
+        hub.set_runtime("thread-1", |rt| rt.started_at = None);
+        fire_stop_timeout(&hub, &thread_id, id);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!path.exists(), "a stopped turn releases its worktree at the timeout");
+        assert!(!stop_held(&hub, "thread-1"), "no continuation: no reschedule");
+        let ended = tasks::load(&hub.store, "b1").remove(0);
+        assert!(
+            ended.worktree.is_none_or(|w| w.left != worktree::Left::InUse),
+            "the worktree is no longer held for work"
+        );
     }
 
     /// A synchronous caller with no Tokio runtime can still register a close: it just has no independent timer.

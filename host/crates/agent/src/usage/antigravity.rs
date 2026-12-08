@@ -32,7 +32,7 @@ fn signed_in_or_unknown() -> bool {
         .map(std::path::PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".gemini")));
     home.is_some_and(|home| {
-        ["acp_token.json", "acp_business_token.json"]
+        ["antigravity-oauth-token", "jetski-cli-oauth-token", "acp_token.json", "acp_business_token.json"]
             .iter()
             .any(|file| home.join("antigravity-acp").join(file).is_file())
     })

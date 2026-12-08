@@ -36,27 +36,42 @@ pub(crate) async fn start_with(
 ) -> Result<Started> {
     let mut candidates = backends::launch_candidates(backend)?;
     // The installed CLI alone when there is one: resolving the registry build can mean a long download.
-    if matches!(candidates.first(), Some(Candidate::Ready(_))) {
+    // Antigravity keeps the registry `.par` build in reserve so an unready or broken `agy` falls back cleanly.
+    if backend != "antigravity" && matches!(candidates.first(), Some(Candidate::Ready(_))) {
         candidates.truncate(1);
     }
-    let (mut env, mut grants) = launch_env(store, backend, login_profile)?;
+    let (mut env, grants) = launch_env(store, backend, login_profile)?;
     env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
     let dir = probe_dir();
     tokio::fs::create_dir_all(&dir).await?;
+    start_candidates(backend, candidates, &env, grants, &dir).await
+}
+
+async fn start_candidates(
+    backend: &str,
+    candidates: Vec<Candidate>,
+    env: &[(String, String)],
+    mut grants: crate::keeper::client::Grants,
+    dir: &std::path::Path,
+) -> Result<Started> {
     let mut last = None;
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
         // A first `npx` run downloads the package: give the last candidate time.
         let budget = Duration::from_secs(if i + 1 < count { 20 } else { 180 });
-        let cmd = match candidate.resolve(|_| {}).await {
+        let official_agy = backend == "antigravity" && matches!(candidate, Candidate::Ready(_));
+        let mut cmd = match candidate.resolve(|_| {}).await {
             Ok(cmd) => cmd,
             Err(e) => {
                 last = Some(e);
                 continue;
             }
         };
+        if official_agy {
+            cmd = backends::antigravity::command_for_env(cmd, env);
+        }
         let turn = acp::first_session::turn(backend).await;
-        let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), &env) {
+        let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), env) {
             Ok(v) => v,
             Err(e) => {
                 last = Some(e);
@@ -81,6 +96,11 @@ pub(crate) async fn start_with(
         );
         match tokio::time::timeout(budget, init).await {
             Ok(Ok(init)) => {
+                if official_agy && !backends::antigravity::ready(&init) {
+                    last = Some(anyhow!("Antigravity ACP server is not ready"));
+                    acp.kill().await;
+                    continue;
+                }
                 std::mem::take(&mut grants).held_by(&acp);
                 return Ok(Started { acp, inbox: rx, init, cmd });
             }
@@ -155,5 +175,87 @@ async fn sign_in(acp: &Acp, inbox: &mut mpsc::UnboundedReceiver<Incoming>, metho
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn antigravity_auth_start_rewrites_cli_args_and_falls_back_to_build() {
+        crate::agent::init_runtime();
+        let temp = std::env::temp_dir().join(format!("codync-auth-agy-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&temp).expect("temp dir");
+
+        // Mock `agy` CLI script: echoes argv and answers initialize without required capabilities,
+        // so `ready(&init)` fails and forces fallback to Candidate::Build.
+        let cli_bin = temp.join("mock-agy");
+        std::fs::write(
+            &cli_bin,
+            concat!(
+                "#!/bin/sh\n",
+                "echo \"$*\" > \"$MOCK_ARGS_LOG\"\n",
+                "read l\n",
+                "id=$(echo \"$l\" | sed 's/.*\"id\":\\([0-9]*\\).*/\\1/')\n",
+                "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":1,\"agentInfo\":{\"name\":\"Antigravity ACP Server\",\"version\":\"1.5.25\"},\"agentCapabilities\":{}}}\\n' \"$id\"\n",
+            ),
+        )
+        .expect("write mock cli");
+
+        let platform = codync_agent::registry::platform().expect("platform");
+        let agent_id = format!("agy-auth-par-{}", uuid::Uuid::new_v4().simple());
+        let install_dir = crate::service::data_dir().join("agents").join(&agent_id).join("1.0.0");
+        std::fs::create_dir_all(&install_dir).expect("mkdir");
+        let par_bin = install_dir.join("par-server");
+        std::fs::write(
+            &par_bin,
+            concat!(
+                "#!/bin/sh\n",
+                "read l\n",
+                "id=$(echo \"$l\" | sed 's/.*\"id\":\\([0-9]*\\).*/\\1/')\n",
+                "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":1,\"agentInfo\":{\"name\":\"legacy-par\",\"version\":\"0.1.0\"}}}\\n' \"$id\"\n",
+            ),
+        )
+        .expect("write mock par");
+        std::fs::write(install_dir.join(".installed"), "").expect("marker");
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&cli_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod cli");
+            std::fs::set_permissions(&par_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod par");
+        }
+
+        let mut binary_map = serde_json::Map::new();
+        binary_map
+            .insert(platform.to_owned(), json!({"cmd": "par-server", "archive": "https://example.invalid/a.tgz"}));
+        let build_agent = json!({
+            "id": agent_id,
+            "name": "Antigravity Auth Par",
+            "version": "1.0.0",
+            "distribution": {"binary": binary_map},
+        });
+        let args_log = temp.join("cli-args.txt");
+        let env = vec![
+            ("GEMINI_HOME".to_owned(), "/tmp/agy-auth-slot".to_owned()),
+            ("MOCK_ARGS_LOG".to_owned(), args_log.to_string_lossy().into_owned()),
+        ];
+        let candidates = vec![
+            Candidate::Ready(Cmd { program: cli_bin.to_string_lossy().into_owned(), args: "acp".into() }),
+            Candidate::Build(build_agent),
+        ];
+
+        let started =
+            start_candidates("antigravity", candidates, &env, crate::keeper::client::Grants::default(), &temp)
+                .await
+                .expect("should fall back from unready Ready candidate to Build candidate");
+
+        assert_eq!(started.init["agentInfo"]["name"].as_str(), Some("legacy-par"));
+        let logged_args = std::fs::read_to_string(&args_log).expect("args log");
+        assert_eq!(logged_args.trim(), "acp --gemini-dir /tmp/agy-auth-slot --app-data-dir antigravity-acp");
+
+        started.acp.kill().await;
+        let _ = std::fs::remove_dir_all(&temp);
+        let _ = std::fs::remove_dir_all(crate::service::data_dir().join("agents").join(&agent_id));
     }
 }

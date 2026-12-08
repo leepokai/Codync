@@ -153,7 +153,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   ]
   // Only where Codync summarizes the chat (its bot says), in the panel's footer as in the chat's.
   const compaction = saved && saved.compaction !== null ? {
-    selection: draft.compaction ?? saved.compaction, sizes: saved.compactionTokens, own: saved.agentCompactSize,
+    selection: draft.compaction ?? saved.compaction, sizes: saved.compactionTokens, own: saved.agentCompactSize, context: saved.context,
     pick: (threshold: CompactionThreshold) => set('compaction', threshold),
   } : null
   const agent = (

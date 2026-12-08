@@ -41,7 +41,7 @@ pub fn of(store: &Store, cfg: &BotConfig, adapter: Adapter) -> ContextCapabiliti
         Adapter::Other if cfg.backend == "grok" && advertises_compact(store, cfg) => Some(CompactInput::None),
         Adapter::Other => None,
     };
-    let agent_managed = adapter != Adapter::Other || matches!(cfg.backend.as_str(), "devin" | "grok");
+    let agent_managed = cfg.backend == "devin";
     ContextCapabilities { compact, agent_managed }
 }
 
@@ -80,6 +80,7 @@ mod tests {
         assert_eq!(caps, ContextCapabilities::default());
         assert!(caps.rollover_only());
         assert!(of(&store, &cfg("grok"), Adapter::Other).compact.is_none(), "no command evidence yet");
+        assert!(!of(&store, &cfg("grok"), Adapter::Other).agent_managed, "internal compaction is not verified");
         assert!(of(&store, &cfg("devin"), Adapter::Other).agent_managed);
         assert!(!of(&store, &cfg("devin"), Adapter::Other).rollover_only());
         drop(store);

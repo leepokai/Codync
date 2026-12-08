@@ -11,6 +11,22 @@ use crate::store::{BotConfig, EntryKind, Lane, Store, now_ms};
 use codync_mem::compaction::{self as rules, CacheLife, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
 
+/// The conversation a turn just ended in, for context protection. Every kind reports usage; only
+/// user-facing conversations and long-lived group chats act on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConversationKind {
+    /// The bot's own chat with the user.
+    MainChat,
+    /// A task or plan thread.
+    WorkThread,
+    /// A bot's long-lived chat inside a group room.
+    GroupReplyThread,
+    /// A workflow step or routine slot: per-run, deleted when the run drops.
+    EphemeralSlot,
+    /// Anything else, including a session reused by a turn outside its normal lane.
+    Other,
+}
+
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
 
@@ -52,7 +68,13 @@ fn harness_adapter(backend: &str) -> Adapter {
 /// custom command released or not started yet) by what its agent last reported. Elsewhere the default: the agent's
 /// own compaction, and no rollovers.
 fn threshold(store: &Store, cfg: &BotConfig, running: Option<Adapter>) -> Threshold {
-    let compacts = running.map_or_else(|| offers_threshold(store, cfg), |adapter| adapter != Adapter::Other);
+    let compacts = match running {
+        Some(adapter) => {
+            capabilities_of(store, cfg, adapter).compact.is_some()
+                || (adapter == Adapter::Other && cfg.backend == "custom" && context_window(store, &cfg.id).is_some())
+        }
+        None => offers_threshold(store, cfg),
+    };
     if compacts { cfg.compaction } else { Threshold::default() }
 }
 
@@ -166,14 +188,19 @@ impl Actor {
             && rules::idle_compaction_ahead(&c, self.threshold(), self.cache_life(), now_ms())
     }
 
-    /// The bot's own chat, not a room or a workflow step: the conversation the user comes
-    /// back to, and the only one compacted ahead of time.
-    fn in_main_chat(&self) -> bool {
-        self.lane.chat == self.cfg.id
-            && self.active_group.is_none()
-            && self.active_workflow.is_none()
-            && self.turn_session.is_some()
-            && self.turn_session == self.session_id
+    /// The conversation this turn just ended in. Usage is recorded for all of them, but compaction and
+    /// rollover happen only at the end of a whole member/turn boundary, never while a workflow step is live.
+    fn conversation_kind(&self) -> ConversationKind {
+        if self.active_workflow.is_some() || self.routine_deadline.is_some() {
+            return ConversationKind::EphemeralSlot;
+        }
+        if self.active_group.is_some() || self.cfg.is_group_chat() {
+            return ConversationKind::GroupReplyThread;
+        }
+        if self.lane.chat != self.cfg.id || self.turn_session.is_none() || self.turn_session != self.session_id {
+            return ConversationKind::Other;
+        }
+        if self.cfg.is_thread() { ConversationKind::WorkThread } else { ConversationKind::MainChat }
     }
 
     /// The adapter the bot's agent runs; before it runs, its harness's.
@@ -201,6 +228,19 @@ impl Actor {
 
     fn threshold(&self) -> Threshold {
         threshold(&self.hub.store, &self.cfg, self.conn.as_ref().map(Conn::adapter))
+    }
+
+    /// The policy that protects this agent's conversations. Compaction-capable agents follow the user's setting.
+    /// An agent with reliable telemetry but no compact command and no verified self-compaction has no other
+    /// protection, so the host applies the real Proactive percentage as a rollover-only safety net even while
+    /// its user-facing compaction setting remains Auto. An agent that reports nothing still gets nothing.
+    fn decision_threshold(&self) -> Threshold {
+        let configured = self.threshold();
+        if configured == Threshold::Off && capabilities_of(&self.hub.store, &self.cfg, self.adapter()).rollover_only() {
+            Threshold::Proactive
+        } else {
+            configured
+        }
     }
 
     /// Keeps the main chat's window for the apps, which offer sizes up to what it holds; none for an agent Codync
@@ -334,8 +374,9 @@ impl Actor {
         }
     }
 
-    /// After a turn in the main chat: record it, learn the cache's life from it, and compact or prepare a rollover
-    /// when that's due.
+    /// After a turn: record its session's use, learn the cache's life, and protect long-lived conversations
+    /// at this end-of-turn boundary. Workflow and routine slots are recorded for observability but deliberately
+    /// never compacted or rolled over: their sessions are per-run and disappear when the run drops.
     pub(super) fn after_turn(&mut self, done: &Done) {
         let compacting = self.compacting.take();
         if let Ok(answer) = done
@@ -352,16 +393,16 @@ impl Actor {
                 "turn usage"
             );
         }
-        if !self.in_main_chat() {
-            return;
-        }
         let Some(sid) = self.turn_session.clone() else { return };
+        let kind = self.conversation_kind();
         let now = now_ms();
         let mut c = self.conversation(&sid);
         if let Some(&(used, size)) = self.conn.as_ref().and_then(|conn| conn.usage.get(&sid)) {
             c.usage(used, size);
-            self.note_window(size);
-            self.note_agent_window(size);
+            if matches!(kind, ConversationKind::MainChat | ConversationKind::WorkThread) {
+                self.note_window(size);
+                self.note_agent_window(size);
+            }
             self.hub.emit_bot(&self.cfg.id);
         }
         // The compaction turn itself is no turn of the conversation: it neither counts nor resets the idle clock.
@@ -377,15 +418,29 @@ impl Actor {
         }
         c.turn_ended(now);
         self.save_conversation(&sid, &c);
-        match rules::at_turn_end(&c, self.threshold(), now) {
-            Decision::Compact if self.compact_command().is_some() => {
-                self.queue.push_back(Queued::Compact { idle: false });
-            }
-            Decision::Compact if capabilities_of(&self.hub.store, &self.cfg, self.adapter()).rollover_only() => {
-                self.rollover(&sid, handoff::Reason::Full);
-            }
-            Decision::Rollover => self.rollover(&sid, handoff::Reason::Full),
-            _ => {}
+        let capabilities = capabilities_of(&self.hub.store, &self.cfg, self.adapter());
+        let decision = rules::at_turn_end(&c, self.decision_threshold(), now);
+        match kind {
+            ConversationKind::MainChat | ConversationKind::WorkThread => match decision {
+                Decision::Compact if self.compact_command().is_some() => {
+                    self.queue.push_back(Queued::Compact { idle: false, session: sid.clone() });
+                }
+                Decision::Compact if capabilities.rollover_only() => self.rollover(&sid, handoff::Reason::Full),
+                Decision::Rollover => self.rollover(&sid, handoff::Reason::Full),
+                _ => {}
+            },
+            ConversationKind::GroupReplyThread => match decision {
+                // A group chat compacts only after a member's whole turn. Its next room prompt is already
+                // speaker-attributed; when the loop guard says a summary would no longer help, the fresh-session
+                // path carries those recent room lines rather than a host-written summary.
+                Decision::Compact if self.compact_command().is_some() => {
+                    self.queue.push_back(Queued::Compact { idle: false, session: sid.clone() });
+                }
+                Decision::Compact if capabilities.rollover_only() => self.forget_session(),
+                Decision::Rollover => self.forget_session(),
+                _ => {}
+            },
+            ConversationKind::EphemeralSlot | ConversationKind::Other => {}
         }
     }
 
@@ -402,7 +457,7 @@ impl Actor {
         let life = self.cache_life();
         let at = self.threshold();
         if self.compacts_here() && rules::while_idle(&c, at, life, now) == Decision::Compact {
-            self.queue.push_back(Queued::Compact { idle: true });
+            self.queue.push_back(Queued::Compact { idle: true, session: sid.clone() });
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
@@ -475,10 +530,18 @@ impl Actor {
 
     /// Runs a compaction the host decided on, as a hidden turn in the main chat. Dreaming goes first, and Claude's
     /// opening is rendered again, so the compaction keeps current memory (render, load, compact).
-    pub(super) async fn start_compaction(&mut self, idle: bool, done_tx: &tokio::sync::mpsc::UnboundedSender<Done>) {
+    pub(super) async fn start_compaction(
+        &mut self,
+        idle: bool,
+        session: String,
+        done_tx: &tokio::sync::mpsc::UnboundedSender<Done>,
+    ) {
         let (Some(sid), Some(command)) = (self.session_id.clone(), self.compact_command()) else { return };
-        // Decided when it was queued; another turn or a change of the setting may have come first.
-        let (mut c, at, now) = (self.conversation(&sid), self.threshold(), now_ms());
+        // Decided when it was queued; another turn, a new session or a change of the setting may have come first.
+        if sid != session {
+            return;
+        }
+        let (mut c, at, now) = (self.conversation(&sid), self.decision_threshold(), now_ms());
         let due =
             if idle { rules::while_idle(&c, at, self.cache_life(), now) } else { rules::at_turn_end(&c, at, now) };
         if due != Decision::Compact {

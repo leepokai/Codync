@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compactionLabel, compactionMenu, compactionValue, fitSize, parseTypedSize } from './compaction-options.ts'
+import { compactionLabel, compactionMenu, compactionValue, contextPercent, fitSize, parseTypedSize } from './compaction-options.ts'
 
 const million = { min: 50_000, max: 960_000, step: 10_000, presets: [100_000, 200_000, 300_000] }
 
@@ -48,4 +48,12 @@ test("the panel's footer shows the value alone: Auto as the agent's own size whe
   assert.deepEqual(compactionValue('off', 400_000), { title: '400K', verbatim: true })
   assert.deepEqual(compactionValue(350_000, 400_000), { title: '350K', verbatim: true })
   assert.deepEqual(compactionValue('nearLimit', 400_000), { title: 'Near the limit', verbatim: false })
+})
+
+test('context percentage uses only complete agent-reported usage', () => {
+  assert.equal(contextPercent({ used: 160_000, size: 200_000 }), 80)
+  assert.equal(contextPercent({ used: 1, size: 3 }), 33)
+  assert.equal(contextPercent(null), null)
+  assert.equal(contextPercent({ used: 0, size: 200_000 }), null)
+  assert.equal(contextPercent({ used: 160_000, size: 0 }), null)
 })

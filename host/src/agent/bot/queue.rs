@@ -497,10 +497,10 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::Compact { .. }) => {
-                    let Some(Queued::Compact { idle }) = self.queue.pop_front() else {
+                    let Some(Queued::Compact { idle, session }) = self.queue.pop_front() else {
                         unreachable!("front is a compaction")
                     };
-                    self.start_compaction(idle, done_tx).await;
+                    self.start_compaction(idle, session, done_tx).await;
                     continue;
                 }
                 _ => {}

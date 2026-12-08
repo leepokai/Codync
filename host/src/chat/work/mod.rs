@@ -1171,16 +1171,80 @@ mod tests {
         let late = Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: SettleWhy::BackgroundEnded };
         let task = Task { settling: Some(late), ..working("i1", "thread-1") };
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
-        hub.set_runtime("thread-1", |rt| rt.status = crate::hub::BotStatus::Working);
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
         overdue(&hub, "b1", "thread-1");
         assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Working, "its turn is writing the report");
-        hub.set_runtime("thread-1", |rt| rt.status = crate::hub::BotStatus::NeedsYou);
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = crate::hub::BotStatus::NeedsYou;
+            rt.started_at = Some(now_ms());
+        });
         overdue(&hub, "b1", "thread-1");
         assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Working, "it waits on the user");
         hub.set_runtime("thread-1", |rt| rt.status = crate::hub::BotStatus::Idle);
         overdue(&hub, "b1", "thread-1");
         let failed = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!((failed.status, failed.failure), (Status::Failed, Some(Failure::NoReport)));
+    }
+
+    #[tokio::test]
+    async fn a_request_that_never_reports_fails_back_to_its_asking_bot() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::team::no_reply;
+        let hub = hub();
+        let sender = bot("b2", "Sender", "/tmp");
+        let recipient = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&sender).expect("sender saved");
+        hub.store.save_bot(&recipient).expect("recipient saved");
+        let mut rx = hub.attach_bot_for_test("b1");
+        hub.team.start_turn("b2", crate::chat::team::Turn::Chat(0));
+        hub.set_runtime("b2", |rt| rt.status = crate::hub::BotStatus::Working);
+        let sent = crate::chat::team::call_async(
+            &hub,
+            "b2",
+            "b2",
+            "message_bot",
+            &json!({"botId": "b1", "message": "please report"}),
+        )
+        .await
+        .expect("request sent");
+        let request_id = sent["requestId"].as_str().expect("request id").to_owned();
+        let Cmd::BotRequest(request) = rx.try_recv().expect("the recipient's box got the request") else {
+            panic!("expected a bot request");
+        };
+        hub.work.requests.locked().insert("i1".to_owned(), request);
+        assert!(!request_id.is_empty(), "a real request id");
+        let task = Task {
+            source: Source::Request { id: Some("b2".into()) },
+            settling: Some(Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: SettleWhy::NoText }),
+            ..working("i1", "thread-1")
+        };
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+        assert_eq!(hub.work.requests.locked().len(), 1, "one real request is queued under its request id");
+        overdue(&hub, "b1", "thread-1");
+        let done = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!((done.status, done.failure), (Status::Failed, Some(Failure::NoReport)));
+        assert!(hub.work.requests.locked().is_empty(), "the asking bot's request is settled");
+        let replies = hub.store.history("b2", i64::MAX, 10).expect("sender's chat");
+        assert!(
+            replies.iter().any(|e| e.data["delegationId"] == request_id),
+            "the asking bot's exchange notice is in its own chat"
+        );
+        let failed = replies
+            .iter()
+            .find(|e| e.data["delegationId"] == request_id && e.data["status"] == "failed")
+            .expect("a failure notice in the asking bot's chat");
+        assert!(
+            failed.data["text"].as_str().is_some_and(|t| t.contains(&no_reply::no_text().to_string())),
+            "the asking bot hears it got no report, not the thread's own chat"
+        );
+        assert!(
+            hub.store.history("thread-1", i64::MAX, 10).expect("thread chat").iter().all(|e| e.data["from"] != "host"
+                || !e.data["text"].as_str().is_some_and(|t| t.contains("message_bot request"))),
+            "no request failure is misrouted into the thread's chat"
+        );
     }
 
     /// After a host restart a thread asked for its report is asked again, its deadline from then.

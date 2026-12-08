@@ -100,7 +100,7 @@ function hit(key: string, primary: Record<string, string>, fallback: Record<stri
   return Object.hasOwn(primary, key) ? primary[key] : Object.hasOwn(fallback, key) ? fallback[key] : undefined
 }
 
-const localizableSlots = new Set(['{hint}', '{error}', '{setup}', '{kind}', '{when}', '{status}', '{reason}', '{shortcut}', '{changes}'])
+const localizableSlots = new Set(['{hint}', '{error}', '{setup}', '{kind}', '{when}', '{status}', '{reason}', '{shortcut}', '{changes}', '{tool}'])
 /** Slots that only ever hold a number, so free text ("…the host service isn't installed") never fills "{count} installed". */
 const numericSlots = new Set(['{count}', '{unread}', '{cap}'])
 /** A version slot holds only a version ("2.47.0", "2.47.0-dev"), so "You have reached your limit." never fills "You have {version}.". */

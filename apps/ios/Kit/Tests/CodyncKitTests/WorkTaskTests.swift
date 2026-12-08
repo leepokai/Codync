@@ -669,10 +669,12 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
             // A sign-in that holds the task's message, then an approval its running turn now waits on.
             try card("e11", #"{"task":"i11","connectionRequest":{"kind":"agent","status":"pending","title":"Kimi Code","botId":"b","entryIds":["m11"]}}"#, kind: "notice"),
             try card("e12", #"{"status":"pending","title":"npm run build","task":"i11"}"#),
+            try card("e13", #"{"status":"pending","title":"mcp__github__create_pull_request","task":"i13","tool":{"server":"github","name":"create_pull_request","title":"GitHub · Create pull request","icon":"mcp"}}"#),
         ]
         // An approval's title, a choice's question, the agent a sign-in waits on.
         #expect(chat.card(for: task("i1", .needsYou))?.ask == "npm test")
         #expect(chat.card(for: task("i5", .needsYou))?.ask == "Which branch?")
+        #expect(chat.card(for: task("i13", .needsYou))?.ask == "GitHub · Create pull request")
         #expect(chat.card(for: task("i7", .needsYou))?.ask == "Needs Kimi Code sign-in")
         #expect(chat.card(for: task("i9", .needsYou))?.id == "e9", "the card whose sign-in sends the work again")
         #expect(chat.card(for: task("i11", .needsYou))?.id == "e12", "the approval the running turn waits on")

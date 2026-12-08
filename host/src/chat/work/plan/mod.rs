@@ -9,10 +9,12 @@
 //! each agent is held read only is the agent crate's (`codync_agent::readonly`): one nothing checked holds works on a
 //! throwaway [`copy`] of its folder.
 
+mod browser;
 mod classify;
 pub mod copy;
 pub mod gate;
 mod prompts;
+mod script;
 pub mod start;
 pub mod tools;
 
@@ -304,6 +306,9 @@ pub(super) fn row_fields(store: &Store, task: &Task) -> Map<String, Value> {
     }
     if task.start_card.is_some() {
         row.insert("startCard".into(), true.into());
+    } else if is_open(task) {
+        // With its start card open the row already reads needsYou (`needs_you`): `planOpen` only marks a done one.
+        row.insert("planOpen".into(), true.into());
     }
     row
 }
@@ -347,6 +352,42 @@ pub fn read(store: &Store, bot: &str, task: &str, version: Option<i64>) -> Resul
     )
 }
 
+/// What a plan's row in the bot's `work_status` adds (`row`): that it is a plan thread, its latest saved version and
+/// the work started from it, so the bot can tell it from work and talk to it.
+pub(super) fn status_fields(store: &Store, task: &Task, row: &mut Value) {
+    if task.kind != Kind::Plan {
+        return;
+    }
+    row["kind"] = "plan".into();
+    // Its turn ended but it waits on the user, who hasn't started work from it: open, not done.
+    if is_open(task) {
+        row["status"] = "open".into();
+    }
+    if let Some(plan) = task.thread.as_deref().and_then(|thread| store.plan(thread, None).ok().flatten()) {
+        row["planVersion"] = plan.version.into();
+    }
+    if !task.started.is_empty() {
+        row["workStarted"] = json!(task.started);
+    }
+}
+
+/// The bot's open plan threads among `shown` (working, waiting on the user, or open between turns), for its box
+/// summary: they take no seat, so they are named apart from its work.
+pub(super) fn summary_line(shown: &[tasks::Shown]) -> Option<String> {
+    let open: Vec<String> = shown
+        .iter()
+        .filter(|s| s.task.kind == Kind::Plan && (!s.status.ended() || is_open(&s.task)))
+        .map(|s| format!("\"{}\" ({})", s.task.title, s.task.id))
+        .collect();
+    (!open.is_empty()).then(|| {
+        format!(
+            "Plan threads open from the chat (no seat, they never report): {}. tell_thread reaches them; only the \
+             user starts work from a plan.",
+            open.join(", ")
+        )
+    })
+}
+
 /// Whether ended plan `task` is still kept for work started from it that `exists` (in its bot's box or archive).
 pub(super) fn kept_for_work(task: &Task, exists: impl Fn(&str) -> bool) -> bool {
     task.kind == Kind::Plan && task.started.iter().any(|id| exists(id))
@@ -370,6 +411,12 @@ pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
 pub(super) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     let bot = cfg.thread_of.as_deref()?;
     tasks::load(store, bot).into_iter().find(|t| t.kind == Kind::Plan && t.thread.as_deref() == Some(&cfg.id))
+}
+
+/// Whether plan `task` is still open: its agent's turn ended but the user hasn't started work from it, stopped it or
+/// seen it fail. It stays in the box and lists with the threads that run (`planOpen` on the wire), never as done.
+pub(super) fn is_open(task: &Task) -> bool {
+    task.kind == Kind::Plan && task.status == Status::Done && task.started.is_empty()
 }
 
 /// Whether `status` asks the user for something: a plan whose start card is open needs them.

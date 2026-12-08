@@ -117,7 +117,7 @@ fn a_forgotten_line_stays_out_of_notes_too() {
     let snapshot = snapshot(&conn, "a", false, "2026-10-17").unwrap();
     let messages = [user("u1", "my sister Amy is pregnant again"), user("u2", "Amy's baby is due in May")];
     let append = |text: &str, quote: &str, message: &str| Append {
-        file: "people.md".into(),
+        file: "kids-school.md".into(),
         shared: false,
         text: text.into(),
         quote: quote.into(),

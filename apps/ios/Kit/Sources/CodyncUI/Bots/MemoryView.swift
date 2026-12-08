@@ -14,8 +14,12 @@ struct MemoryCard: View {
     @State private var forgetting: (text: String, shared: Bool)?
     /// Entries and dreams showing all their lines.
     @State private var unfolded: Set<Fold> = []
+    /// The switch whose turning on would leave the bot with both memories (its harness's own and Codync's), until the
+    /// user answers.
+    @State private var bothOn: BothOn?
 
     enum Section: Hashable { case yours, bot, dreams, harness }
+    enum BothOn { case harness, codync }
     /// What an info button explains.
     enum Info: Identifiable { case harness, dreams; var id: Self { self } }
     /// What a tap unfolds.
@@ -59,6 +63,18 @@ struct MemoryCard: View {
         .codyncSheet(item: $sheet) { sheet in
             if let memory { MemorySheetContent(sheet: sheet, memory: memory, bot: bot) }
         }
+        .codyncDialog(bothOnTitle, isPresented: Binding(get: { bothOn != nil }, set: { if !$0 { bothOn = nil } }),
+                      message: bothOnMessage, onCancel: { Analytics.shared.capture(.memoryBothOnAnswered(confirmed: false)) }) {
+            let which = bothOn
+            return [DialogAction("Turn on") {
+                Analytics.shared.capture(.memoryBothOnAnswered(confirmed: true))
+                guard let bot, let which else { return }
+                switch which {
+                case .harness: host.setHarnessMemory(bot, true)
+                case .codync: host.setMemorySetting(bot) { $0.codyncMemory = true; $1.codyncMemory = true }
+                }
+            }]
+        }
         .codyncDialog("Forget this?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
                       message: "No bot or dreaming will write it back.") {
             [DialogAction("Forget", destructive: true) {
@@ -85,6 +101,19 @@ struct MemoryCard: View {
         }
     }
 
+    private var bothOnTitle: String {
+        let name = host.backendName(bot?.backend ?? "claude")
+        return bothOn == .codync ? L10n.tr("Turn on Codync's memory?")
+            : L10n.tr("Turn on {name}'s own memory?").replacingOccurrences(of: "{name}", with: name)
+    }
+
+    private var bothOnMessage: String {
+        let name = host.backendName(bot?.backend ?? "claude")
+        return L10n.tr("The bot may remember things twice, the two memories can disagree, and both take up room in its context.")
+            + " " + L10n.tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.")
+                .replacingOccurrences(of: "{name}", with: name)
+    }
+
     private func sections(_ view: MemoryView?) -> [(id: Section, label: String)] {
         [(Section.yours, "About you"), (.bot, "This bot"), (.dreams, "Dreams")]
             + (view?.projectMemory != nil ? [(.harness, host.backendName(bot?.backend ?? "claude"))] : [])
@@ -94,6 +123,7 @@ struct MemoryCard: View {
         let shared = section == .yours
         let layer = shared ? view.yours : view.bot
         if shared, let bot {
+            MemoryPersonSwitch(bot: bot)
             Toggle(isOn: Binding(get: { bot.sharedMemory ?? view.shared }, set: { host.setSharedMemory(bot, $0) })) {
                 Text(L10n.tr("Use what your bots share"))
             }
@@ -109,7 +139,10 @@ struct MemoryCard: View {
                     withAnimation(Motion.layout) { sheet = .info(.harness) }
                 }
                 if let on = bot.harnessMemory {
-                    Toggle(isOn: Binding(get: { on }, set: { host.setHarnessMemory(bot, $0) })) { EmptyView() }
+                    // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
+                    Toggle(isOn: Binding(get: { on }, set: { next in
+                        if next { withAnimation(Motion.layout) { bothOn = .harness } } else { host.setHarnessMemory(bot, false) }
+                    })) { EmptyView() }
                         .toggleStyle(.codync)
                         .accessibilityLabel(own)
                 } else {
@@ -118,11 +151,11 @@ struct MemoryCard: View {
                 }
             }
         }
-        if !shared, let bot { MemoryBotSwitches(bot: bot) }
+        if !shared, let bot { CodyncMemorySwitch(bot: bot) { withAnimation(Motion.layout) { bothOn = .codync } } }
         HStack(alignment: .top, spacing: 4) {
             Text(L10n.tr(shared
                          ? "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot."
-                         : "What this bot learned about you. {used} of {cap} in use. Edit it here or tell the bot.")
+                         : "What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.")
                 .replacingOccurrences(of: "{used}", with: "\(layer.used)")
                 .replacingOccurrences(of: "{cap}", with: "\(layer.cap)"))
                 .font(.footnote).foregroundStyle(Palette.secondary)
@@ -130,7 +163,7 @@ struct MemoryCard: View {
             if host.editsMemory { MemoryMoreMenu { MemoryMenus.layer(shared: shared, open: show) } }
         }
         if layer.entries.isEmpty {
-            empty("brain", shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about you shows up here.")
+            empty("brain", shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about the work shows up here.")
         }
         let notes = ((shared ? view.files?.yours : view.files?.bot)?.files ?? []).filter { !$0.deleted }.map(\.name)
         ForEach(layer.entries) { entry in

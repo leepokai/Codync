@@ -24,6 +24,7 @@ pub mod context_use;
 mod dispatch;
 pub mod external;
 mod fill;
+mod leftovers;
 mod phase;
 pub mod plain;
 pub mod plan;
@@ -55,10 +56,10 @@ pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
 pub use tasks::{
-    Approval, FromGroup, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads, wire,
-    working_threads,
+    Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
+    wire, working_threads,
 };
-pub use tasks::{thread_of_task, thread_works};
+pub use tasks::{task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
@@ -132,10 +133,33 @@ pub enum Outcome {
     Stopped,
 }
 
+/// A turn's session setup ran into its time limit (a routine run's or a workflow step's).
+#[derive(Debug)]
+pub struct SetupTimedOut;
+
+impl std::fmt::Display for SetupTimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("session setup ran past its time limit")
+    }
+}
+
+impl std::error::Error for SetupTimedOut {}
+
 impl Outcome {
     /// Its thread's turn never began, for `error`.
     pub fn not_started(error: &anyhow::Error) -> Self {
         Self::Failed(Failure::Start, format!("{NOT_STARTED}{error:#}"))
+    }
+
+    /// A routine run went past its time limit.
+    pub fn timed_out() -> Self {
+        Self::Failed(Failure::TimedOut, crate::routines::TIMED_OUT.into())
+    }
+
+    /// Its thread's turn couldn't start, for `error`: setup cut off by the time limit ([`SetupTimedOut`]) ends it as
+    /// timed out, as the box's own timer (`sources::watch`) does, so the run ends the same whichever fires first.
+    pub fn start_failed(error: &anyhow::Error) -> Self {
+        if error.is::<SetupTimedOut>() { Self::timed_out() } else { Self::not_started(error) }
     }
 
     /// The host couldn't give the task to its thread, for `error`: to the user, it could not start either.
@@ -614,7 +638,7 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
         return then(hub);
     };
     let owner = bot.to_owned();
-    worktree::settle_then(hub, bot, &task.id.clone(), worktree, move |hub| {
+    worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
         let undispatched = task.undispatched;
         let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
         ended(hub, &owner, &Task { undispatched, ..task });
@@ -718,6 +742,11 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         "source": task.source.kind(), "worktree": task.worktree.is_some(),
         "kind": task.kind.as_str(), "fromPlan": task.from_plan.is_some(), "fromGroup": task.chat.group().is_some(),
     });
+    // A plan whose turn ended with no work started from it stays open (`planOpen`); a plan ended done without it is
+    // the bug of a plan thread moving to Done before the user started it.
+    if plan::is_open(task) {
+        properties["planOpen"] = true.into();
+    }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
     }
@@ -808,7 +837,8 @@ pub fn forget(hub: &Hub, bot: &str) {
 fn age(hub: &Hub, bot: &str) {
     let now = now_ms();
     let aged = tasks::change(hub, bot, |tasks| {
-        let old = |i: &Task| i.ended_at.is_some_and(|at| now - at > KEEP_MS);
+        // An open plan stays until the user starts work from it or ends it.
+        let old = |i: &Task| !plan::is_open(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
         if !tasks.iter().any(old) {
             return Ok(());
         }
@@ -893,7 +923,7 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
     })?;
     for (task, kept) in recheck {
         let owner = bot.to_owned();
-        worktree::settle_then(hub, bot, &task, kept, move |hub| dispatch(hub, &owner));
+        worktree::settle_then(hub, bot, &task, kept, None, move |hub| dispatch(hub, &owner));
     }
     for thread in resumed {
         if let Ok(Some(row)) = hub.store.bot(&thread) {
@@ -1220,6 +1250,23 @@ mod tests {
         assert_eq!((told["error"].as_str(), told.get("agent")), (Some("start"), None), "no thread, no agent");
         let unstarted = Task { started_at: None, ..never };
         assert_eq!(finished_properties(&unstarted, None).get("waitedMs"), None, "it never started");
+    }
+
+    #[test]
+    fn setup_cut_off_by_the_time_limit_ends_as_timed_out_not_as_a_start_failure() {
+        let ended = |error: anyhow::Error| match Outcome::start_failed(&error) {
+            Outcome::Failed(failure, why) => (failure, why),
+            _ => panic!("a turn that couldn't start fails"),
+        };
+        let timed_out = (Failure::TimedOut, crate::routines::TIMED_OUT.to_owned());
+        assert_eq!(ended(anyhow::Error::new(SetupTimedOut)), timed_out);
+        assert_eq!(
+            ended(anyhow::Error::new(SetupTimedOut).context("starting the turn")),
+            timed_out,
+            "under context too"
+        );
+        let other = ended(anyhow!("agent process exited"));
+        assert_eq!(other, (Failure::Start, "it could not start: agent process exited".to_owned()));
     }
 
     #[test]

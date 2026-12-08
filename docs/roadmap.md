@@ -111,7 +111,7 @@ without exposing unrelated project knowledge. Storage and harness details remain
 
 Landed since 2026-11-13: every bot uses the shared memory layer ("yours") unless the user turns it off; the prompt Codync adds
 was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)); Codync's memory
-can go off beside the harness's own, remembering the person is a switch, and dreaming's model, quiet time and batch
+can go off beside the harness's own, remembering the person is a switch, and dreaming's agent, model rule, quiet time and batch
 are the user's (2.58.3, [harness memory](plans/harness-memory.md)).
 Next: the repeatable memory fixtures.
 
@@ -162,7 +162,8 @@ cloud computers and makes them one destination of stage 2, so the product order 
 - **Reliability and recovery**: durable work across sleep, provider outages, expired snapshots and failed updates.
 - **Providers**: another adapter only after the above works on Boat and a concrete need asks for it.
 
-Exists today: bring-your-own-cloud on Boat and InstaBox (released in 2.43.1), the host's own idle decision with
+Exists today: bring-your-own-cloud on Boat and InstaBox (released in 2.43.1) and E2B (2.59.0, with machines already in the
+provider account added as they are: [providers](plans/codync-cloud-providers.md)), the host's own idle decision with
 relay wakes, day-10 backups and restore, the keeper with proxied secrets, cloud-owned soft and hard updates, `cloud_*`
 analytics events, and isolated cloud e2e runs ([Codync Cloud](plans/codync-cloud.md),
 [cloud computer testing](guides/cloud-computer-testing.md)). Since 2026-11-13: step-by-step setup in one sheet and a

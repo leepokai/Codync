@@ -386,7 +386,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.screen.set_enabled(&hub.store, b["enabled"].as_bool().unwrap_or(false)).await?;
             hub.screen.state()
         }
-        "computerTools" => crate::screen::computer_tools(hub).await,
+        "computerTools" => crate::screen::computer_tools(hub, b["botId"].as_str().unwrap_or_default()).await,
         "teamTools" => {
             let bot = b["botId"].as_str().unwrap_or("");
             json!({"tools": crate::chat::team::tools_for(crate::chat::team::expose_lift_tools(hub, bot))})

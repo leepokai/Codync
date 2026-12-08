@@ -18,6 +18,12 @@ test('a bot keeps its Fast mode through the settings draft', () => {
   assert.equal(draftOf(bot).fastMode, true)
 })
 
+test('remembering the person is the host\'s word, else the switch from an older host', () => {
+  assert.equal(normalizeBot({ id: 'b', rememberPerson: true, rememberingPerson: false }).rememberingPerson, false)
+  assert.equal(normalizeBot({ id: 'b', rememberPerson: false }).rememberingPerson, false, 'an older host: the switch')
+  assert.equal(normalizeBot({ id: 'b' }).rememberingPerson, true)
+})
+
 test('a bot without a section, or with a cleared one, has none', () => {
   assert.equal(normalizeBot({ id: 'b', section: 'Work' }).section, 'Work')
   assert.equal(normalizeBot({ id: 'b' }).section, undefined)
@@ -89,4 +95,10 @@ test("a message's voice note plays in its bubble only when the computer marks it
 
 test("a host before 2.57.0's bot status reads in today's words", () => {
   assert.deepEqual(['needsInput', 'error', 'needsYou', 'failed', 'working', undefined].map(botStatus), ['needsYou', 'failed', 'needsYou', 'failed', 'working', 'idle'])
+})
+
+test("a bot's dreaming settings read the host's defaults where it sends none or one this app doesn't know", () => {
+  const bot = normalizeBot({ id: 'b', backend: 'claude', dreamModelRule: 'fastest' as never })
+  assert.deepEqual([bot.dreamAgent, bot.dreamModelRule, bot.dreamModels], [null, 'cheapest', {}])
+  assert.equal(normalizeBot({ id: 'b', dreamModelRule: 'perAgent' }).dreamModelRule, 'perAgent')
 })

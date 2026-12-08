@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
-import { agentOf, groupParts, NO_BOT_GROUP, OWN_FOLDER_GROUP, statusGroupTitle, taskLine, threadSections, type ThreadGroup, type ThreadRowOf, type WorkTask } from '@shared/work'
+import { agentOf, groupParts, NO_BOT_GROUP, OWN_FOLDER_GROUP, plansFoldKey, statusGroupTitle, taskLine, threadSections, type ThreadGroup, type ThreadRowOf, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../components/Avatar'
@@ -21,7 +21,7 @@ import { CutInDialog, StopWorkDialog } from './chat/WorkDialogs'
 import { ThreadStatusMark } from './chat/ThreadStatusMark'
 import { NameDialog, type Naming } from './NameDialog'
 import { threadMenuItems } from './thread-menu'
-import { ListSectionHeading } from './ListSectionHeading'
+import { FoldChevron, Folding, ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
 import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
@@ -111,16 +111,24 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
-  // A group's threads, then its plans apart under a small Plans heading (none without plans).
+  // A group's plans first, apart under a small Plans heading (none without plans), then its threads.
   const groupRows = (group: ThreadGroup<RosterItem>) => {
     const { threads, plans } = groupParts(group.rows)
+    const plansKey = plansFoldKey(group)
+    const plansFolded = folded.includes(plansKey)
+    // Folded, the heading still says what is new in its plans, as a folded group's does.
+    const plansMark = plansFolded ? foldedGroupMark(plans) : null
     const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
     return <>
-      {threads.map(line)}
       {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
-        <Text size="caption" tone="tertiary" className="thread-plans-label">{tr('Plans')}</Text>
-        {plans.map(line)}
+        <button className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
+          <Text size="caption" tone="tertiary">{tr('Plans')}</Text>
+          {plansMark ? <span className="thread-mark"><ThreadStatusMark mark={plansMark.mark} /></span> : null}
+          <FoldChevron folded={plansFolded} />
+        </button>
+        <Folding folded={plansFolded}><div className="thread-group-rows">{plans.map(line)}</div></Folding>
       </div> : null}
+      {threads.map(line)}
     </>
   }
   const shownRecent = more ? recent : recent.slice(0, SHOWN_RECENT)
@@ -163,10 +171,10 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
                     onFold={() => setFolded(toggled(folded, group.key))}
                     add={starter ? { title: 'New thread', action: () => start(starter) } : null}
                   />
-                  <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
+                  <Folding folded={isFolded}>
                     {/* A routine's runs are told apart by when they started. */}
                     <div className="thread-group-rows">{groupRows(group)}</div>
-                  </div>
+                  </Folding>
                 </div>
               )
             })}

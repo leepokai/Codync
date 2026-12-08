@@ -21,7 +21,16 @@ export interface CloudMachine extends CloudPlacement {
   /** Whether its provider keeps snapshots (earlier states, a backup) that *Delete snapshots* erases; older clouds don't
    * say, and they all did. */
   snapshots?: boolean
+  /** Added from the provider account: deleting it leaves the machine there. */
+  imported?: boolean
   createdAt: number
+}
+
+/** A machine already in the user's provider account, which New cloud computer offers to add. */
+export interface ImportableMachine {
+  providerId: string
+  name: string
+  state: CloudMachine['state']
 }
 
 /** A key the account gave a provider, as the cloud shows it: never the key itself. */
@@ -96,11 +105,14 @@ export const justClaimed = (before: CloudMachine[], after: CloudMachine[]) =>
 
 const stateNames: Record<CloudState, string> = { starting: 'Starting', running: 'Running', stopping: 'Going to sleep', stopped: 'Sleeping', failed: 'Failed' }
 
+/** A machine's state in words (the apps translate them). */
+export const machineStateText = (state: CloudState) => stateNames[state]
+
 /** What a cloud computer's `⋯` menu offers: its provider's key sheet among them; deleting is confirmed first. */
 export type MachineAction = 'rename' | 'key' | 'deleteSnapshots' | 'delete'
 
 /** One action at a time: a computer's carries its id (`delete:cm_1`), a key's its provider (`saveKey:boat`). */
-export type CloudComputerAction = 'create' | `${MachineAction}:${string}` | `saveKey:${string}` | `removeKey:${string}`
+export type CloudComputerAction = 'create' | `import:${string}` | `${MachineAction}:${string}` | `saveKey:${string}` | `removeKey:${string}`
 
 /** The cloud computer `action` works on, if it's one of a computer's. */
 export const actionMachine = (action: CloudComputerAction | null) => action?.match(/^(?:rename|deleteSnapshots|delete):(.+)$/)?.[1] ?? null
@@ -110,7 +122,7 @@ export const actionMachine = (action: CloudComputerAction | null) => action?.mat
  * sheet (`create`), else on the Codync Cloud card (the lookup, a computer's actions).
  */
 export function errorPlace(action: CloudComputerAction | null): 'card' | 'create' | `key:${string}` {
-  if (action === 'create') return 'create'
+  if (action === 'create' || action?.startsWith('import:')) return 'create'
   const key = action?.match(/^(?:saveKey|removeKey):(.+)$/)?.[1]
   return key ? `key:${key}` : 'card'
 }
@@ -152,6 +164,12 @@ export function suggestedName(machines: CloudMachine[], tr: (text: string) => st
  * key the provider turned down), `failed` for anything else. */
 export const cloudCreateOutcome = (error: unknown): 'refused' | 'failed' =>
   error instanceof Error && (('status' in error && error.status === 409) || ('code' in error && error.code === 'keyRefused')) ? 'refused' : 'failed'
+
+/** What deleting `m` does, said before it's confirmed: one added from the provider account stays there. */
+export const deleteMessage = (m: CloudMachine) =>
+  m.imported
+    ? "Takes it out of Codync. The machine and what's on it stay in your provider account."
+    : "Erases everything on it: bots, chats, files and sign-ins. This can't be undone."
 
 /** The outcome of deleting a cloud computer or its snapshots, or removing a key, that threw: `refused` when the cloud
  * said no (409: its snapshots while it sleeps, a key a computer still runs on), `failed` for anything else. */

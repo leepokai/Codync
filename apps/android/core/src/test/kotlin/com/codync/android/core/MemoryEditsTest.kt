@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MemoryEditsTest {
+    @Test fun `remembering the person is the host's word, else the switch from an older host`() {
+        val bot = { json: String -> WireJson.decodeFromString<Bot>(json) }
+        assertFalse(bot("""{"id":"b","rememberPerson":true,"rememberingPerson":false}""").remembersPerson)
+        assertFalse(bot("""{"id":"b","rememberPerson":false}""").remembersPerson)
+        assertTrue(bot("""{"id":"b"}""").remembersPerson)
+    }
+
     @Test fun `tokens count each CJK character and four others as one, as the host does`() {
         assertEquals(0, memoryTokens(""))
         assertEquals(1, memoryTokens("abcd"))
@@ -65,6 +72,7 @@ class MemoryEditsTest {
 
     @Test fun `skip reasons read as the sheet says them`() {
         assertEquals("Refused by the safety check", memoryImportSkipText("prompt_link"))
+        assertEquals("This bot doesn't use what your bots share", memoryImportSkipText("about_you"))
         assertEquals("A note with that name exists", memoryImportSkipText("exists"))
         assertEquals("Couldn't import", memoryImportSkipText("failed"))
     }

@@ -797,6 +797,8 @@ pub(in crate::tui) mod tests {
             {"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "kind": "plan",
                 "startCard": true, "seat": false},
             {"id": "d", "title": "Done", "status": "done", "thread": "thread-d"},
+            {"id": "o", "title": "Plan sync", "status": "done", "thread": "thread-o", "kind": "plan", "seat": false,
+                "planOpen": true},
         ]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
         app.selected = Some("a".into());
@@ -806,8 +808,10 @@ pub(in crate::tui) mod tests {
             .iter()
             .map(|s| format!("{} {}", s.title, s.rows.iter().map(DetailRow::id).collect::<Vec<_>>().join(" ")))
             .collect();
-        // A plan takes no seat: it lists after the seated threads while it works, and with the rest once it ended.
-        assert_eq!(listed, ["Threads w p", "Later f", "Routines r", "Recent old d"]);
+        // A plan takes no seat: it lists after the seated threads while it works or waits to be started (`o`), and
+        // with the rest once it ended (work started from it).
+        assert_eq!(listed, ["Threads w p o", "Later f", "Routines r", "Recent old d"]);
+        assert_eq!(app.bots["a"].work[4].line(), "Planning", "an open plan isn't done");
         assert!(app.bots["a"].work[2].start_card, "its start card waits");
         let offers = Offers::default();
         let plan = |id: &str| app.bots["a"].work.iter().find(|t| t.id == id).cloned().expect("a plan");

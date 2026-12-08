@@ -5,8 +5,8 @@ import { CharacterAvatar, drawCharacter } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
 import { palette } from '../../lib/theme'
-import { tightest } from './usage-logins'
-import { mascotShape, providerRegistry, providerTint } from './usage-model'
+import { providerRegistry, tightest } from './usage-logins'
+import { mascotShape, providerTint } from './usage-model'
 import './usage.css'
 
 /** Whether any of the provider's limits is nearly used up (its mascot shows a red alert). */

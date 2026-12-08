@@ -153,3 +153,29 @@ fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
         );
     }
 }
+
+#[test]
+fn doubao_uses_its_own_acp_server() {
+    let h = harness("doubao").expect("Doubao is in the catalog");
+    assert_eq!(
+        (h.local, h.registry, h.login, h.bins),
+        (Some("{bin} acp serve"), None, Some("{bin} login"), &["doubao"][..])
+    );
+    assert!(matches!(h.install, Some(Install::Npm("@bytedance/doubao-cli"))));
+    assert!(matches!(h.signed_in, Some(SignInCheck::Cli { args: "auth status", .. })));
+}
+
+#[test]
+fn doubao_is_listed_only_where_the_catalog_offers_it() {
+    let listed = list().iter().any(|agent| agent["id"] == "doubao");
+    assert_eq!(listed, catalog::offered("doubao"), "the list follows the catalog's platform rule");
+    assert!(catalog::offered("claude"), "a harness without a platform rule is offered everywhere");
+}
+
+#[test]
+fn an_outdated_doubao_is_told_to_update() {
+    let why = exit_reason("doubao", "未知命令或选项: acp").expect("a reason");
+    assert!(why.starts_with("The Doubao on this computer is too old to run in Codync."));
+    assert!(why.contains("@bytedance/doubao-cli@latest"), "{why}");
+    assert_eq!(exit_reason("kilo", "未知命令或选项").as_deref(), Some("未知命令或选项"));
+}

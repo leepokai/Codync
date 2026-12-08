@@ -289,8 +289,8 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   box rows, with the rows' own actions. No `Free` rows, Later, Routines or Recent there. A row that needs you opens
   its thread, where its card waits (one without a thread: the chat at its card; terminal: the chat with that card
   picked); the sheet closes when nothing is live or waiting.
-  Terminal: `E` from the roster (listed in the keys sheet only while there is work; with none it says `No
-  work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
+  Terminal: `E` from the roster (listed in the keys sheet only while there is work, an open plan counting, shown
+  as `Planning`; with none it says `No work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.
 - **5.** The `Work · <title>` line is on a thread's choice card, file message, voice note and artifact
   card as on its permission card. A thread's choice card has no **Something else** row: only a press answers it.

@@ -440,11 +440,12 @@ test('a task that needs the user is asked what its card in the chat asks', () =>
     // A sign-in that holds the task's message, then an approval its running turn now waits on.
     { ...card('e11', { task: 'i11', connectionRequest: { kind: 'agent', status: 'pending', title: 'Kimi Code', entryIds: ['m11'] } }), kind: 'notice' },
     card('e12', { status: 'pending', title: 'npm run build', task: 'i11' }),
+    card('e13', { status: 'pending', title: 'mcp__github__create_pull_request', task: 'i13', tool: { server: 'github', name: 'create_pull_request', title: 'GitHub · Create pull request', icon: 'mcp' } }),
   ]
   const asks = pendingAsks(chat, (text) => (text === 'Needs {agent} sign-in' ? '需要登入 {agent}' : text))
   assert.deepEqual(
     [...asks],
-    [['i1', 'npm test'], ['i5', 'Which branch?'], ['i7', '需要登入 Kimi Code'], ['i9', '需要登入 Kimi Code'], ['i11', 'npm run build']],
+    [['i1', 'npm test'], ['i5', 'Which branch?'], ['i7', '需要登入 Kimi Code'], ['i9', '需要登入 Kimi Code'], ['i11', 'npm run build'], ['i13', 'GitHub · Create pull request']],
     'an approval\'s title, a choice\'s question, the agent a sign-in waits on (the one whose card sends the work again)',
   )
   // The row opens the card it reads.

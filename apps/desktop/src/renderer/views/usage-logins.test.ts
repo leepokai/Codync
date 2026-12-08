@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { UsageProvider, UsageWindow } from '../../shared/models.ts'
-import { isOutOfDate, logins, tightest, tightestLogin } from './usage/usage-logins.ts'
+import { isOutOfDate, logins, planLogin, tightest, tightestLogin } from './usage/usage-logins.ts'
 
 const limit = (percent: number): UsageWindow => ({ id: 'weekly', label: 'Weekly', percent })
 const provider = (windows: UsageWindow[], rest: Partial<UsageProvider> = {}): UsageProvider =>
@@ -35,4 +35,12 @@ test('a login whose last check failed is out of date, unless it has nothing to s
     ],
   })
   assert.deepEqual(logins(p).map(isOutOfDate), [true, false, false])
+})
+
+test("a thread's plan login is found by the agent's registry id, also on a host that doesn't name it", () => {
+  const claude = provider([limit(10)], { loginProfiles: [{ id: 'work', name: 'Work', windows: [limit(60)], updatedAt: 1 }] })
+  assert.equal(planLogin([claude], 'claude-acp')?.login.id, null)
+  assert.equal(planLogin([claude], 'claude', 'work')?.login.windows[0]?.percent, 60)
+  assert.equal(planLogin([claude], 'claude-acp', 'gone'), undefined)
+  assert.equal(planLogin([claude], 'gemini'), undefined)
 })

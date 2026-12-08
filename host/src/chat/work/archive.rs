@@ -379,6 +379,48 @@ mod tests {
         hub
     }
 
+    /// A plan whose turn ended long ago with no work started from it: `started` names the work, if any.
+    fn ended_plan(started: &[&str]) -> Arc<Hub> {
+        let hub = ended_thread(10);
+        let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+        box_[0]["kind"] = "plan".into();
+        box_[0]["started"] = json!(started);
+        hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+        hub
+    }
+
+    #[test]
+    fn a_plan_not_started_yet_stays_open_in_the_box_not_done() {
+        let hub = ended_plan(&[]);
+        super::super::age(&hub, "b1");
+        assert_eq!(tasks::load(&hub.store, "b1").len(), 1, "an open plan stays in the box");
+        let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
+        let row = &tasks::wire(&hub, &cfg)[0];
+        assert_eq!((row["kind"].as_str(), row["planOpen"].as_bool()), (Some("plan"), Some(true)), "listed as open");
+    }
+
+    #[test]
+    fn a_plan_whose_start_card_waits_needs_you_and_is_not_marked_open() {
+        let hub = ended_plan(&[]);
+        let mut box_: Value = serde_json::from_str(&hub.store.kv_get("work.b1").expect("a box")).expect("json");
+        box_[0]["startCard"] = "c1".into();
+        hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
+        let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
+        let row = &tasks::wire(&hub, &cfg)[0];
+        assert_eq!(
+            (row["status"].as_str(), row.get("planOpen")),
+            (Some("needsYou"), None),
+            "listed once, as needing you"
+        );
+    }
+
+    #[test]
+    fn a_plan_work_started_from_ends_like_a_thread() {
+        let hub = ended_plan(&["w1"]);
+        super::super::age(&hub, "b1");
+        assert_eq!(tasks::load(&hub.store, "b1").len(), 0, "a plan that became work is a record, archived as usual");
+    }
+
     #[test]
     fn a_thread_ended_weeks_ago_leaves_the_box_and_still_opens_and_lists() {
         let hub = ended_thread(10);

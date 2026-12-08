@@ -144,6 +144,16 @@ terminal has no symbols: its capsule is the word in the chip style, and its `/` 
 field, so there a capsule is the `field` fill behind the `/<name>` text with no symbol, as is a skill later in a sent
 bubble; only a bubble's leading capsule shows the symbol ([command capsule](../features/marketplace.md#commands)).
 
+## Tool calls
+
+A tool call in the steps, Full conversation and an approval is one line: a symbol, then a sentence of what it does
+(**Add task: Fix login**, **GitHub · Create pull request**), then its state (the orb while it runs, an ink check, a
+`danger` cross). A Codync tool's symbol is the one the app already uses for the feature it acts on (Threads'
+checklist for a task, the custom Bots, Workflows and codync-network marks …); only a tool whose feature has no
+symbol in the app gets an SF Symbol of its own. An outside service's tool shows its logo (`ServiceLogo`), else the
+MCP mark. Its arguments open under it as name and value rows in a `field` well. Mapping and rules:
+[tool calls](../features/chat-messages.md#tool-calls).
+
 ## Agent logos
 
 An agent's logo is always drawn in that agent's official colors, wherever it appears (the model chip and panel, the
@@ -154,7 +164,10 @@ gradient from one table per platform: desktop `components/agent-brands.ts`, Cody
 Android `AgentIcon.kt` (values from each brand's own palette, as lobe-icons records them; `tools/repo-lint.mjs` fails when the three disagree). The colors stay the same
 in both themes; an agent whose official mark is black (Codex/OpenAI, Cursor, Copilot, OpenCode, Grok, Cline, Goose …)
 is drawn in ink, which is that mark's official white version in dark mode. An agent without a logo gets the `terminal`
-symbol in ink. The terminal UI draws no logos.
+symbol in ink. A logo that is a picture in its own colors (Doubao's portrait) is drawn as it is: desktop `pictures`
+in `AgentIcon.tsx`, an iOS asset rendered as original, Android `agentIconIsColor` (generated from its fills). The
+roster's **Agent portrait** setting (Appearance) shows either the bot's icon with the agent's logo as a corner badge
+(default) or only the agent's logo as the face (a group: its members' logos). The terminal UI draws no logos.
 
 ## Review
 

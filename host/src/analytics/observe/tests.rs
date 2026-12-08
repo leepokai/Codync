@@ -477,22 +477,26 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!("unlimited")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
     assert_eq!(p["maxThreads"], json!(5));
-    // Memory settings: the switches turned, dreaming's pace, and its model (`auto` for none).
+    // Memory settings: the switches turned, dreaming's pace, its agent and model rule.
     let (_, p) = observe_call(
         &hub,
         &Caller::Local,
         "updateBot",
         &json!({"id": "b1", "rememberPerson": false,
-        "codyncMemory": false, "dreamIdleMinutes": 5, "dreamBatch": 40, "dreamModel": ""}),
+        "codyncMemory": false, "dreamIdleMinutes": 5, "dreamBatch": 40, "dreamModelRule": "perAgent",
+        "dreamModels": {"claude": "sonnet"}}),
     )
     .unwrap();
     assert_eq!((p.get("rememberPerson"), p.get("codyncMemory")), (Some(&json!(false)), Some(&json!(false))));
     assert_eq!(
-        (p.get("dreamIdleMinutes"), p.get("dreamBatch"), p.get("dreamModel")),
-        (Some(&json!(5)), Some(&json!(40)), Some(&json!("auto")))
+        (p.get("dreamIdleMinutes"), p.get("dreamBatch"), p.get("dreamModelRule"), p.get("dreamModels")),
+        (Some(&json!(5)), Some(&json!(40)), Some(&json!("perAgent")), Some(&json!(["claude"])))
     );
-    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "dreamModel": "sonnet"})).unwrap();
-    assert_eq!(p.get("dreamModel"), Some(&json!("sonnet")));
+    let fixed = json!({"id": "b1", "dreamAgent": {"backend": "codex", "loginProfile": null, "model": "gpt-6-luna"}});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &fixed).unwrap();
+    assert_eq!(p.get("dreamAgent"), Some(&json!("codex")));
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "dreamAgent": null})).unwrap();
+    assert!(p.get("dreamAgent").is_none(), "following the bot already");
     // Slow down near usage limit turned on; the apps' whole form with it unchanged says nothing of it.
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
     assert_eq!(p["slowNearLimit"], json!(true));
@@ -584,6 +588,10 @@ fn a_failed_network_call_reports_what_it_was_and_others_nothing() {
     assert_eq!(
         failed_call("networkRemove", &json!({"computer": "desk"})),
         Some((Event::NetworkFailed, json!({"action": "remove", "client": "local", "stage": "action"})))
+    );
+    assert_eq!(
+        failed_call("networkInviteCloud", &json!({"computer": "c", "boxKey": "k"})),
+        Some((Event::NetworkFailed, json!({"action": "invite_cloud", "client": "local", "stage": "action"})))
     );
     assert_eq!(failed_call("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})), None);
     assert_eq!(failed_call("setCloudUrl", &json!({"url": "https://relay.example.com"})), None);

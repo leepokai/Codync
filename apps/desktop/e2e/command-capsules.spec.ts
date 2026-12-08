@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { api, attach } from './sandbox.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { api, attach, openDetails, sandbox, workBot } from './sandbox.ts'
 
 test('a / later in the text offers the skills, and a picked skill is one capsule that sends as /<id>', async () => {
   const { browser, page } = await attach()
@@ -125,6 +127,56 @@ test('a / later in the text offers the skills, and a picked skill is one capsule
     await planned.screenshot({ path: 'test-results/command-capsule-plan-bubble.png' })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await api(page, 'removeSkill', { id: skill.id }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a skill sent in a thread is its capsule in the thread\'s bubble, and the thread\'s agent reads it', async () => {
+  const { browser, page } = await attach()
+  const run = String(Date.now())
+  const name = `Thread Chip Bot ${run}`
+  const { skill } = await api<{ skill: { id: string; name: string } }>(page, 'installSkill', { name: `Thread Skill ${run}`, description: 'Opens pages in a browser', instructions: 'Say hi.' })
+  let botId: string | undefined
+  try {
+    botId = (await workBot(page, name)).id
+    await api(page, 'updateBot', { id: botId, skills: [skill.id] })
+    await page.locator('.roster-row', { hasText: name }).click()
+    await api(page, 'send', { botId, text: 'ADD Quick look|nothing to wait for' })
+    await expect.poll(async () => (await api<{ bot: { work: { title: string; status: string }[] } }>(page, 'updateBot', { id: botId })).bot.work
+      .find((t) => t.title === 'Quick look')?.status, { timeout: 20_000 }).toBe('done')
+
+    // Its thread, from Details: the task's row.
+    const details = await openDetails(page, 'Details')
+    await details.locator('.work-row[data-work-status]', { hasText: 'Quick look' }).locator('.work-row-open').click()
+    const thread = details.locator('.thread-chat')
+    const box = thread.getByRole('textbox', { name: 'Message this thread' })
+
+    // The thread's box lists the skill, not the bot's own chat's commands, and picks it as a capsule.
+    await box.fill('/')
+    const rows = page.getByRole('listbox', { name: 'Commands' }).getByRole('option')
+    await expect(rows.filter({ hasText: skill.name })).toHaveCount(1)
+    await expect(rows.filter({ hasText: 'Side question' })).toHaveCount(0)
+    await box.fill(`/${skill.id} look again`)
+    await expect(box.locator(`.command-capsule[data-command="${skill.id}"]`)).toHaveCount(1)
+    await box.press('Enter')
+
+    // Sent, its bubble draws the skill as the chat's does: one capsule with the skill's name, then the words.
+    const mine = thread.locator('.work-thread-mine', { hasText: 'look again' })
+    const chip = mine.locator(`.command-capsule[data-command="${skill.id}"]`)
+    await expect(chip).toHaveText(skill.name)
+    await expect(chip.locator('[data-symbol="book.pages"]')).toHaveCount(1)
+    await expect(mine.locator('[data-find-text]')).not.toContainText(`/${skill.id}`)
+    await mine.screenshot({ path: 'test-results/thread-command-capsule.png' })
+
+    // And the thread's agent was told to read the skill first, as in the chat.
+    const prompts = () => readFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'prompts.jsonl'), 'utf8')
+    await expect.poll(prompts, { timeout: 20_000 }).toContain(`the user picked the \\"${skill.name}\\" skill`)
+  } finally {
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
     await api(page, 'removeSkill', { id: skill.id }).catch(() => {})
     await browser.close()
   }

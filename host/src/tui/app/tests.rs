@@ -383,3 +383,36 @@ async fn install_is_offered_only_when_it_can_help() {
     app.error = Some(crate::tui::net::NOT_INSTALLED.into());
     assert!(!app.offers_install(), "another computer's host isn't installed from here");
 }
+
+#[tokio::test]
+async fn a_both_memories_confirm_turns_its_memory_on_only_when_confirmed() {
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    let (base, mut requests) = recording_host().await;
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+    let ask = |turn_on| {
+        Overlay::Confirm(Confirm {
+            title: String::new(),
+            detail: String::new(),
+            note: String::new(),
+            button: "Turn on",
+            act: ConfirmAct::KeepBothMemories { bot: "b".into(), turn_on },
+        })
+    };
+
+    app.overlays.push(ask(BothOn::Codync));
+    app.overlay_key(KeyEvent::from(KeyCode::Enter));
+    let mut sent = [next_request(&mut requests).await, next_request(&mut requests).await];
+    sent.sort();
+    assert!(sent[0].starts_with("POST /api/track") && sent[0].contains(r#""confirmed":true"#), "{sent:?}");
+    assert!(sent[1].starts_with("POST /api/updateBot") && sent[1].contains(r#""codyncMemory":true"#), "{sent:?}");
+
+    app.overlays.push(ask(BothOn::Harness));
+    app.overlay_key(KeyEvent::from(KeyCode::Esc));
+    let sent = next_request(&mut requests).await;
+    assert!(sent.starts_with("POST /api/track") && sent.contains(r#""confirmed":false"#), "{sent}");
+    let more = tokio::time::timeout(Duration::from_millis(300), requests.recv()).await;
+    assert!(more.is_err(), "Cancel changes nothing: {more:?}");
+    assert!(app.overlays.is_empty());
+}

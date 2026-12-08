@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pruneOrphanAccounts, pruneSandboxes } from './prune.mjs'
+import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 
 const recorder = () => {
   const r = { removed: [], deleted: [], logs: [], errors: [] }
@@ -68,4 +68,12 @@ test('a sandbox that starts while the accounts are listed keeps its account', as
   const deleteUser = async (id) => r.deleted.push(id)
   assert.equal(await pruneOrphanAccounts(() => names, { listUsers, deleteUser, ...r.out }, { dryRun: false }), true)
   assert.deepEqual(r.deleted, ['u2'])
+})
+
+test('a sandbox\'s worktree is gone when its folder or its .git is', () => {
+  const there = new Set(['/w/kept', '/w/kept/.git', '/w/half'])
+  const exists = (path) => there.has(path)
+  assert.equal(worktreeGone('/w/missing', exists), true)
+  assert.equal(worktreeGone('/w/half', exists), true, 'a removal cut short')
+  assert.equal(worktreeGone('/w/kept', exists), false)
 })

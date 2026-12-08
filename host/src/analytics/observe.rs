@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 /// Methods that stand for one event with one fixed property.
-const FIXED: [(&str, Event, &str, &str); 15] = [
+const FIXED: [(&str, Event, &str, &str); 16] = [
     ("editHandoff", Event::HandoffAnswered, "action", "edit"),
     ("keepConversation", Event::HandoffAnswered, "action", "keep"),
     ("credentialSaveLogin", Event::CredentialSaved, "kind", "login"),
@@ -23,6 +23,7 @@ const FIXED: [(&str, Event, &str, &str); 15] = [
     ("resetCredentials", Event::CredentialsReset, "outcome", "done"),
     // Never the computer's name, the invite or the recovery code.
     ("networkInvite", Event::NetworkChanged, "action", "invite"),
+    ("networkInviteCloud", Event::NetworkChanged, "action", "invite_cloud"),
     ("networkPromote", Event::NetworkChanged, "action", "promote"),
     ("networkRemove", Event::NetworkChanged, "action", "remove"),
     ("networkRecover", Event::NetworkChanged, "action", "recover"),
@@ -378,7 +379,8 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let picked = b["maxThreads"].as_u64().map_or_else(|| "unlimited".into(), Value::from);
                     p.insert("maxThreads".into(), picked);
                 }
-                // Memory settings: what each was set to (`dreamModel`: `auto` or the model's id).
+                // Memory settings: what each was set to (`dreamAgent`: `follow` or the fixed agent's id; `dreamModels`: the
+                // agents a model is picked for, never the models).
                 let c = &row.config;
                 for (key, was) in [("rememberPerson", c.remember_person), ("codyncMemory", c.codync_memory)] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
@@ -390,11 +392,17 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                         p.insert(key.into(), b[key].as_u64().map_or_else(|| "default".into(), Value::from));
                     }
                 }
-                if fields.iter().any(|f| f == "dreamModel") {
-                    p.insert(
-                        "dreamModel".into(),
-                        b["dreamModel"].as_str().filter(|m| !m.is_empty()).unwrap_or("auto").into(),
-                    );
+                if fields.iter().any(|f| f == "dreamAgent") {
+                    let agent = b["dreamAgent"]["backend"].as_str().map_or("follow", codync_agent::backends::agent_id);
+                    p.insert("dreamAgent".into(), agent.into());
+                }
+                if fields.iter().any(|f| f == "dreamModelRule") {
+                    p.insert("dreamModelRule".into(), b["dreamModelRule"].as_str().unwrap_or("cheapest").into());
+                }
+                if fields.iter().any(|f| f == "dreamModels") {
+                    let agents: Vec<String> =
+                        b["dreamModels"].as_object().into_iter().flatten().map(|(a, _)| a.clone()).collect();
+                    p.insert("dreamModels".into(), agents.into());
                 }
                 // A usage brake turned on or off, or its percent moved (Usage limits).
                 for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {

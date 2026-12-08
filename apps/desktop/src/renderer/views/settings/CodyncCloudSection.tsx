@@ -5,7 +5,7 @@ import { Dialog, Sheet } from '../../components/Overlay'
 import { ProviderIcon } from '../../components/ProviderIcon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { limitCloudName, machineActions, machineStatus, type CloudMachine, type MachineAction } from '../../lib/cloud-computer'
+import { deleteMessage, limitCloudName, machineActions, machineStatus, type CloudMachine, type MachineAction } from '../../lib/cloud-computer'
 import { fill } from '@shared/fill'
 import { useModel, useModels } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
@@ -100,7 +100,7 @@ export function CodyncCloudSection() {
       <Dialog
         open={asking?.action === 'delete'}
         title={fill(tr('Delete {name}?'), { name: asking?.machine.name ?? '' })}
-        message={tr("Erases everything on it: bots, chats, files and sign-ins. This can't be undone.")}
+        message={asking ? tr(deleteMessage(asking.machine)) : ''}
         actions={asking ? [{ title: 'Delete', destructive: true, action: () => void model.delete(asking.machine.cloudComputerId) }] : []}
         onClose={() => setAsking(null)}
       />

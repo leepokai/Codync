@@ -480,7 +480,7 @@ fn audit_change(
     };
     let mut props = Map::new();
     props.insert("actorBotId".into(), source.id.clone().into());
-    props.insert("actorKind".into(), "lead".into());
+    props.insert("actorKind".into(), if source.lead { "lead" } else { "manager" }.into());
     props.insert("targetBotId".into(), after.id.clone().into());
     // The name stays in the local notice: analytics carries feature use, never content.
     props.insert("approvalMode".into(), mode.into());

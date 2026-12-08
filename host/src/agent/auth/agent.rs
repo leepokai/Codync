@@ -178,11 +178,9 @@ async fn sign_in(acp: &Acp, inbox: &mut mpsc::UnboundedReceiver<Incoming>, metho
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-
-    #[cfg(unix)]
     #[tokio::test]
     async fn antigravity_auth_start_rewrites_cli_args_and_falls_back_to_build() {
         crate::agent::init_runtime();

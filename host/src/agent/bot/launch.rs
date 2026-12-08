@@ -445,7 +445,7 @@ mod tests {
         .expect("resolve custom");
         assert!(!custom_official);
         assert_eq!(custom_cmd.program, "/custom/my-agy acp");
-        assert!(custom_cmd.args.is_empty());
+        assert_eq!(custom_cmd.args, "");
 
         // Offline Build candidate using pre-populated agents/<id>/<ver>/.installed
         let platform = codync_agent::registry::platform().expect("platform");

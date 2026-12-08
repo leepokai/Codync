@@ -163,16 +163,17 @@ fn parse(body: &Value) -> Option<Vec<Window>> {
     let empty = Value::Object(serde_json::Map::new());
     let plan_status = user_status.get("planStatus").unwrap_or(&empty).as_object()?;
     let plan_info = plan_status.get("planInfo").unwrap_or(&empty).as_object()?;
-    if let Some(strategy) = plan_info.get("billingStrategy").and_then(Value::as_str)
-        && strategy != "BILLING_STRATEGY_QUOTA"
-    {
-        return Some(Vec::new());
+    if let Some(raw) = plan_info.get("billingStrategy") {
+        let Some(strategy) = raw.as_str() else { return None };
+        if strategy != "BILLING_STRATEGY_QUOTA" {
+            return Some(Vec::new());
+        }
     }
 
     let daily = quota(plan_status, "dailyQuotaRemainingPercent", "dailyQuotaResetAtUnix").ok()?;
     let weekly = quota(plan_status, "weeklyQuotaRemainingPercent", "weeklyQuotaResetAtUnix").ok()?;
-    let hide_daily = plan_info.get("hideDailyQuota").and_then(Value::as_bool) == Some(true);
-    let hide_weekly = plan_info.get("hideWeeklyQuota").and_then(Value::as_bool) == Some(true);
+    let hide_daily = boolean(plan_info, "hideDailyQuota")?;
+    let hide_weekly = boolean(plan_info, "hideWeeklyQuota")?;
     let mut windows = Vec::new();
     if hide_daily {
         // A plan that hides its daily quota still meters it. With no weekly window, the weekly row
@@ -226,6 +227,11 @@ fn quota(
 
 fn quota_window(id: &str, label: &str, quota: Quota) -> Window {
     Window::new(id, label, (100.0 - quota.remaining).clamp(0.0, 100.0), quota.resets_at)
+}
+
+/// A boolean plan flag: omitted means false, present with another type means the schema changed.
+fn boolean(plan_info: &serde_json::Map<String, Value>, key: &str) -> Option<bool> {
+    plan_info.get(key).map_or(Some(false), Value::as_bool)
 }
 
 fn integer(value: &Value) -> Option<i64> {
@@ -338,6 +344,9 @@ mod tests {
         assert_eq!(parse(&status(&json!({"dailyQuotaRemainingPercent": "lots"}))), None);
         assert_eq!(parse(&status(&json!({"weeklyQuotaResetAtUnix": "soon"}))), None);
         assert_eq!(parse(&status(&json!({"overageBalanceMicros": "some"}))), None);
+        assert_eq!(parse(&status(&json!({"planInfo": {"billingStrategy": 1}}))), None);
+        assert_eq!(parse(&status(&json!({"planInfo": {"hideDailyQuota": "true"}}))), None);
+        assert_eq!(parse(&status(&json!({"planInfo": {"hideWeeklyQuota": "true"}}))), None);
     }
 
     #[test]

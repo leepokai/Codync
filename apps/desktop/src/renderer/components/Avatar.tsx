@@ -11,7 +11,7 @@ import { CustomIcon } from './CustomIcon'
 
 export type Mood = 'idle' | 'working' | 'needsYou' | 'failed'
 
-/** The eight Grok Bot character silhouettes, in a w×h box. */
+/** The Grok Bot character silhouettes, in a w×h box. */
 export function characterPath(kind: string, w: number, h: number) {
   const p = new Path2D()
   let stroke = 0
@@ -55,6 +55,77 @@ export function characterPath(kind: string, w: number, h: number) {
       p.bezierCurveTo(w * 0.62, h * 0.2, w * 0.94, h * 0.38, w * 0.94, h * 0.62)
       p.arc(w * 0.5, h * 0.62, w * 0.44, 0, Math.PI, false)
       p.bezierCurveTo(w * 0.06, h * 0.38, w * 0.38, h * 0.2, w * 0.5, 0)
+      break
+    case 'diamond':
+      p.moveTo(w * 0.5, h * 0.02)
+      p.lineTo(w * 0.98, h * 0.5)
+      p.lineTo(w * 0.5, h * 0.98)
+      p.lineTo(w * 0.02, h * 0.5)
+      p.closePath()
+      stroke = w * 0.07
+      break
+    case 'shield':
+      p.moveTo(w * 0.5, h * 0.02)
+      p.bezierCurveTo(w * 0.73, h * 0.02, w * 0.92, h * 0.08, w * 0.95, h * 0.22)
+      p.bezierCurveTo(w * 0.97, h * 0.5, w * 0.83, h * 0.78, w * 0.5, h * 0.98)
+      p.bezierCurveTo(w * 0.17, h * 0.78, w * 0.03, h * 0.5, w * 0.05, h * 0.22)
+      p.bezierCurveTo(w * 0.08, h * 0.08, w * 0.27, h * 0.02, w * 0.5, h * 0.02)
+      break
+    case 'arch':
+      p.moveTo(w * 0.08, h * 0.98)
+      p.lineTo(w * 0.08, h * 0.48)
+      p.bezierCurveTo(w * 0.08, h * 0.18, w * 0.28, h * 0.04, w * 0.5, h * 0.04)
+      p.bezierCurveTo(w * 0.72, h * 0.04, w * 0.92, h * 0.18, w * 0.92, h * 0.48)
+      p.lineTo(w * 0.92, h * 0.98)
+      p.closePath()
+      break
+    case 'bell':
+      p.moveTo(w * 0.5, h * 0.04)
+      p.bezierCurveTo(w * 0.8, h * 0.04, w * 0.88, h * 0.28, w * 0.88, h * 0.55)
+      p.bezierCurveTo(w * 0.88, h * 0.7, w * 0.94, h * 0.8, w * 0.98, h * 0.92)
+      p.quadraticCurveTo(w * 0.5, h * 1.02, w * 0.02, h * 0.92)
+      p.bezierCurveTo(w * 0.06, h * 0.8, w * 0.12, h * 0.7, w * 0.12, h * 0.55)
+      p.bezierCurveTo(w * 0.12, h * 0.28, w * 0.2, h * 0.04, w * 0.5, h * 0.04)
+      break
+    case 'crown':
+      p.moveTo(w * 0.08, h * 0.88)
+      p.lineTo(w * 0.08, h * 0.3)
+      p.lineTo(w * 0.22, h * 0.12)
+      p.lineTo(w * 0.36, h * 0.3)
+      p.lineTo(w * 0.5, h * 0.06)
+      p.lineTo(w * 0.64, h * 0.3)
+      p.lineTo(w * 0.78, h * 0.12)
+      p.lineTo(w * 0.92, h * 0.3)
+      p.lineTo(w * 0.92, h * 0.88)
+      p.closePath()
+      stroke = w * 0.06
+      break
+    case 'kite':
+      p.moveTo(w * 0.5, h * 0.02)
+      p.lineTo(w * 0.94, h * 0.34)
+      p.lineTo(w * 0.5, h * 0.98)
+      p.lineTo(w * 0.06, h * 0.34)
+      p.closePath()
+      stroke = w * 0.06
+      break
+    case 'heart':
+      p.moveTo(w * 0.5, h * 0.32)
+      p.bezierCurveTo(w * 0.42, h * 0.12, w * 0.2, h * 0.08, w * 0.1, h * 0.24)
+      p.bezierCurveTo(0, h * 0.4, w * 0.08, h * 0.66, w * 0.5, h * 0.96)
+      p.bezierCurveTo(w * 0.92, h * 0.66, w, h * 0.4, w * 0.9, h * 0.24)
+      p.bezierCurveTo(w * 0.8, h * 0.08, w * 0.58, h * 0.12, w * 0.5, h * 0.32)
+      break
+    case 'star':
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5
+        const rr = i % 2 === 0 ? 0.49 : 0.25
+        const x = w / 2 + Math.cos(a) * w * rr
+        const y = h / 2 + Math.sin(a) * h * rr
+        if (i === 0) p.moveTo(x, y)
+        else p.lineTo(x, y)
+      }
+      p.closePath()
+      stroke = w * 0.06
       break
     default: {
       // blob

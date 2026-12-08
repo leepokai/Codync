@@ -150,7 +150,8 @@ data class BotDraft(
             setOf("id", "pinned", "hidden", "loginProfile", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants",
                 "threadAgent", "threadFallbacks")
         private val TemplateJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
-        val AVATAR_SHAPES = listOf("blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop")
+        val AVATAR_SHAPES = listOf("blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop",
+            "diamond", "shield", "arch", "bell", "crown", "kite", "heart", "star")
 
         fun from(bot: Bot): BotDraft = BotDraft(bot.id, bot.name, bot.description, bot.avatarColor, bot.avatarShape,
             bot.backend, bot.command, if (bot.managedWorkspace) "" else bot.cwd, bot.model,

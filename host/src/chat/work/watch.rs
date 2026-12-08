@@ -528,6 +528,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_working_thread_without_a_started_turn_has_no_turn_to_look_at() {
+        let hub = looping(None);
+        hub.set_runtime("thread-1", |rt| rt.started_at = None);
+        assert_eq!(see(&hub, "thread-1", Some(Phase::Turn), 0, NOW), None, "stale Working isn't a turn");
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = BotStatus::NeedsYou;
+            rt.started_at = Some(START);
+        });
+        assert!(see(&hub, "thread-1", Some(Phase::Turn), 0, NOW).is_some(), "a question mid-turn is watched");
+    }
+
     /// The chat's agent rests, so a flag on `hub`'s `thread-1` would be held back and remembered.
     fn rests(hub: &Hub) {
         let login = fallback::login::of(&bot("b1", "Mika", "/tmp"));

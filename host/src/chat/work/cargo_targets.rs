@@ -8,22 +8,55 @@ use std::path::{Path, PathBuf};
 /// repository). A `target` folder itself is never entered: it holds nearly every file this scan would otherwise see.
 const MOST_DEPTH: usize = 6;
 
-/// The cargo target folders of `root`: a folder named `target` beside a `Cargo.toml`. Links are
-/// passed over: a shared target is not this worktree's to empty.
-pub(super) fn find(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    walk(root, 0, &mut found);
-    found.sort();
-    found
+/// What looking for cargo target folders found. `errors` are scan failures: a target behind one is left alone, but
+/// the failure is never silent.
+pub(super) struct Scan {
+    pub targets: Vec<PathBuf>,
+    pub errors: Vec<ScanError>,
 }
 
-fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+/// One folder or entry the scan couldn't read.
+pub(super) struct ScanError {
+    pub path: PathBuf,
+    pub step: &'static str,
+    pub error: std::io::Error,
+}
+
+/// The cargo target folders of `root`: a folder named `target` beside a `Cargo.toml`. Links are
+/// passed over: a shared target is not this worktree's to empty.
+pub(super) fn find(root: &Path) -> Scan {
+    let mut scan = Scan { targets: Vec::new(), errors: Vec::new() };
+    walk(root, 0, &mut scan);
+    scan.targets.sort();
+    scan
+}
+
+fn walk(dir: &Path, depth: usize, found: &mut Scan) {
     if depth > MOST_DEPTH {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let Ok(kind) = entry.file_type() else { continue };
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            found.errors.push(ScanError { path: dir.to_owned(), step: "read_dir", error });
+            return;
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                found.errors.push(ScanError { path: dir.to_owned(), step: "entry", error });
+                continue;
+            }
+        };
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(error) => {
+                found.errors.push(ScanError { path: entry.path(), step: "file_type", error });
+                continue;
+            }
+        };
         if !kind.is_dir() {
             continue;
         }
@@ -31,7 +64,7 @@ fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
         let path = entry.path();
         if name == "target" {
             if dir.join("Cargo.toml").is_file() {
-                found.push(path);
+                found.targets.push(path);
             }
             continue;
         }
@@ -61,11 +94,22 @@ mod tests {
         std::fs::write(nested.join("Cargo.toml"), "[workspace]\n").unwrap();
         std::fs::write(target.join("debug/build.o"), "x").unwrap();
 
-        let found = find(&root);
-        assert!(found.contains(&target));
-        assert!(found.contains(&nested_target), "{found:?}");
-        assert!(!found.iter().any(|p| p.ends_with("notes/target")), "no Cargo.toml beside it");
-        assert!(!found.iter().any(|p| p.ends_with("debug")), "a target folder is never entered");
+        let scan = find(&root);
+        assert!(scan.errors.is_empty(), "{:?}", scan.errors.iter().map(|e| &e.path).collect::<Vec<_>>());
+        assert!(scan.targets.contains(&target));
+        assert!(scan.targets.contains(&nested_target), "{:?}", scan.targets);
+        assert!(!scan.targets.iter().any(|p| p.ends_with("notes/target")), "no Cargo.toml beside it");
+        assert!(!scan.targets.iter().any(|p| p.ends_with("debug")), "a target folder is never entered");
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_scan_error_is_reported_instead_of_passing_as_no_targets() {
+        let missing = std::env::temp_dir().join(format!("codync-cargo-targets-missing-{}", uuid::Uuid::new_v4()));
+        let scan = find(&missing);
+        assert!(scan.targets.is_empty());
+        assert_eq!(scan.errors.len(), 1);
+        assert_eq!(scan.errors[0].step, "read_dir");
+        assert_eq!(scan.errors[0].path, missing);
     }
 }

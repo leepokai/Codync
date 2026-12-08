@@ -313,7 +313,8 @@ pub enum Event {
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A kept worktree's cargo target folders went to the trash after their task's build-output warmth expired
-    /// (`count`; `failed`: how many couldn't move) (`chat::work::worktree`).
+    /// (`count`; `failed`: how many couldn't move; `scanErrors`: folders the scan couldn't read)
+    /// (`chat::work::worktree`).
     WorktreeBuildOutputEmptied,
     /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
     /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in

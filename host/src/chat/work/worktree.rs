@@ -7,13 +7,14 @@
 //! work (only a worktree it made a moment ago and can't use is taken back): work on a branch is the user's to take.
 
 use super::tasks::{Status, Task};
+use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, WorktreeMode, now_ms};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// How long one git command may take.
@@ -226,10 +227,42 @@ fn ours(worktree: &Worktree) -> bool {
     inside && named && Path::new(&worktree.cwd).strip_prefix(path).is_ok_and(plain)
 }
 
+/// The worktrees whose cargo build output is being emptied in this host process. The set is in memory because it
+/// only has to exclude work that starts while that cleanup runs: a host restart ends the cleanup too, and the next
+/// one scans again.
+fn cargo_cleanups() -> &'static Mutex<HashSet<PathBuf>> {
+    static CLEANUPS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    CLEANUPS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Whether `path`'s cargo build output is being emptied right now.
+pub(super) fn cargo_cleanup_running(path: &str) -> bool {
+    cargo_cleanups().locked().contains(Path::new(path))
+}
+
+/// Holds a worktree's cargo cleanup until the scan and moves are over, however they end.
+struct CargoCleanup(PathBuf);
+
+impl Drop for CargoCleanup {
+    fn drop(&mut self) {
+        cargo_cleanups().locked().remove(&self.0);
+    }
+}
+
+/// Takes `dir` for cargo cleanup, unless another cleanup of it already runs.
+fn begin_cargo_cleanup(dir: &Path) -> Option<CargoCleanup> {
+    // The guard must end before the cleanup marker is returned: chaining this keeps the mutex locked into the caller.
+    let taken = { cargo_cleanups().locked().insert(dir.to_owned()) };
+    taken.then_some(CargoCleanup(dir.to_owned()))
+}
+
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
-/// is done).
+/// is done). One whose cargo output is being emptied is not: a new build there would lose the files under it.
 pub fn usable(worktree: &Worktree) -> bool {
-    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
+    worktree.left.there()
+        && !cargo_cleanup_running(&worktree.path)
+        && ours(worktree)
+        && Path::new(&worktree.cwd).is_dir()
 }
 
 /// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
@@ -562,7 +595,7 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
             end_servers_in(hub, &orphan);
         } else if left == Left::Kept {
             // No task can pick this worktree up again: its build output has no warm-follow-up value left.
-            empty_cargo_targets(hub, &orphan).await;
+            empty_cargo_targets(hub, &orphan, None).await;
         }
         removed += usize::from(left == Left::Removed);
     }
@@ -601,26 +634,37 @@ pub(super) fn over(tasks: &mut [Task], busy: impl Fn(&str) -> bool) -> Vec<(Stri
     ids.into_iter().filter_map(|id| claim(tasks, &id).map(|worktree| (id, worktree))).collect()
 }
 
-/// Whether `bot`'s ended `task` has kept its worktree long enough that follow-up work is unlikely, so its cargo
-/// build output costs more disk than warmth. Missing task data keeps it: deleting a cache must never guess.
-fn build_output_old(hub: &Hub, bot: &str, task: &str) -> bool {
-    super::tasks::load(&hub.store, bot)
-        .into_iter()
-        .find(|i| i.id == task)
-        .and_then(|i| i.ended_at)
-        .is_some_and(|at| now_ms() - at >= BUILD_OUTPUT_KEEP_MS)
+/// Whether `bot`'s `task` is still an ended, unfollowed task whose settling worktree has kept its build output long
+/// enough. This is read under the work box's lock after the cleanup mark is taken: a reopen either sees the mark and
+/// stays out, or has already put the task back at work and fails this check. Missing or uncertain task data keeps the
+/// output: deleting a cache must never guess.
+fn build_output_still_safe(hub: &Hub, bot: &str, task: &str) -> bool {
+    let _boxes = hub.work.boxes.locked();
+    let tasks = super::tasks::load(&hub.store, bot);
+    let followed = tasks.iter().any(|i| i.status == Status::Waiting && i.after.as_deref() == Some(task));
+    let Some(item) = tasks.iter().find(|i| i.id == task) else { return false };
+    item.status.ended()
+        && !followed
+        && item.ended_at.is_some_and(|at| now_ms() - at >= BUILD_OUTPUT_KEEP_MS)
+        && item.worktree.as_ref().is_some_and(|w| w.left == Left::Settling)
 }
 
 /// Moves the cargo target folders of `worktree` to the trash, where they are deleted in the background. Only folders
 /// git ignores count: a `target` directory someone tracks or leaves unignored is content, never a cache to empty.
-async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree) {
+async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree, task: Option<(&str, &str)>) {
     let dir = PathBuf::from(&worktree.path);
+    let Some(_cleanup) = begin_cargo_cleanup(&dir) else { return };
+    if let Some((bot, task)) = task
+        && !build_output_still_safe(hub, bot, task)
+    {
+        return;
+    }
     if hub.dev_servers.runs_in(&dir) {
         return;
     }
     let root = dir.clone();
-    let found = match tokio::task::spawn_blocking(move || super::cargo_targets::find(&root)).await {
-        Ok(found) => found,
+    let scan = match tokio::task::spawn_blocking(move || super::cargo_targets::find(&root)).await {
+        Ok(scan) => scan,
         Err(error) => {
             tracing::warn!(
                 path = worktree.path,
@@ -630,8 +674,17 @@ async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree) {
             return;
         }
     };
+    for error in &scan.errors {
+        tracing::warn!(
+            path = %error.path.display(),
+            step = error.step,
+            error = format!("{}", error.error),
+            "couldn't scan part of a worktree for cargo targets"
+        );
+    }
+    let scan_errors = scan.errors.len();
     let (mut moved, mut failed) = (0, 0);
-    for target in found {
+    for target in scan.targets {
         let relative = target
             .strip_prefix(&dir)
             .map(|path| path.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
@@ -639,6 +692,9 @@ async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree) {
         if relative.is_empty() || crate::git::run(&dir, &["check-ignore", "-q", "--", &relative], LIMIT).await.is_err()
         {
             continue;
+        }
+        if hub.dev_servers.runs_in(&dir) {
+            break;
         }
         match trash(&target).await {
             Ok(()) => moved += 1,
@@ -648,8 +704,11 @@ async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree) {
             }
         }
     }
-    if moved > 0 || failed > 0 {
-        let properties = serde_json::json!({"count": moved, "failed": failed}).as_object().cloned().unwrap_or_default();
+    if moved > 0 || failed > 0 || scan_errors > 0 {
+        let properties = serde_json::json!({"count": moved, "failed": failed, "scanErrors": scan_errors})
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
         crate::analytics::capture(hub, crate::analytics::Event::WorktreeBuildOutputEmptied, properties);
     }
 }
@@ -674,8 +733,8 @@ pub(super) fn settle_then(
         if left.there() {
             if let Some(when) = stop {
                 end_leftovers(&hub, &worktree, when);
-            } else if left == Left::Kept && build_output_old(&hub, &bot, &task) {
-                empty_cargo_targets(&hub, &worktree).await;
+            } else if left == Left::Kept {
+                empty_cargo_targets(&hub, &worktree, Some((&bot, &task))).await;
             }
         } else {
             end_servers_in(&hub, &worktree);
@@ -793,6 +852,61 @@ mod tests {
         crate::git::run(repo, &["branch", "--list", "codync/*", "--format=%(refname:short)"], LIMIT)
             .await
             .expect("branches")
+    }
+
+    #[test]
+    fn cargo_cleanup_makes_a_worktree_unusable_only_while_it_runs() {
+        let dir = folder(BOT, &task()).expect("a folder");
+        std::fs::create_dir_all(&dir).expect("its folder");
+        let path = dir.to_string_lossy().into_owned();
+        let worktree =
+            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::Settling };
+        assert!(usable(&worktree));
+        let cleanup = begin_cargo_cleanup(&dir).expect("no cleanup yet");
+        assert!(!usable(&worktree), "a new build must not start under the deletion");
+        assert!(begin_cargo_cleanup(&dir).is_none(), "one cleanup at a time");
+        drop(cleanup);
+        assert!(usable(&worktree), "the worktree can be used once its output is gone");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cargo_cleanup_only_runs_for_an_ended_unfollowed_settling_worktree() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let dir = folder(BOT, &task()).expect("a folder");
+        std::fs::create_dir_all(&dir).expect("its folder");
+        let path = dir.to_string_lossy().into_owned();
+        let worktree =
+            |left| serde_json::json!({"branch": "codync/t", "path": path, "cwd": path, "base": "abc", "left": left});
+        let item = |status, worktree| {
+            serde_json::json!({"id": "i1", "title": "t", "brief": "x", "status": status, "order": 1,
+                "createdAt": 0, "endedAt": now_ms() - BUILD_OUTPUT_KEEP_MS, "worktree": worktree})
+        };
+        let save = |tasks: serde_json::Value| {
+            super::super::tasks::change(&hub, BOT, |saved| {
+                *saved = serde_json::from_value(tasks.clone()).expect("tasks");
+                Ok(())
+            })
+            .expect("saved");
+        };
+        save(serde_json::json!([item("done", worktree("settling"))]));
+        assert!(build_output_still_safe(&hub, BOT, "i1"));
+        for (tasks, why) in [
+            (serde_json::json!([item("working", worktree("settling"))]), "back at work"),
+            (serde_json::json!([item("done", worktree("inUse"))]), "handed on"),
+            (serde_json::json!([item("done", worktree("kept"))]), "already settled"),
+            (
+                serde_json::json!([item("done", worktree("settling")),
+                    {"id": "i2", "title": "next", "brief": "x", "status": "waiting", "order": 2,
+                     "createdAt": 0, "after": "i1"}]),
+                "a follow-up waits on it",
+            ),
+        ] {
+            save(tasks);
+            assert!(!build_output_still_safe(&hub, BOT, "i1"), "{why}");
+        }
+        assert!(!build_output_still_safe(&hub, BOT, "missing"), "missing data keeps the output");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

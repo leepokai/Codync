@@ -119,6 +119,8 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     // the look until no message can come if that ever shows.
     if let Some(kept) = task.worktree.as_mut().filter(|w| worktree::usable(w)) {
         kept.left = worktree::Left::InUse;
+    } else if task.worktree.as_ref().is_some_and(|w| worktree::cargo_cleanup_running(&w.path)) {
+        move_to_folder(hub, task.folder(owner), thread)?;
     } else {
         back_to_folder(hub, task.folder(owner), thread)?;
     }
@@ -131,6 +133,12 @@ pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) 
     if Path::new(&thread.cwd).is_dir() {
         return Ok(());
     }
+    move_to_folder(hub, folder, thread)
+}
+
+/// Moves `thread` to `folder` even while the worktree it used still exists: cargo cleanup is emptying that worktree,
+/// so new work must not start in it.
+fn move_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
     thread.cwd = folder;
     let _g = hub.emit_lock.locked();
     hub.store.save_bot(thread)?;

@@ -97,8 +97,10 @@ cargo add codync-agent --features usage
   stands in on another agent, and the freest one a ceiling allows; Codync's own `ASK` (`"ask"`) and `APPROVE`
   (`"approveAll"`) keep any agent in the mode its session opened in and say whether what it asks waits for the user or
   is approved (`carries_over` tells these and `AUTO`, which every agent takes), and `asks_nothing` tells the modes that
-  never ask (bypass, full access, YOLO, `approveAll`); **`config`** reads and sets Fast mode, a session
-  config option of Claude's and Codex's adapters, with why the agent turned it off.
+  never ask (bypass, full access, YOLO, `approveAll`); **`permission`** recognizes the persistent reach an
+  approval option declares (`session`, `project` or `global`) in a known agent's exact permission vocabulary;
+  **`config`** reads and sets Fast mode, a session config option of Claude's and Codex's adapters, with why the
+  agent turned it off.
 - **`shell`** is the one place Unix and Windows differ in how a command line starts (`sh -c`, `cmd /c`): quoting,
   leading `KEY=value` words, and the `PATH` and variables a fresh login would get.
 - **`own_memory`** turns each harness's own memory off for a launch where it can be, and says which can't.

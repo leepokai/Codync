@@ -218,7 +218,7 @@ impl Actor {
             "detail": detail["output"],
             "diffs": detail["diffs"],
             "cwd": self.cfg.cwd,
-            "options": super::permission_scope::serialized(&self.cfg.backend, &permission.options),
+            "options": super::permission_options::serialized(&self.cfg.backend, &permission.options),
             "status": "pending",
             "selected": Value::Null,
         });

@@ -34,7 +34,7 @@ mod launch;
 mod lifecycle;
 mod modes;
 mod opencode_logins;
-mod permission_scope;
+mod permission_options;
 mod queue;
 mod recall;
 mod rewind;

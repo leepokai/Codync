@@ -85,6 +85,9 @@ pub enum Event {
     SkillCommandSent,
     /// A client's message box took a picked skill out whole: its chip, or Backspace at a skill word's end.
     SkillChipRemoved,
+    /// A sent message that starts with a `/command` found no bot to read its commands from, so its bubble drew them
+    /// as plain text (`where`: `chat` | `thread`; a thread's entry carries the thread's id, not its bot's).
+    CommandBubbleUnresolved,
     /// A plan thread opened (`chat::work::plan`): `via`, `agent`, `hold`, `snapshot`.
     PlanOpened,
     /// A plan thread wasn't opened (`reason`).
@@ -111,6 +114,11 @@ pub enum Event {
     DreamRan,
     /// A bot called one of its memory tools (`chat::memory::tools`): which, how, and why it was refused.
     MemoryTool,
+    /// The user changed memory on an app's memory screen (`chat::memory::edit_api`): what, and how it went.
+    MemoryEdited,
+    /// The user brought Claude Code's own memory into a bot's (`chat::memory::claude_import`): how many, and why
+    /// the rest weren't.
+    MemoryImported,
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
@@ -275,6 +283,8 @@ pub enum Event {
     /// ended (`agent`, `kind`: `shell`, `workflow`, `monitor`, `other`; `outcome`: `started`, `completed`, `failed`,
     /// `stopped`).
     ThreadBackground,
+    /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
+    ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
@@ -294,11 +304,19 @@ pub enum Event {
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
     /// first.
     ChatAnswered,
+    /// A bot's `answer_thread` came out (`outcome`): it answered its thread's question (`question`), answered the
+    /// thread's choice card for the user on their word (`card`), passed words on (`told`), or was refused (`error`:
+    /// why; `awaits_user` is a thread waiting on the user that a plain answer doesn't reach, the old silent no-op).
+    ThreadAnswered,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
-    /// A worktree whose task was over, untouched or merged, couldn't be removed, so it stays; sent again at each
-    /// later look while it stays (Git before 2.31 left every one, fixed in #743).
+    /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
+    /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in
+    /// #743).
     WorktreeRemoveFailed,
+    /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
+    /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
+    OrphanDevServersStopped,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -417,10 +435,18 @@ pub enum Event {
     CloudKeyRemoved,
     /// The user deleted a Codync Cloud computer's snapshots (desktop; phones send their own).
     CloudSnapshotsDeleted,
+    /// The user added a machine already in their provider account as a Codync Cloud computer (desktop; phones send
+    /// their own).
+    CloudComputerImported,
+    /// An added cloud computer's setup moved the bots of the host it ran before to Codync's (`codync-host import
+    /// --moved`).
+    CloudBotsMoved,
     /// A Ko-fi invitation (desktop and terminal UI only; at 3, 30 and 90 active days) was shown; on the desktop, then
     /// opened or dismissed.
     KofiInviteShown,
     KofiInviteAnswered,
+    /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
+    MemoryBothOnAnswered,
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
@@ -437,6 +463,8 @@ pub enum Event {
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
     ThreadsHeadingMark,
+    /// A desktop reply showed a `**` as it is: a bold that failed to pair up.
+    MarkdownMarkerShown,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -534,6 +562,7 @@ impl Event {
             Self::PluginSkillsChecked => "plugin_skills_checked",
             Self::SkillCommandSent => "skill_command_sent",
             Self::SkillChipRemoved => "skill_chip_removed",
+            Self::CommandBubbleUnresolved => "command_bubble_unresolved",
             Self::PlanOpened => "plan_opened",
             Self::PlanOpenRefused => "plan_open_refused",
             Self::PlanSaved => "plan_saved",
@@ -547,6 +576,8 @@ impl Event {
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
+            Self::MemoryEdited => "memory_edited",
+            Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
             Self::TurnStopped => "turn_stopped",
@@ -621,6 +652,7 @@ impl Event {
             Self::ChannelVersionRefused => "channel_version_refused",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
+            Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
@@ -628,8 +660,10 @@ impl Event {
             Self::ThreadReplied => "thread_replied",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
+            Self::ThreadAnswered => "thread_answered",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
+            Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
@@ -698,8 +732,11 @@ impl Event {
             Self::CloudComputerDeleted => "cloud_computer_deleted",
             Self::CloudKeyRemoved => "cloud_key_removed",
             Self::CloudSnapshotsDeleted => "cloud_snapshots_deleted",
+            Self::CloudComputerImported => "cloud_computer_imported",
+            Self::CloudBotsMoved => "cloud_bots_moved",
             Self::KofiInviteShown => "kofi_invite_shown",
             Self::KofiInviteAnswered => "kofi_invite_answered",
+            Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
@@ -708,6 +745,7 @@ impl Event {
             Self::PreviewOpened => "preview_opened",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
+            Self::MarkdownMarkerShown => "markdown_marker_shown",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

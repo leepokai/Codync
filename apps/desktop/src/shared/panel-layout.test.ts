@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeView, DEFAULT_PANEL, multiTabs, multiView, panelLayout, previewAddress, showChooser, showView, threadTab, toggleSplit, type PanelLayout } from './panel-layout.ts'
+import { closeView, DEFAULT_PANEL, isPlanTab, isThreadTab, multiTabs, multiView, panelLayout, planTab, previewAddress, showChooser, showView, threadTab, toggleSplit, type PanelLayout } from './panel-layout.ts'
 
 const one: PanelLayout = [{ tabs: ['details', 'memory', 'settings'], shown: 'memory' }]
 
@@ -54,6 +54,18 @@ test('a thread opens as a tab, and its tab goes with it', () => {
   assert.deepEqual(opened, [{ tabs: ['details', tab], shown: tab }])
   assert.deepEqual(panelLayout(opened, (t) => t === 'details' || t === tab), opened, 'its bot keeps it')
   assert.deepEqual(panelLayout(opened, (t) => t === 'details'), [{ tabs: ['details'], shown: 'details' }], 'gone, its pane shows the first tab')
+})
+
+test("a plan thread's plan opens as a tab beside its thread's, and goes with it", () => {
+  const thread = threadTab('t1')
+  const plan = planTab('t1')
+  const opened = showView([{ tabs: [thread], shown: thread }], plan)
+  assert.deepEqual(opened, [{ tabs: [thread, plan], shown: plan }])
+  assert.deepEqual(panelLayout(opened, (t) => t === thread || t === plan), opened, 'its bot keeps it')
+  assert.deepEqual(panelLayout(opened, (t) => t === thread), [{ tabs: [thread], shown: thread }], 'gone, its pane shows the first tab')
+  const keeps = (t: string) => isThreadTab(t) || isPlanTab(t) || t === 'details'
+  assert.deepEqual(toggleSplit(panelLayout(opened, keeps)), [...opened, { tabs: [], shown: null }], 'it stays when the panel splits')
+  assert.deepEqual(showView(panelLayout(opened, keeps), 'details'), [{ tabs: [thread, plan, 'details'], shown: 'details' }], 'and when another view opens')
 })
 
 test('the browser shows web pages only, and never the app in itself', () => {

@@ -321,13 +321,57 @@ pub const PUSH_OVERHEAD: usize = KEM_CT + 16;
 /// Seals a notification's `{"title","body"}` JSON to a device's X-Wing push key. `randomness`
 /// is the encapsulation's (fresh for every notification; tests pass a fixed one). Returns `sealed`.
 pub fn seal_push(cid_raw: &[u8; 16], push_key: &[u8], plaintext: &[u8], randomness: &[u8; 64]) -> Result<String> {
-    let (kem_ct, shared) = kem_encapsulate_with(push_key, randomness)?;
-    let salt = sha256(&[b"codync/push/v2", cid_raw, push_key, &kem_ct]);
-    let key = hkdf_key(&salt, &shared, b"codync/push-key/v2");
+    seal_to(PUSH_LABELS, cid_raw, push_key, plaintext, randomness)
+}
+
+const PUSH_LABELS: (&[u8], &[u8]) = (b"codync/push/v2", b"codync/push-key/v2");
+
+/// X-Wing to `public` with `randomness`, then AEAD under the key `labels` (salt, key) derive for `cid_raw` (zero
+/// nonce: each key seals once; `cid_raw` as AAD). Returns `kemCt ‖ ct`, base64url.
+fn seal_to(
+    labels: (&[u8], &[u8]),
+    cid_raw: &[u8; 16],
+    public: &[u8],
+    plaintext: &[u8],
+    randomness: &[u8; 64],
+) -> Result<String> {
+    let (kem_ct, shared) = kem_encapsulate_with(public, randomness)?;
+    let key = sealed_key(labels, &shared, cid_raw, public, &kem_ct);
     let ct = aead(&key)
         .encrypt(&[0u8; 12].into(), Payload { msg: plaintext, aad: cid_raw })
-        .map_err(|_| anyhow!("push payload too large"))?;
+        .map_err(|_| anyhow!("too large to seal"))?;
     Ok(b64(&[kem_ct.as_slice(), &ct].concat()))
+}
+
+fn sealed_key(
+    (salt_label, key_label): (&[u8], &[u8]),
+    shared: &[u8; 32],
+    cid_raw: &[u8; 16],
+    public: &[u8],
+    kem_ct: &[u8],
+) -> [u8; 32] {
+    hkdf_key(&sha256(&[salt_label, cid_raw, public, kem_ct]), shared, key_label)
+}
+
+// MARK: network invites
+
+/// Seals a codync-network invite to the box key of the computer `cid_raw` (a cloud computer the user adds to a
+/// network): the cloud carries it and can't read it. Returns `kemCt ‖ ct`, base64url.
+pub fn seal_invite(cid_raw: &[u8; 16], box_pub: &[u8], plaintext: &[u8]) -> Result<String> {
+    seal_to(INVITE_LABELS, cid_raw, box_pub, plaintext, &random())
+}
+
+const INVITE_LABELS: (&[u8], &[u8]) = (b"codync/invite/v1", b"codync/invite-key/v1");
+
+/// Opens what [`seal_invite`] sealed to this computer.
+pub fn open_invite(box_key: &KemSecret, cid_raw: &[u8; 16], sealed: &str) -> Result<Vec<u8>> {
+    let blob = unb64(sealed)?;
+    ensure!(blob.len() > KEM_CT + 16, "sealed invite too short");
+    let (kem_ct, ct) = blob.split_at(KEM_CT);
+    let key = sealed_key(INVITE_LABELS, &box_key.decapsulate(kem_ct)?, cid_raw, &box_key.public(), kem_ct);
+    aead(&key)
+        .decrypt(&[0u8; 12].into(), Payload { msg: ct, aad: cid_raw })
+        .map_err(|_| anyhow!("sealed invite doesn't open"))
 }
 
 // MARK: SAS, offers, canonical strings (§4, §5)
@@ -601,5 +645,15 @@ mod tests {
         let json = a["json"].as_str().unwrap();
         assert_eq!(b64(json.as_bytes()), a["d"]);
         assert_eq!(b64(&sign(&k.host, json.as_bytes())), a["sig"]);
+    }
+
+    #[test]
+    fn an_invite_opens_only_for_the_computer_it_was_sealed_to() {
+        let box_key = KemSecret::generate();
+        let cid = [7u8; 16];
+        let sealed = seal_invite(&cid, &box_key.public(), b"codync-network:invite").unwrap();
+        assert_eq!(open_invite(&box_key, &cid, &sealed).unwrap(), b"codync-network:invite");
+        assert!(open_invite(&box_key, &[8u8; 16], &sealed).is_err(), "bound to the computer");
+        assert!(open_invite(&KemSecret::generate(), &cid, &sealed).is_err(), "only its box key opens it");
     }
 }

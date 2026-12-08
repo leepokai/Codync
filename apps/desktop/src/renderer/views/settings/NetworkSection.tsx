@@ -46,8 +46,11 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   const isLocal = store === app.local
   const master = isLocal ? null : app.local
   const others = isLocal ? app.managedStores.filter((s) => s !== store) : []
+  // Cloud computers are added like the ones managed over SSH, but their rules stay theirs (set at that computer).
+  const clouds = isLocal ? app.cloudStores : []
   useModel(master)
   useModels(others)
+  useModels(clouds)
   const [open, setOpen] = useState<Open | null>(null)
   const [busy, setBusy] = useState(false)
   const view = store.network
@@ -95,7 +98,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
         <NetworkCard
           key={net.id}
           net={net}
-          outside={net.canInvite ? others.filter((o) => !copyOf(net, o)) : []}
+          outside={net.canInvite ? [...others, ...clouds].filter((o) => !copyOf(net, o)) : []}
           rulesOf={[{ store, net }, ...inside(net)]}
           several={several}
           disabled={busy || !manageable}

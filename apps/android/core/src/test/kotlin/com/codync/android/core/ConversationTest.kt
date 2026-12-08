@@ -127,11 +127,11 @@ class ConversationTest {
         val template = WireJson.parseToJsonElement(BotDraft.from(bot).template()).jsonObject
         for (key in listOf("id", "pinned", "hidden", "rev", "status", "autoName", "createdAt", "section")) assertFalse(key in template)
         // Saving the editor leaves the section to the roster's menu: updateBot keeps a field it isn't sent.
-        assertFalse("section" in BotDraft.from(bot).body())
+        assertFalse("section" in BotDraft.from(bot).body(null))
         assertEquals("", template.getValue("cwd").jsonPrimitive.content)
         assertEquals("chosen", template.getValue("model").jsonPrimitive.content)
         assertEquals(listOf(JsonPrimitive("c")), template.getValue("connectors").jsonArray.toList())
-        assertEquals(JsonNull, BotDraft.from(bot).copy(model = null).body()["model"])
+        assertEquals(JsonNull, BotDraft.from(bot).copy(model = null).body(null)["model"])
     }
 
     @Test fun `a bot decodes its roster section, and an older host's without one`() {

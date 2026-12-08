@@ -210,6 +210,13 @@ pub enum Reported {
         outcome: CloudKeyRemoveOutcome,
         provider: CloudProvider,
     },
+    CloudComputerImported {
+        outcome: CloudImportOutcome,
+        provider: CloudProvider,
+    },
+    CloudBotsMoved {
+        outcome: CloudMoveOutcome,
+    },
     CloudSnapshotsDeleted {
         outcome: CloudDeleteOutcome,
         provider: CloudProvider,
@@ -229,6 +236,10 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         ask: Option<u8>,
         opened: bool,
+    },
+    /// `confirmed`: the user went on to keep both memories on; false, they kept one.
+    MemoryBothOnAnswered {
+        confirmed: bool,
     },
     WhatsNewShown,
     IslandCompositionReset,
@@ -269,6 +280,9 @@ pub enum Reported {
         source: ThreadSource,
         bot_status: bool,
     },
+    /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
+    /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
+    MarkdownMarkerShown,
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -294,6 +308,11 @@ pub enum Reported {
     /// Where it stood (`start` | `text`); never which skill.
     SkillChipRemoved {
         place: ChipPlace,
+    },
+    /// A sent message that starts with a `/command` found no bot to read its commands from: its bubble drew them as
+    /// plain text. Where the bubble was (`chat` | `thread`); never the text.
+    CommandBubbleUnresolved {
+        r#where: BubblePlace,
     },
     DesktopNotificationOpened {
         kind: AlertKind,
@@ -359,6 +378,16 @@ pub enum UnhideSource {
 pub enum ChipPlace {
     Start,
     Text,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a message's bubble was drawn (`Reported::CommandBubbleUnresolved`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BubblePlace {
+    Chat,
+    Thread,
     #[serde(other)]
     Other,
 }
@@ -455,6 +484,8 @@ pub enum Link {
     WhatsNewFilm,
     /// A thread's pull request, from its header or its row's menu.
     PullRequest,
+    /// A web or mail link in a chat reply's Markdown.
+    Markdown,
     #[serde(other)]
     Other,
 }
@@ -593,6 +624,8 @@ pub enum Screen {
     AllWork,
     /// The Bot Manager sheet: one agent, model and settings applied to many bots at once (desktop).
     BotManager,
+    /// A thread's Usage, from its header's plan usage ring.
+    ThreadUsage,
     #[serde(other)]
     Other,
 }
@@ -730,6 +763,30 @@ pub enum CloudCreateOutcome {
     Other,
 }
 
+/// How adding a machine from the provider account ended: added, turned down by the cloud with what to fix (the
+/// account's limit, the key), or failed otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudImportOutcome {
+    Imported,
+    Refused,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How moving the bots of the host an added machine ran before went: moved, or which side failed (the old host's
+/// export, which leaves its data where it was, or the import into Codync's host).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudMoveOutcome {
+    Moved,
+    ExportFailed,
+    ImportFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// How renaming a Codync Cloud computer ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -770,6 +827,7 @@ pub enum CloudKeyRemoveOutcome {
 pub enum CloudProvider {
     Boat,
     Instabox,
+    E2b,
     #[default]
     #[serde(other)]
     Other,
@@ -981,6 +1039,7 @@ mod tests {
                 Event::StarPromptAnswered,
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (
@@ -1059,6 +1118,10 @@ mod tests {
                 json!({"event": "kofi_invite_answered", "app": "desktop", "ask": 1, "opened": false}),
                 Event::KofiInviteAnswered,
             ),
+            (
+                json!({"event": "memory_both_on_answered", "app": "tui", "confirmed": false}),
+                Event::MemoryBothOnAnswered,
+            ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
@@ -1082,6 +1145,7 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
+            (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
@@ -1090,6 +1154,10 @@ mod tests {
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
+                Event::CommandBubbleUnresolved,
+            ),
             (
                 json!({"event": "desktop_notifications_set", "app": "desktop", "on": true}),
                 Event::DesktopNotificationsSet,
@@ -1148,6 +1216,11 @@ mod tests {
                 json!({"event": "cloud_snapshots_deleted", "app": "desktop", "outcome": "refused", "provider": "boat"}),
                 Event::CloudSnapshotsDeleted,
             ),
+            (
+                json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
+                Event::CloudComputerImported,
+            ),
+            (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (
                 json!({"event": "reach_account_answered", "app": "desktop", "outcome": "own_relay"}),
                 Event::ReachAccountAnswered,

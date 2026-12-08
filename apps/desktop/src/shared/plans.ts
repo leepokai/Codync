@@ -32,6 +32,8 @@ export interface PlanFields {
   hold?: PlanHold
   /** On a plan: its start card is open (its status reads `needsYou` then). */
   startCard?: boolean
+  /** On a plan: its turn ended but no work started from it yet, so it is still open, never done (the host's word). */
+  planOpen?: boolean
 }
 
 const HOLDS: readonly string[] = ['mode', 'gate', 'copy'] satisfies PlanHold[]
@@ -53,10 +55,17 @@ export function planFieldsOf(row: Record<string, unknown>): PlanFields {
     ...(typeof from?.task === 'string' && typeof from.version === 'number' ? { fromPlan: { task: from.task, version: from.version } } : {}),
     ...(typeof row.hold === 'string' && HOLDS.includes(row.hold) ? { hold: row.hold as PlanHold } : {}),
     ...(row.startCard === true ? { startCard: true } : {}),
+    ...(row.planOpen === true ? { planOpen: true } : {}),
   }
 }
 
 export const isPlan = (task: Pick<WorkTask, 'kind'>) => task.kind === 'plan'
+
+/** A plan the user hasn't started work from yet: it lists with the threads that run, not with the ended ones. */
+export const isOpenPlan = (task: Pick<WorkTask, 'planOpen'>) => task.planOpen === true
+
+/** An open plan's row line, between its turns. */
+export const PLAN_OPEN_LINE = 'Planning'
 
 /** The line under a plan thread's title. */
 export const PLAN_READ_ONLY = 'Planning · read only'

@@ -2,6 +2,7 @@
 # launch argument below; set the Android app's locale first with
 # `adb shell cmd locale set-app-locales com.pokai.Codync.android.dev --locales zh-CN` (`--locales ""` resets it).
 # Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fake_agent.py). No production endpoint or clearState.
+#   node tools/maestro-run.mjs --tags permission   (passes -e FAKE_AGENT="$PWD/host/tests/fake_agent.py")
 appId: com.pokai.Codync.ios.dev
 tags:
   - permission

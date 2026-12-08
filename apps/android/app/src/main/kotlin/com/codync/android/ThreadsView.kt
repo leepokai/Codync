@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +39,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +63,7 @@ import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.fill
 import com.codync.android.core.folded
+import com.codync.android.core.foldedPlans
 import com.codync.android.core.mark
 import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
@@ -228,8 +232,8 @@ private data object ThreadsPage
             for (kind in ThreadGroupKind.entries) {
                 val mine = sections.groups.filter { it.kind == kind }
                 if (mine.isNotEmpty()) ThreadSection(kindTitle(kind)) {
-                    for (group in mine) ThreadGroupRows(group, group.key in folded, line) {
-                        folded = if (group.key in folded) folded - group.key else folded + group.key
+                    for (group in mine) ThreadGroupRows(group, folded, line) { key ->
+                        folded = if (key in folded) folded - key else folded + key
                         ThreadsLayout.setFolded(context, folded)
                     }
                 }
@@ -329,8 +333,9 @@ private object HeadingMarkReport {
 }
 
 /** A group's heading, which folds its rows; folded, it still shows the highest dot of the user's threads in it, else the highest status its rows show. A routine's runs read by when they started. */
-@Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, folded: Boolean, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit,
-    toggle: () -> Unit) {
+@Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, foldedKeys: Set<String>, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit,
+    toggle: (String) -> Unit) {
+    val folded = group.key in foldedKeys
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val first = group.rows.first().of
     // The box of threads without a bot is no bot: its group says so.
@@ -339,7 +344,7 @@ private object HeadingMarkReport {
     val heading = if (folded) group.folded else null
     LaunchedEffect(heading?.mark) { heading?.let { HeadingMarkReport.report(it.mark, it.from) } }
     // UI tests find the heading's mark by the heading.
-    Row(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { testTagsAsResourceId = true }
+    Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.key) }).semantics { testTagsAsResourceId = true }
         .testTag(heading?.let { "heading-${it.mark.accessibilityId}" } ?: "heading").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (group.kind) {
@@ -358,12 +363,25 @@ private object HeadingMarkReport {
     val named = { row: ThreadRow<WorkingBot> ->
         if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
     }
-    for (row in group.threads) line(row, named(row), 26.dp, true)
-    // Its plans, apart below its other threads under a small Plans heading; their rows unmarked there.
+    // Its plans first, apart above its other threads under a small Plans heading; their rows unmarked there.
     val plans = group.plans
-    if (plans.isEmpty()) return
-    Text(tr("Plans"), Modifier.fillMaxWidth().padding(start = 26.dp, top = 8.dp, bottom = 2.dp).semantics { heading() }, style = Type.caption, color = Palette.tertiary)
-    for (row in plans) line(row, named(row), 26.dp, false)
+    if (plans.isNotEmpty()) {
+        val plansFolded = group.plansKey in foldedKeys
+        val plansState = tr(if (plansFolded) "Collapsed" else "Expanded")
+        val plansTurn by animateFloatAsState(if (plansFolded) -90f else 0f, Motion.layout(), label = "PlansChevron")
+        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = 26.dp, top = 2.dp, bottom = 2.dp)
+            .semantics { heading(); stateDescription = plansState },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(tr("Plans"), style = Type.caption, color = Palette.tertiary)
+            // Folded, it still says what is new in its plans, as a folded group's heading does.
+            if (plansFolded) group.foldedPlans?.let { ThreadMarkView(it.mark) }
+            Symbol("chevron.down", Modifier.rotate(plansTurn), size = 9.dp, tint = Palette.tertiary)
+        }
+        if (!plansFolded) for (row in plans) line(row, named(row), 26.dp, false)
+        // A small gap sets its other threads apart below.
+        if (group.threads.isNotEmpty()) Spacer(Modifier.height(8.dp))
+    }
+    for (row in group.threads) line(row, named(row), 26.dp, true)
 }
 
 /**

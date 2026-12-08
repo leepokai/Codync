@@ -1,7 +1,10 @@
 //! Codync's gate on a plan thread's agent: every permission request it sends is answered here, by the host, with no
 //! card. Reads, searches and web fetches go ahead; a command only when [`super::classify`] passes it; Codync's own
-//! `chat` and `memory` tools (which refuse a plan thread what it may not do themselves); everything else is denied.
+//! `chat` and `memory` tools (which refuse a plan thread what it may not do themselves) and the `computer` tools that
+//! only look; everything else is denied.
 
+/// Whether a command runs a browser (`plan_request_gated`'s `browser`).
+pub use super::browser::is_browser;
 use super::classify::{self, Refusal};
 use codync_agent::acp::Permission;
 use serde::Serialize;
@@ -18,6 +21,8 @@ pub enum Reason {
     Operator,
     Flag,
     DataFolder,
+    /// A browser script that may reach past the browser.
+    Script,
     /// Asked outside a turn (a background subagent).
     Background,
 }
@@ -29,6 +34,7 @@ impl From<Refusal> for Reason {
             Refusal::Operator => Self::Operator,
             Refusal::Flag => Self::Flag,
             Refusal::DataFolder => Self::DataFolder,
+            Refusal::Script => Self::Script,
         }
     }
 }
@@ -74,6 +80,8 @@ fn own_tool(title: &str) -> bool {
     match server.strip_prefix("codync-").or_else(|| server.strip_prefix("codync_")).unwrap_or(&server) {
         "chat" => super::tools::IN_PLAN.contains(&tool.as_str()),
         "memory" => crate::chat::memory::MEMORY_READS.contains(&tool.as_str()),
+        // Looking at the computer (the host refuses a plan thread the rest too).
+        "computer" => crate::screen::computer_tool_reads(&tool),
         _ => false,
     }
 }
@@ -148,6 +156,13 @@ mod tests {
         assert_eq!(judge(&asked("other", "mcp__teamchat__save_plan", None)), Verdict::Deny(Reason::Kind));
         assert_eq!(judge(&asked("other", "mcp__codync_chat__save_plan", None)), Verdict::Allow);
         assert_eq!(judge(&asked("other", "chat.propose_start_work", None)), Verdict::Allow);
+        if cfg!(not(target_os = "linux")) {
+            assert_eq!(judge(&asked("other", "mcp__computer__list_windows", None)), Verdict::Allow);
+            assert_eq!(judge(&asked("other", "mcp__codync-computer__get_window_state", None)), Verdict::Allow);
+        }
+        assert_eq!(judge(&asked("other", "mcp__computer__click", None)), Verdict::Deny(Reason::Kind));
+        assert_eq!(judge(&asked("other", "mcp__computer__type_text", None)), Verdict::Deny(Reason::Kind));
+        assert_eq!(judge(&asked("other", "mcp__computer__type_login", None)), Verdict::Deny(Reason::Kind));
         for tool in crate::chat::work::plan::tools::IN_PLAN {
             assert_eq!(judge(&asked("other", &format!("mcp__chat__{tool}"), None)), Verdict::Allow, "{tool}");
         }

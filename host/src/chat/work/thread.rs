@@ -252,9 +252,10 @@ pub fn rest(hub: &Hub, bot: &str, thread: &str) {
     }
 }
 
-/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to.
+/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to. A plan thread,
+/// opened from the bot's chat, is the bot's too ([`Task::seen_by_bot`]).
 pub(super) fn bots_own(task: &Task) -> Result<()> {
-    if task.source.is_user() {
+    if !task.seen_by_bot() {
         let why = "that thread is one the user started: it's theirs to steer, not yours".to_owned();
         return Err(Refused::error("users", why));
     }

@@ -45,7 +45,7 @@ public struct BotEditorView: View {
         error = nil
         Task {
             do {
-                _ = try await model.save(draft.normalized)
+                _ = try await model.save(draft.normalized(saved: draft.id.flatMap { model.bots[$0] }))
                 dismiss()
             } catch {
                 self.error = error.localizedDescription
@@ -139,7 +139,11 @@ struct BotSettingsForm: View {
                               withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setThreadSettings(on, backends: model.hello?.backends ?? []) }
                           }))
                 if draft.threadAgent != nil {
-                    ThreadsAgentRow(draft: $draft, bot: bot)
+                    // Nothing is set once Thread settings is off.
+                    AgentStepRow(title: "Threads' agent",
+                                 agent: Binding(get: { draft.threadAgent ?? BotFallback(backend: "") },
+                                                set: { new in if draft.threadAgent != nil { draft.threadAgent = new } }),
+                                 bot: bot, onAgentChange: { draft.setThreadAgent($0) })
                     FallbackList(draft: $draft, bot: bot, threads: true)
                 }
             }
@@ -392,10 +396,11 @@ extension BotDraft {
     /// A saved bot keeps a name; only a new one goes without (the host names it after its first conversations).
     var isValid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// What the host should get: no stale command unless the agent is custom.
-    var normalized: BotDraft {
+    /// What the host should get: the typed command only on a custom agent; on the built-in agent the bot already runs
+    /// (`saved`), the bot's own command (#786); any other agent, none.
+    func normalized(saved: Bot?) -> BotDraft {
         var d = self
-        if d.backend != "custom" { d.command = nil }
+        if d.backend != "custom" { d.command = d.backend == saved?.backend ? saved?.command : nil }
         return d
     }
 }

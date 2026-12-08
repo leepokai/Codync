@@ -54,6 +54,21 @@ data class Bot(
     val harnessMemory: Boolean? = null,
     /** The harness keeps one memory for all its sessions that Codync can't turn off (Hermes Agent, Gemini CLI): every bot on it shares it. */
     val harnessMemoryShared: Boolean? = null,
+    /** Codync's own memory is on; off only beside the harness's own ([harnessMemory]). Null from an older host. */
+    val codyncMemory: Boolean? = null,
+    /** The bot remembers things about the user as a person, not only the work; null from an older host. */
+    val rememberPerson: Boolean? = null,
+    /** The bot keeps what the user says about themselves, as its switch and its memories make it (iOS `rememberingPerson`). */
+    val rememberingPerson: Boolean? = null,
+    /** Dreaming's own agent, login and model; null: the bot's own agent, on the model [dreamModelRule] picks. */
+    val dreamAgent: Fallback? = null,
+    /** Which model of the bot's agent dreaming runs on (`same`, `cheapest`, `perAgent`); null from an older host. */
+    val dreamModelRule: String? = null,
+    /** The model dreaming runs on for each agent id under Per agent. */
+    val dreamModels: Map<String, String>? = null,
+    /** Quiet minutes before dreaming runs, and messages it reads a run; null is the host's default (20, 15). */
+    val dreamIdleMinutes: Int? = null,
+    val dreamBatch: Int? = null,
     /** When Codync summarizes its chat; null where it doesn't (an agent it can't ask to, a group, an older host). */
     val compaction: Compaction? = null,
     /** The sizes its agent's window allows; null until the agent has told its window. */
@@ -152,6 +167,9 @@ data class Bot(
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }
+
+    /** [rememberingPerson], or the switch from an older host that doesn't say. */
+    val remembersPerson: Boolean get() = rememberingPerson ?: rememberPerson ?: true
 
     /** The messages in the badge the user hasn't read: what `markRead` clears (waiting cards stay counted). */
     val unseen: Int get() = unread - waiting

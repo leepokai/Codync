@@ -1,11 +1,13 @@
 //! Bot memory ([design](../../../../docs/design/bot-memory.md)): it records what makes the bot better next time (how
 //! the user wants work done, decisions, fixes, the person), in Markdown files the bot keeps itself. The rules (checks, who wrote what, the opening, dreaming) live in the `codync_mem`
 //! crate; this module runs them in the host: the files on disk, the session opening, the bot's memory tools, the
-//! apps' read-only view, dreaming, and the one-time moves from the memory Codync kept before.
+//! apps' view and the user's own edits there, dreaming, and the one-time moves from the memory Codync kept before.
 
 mod api;
+mod claude_import;
 mod dates;
 mod dream;
+mod edit_api;
 mod file_api;
 mod file_tools;
 pub mod files;
@@ -16,10 +18,10 @@ pub mod turns;
 
 pub use api::call;
 pub use dates::ymd;
-pub use dream::{DreamEvent, spawn_dreamer};
+pub use dream::{BATCH as DREAM_BATCH, DreamEvent, IDLE_MINUTES as DREAM_IDLE_MINUTES, spawn_dreamer};
 pub use import::{add_facts, import_old_memory};
 pub use tools::READS as MEMORY_READS;
-pub use tools::{INSTRUCTIONS, call as tool_call, tools};
+pub use tools::{INSTRUCTIONS, MEMORY_OFF, call as tool_call, tools};
 
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
@@ -27,6 +29,35 @@ use crate::store::{BotConfig, Store};
 /// Whether a bot uses the memory all bots share: unless the user turned it off, it does.
 pub fn shared(cfg: &BotConfig) -> bool {
     cfg.shared_memory.unwrap_or(true)
+}
+
+/// Whether the bot uses Codync's memory: unless the user kept only its harness's own (`BotConfig::codync_memory`).
+/// Off, it gets no memory in its instructions, no memory tools or folders, and doesn't dream; its files stay.
+pub fn on(cfg: &BotConfig) -> bool {
+    cfg.codync_memory || !crate::agent::own_memory::kept(cfg)
+}
+
+/// [`on`] for the bot as saved, not as a fallback agent runs it (`agent::fallback::on` swaps in an agent that may
+/// have no memory switch): the same answer its memory tools and dreaming give.
+pub fn on_as_saved(store: &Store, cfg: &BotConfig) -> bool {
+    store.bot(&cfg.id).ok().flatten().map_or_else(|| on(cfg), |row| on(&row.config))
+}
+
+/// Whether memory keeps what the user says about themselves, beside the work (`BotConfig::remember_person`). In
+/// Codync's memory that lives only in the memory every bot shares, so a bot that doesn't use it keeps only the work.
+pub fn person(cfg: &BotConfig) -> bool {
+    cfg.remember_person && (shared(cfg) || !on(cfg))
+}
+
+/// What the instructions add when the bot keeps nothing about the user as a person.
+const WORK_ONLY: &str = "Remembering things about the user is off for this bot: keep only the work (how they want it \
+done, decisions and fixes, where things are), and save nothing about them as a person (who they are, their people, \
+health, preferences outside the work).";
+
+/// What the instructions say when the user turned remembering things about them off, for whichever memory the bot
+/// keeps (Codync's or its harness's own); none while it's on.
+pub fn work_only(cfg: &BotConfig) -> Option<&'static str> {
+    (!person(cfg)).then_some(WORK_ONLY)
 }
 
 /// The memory section of a bot's instructions: each `MEMORY.md` it sees, then the index of its notes.
@@ -38,7 +69,8 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    format!("{memory}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
+    let work_only = work_only(cfg).map(|line| format!("\n{line}")).unwrap_or_default();
+    format!("{memory}{work_only}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
 }
 
 /// How a session hears of memory changed elsewhere after its opening (`change_notice`).
@@ -88,13 +120,38 @@ fn flag(store: &Store, bot: &str, revision: i64) -> anyhow::Result<()> {
 /// The user turned the shared memory on or off for `cfg`: each of its sessions hears so on its next message, as its
 /// instructions say otherwise until they are rendered again.
 pub fn shared_switched(hub: &Hub, cfg: &BotConfig) {
-    let note = if shared(cfg) { SHARED_ON } else { SHARED_OFF };
+    tell_sessions(hub, cfg, if shared(cfg) { SHARED_ON } else { SHARED_OFF });
+    changed(hub, Some(&cfg.id));
+}
+
+/// The user turned remembering things about them on or off for `cfg`: each of its sessions hears so on its next
+/// message.
+pub fn person_switched(hub: &Hub, cfg: &BotConfig) {
+    let note = if person(cfg) { PERSON_ON } else { WORK_ONLY };
+    tell_sessions(hub, cfg, note);
+}
+
+/// The user turned Codync's memory on or off for `cfg`, beside its harness's own: each of its sessions hears so on
+/// its next message, and the agent starts again without or with the memory tools (`agent::bot::queue`).
+pub fn codync_switched(hub: &Hub, cfg: &BotConfig) {
+    let note = if on(cfg) { CODYNC_ON } else { CODYNC_OFF };
+    tell_sessions(hub, cfg, note);
+    changed(hub, Some(&cfg.id));
+}
+
+fn tell_sessions(hub: &Hub, cfg: &BotConfig, note: &str) {
     let sessions = opening_key(&cfg.id, "");
     for key in hub.store.kv_prefix(&sessions) {
         add_note(&hub.store, &cfg.id, &key[sessions.len()..], note.to_owned());
     }
-    changed(hub, Some(&cfg.id));
 }
+
+const PERSON_ON: &str = "Remembering things about the user is on again for you: what they tell you about themselves \
+goes in memory too (in Codync's, only the memory all their bots share), beside the work.";
+const CODYNC_ON: &str = "Codync's memory is on again for you: its MEMORY.md, notes and memory tools are yours to use. \
+Read MEMORY.md if it matters now.";
+const CODYNC_OFF: &str = "Codync's memory is now off for you: your engine's own memory is your memory. The Codync \
+memory in your instructions no longer applies; don't use or change it.";
 
 const SHARED_ON: &str = "Shared memory is now on for you: the shared MEMORY.md and notes, what all bots who share it \
 know about the user, are yours to read and keep. Read shared MEMORY.md if it matters now.";
@@ -200,7 +257,8 @@ pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Du
     if !parts.is_empty() {
         let _ = store.kv_delete(&key);
     }
-    let changed = if moved { changed_since(store, cfg, &heard) } else { Vec::new() };
+    // With Codync's memory off the bot has none of its files to read: only the notes put back go out.
+    let changed = if moved && on(cfg) { changed_since(store, cfg, &heard) } else { Vec::new() };
     let notice = moved.then_some(if changed.is_empty() { Notice::Unchanged } else { Notice::Sent });
     if !changed.is_empty() {
         parts.push(hint(&changed));

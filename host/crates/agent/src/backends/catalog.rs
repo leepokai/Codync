@@ -8,7 +8,24 @@ pub const OUTDATED: &[(&str, &str)] = &[
     // DeepSeek Harness 0.1.0 has only its `web` and `headless` profiles (no upstream issue: later releases
     // have `acp`; docs/upstream-agents/deepseek-harness.md).
     ("dsh", "profile acp does not exist"),
+    // Doubao CLI before 2.38 has no `acp` subcommand (docs/upstream-agents/doubao.md).
+    ("doubao", "未知命令或选项"),
 ];
+
+/// Whether Codync offers harness `id` on this computer: some ship for only a few platforms.
+pub(super) fn offered(id: &str) -> bool {
+    match id {
+        // The WorkBuddy app is built for macOS and Windows only.
+        "workbuddy" => cfg!(any(target_os = "macos", windows)),
+        // Doubao CLI ships for Apple silicon, 64-bit Windows and 64-bit Linux.
+        "doubao" => cfg!(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(windows, target_arch = "x86_64"),
+            all(target_os = "linux", target_arch = "x86_64"),
+        )),
+        _ => true,
+    }
+}
 
 pub const HARNESSES: &[Harness] = &[
     Harness {
@@ -401,5 +418,17 @@ pub const HARNESSES: &[Harness] = &[
         }),
         login: Some("{bin} login"),
         signed_in: None,
+    },
+    Harness {
+        id: "doubao",
+        name: "Doubao",
+        bins: &["doubao"],
+        // `acp serve` is ACP v1 on stdio, added in 2.38. `--acp` is the same server.
+        local: Some("{bin} acp serve"),
+        registry: None,
+        setup: "Install Doubao CLI (npm install -g @bytedance/doubao-cli) and run `doubao login`.",
+        install: Some(Install::Npm("@bytedance/doubao-cli")),
+        login: Some("{bin} login"),
+        signed_in: Some(SignInCheck::Cli { args: "auth status", ok: exit_ok }),
     },
 ];

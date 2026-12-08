@@ -338,6 +338,9 @@ struct State {
     /// The account's cloud assistant apps; `None` from a cloud older than them.
     #[serde(default)]
     assistants: Option<Vec<super::assistants::CloudAssistant>>,
+    /// Invites into the owner's networks for this cloud computer, sealed to its box key (`network_invites`).
+    #[serde(default)]
+    network_invites: Vec<super::network_invites::Waiting>,
 }
 
 #[derive(Deserialize)]
@@ -378,7 +381,7 @@ struct StateRequest {
 }
 
 /// `GET /v1/host/state` and apply it: renew or remove account devices, answer access requests.
-pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
+pub async fn pull(hub: &Arc<Hub>, base: &str) -> Result<()> {
     let _one = hub.cloud.pulling.lock().await;
     let pulled_at = now_ms();
     let state: State = serde_json::from_value(call(hub, base, Method::GET, "/v1/host/state", None).await?)
@@ -410,6 +413,10 @@ pub async fn pull(hub: &Hub, base: &str) -> Result<()> {
     }
     if let Some(order) = state.update {
         crate::remote::managed::update_to(hub, order);
+    }
+    // Only a cloud computer joins a network this way: the invite carries no sender's signature.
+    if !state.network_invites.is_empty() && crate::remote::managed::is_managed(&hub.store) {
+        super::network_invites::take(hub, base, state.network_invites).await;
     }
     if approval(&hub.store) == Approval::Auto {
         // The SAS exchange still runs (the device's commit must match); only the user's comparison is skipped.
@@ -691,7 +698,7 @@ async fn retry_revokes(hub: &Hub, base: &str) {
 // MARK: loopback methods
 
 /// `unclaim`: takes this computer out of its account.
-pub async fn unclaim(hub: &Hub) -> Result<()> {
+pub async fn unclaim(hub: &Arc<Hub>) -> Result<()> {
     let base = codync_url(hub)?;
     call(hub, &base, Method::POST, "/v1/host/unclaim", Some(&json!({}))).await?;
     tracing::info!("left the account");

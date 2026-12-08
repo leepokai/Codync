@@ -281,6 +281,8 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var installHint: String
     /// ACP registry id, for the agent's icon (`agent-<id>` in the asset catalog).
     public var registry: String?
+    /// Its cheapest model, an alias the agent moves to its newest release (Claude's `haiku`); nil where it has none.
+    public var cheapest: String?
     public var description: String?
     public var installed: Bool?
     /// Known to Codync by name: it can install and sign in to it.
@@ -519,6 +521,15 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var sharedMemory: Bool?
     /// Only sent when the user changes it.
     public var harnessMemory: Bool?
+    /// The memory settings: each only sent when the user changes it.
+    public var codyncMemory: Bool?
+    public var rememberPerson: Bool?
+    public var dreamAgent: DreamAgent?
+    public var dreamModelRule: DreamModelRule?
+    /// The whole map: the host keeps what is sent.
+    public var dreamModels: [String: String]?
+    public var dreamIdleMinutes: Int?
+    public var dreamBatch: Int?
     /// Nil where the host offers no setting (a new bot, an agent it can't ask), so it isn't sent.
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
@@ -650,7 +661,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
-        follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
+        follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
+        follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
         // Limit by limit: one changed on another device survives a save here that changed a different one.

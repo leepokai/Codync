@@ -36,6 +36,7 @@ import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from 
 import { applyMenu } from './app-menu'
 import { activate, present, webPreferences } from './headless'
 import { resolvedLanguage } from '../shared/l10n'
+import { isWebLink } from '../shared/links'
 
 /** macOS's user-facing computer name, else the host name. */
 function computerName() {
@@ -173,7 +174,7 @@ function registerIPC(tray: Tray) {
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
   ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (/^(https?|mailto|x-apple\.systempreferences):/.test(url)) void shell.openExternal(url)
+    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)

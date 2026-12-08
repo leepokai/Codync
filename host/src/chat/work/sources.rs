@@ -285,8 +285,7 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
 /// may be on a task that followed the run by now, which the limit isn't for.
 fn time_out(tasks: &mut [Task], task: &str, thread: &str) -> Option<Task> {
     let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working);
-    let timed_out = super::Outcome::Failed(Failure::TimedOut, routines::TIMED_OUT.into());
-    works.then(|| end(tasks, thread, timed_out)).flatten()
+    works.then(|| end(tasks, thread, super::Outcome::timed_out())).flatten()
 }
 
 /// Thread `cfg` resumes the turn a host restart cut off: a routine run's time limit counts again from here.

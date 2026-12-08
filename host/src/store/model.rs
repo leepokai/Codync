@@ -181,6 +181,25 @@ pub struct BotConfig {
     /// it got it sends `null` where there is no switch.
     #[serde(default, deserialize_with = "null_as_false")]
     pub harness_memory: bool,
+    /// Uses Codync's memory (`chat::memory`): its opening, tools, folders and dreaming. Off only beside the harness's
+    /// own memory (`agent::own_memory::settle`), which then is the bot's only memory; its files stay.
+    #[serde(default = "yes")]
+    pub codync_memory: bool,
+    /// Codync's memory keeps what the user says about themselves (who they are, their people, preferences), not only
+    /// the work (`chat::memory::person`).
+    #[serde(default = "yes")]
+    pub remember_person: bool,
+    /// The agent, login and model dreaming runs on whatever the bot's agent is (`agent::fallback::dreaming`); `None`:
+    /// the bot's own agent and login, on the model `dream_model_rule` picks.
+    #[serde(default)]
+    pub dream_agent: Option<Fallback>,
+    /// Which model of the bot's own agent dreaming runs on, when it follows the bot (`dream_agent` none).
+    #[serde(default, deserialize_with = "or_default")]
+    pub dream_model_rule: DreamModelRule,
+    /// The model dreaming runs on for each agent (`codync_agent::backends::agent_id`) under
+    /// [`DreamModelRule::PerAgent`]; an agent it doesn't name runs the cheapest. Kept under the other rules.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dream_models: BTreeMap<String, String>,
     /// Minutes the bot stays quiet before dreaming reads its latest conversations (`chat::memory::dream`);
     /// `None`: the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -368,15 +387,39 @@ impl BotConfig {
         Self { id: self.owner().to_owned(), thread_of: None, ..self.clone() }
     }
 
-    /// The steps the bot runs besides its own agent: its fallbacks and, with Thread settings on, its threads' agent and theirs.
+    /// The steps the bot runs besides its own agent: its fallbacks, with Thread settings on its threads' agent and theirs,
+    /// and dreaming's own agent.
     pub fn fallback_steps(&self) -> impl Iterator<Item = &Fallback> {
-        self.fallbacks.iter().chain(&self.thread_agent).chain(&self.thread_fallbacks)
+        self.fallbacks.iter().chain(&self.thread_agent).chain(&self.thread_fallbacks).chain(&self.dream_agent)
     }
 
     /// [`Self::fallback_steps`], to change.
     pub fn fallback_steps_mut(&mut self) -> impl Iterator<Item = &mut Fallback> {
-        self.fallbacks.iter_mut().chain(&mut self.thread_agent).chain(&mut self.thread_fallbacks)
+        self.fallbacks
+            .iter_mut()
+            .chain(&mut self.thread_agent)
+            .chain(&mut self.thread_fallbacks)
+            .chain(&mut self.dream_agent)
     }
+}
+
+/// Which model of the bot's own agent dreaming runs on. `null` and values from a newer app read as the default.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DreamModelRule {
+    /// The bot's own model.
+    Same,
+    /// The agent's cheapest (`codync_agent::models_chain::cheapest_model`), else the bot's own.
+    #[default]
+    Cheapest,
+    /// The one `dream_models` names for the agent, else the cheapest.
+    PerAgent,
+}
+
+fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(
+    value: D,
+) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(value)?).unwrap_or_default())
 }
 
 /// One step of a bot's fallback chain: another agent and the model to use on it.

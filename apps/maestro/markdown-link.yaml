@@ -1,0 +1,71 @@
+# Links in a bot's reply on the phones (#779): a Markdown link to a report by its path on the computer can't open on the
+# phone, so its label "Open report" is plain text and tapping it keeps the chat; the web link "the docs" beside it still
+# opens (the browser takes over, then the app comes back). On iOS each link is also an accessibility element named by
+# its URL, so the flow checks there that only the web one is. The phone must already be signed in and paired with the
+# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes
+# its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags markdown \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e FILE_LINK_AGENT="$PWD/host/tests/fixtures/file_link_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - markdown
+onFlowComplete:
+  - runScript:
+      file: markdown-link.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: markdown-link.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Open report"
+    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          id: "https://codync.dev"
+      - assertNotVisible:
+          id: ".*report\\.md"
+# The path's label opens nothing: the chat stays.
+- tapOn: "Open report"
+- waitForAnimationToEnd
+- assertVisible: "Open report"
+- assertVisible: "Done, see the docs."
+# The web link (the end of its line) opens the browser over the app.
+- tapOn:
+    text: "Done, see the docs."
+    point: "80%,50%"
+- extendedWaitUntil:
+    notVisible: "Open report"
+    timeout: 15000
+- takeScreenshot: markdown-link-web
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - stopApp: com.apple.mobilesafari
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - stopApp: com.android.chrome

@@ -231,6 +231,22 @@ public struct CloudClient: Sendable {
         return res.cloudComputer
     }
 
+    /// The machines in the user's `provider` account Codync doesn't run yet.
+    public func importableCloudMachines(provider: String) async throws -> [ImportableMachine] {
+        struct Res: Decodable { var machines: [ImportableMachine] }
+        let query = provider.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? provider
+        let res: Res = try await request("GET", "v1/cloud-computers/importable?provider=\(query)")
+        return res.machines
+    }
+
+    /// Adds `providerId`, a machine already in the user's `provider` account, as a cloud computer named `name`: the
+    /// cloud sets it up there.
+    public func importCloudMachine(provider: String, providerId: String, name: String) async throws -> CloudMachine {
+        struct Res: Decodable { var cloudComputer: CloudMachine }
+        let res: Res = try await request("POST", "v1/cloud-computers", body: ["provider": provider, "providerId": providerId, "name": name])
+        return res.cloudComputer
+    }
+
     /// Gives it a new name; its computer in the account, and its host, take it too.
     public func renameCloudMachine(_ id: String, name: String) async throws -> CloudMachine {
         struct Res: Decodable { var cloudComputer: CloudMachine }

@@ -15,6 +15,8 @@ pub enum Refusal {
     Flag,
     /// It names Codync's own data folder.
     DataFolder,
+    /// A browser script that may reach past the browser (`super::script`).
+    Script,
 }
 
 /// Commands that only read, whatever their arguments (but see [`refused_flag`]).
@@ -47,6 +49,9 @@ const GIT_READS: [&str; 17] = [
 
 /// Whether `command` (a shell command line) only reads: `Ok` to run it, else why not.
 pub fn readonly_command(command: &str) -> Result<(), Refusal> {
+    if let Some(verdict) = super::browser::judge(command) {
+        return verdict;
+    }
     let stages = split_pipes(command)?;
     for stage in stages {
         let words = shlex::split(&stage).ok_or(Refusal::Operator)?;

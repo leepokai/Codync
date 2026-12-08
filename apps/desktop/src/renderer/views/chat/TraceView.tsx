@@ -149,7 +149,7 @@ export const TraceRow = memo(function TraceRow({ entry, unfolded }: { entry: Ent
     default:
       return <Text size="footnote" tone="tertiary">{d.text ?? ''}</Text>
   }
-}, (before, after) => before.unfolded === after.unfolded && before.entry.id === after.entry.id && before.entry.rev === after.entry.rev)
+})
 
 const toolIcon = (kind?: string) =>
   ({ read: 'doc.text', edit: 'pencil', delete: 'trash', move: 'arrow.right.doc.on.clipboard', search: 'magnifyingglass', execute: 'terminal', think: 'brain', fetch: 'globe' })[kind ?? ''] ?? 'wrench.and.screwdriver'

@@ -59,11 +59,9 @@ function WorkingSteps({ steps }: { steps: Entry[] }) {
       <VStack gap={10}>
         {steps.length === 0 ? <Text tone="tertiary">{tr('Nothing yet.')}</Text> : null}
         {nested.map(({ entry, depth }) => (
-          <div key={entry.id} className="trace-step">
-            <Nested depth={depth}>
-              <TraceRow entry={entry} unfolded />
-            </Nested>
-          </div>
+          <Nested key={entry.id} depth={depth}>
+            <TraceRow entry={entry} unfolded />
+          </Nested>
         ))}
       </VStack>
     </div>

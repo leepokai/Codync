@@ -161,13 +161,10 @@ impl Hub {
             let asks_for_pause = patch.get("paused").and_then(Value::as_bool) == Some(true);
             !row.config.is_group() && !row.config.paused && asks_for_pause
         };
-        if pausing {
-            // Before the flag is saved: no new prompt is admitted, and one already being written reaches the agent
-            // before this pause continues. Never hold every bot's event lock while waiting for that write.
-            self.pause.block(&id);
-        }
+        // Drain admitted writes before taking the event lock. Keep admission closed through the checked save.
+        let pending_pause = pausing.then(|| self.pause.prepare_pause(&id));
         // Read, check, merge and save under one lock: a section rename in between would otherwise be written back.
-        let saved = (|| -> Result<_> {
+        let (before, cfg) = {
             let _g = self.emit_lock.locked();
             let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
             check(&row)?;
@@ -180,18 +177,10 @@ impl Hub {
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;
-            Ok((row.config, cfg))
-        })();
-        let (before, cfg) = match saved {
-            Ok(pair) => pair,
-            Err(error) => {
-                // `block` already advanced the epoch. Drop the in-memory block when the row was not saved.
-                // The epoch stays advanced (a failed save still looks paused to an in-flight admission).
-                if pausing {
-                    self.pause.unblock(&id);
-                }
-                return Err(error);
+            if let Some(pause) = pending_pause {
+                pause.commit();
             }
+            (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
         crate::agent::project_settings::offer(self, Some(&before), &cfg);
@@ -247,7 +236,7 @@ impl Hub {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
-            // One generation for this save. `block` has already stored it when the save is a pause.
+            // The successful save has published the generation these notices carry.
             let pause_epoch = self.pause.epoch(&id);
             if pause_changed {
                 // The flag reaches no actor in a config snapshot (`Cmd::Reconfigure`), only on the notice below: a

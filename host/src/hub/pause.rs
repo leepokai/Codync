@@ -27,14 +27,41 @@ pub struct Pause {
 struct State {
     /// Bots whose pause transaction has closed admission.
     blocked: HashSet<String>,
-    /// How many pauses each bot has begun. A request made before one is refused even if a resume wins the race.
+    /// How many pauses each bot has committed. A request made before one is refused even after a resume.
     epochs: HashMap<String, u64>,
     /// Prompt writes admitted before a pause: the transition waits for them to reach the agent.
     writing: HashMap<String, usize>,
 }
 
-/// One read of a bot's pause generation. Not a second counter: `epoch` is [`Pause::epoch`], and
-/// `blocked` is the admission bit `block` sets in the same update.
+impl State {
+    fn record_pause(&mut self, bot: &str) {
+        *self.epochs.entry(bot.to_owned()).or_default() += 1;
+    }
+}
+
+/// Admission closed for a pending save. A refused save restores the gate while the transition is still held.
+pub(super) struct PendingPause<'a> {
+    pause: &'a Pause,
+    bot: &'a str,
+    reopen: bool,
+}
+
+impl PendingPause<'_> {
+    pub(super) fn commit(mut self) {
+        self.pause.state.locked().record_pause(self.bot);
+        self.reopen = false;
+    }
+}
+
+impl Drop for PendingPause<'_> {
+    fn drop(&mut self) {
+        if self.reopen {
+            self.pause.unblock(self.bot);
+        }
+    }
+}
+
+/// A single read of the committed epoch and the admission gate, which also closes during a pending save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Generation {
     pub epoch: u64,
@@ -54,13 +81,21 @@ impl Pause {
         self.transition.locked()
     }
 
-    /// Closes new prompt writes for `bot`, records the pause, and waits for a write admitted just before it.
-    /// The writer has the same deadline, after which it kills its agent and drops the admission; the timeout here
-    /// is a final bound, not permission for a broken agent to hold a pause indefinitely.
+    /// Closes admission and records a pause already saved on creation or before startup.
     pub fn block(&self, bot: &str) {
         let mut state = self.state.locked();
-        *state.epochs.entry(bot.to_owned()).or_default() += 1;
-        state.blocked.insert(bot.to_owned());
+        state.record_pause(bot);
+        self.close_and_drain(bot, state);
+    }
+
+    pub(super) fn prepare_pause<'a>(&'a self, bot: &'a str) -> PendingPause<'a> {
+        let reopen = self.close_and_drain(bot, self.state.locked());
+        PendingPause { pause: self, bot, reopen }
+    }
+
+    /// Returns whether this call closed an open gate. Admitted writers have the same deadline to reach the agent.
+    fn close_and_drain(&self, bot: &str, mut state: MutexGuard<'_, State>) -> bool {
+        let newly_closed = state.blocked.insert(bot.to_owned());
         let deadline = Instant::now() + PROMPT_WRITE_TIMEOUT;
         while state.writing.get(bot).is_some_and(|writing| *writing > 0) {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -76,9 +111,10 @@ impl Pause {
                 break;
             }
         }
+        newly_closed
     }
 
-    /// Opens prompt writes again. The caller has already discarded work that came due while blocked.
+    /// Opens prompt writes again after a refused save or a resume's cleanup.
     pub fn unblock(&self, bot: &str) {
         self.state.locked().blocked.remove(bot);
     }
@@ -88,7 +124,7 @@ impl Pause {
         self.state.locked().blocked.contains(bot)
     }
 
-    /// The pause generation `bot` is on. It changes only when a pause begins.
+    /// The last committed pause generation for `bot`.
     pub fn epoch(&self, bot: &str) -> u64 {
         self.generation(bot).epoch
     }
@@ -101,9 +137,8 @@ impl Pause {
         Generation { epoch: state.epochs.get(bot).copied().unwrap_or(0), blocked: state.blocked.contains(bot) }
     }
 
-    /// Admits one prompt write only if no pause has begun since `epoch` was read. A pause that started and a resume
-    /// that finished during the turn's setup still invalidates it. The returned ticket keeps a pause transition
-    /// waiting until the write reaches the agent.
+    /// Admits a prompt on the current committed epoch while the gate is open. A saved pause followed by a resume
+    /// during setup still invalidates the prompt. The ticket makes a pause wait until the write reaches the agent.
     pub fn admit_prompt(&self, bot: &str, epoch: u64) -> Option<Admission<'_>> {
         let mut state = self.state.locked();
         if state.blocked.contains(bot) || state.epochs.get(bot).copied().unwrap_or(0) != epoch {
@@ -132,6 +167,25 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn only_a_saved_pause_advances_the_generation() {
+        let pause = Pause::default();
+        let open = Generation { epoch: 0, blocked: false };
+        let saving = pause.prepare_pause("bot");
+        assert_eq!(pause.generation("bot"), Generation { blocked: true, ..open });
+        drop(saving);
+        assert_eq!(pause.generation("bot"), open);
+
+        pause.prepare_pause("bot").commit();
+        let saved = Generation { epoch: 1, blocked: true };
+        assert_eq!(pause.generation("bot"), saved);
+        drop(pause.prepare_pause("bot"));
+        assert_eq!(pause.generation("bot"), saved, "discard preserves a previously closed gate");
+        pause.unblock("bot");
+        assert_eq!(pause.generation("bot"), Generation { blocked: false, ..saved });
+        assert!(pause.admit_prompt("bot", 1).is_some());
+    }
 
     #[test]
     fn a_pause_waits_for_an_admitted_prompt_and_closes_new_ones() {

@@ -55,6 +55,10 @@ pub enum Next {
 /// (`NoReport`).
 pub const SETTLE_DEADLINE_MS: i64 = 15 * 60 * 1000;
 
+/// Absolute wall-clock ceiling on a settled task. A turn, a card or a resend may hold the soft deadline, but nothing
+/// holds the task working past this: otherwise a repeated turn could ask for the report again forever.
+pub const SETTLE_HARD_CAP_MS: i64 = 2 * 60 * 60 * 1000;
+
 /// Why the host asked a thread for its report: `thread_settled`'s `why`, and the line its request starts with.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -85,7 +89,7 @@ impl Settling {
 
     /// Past its deadline at `now` while nothing of its thread runs or waits (`busy`, [`busy`]).
     pub fn overdue(&self, busy: bool, now: i64) -> bool {
-        !busy && now - self.at >= SETTLE_DEADLINE_MS
+        now - self.at >= SETTLE_HARD_CAP_MS || (!busy && now - self.at >= SETTLE_DEADLINE_MS)
     }
 }
 
@@ -212,6 +216,11 @@ mod tests {
         let s = Settling { at: 0, why: SettleWhy::NoText };
         assert!(!s.overdue(false, SETTLE_DEADLINE_MS - 1));
         assert!(s.overdue(false, SETTLE_DEADLINE_MS));
-        assert!(!s.overdue(true, SETTLE_DEADLINE_MS * 4), "its turn is writing the report, or waits on someone");
+        assert!(
+            !s.overdue(true, SETTLE_HARD_CAP_MS - 1),
+            "a busy turn holds the soft deadline until the wall-clock cap"
+        );
+        assert!(s.overdue(true, SETTLE_HARD_CAP_MS), "no busy turn may hold the report past the absolute cap");
+        assert!(s.overdue(true, SETTLE_HARD_CAP_MS * 4), "the cap doesn't move with a repeated turn");
     }
 }

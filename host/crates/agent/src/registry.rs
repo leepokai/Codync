@@ -158,6 +158,7 @@ fn contained(rel: &str) -> Option<&Path> {
 
 /// How to run a registry agent: `program` alone (what ACP `terminal` sign-in
 /// methods add their own args to) and `args` for its ACP mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cmd {
     pub program: String,
     pub args: String,

@@ -176,7 +176,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("If {agent} runs out of usage or can't answer, threads carry on with the next one.").replace("{agent}", &agent)
         }
         Field::Permissions => app.mode_choice(f).note.unwrap_or_default(),
-        Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
+        Field::Compaction if f.compaction.is_none() => tr("Shows once the agent reports how full the chat is").into_owned(),
         Field::Compaction => {
             let about = tr(
                 "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.",

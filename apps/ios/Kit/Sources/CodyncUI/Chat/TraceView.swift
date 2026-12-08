@@ -54,14 +54,36 @@ extension View {
     }
 }
 
+/// What a lazy list of trace rows has unfolded, kept outside the rows: a row scrolled away can leave memory without
+/// losing the reader's choice when it comes back.
+@Observable final class TraceExpansion {
+    private var states: [String: Bool] = [:]
+
+    func expanded(_ id: String, unfolded: Bool) -> Bool { states[id] ?? unfolded }
+
+    func set(_ expanded: Bool, for id: String) { states[id] = expanded }
+}
+
 struct TraceRow: View {
     let entry: Entry
-    @State private var expanded: Bool
+    let unfolded: Bool
+    let expansion: TraceExpansion?
+    @State private var ownExpanded: Bool
 
     /// The running turn's thoughts start unfolded, so its reasoning reads as it comes in.
-    init(entry: Entry, unfolded: Bool) {
+    init(entry: Entry, unfolded: Bool, expansion: TraceExpansion? = nil) {
         self.entry = entry
-        _expanded = State(initialValue: unfolded)
+        self.unfolded = unfolded
+        self.expansion = expansion
+        _ownExpanded = State(initialValue: unfolded)
+    }
+
+    private var expanded: Binding<Bool> {
+        if let expansion {
+            Binding(get: { expansion.expanded(entry.id, unfolded: unfolded) }, set: { expansion.set($0, for: entry.id) })
+        } else {
+            $ownExpanded
+        }
     }
 
     var body: some View {
@@ -76,7 +98,7 @@ struct TraceRow: View {
                 MarkdownText(d.text ?? "")
             }
         case "thought":
-            Disclosure(isExpanded: $expanded) {
+            Disclosure(isExpanded: expanded) {
                 Text(d.text ?? "").font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
             } label: {
                 Label { Text(L10n.tr("Thinking")) } icon: {
@@ -84,7 +106,7 @@ struct TraceRow: View {
                 }.font(.subheadline).foregroundStyle(Palette.secondary)
             }
         case "tool":
-            ToolRow(data: d)
+            ToolRow(data: d, id: entry.id, expansion: expansion)
         case "plan":
             VStack(alignment: .leading, spacing: 6) {
                 Label(L10n.tr("Plan"), systemImage: "checklist").font(.subheadline.bold())
@@ -110,7 +132,23 @@ struct TraceRow: View {
 
 struct ToolRow: View {
     let data: EntryData
-    @State private var expanded = false
+    let id: String
+    let expansion: TraceExpansion?
+    @State private var ownExpanded = false
+
+    init(data: EntryData, id: String, expansion: TraceExpansion? = nil) {
+        self.data = data
+        self.id = id
+        self.expansion = expansion
+    }
+
+    private var expanded: Binding<Bool> {
+        if let expansion {
+            Binding(get: { expansion.expanded(id, unfolded: false) }, set: { expansion.set($0, for: id) })
+        } else {
+            $ownExpanded
+        }
+    }
 
     private var icon: String {
         switch data.toolKind {
@@ -141,7 +179,7 @@ struct ToolRow: View {
 
     var body: some View {
         if hasBody {
-            Disclosure(isExpanded: $expanded) {
+            Disclosure(isExpanded: expanded) {
                 VStack(alignment: .leading, spacing: 8) {
                     if let params = data.toolParams { ToolParams(params: params) }
                     ForEach(data.diffs ?? [], id: \.self) { DiffView(diff: $0) }

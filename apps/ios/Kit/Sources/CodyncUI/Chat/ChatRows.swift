@@ -511,17 +511,21 @@ struct WorkingIndicator: View {
 }
 
 /// The turn's thinking, narration, tool calls and plan: hugs them, scrolls once they're taller than
-/// 280 points, and keeps the newest in view. One scroll view, so what the reader unfolds stays unfolded.
-/// A turn can have none yet: Claude's thinking text arrives as its thinking ends.
+/// 280 points, and keeps the newest in view. Long turns create only the steps in view; their unfolded state
+/// lives outside the rows, which a lazy stack can drop while they are away. A turn can have none yet:
+/// Claude's thinking text arrives as its thinking ends.
 private struct WorkingSteps: View {
     let steps: [Entry]
+    @State private var expansion = TraceExpansion()
 
     var body: some View {
         CappedHeight(max: 280) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     if steps.isEmpty { Text(L10n.tr("Nothing yet.")).foregroundStyle(Palette.tertiary) }
-                    ForEach(Entry.nested(steps), id: \.entry.id) { TraceRow(entry: $0.entry, unfolded: true).nested($0.depth) }
+                    ForEach(Entry.nested(steps), id: \.entry.id) {
+                        TraceRow(entry: $0.entry, unfolded: true, expansion: expansion).nested($0.depth)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

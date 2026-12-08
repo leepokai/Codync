@@ -161,6 +161,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)
     val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live)
+    val steps = remember(all) { workingSteps(all) }
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }
@@ -245,7 +246,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 if (live && online) item("working") {
                     // The bot as the working line reads it, with the thread's own activity and time.
                     val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.startedAt)
-                    WorkingIndicator(working, workingSteps(all), details)
+                    WorkingIndicator(working, steps, details)
                 }
             }
             }

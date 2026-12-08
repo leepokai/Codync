@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { isWorkingIn, type Entry, type EntryData } from '@shared/models'
 import { CardSection, Disclosure } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -80,7 +80,7 @@ function Label({ icon, weight, tone, children }: { icon: React.ReactNode; weight
 }
 
 /** The running turn's thoughts start `unfolded`, so its reasoning reads as it comes in. */
-export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean }) {
+export const TraceRow = memo(function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean }) {
   const tr = useTr()
   const [expanded, setExpanded] = useState(unfolded)
   const d = entry.data
@@ -149,7 +149,7 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
     default:
       return <Text size="footnote" tone="tertiary">{d.text ?? ''}</Text>
   }
-}
+}, (before, after) => before.unfolded === after.unfolded && before.entry.id === after.entry.id && before.entry.rev === after.entry.rev)
 
 const toolIcon = (kind?: string) =>
   ({ read: 'doc.text', edit: 'pencil', delete: 'trash', move: 'arrow.right.doc.on.clipboard', search: 'magnifyingglass', execute: 'terminal', think: 'brain', fetch: 'globe' })[kind ?? ''] ?? 'wrench.and.screwdriver'

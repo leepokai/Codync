@@ -302,10 +302,7 @@ mod tests {
         let crate::acp::auth::MethodKind::Terminal { command } = &methods[0].kind else {
             panic!("terminal sign-in lost");
         };
-        assert_eq!(
-            command,
-            "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp --login"
-        );
+        assert_eq!(command, "/bin/agy acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp --login");
     }
 
     #[cfg(unix)]
@@ -320,9 +317,11 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let start = Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
-        let hook = VersionHook { started: Box::new(move || {
-            let _ = tx.send(());
-        }) };
+        let hook = VersionHook {
+            started: Box::new(move || {
+                let _ = tx.send(());
+            }),
+        };
         set_version_hook(Some(hook));
         assert_eq!(version_with_deadline(&path, Duration::from_millis(100)), None);
         assert!(start.elapsed() < Duration::from_secs(3), "the check must not wait for the hung child");

@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
 import { completed } from "./driver.mjs";
-import { markOf, mcpCall, shellCall, textOf, toolResult } from "./model.mjs";
+import { markOf, mcpCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -65,6 +65,13 @@ const deny = {
 };
 
 const LONG_COMMAND = "select(undef, undef, undef, 120)";
+const commandRuns = async () => (await processTable()).filter((p) => p.command.includes(LONG_COMMAND));
+/** Throws unless the long command ended with the stopped turn (it gets a few seconds more once the bot is idle). */
+async function commandGone(t) {
+  let left = [];
+  for (const end = Date.now() + 5000; Date.now() < end; await t.sleep(500)) if (!(left = await commandRuns()).length) return;
+  throw new Error(`the stopped command still runs: ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
+}
 /** Stop while the approved command runs (two minutes of `perl`: Claude Code refuses a long `sleep`): the turn ends at
  * once, the command with it, and the next turn runs. */
 const stopTool = {
@@ -82,13 +89,7 @@ const stopTool = {
     await t.sleep(1500);
     const detail = await t.stopTurn(bot.id, sent);
     approving.stop();
-    // The bot is idle: its command gets a few seconds more to end with the turn.
-    let left = [];
-    for (const end = Date.now() + 5000; Date.now() < end; await t.sleep(500)) {
-      left = (await processTable()).filter((p) => p.command.includes(LONG_COMMAND));
-      if (!left.length) break;
-    }
-    if (left.length) throw new Error(`the stopped command still runs: ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
+    await commandGone(t);
     return `${detail}; ${await t.nextTurn(bot.id)}`;
   },
 };
@@ -96,7 +97,7 @@ const stopTool = {
 /** Stop while the model streams a long answer. */
 const stopStream = {
   name: "stop-stream",
-  slow: true,
+  latency: SLOW,
   model: () => ({ content: LONG_TEXT }),
   async run(t, mark) {
     const bot = await t.bot();
@@ -108,10 +109,100 @@ const stopStream = {
   },
 };
 
+/** Stop while a permission card waits for the user. */
+const stopAsking = {
+  name: "stop-asking",
+  model: (request, { after }) => doneWith(after) ?? shellCall(request, "printf beta > notes.txt"),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: run the shell command that writes beta into notes.txt`);
+    await t.until(async () => (await t.history(bot.id)).some((e) => e.kind === "permission" && e.data.status === "pending"), "the permission card");
+    await t.sleep(1000);
+    const detail = await t.stopTurn(bot.id, sent);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+const has = (request, name) => (request.tools ?? []).some((t) => t.function.name === name);
+const calls = (after) => after.filter((m) => m.tool_calls?.length).length;
+
+/** Stop while a subagent of the turn runs the long command (Grok's spawn_subagent, Antigravity's invoke_subagent). */
+const stopSubagent = {
+  name: "stop-subagent",
+  agents: ["grok", "antigravity"],
+  model: (request, { mark, after }) => {
+    if (mark.endsWith("-CHILD")) return calls(after) ? { content: "child done" } : shellCall(request, `perl -e "${LONG_COMMAND}"`, { block_until_ms: 300000, WaitMsBeforeAsync: 10000 });
+    const child = `${markOf("stop-subagent")}-CHILD: run the shell command that sleeps`;
+    const n = calls(after);
+    if (has(request, "spawn_subagent")) return n ? { content: "done" } : toolCall(request, /^spawn_subagent$/u, { prompt: child, description: "Scenario child", background: false });
+    if (n === 0) return toolCall(request, /^define_subagent$/u, { name: "writer", description: "Writes", system_prompt: "Write.", enable_write_tools: true, toolSummary: "Writer", toolAction: "Defining writer" });
+    if (n === 1) return toolCall(request, /^invoke_subagent$/u, { Subagents: [{ TypeName: "writer", Role: "Long writer", Prompt: child }], toolSummary: "Writer", toolAction: "Invoking writer" });
+    return { content: "waiting" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    const sent = t.send(bot.id, `${mark}: have a subagent write`);
+    await t.until(async () => (await commandRuns()).length, "the subagent's command");
+    await t.sleep(3000);
+    const detail = await t.stopTurn(bot.id, sent).finally(() => approving.stop());
+    await commandGone(t);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** Stop while the agent waits on the long command it sent to the background (Grok's get_command_or_subagent_output;
+ * Antigravity's turn waits for its background commands). */
+const stopWaiting = {
+  name: "stop-waiting",
+  agents: ["grok", "antigravity"],
+  model: (request, { after }) => {
+    const n = calls(after);
+    const command = `perl -e "${LONG_COMMAND}"`;
+    if (has(request, "get_command_or_subagent_output")) {
+      if (n === 0) return shellCall(request, command, { block_until_ms: 0 });
+      const id = textOf(toolResult(after)?.content).match(/[\w-]*\d[\w-]*/u)?.[0] ?? "";
+      // Past the wait only after the Stop: say nothing, so no word of this turn lands in the next one.
+      return n === 1 ? toolCall(request, /^get_command_or_subagent_output$/u, { task_ids: [id], timeout_ms: 120000 }) : { content: "" };
+    }
+    return n === 0 ? shellCall(request, command, { WaitMsBeforeAsync: 500 }) : { content: "waiting" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    const sent = t.send(bot.id, `${mark}: run the command in the background and wait`);
+    await t.until(async () => (await commandRuns()).length, "the command running");
+    await t.sleep(5000);
+    // A background command may outlive the turn (Grok's do, up to 10 hours): only the Stop's time is checked. The
+    // check ends it itself once the next turn answered (Grok reports its end in the turn after), so a later
+    // `stop-tool` doesn't find it still running.
+    const detail = await t.stopTurn(bot.id, sent).finally(() => approving.stop());
+    const next = await t.nextTurn(bot.id);
+    for (const p of await commandRuns()) process.kill(p.pid);
+    return `${detail}; ${next}`;
+  },
+};
+
+/** Stop while the model thinks: its request is out and nothing has come back yet. */
+const stopThinking = {
+  name: "stop-thinking",
+  latency: { latency: 25_000, chunkSize: 100_000 },
+  model: () => ({ content: "late" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    await t.send(bot.id, "CODYNC-WARM: hello").done;
+    const sent = t.send(bot.id, `${mark}: think`);
+    await t.until(() => t.asked(mark), "the model asked");
+    await t.sleep(2000);
+    const detail = await t.stopTurn(bot.id, sent);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
 /** Stop right after sending, before the agent may have read the message: the stop must not be lost. */
 const stopEarly = {
   name: "stop-early",
-  slow: true,
+  latency: SLOW,
   model: () => ({ content: LONG_TEXT }),
   async run(t, mark) {
     const bot = await t.bot();
@@ -129,7 +220,7 @@ const stopEarly = {
 const stopHook = {
   name: "stop-hook",
   agents: ["claude"],
-  slow: true,
+  latency: SLOW,
   model: () => ({ content: LONG_TEXT }),
   async run(t, mark) {
     const bot = await t.bot();
@@ -152,7 +243,7 @@ const stopQueued = {
   // take one in has the host stop the turn and send it as a turn of its own. Only Claude Code queues it behind the
   // running answer, which is the case this checks.
   agents: ["claude"],
-  slow: true,
+  latency: SLOW,
   model: () => ({ content: LONG_TEXT }),
   async run(t, mark) {
     const bot = await t.bot();
@@ -338,6 +429,6 @@ const limit = {
 };
 
 // In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
-// name; `slow` streams its answer slowly.
-export const SCENARIOS = [turn, deny, stopTool, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, compaction, background, commands, resume, limit]
-  .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.slow ? SLOW : {} }));
+// name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, compaction, background, commands, resume, limit]
+  .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

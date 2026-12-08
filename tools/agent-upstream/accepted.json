@@ -27,7 +27,7 @@
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.93",
+      "version": "1.0.107",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",

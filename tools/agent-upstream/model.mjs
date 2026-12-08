@@ -14,7 +14,9 @@ export const textOf = (content) => (typeof content === "string" ? content : (con
 
 /** The scenario mark of `request`'s turn, its user message and what came after it, or null for a request of no scenario. */
 export function turnOf(request) {
-  const last = request.messages.findLastIndex((m) => m.role === "user");
+  // The last user message with a mark: an agent may add its own reminders as user messages after it (Grok's subagents).
+  const marked = request.messages.findLastIndex((m) => m.role === "user" && textOf(m.content).includes("CODYNC-"));
+  const last = marked >= 0 ? marked : request.messages.findLastIndex((m) => m.role === "user");
   const prompt = textOf(request.messages[last]?.content);
   // The last mark: a reopened session's first message may quote earlier ones before it.
   const mark = [...prompt.matchAll(/CODYNC-[A-Z0-9-]+/gu)].at(-1)?.[0] ?? null;

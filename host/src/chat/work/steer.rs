@@ -342,6 +342,7 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
                 let was_open = super::plan::is_open(task);
                 task.status = Status::Stopped;
                 task.ended_at = Some(now);
+                task.settling = None;
                 // The user stopped a thread of their own: they know, so it isn't news.
                 if task.source.is_user() && by == Stopper::User {
                     task.read_at = Some(now);

@@ -107,7 +107,13 @@ impl Threshold {
         let max = max_tokens(window);
         match self {
             Self::Early => Some(early),
-            Self::Proactive => Some((window * 4 / 5).min(window.saturating_sub(HEADROOM))),
+            Self::Proactive => {
+                let percentage = window * 4 / 5;
+                let headroom = window.saturating_sub(HEADROOM);
+                // Under the compaction turn's own headroom there is no useful smaller trigger: a rollover can still
+                // start fresh without spending the window on a summary, so the real percentage remains the guard.
+                Some(if headroom == 0 { percentage } else { percentage.min(headroom) })
+            }
             Self::NearLimit => Some(max.map_or(early, |max| max.max(early))),
             Self::Off => None,
             Self::Tokens(n) => Some(max.map_or(early, |max| n.clamp(MIN_TOKENS, max))),
@@ -194,7 +200,11 @@ mod tests {
         assert_eq!(Threshold::Proactive.trigger(128_000), Some(88_000), "the compaction turn keeps 40k");
         assert_eq!(Threshold::Proactive.trigger(89_000), Some(49_000), "the headroom is lower below a 200k window");
         assert_eq!(Threshold::Proactive.trigger(64_000), Some(24_000), "the exact headroom even in a small window");
-        assert_eq!(Threshold::Proactive.trigger(32_000), Some(0), "a window under the headroom is always full");
+        assert_eq!(
+            Threshold::Proactive.trigger(32_000),
+            Some(25_600),
+            "under the headroom the percentage is the only usable guard"
+        );
         assert_eq!(Threshold::Early.trigger(1_000_000), Some(200_000), "the existing choice is unchanged");
     }
 

@@ -652,8 +652,7 @@ impl Actor {
     /// is watching their chat to edit a draft. In the main chat only an agent that can't compact gets the automatic
     /// safety net; a compaction-capable conversation keeps the user's editable rollover card.
     fn rollover(&mut self, session: &str, reason: handoff::Reason) {
-        let automatic =
-            self.cfg.is_thread() || self.rollover_only();
+        let automatic = self.cfg.is_thread() || self.rollover_only();
         if !automatic {
             if self.draft_handoff(session, reason) && reason == handoff::Reason::Long {
                 crate::analytics::context_compacted(
@@ -830,7 +829,11 @@ mod tests {
         super::super::fallback::set_context_window(&store, &cfg, 1_000_000);
         assert_eq!(threshold(&store, &cfg, None), Threshold::NearLimit, "released after it reported its window");
         assert_eq!(threshold(&store, &cfg, Some(Adapter::Claude)), Threshold::NearLimit);
-        assert_eq!(threshold(&store, &cfg, Some(Adapter::Other)), Threshold::NearLimit, "any agent that told its window");
+        assert_eq!(
+            threshold(&store, &cfg, Some(Adapter::Other)),
+            Threshold::NearLimit,
+            "any agent that told its window"
+        );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
         assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), CacheLife::FiveMinutes, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();

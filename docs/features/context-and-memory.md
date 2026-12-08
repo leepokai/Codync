@@ -350,8 +350,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps prompts
   cached is learned from turns that came after a pause (`cache.life.<bot>`); until then it is an hour for Claude
   on a subscription and five minutes otherwise. Each turn's cached read and write tokens are logged (`turn usage`).
-- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
-  only (never rooms, routines or bot requests):
+- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat and at completed-turn boundaries of long-lived work threads and group reply threads
+  (never routine or workflow run slots):
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
   - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
@@ -364,8 +364,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
-  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
-  own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: the harness compacts on its own where that protection is verified; an agent with
+  reliable usage but no verified protection gets the host's Proactive safety net), Early (the rules above), Proactive,
+  Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
   (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
@@ -380,7 +381,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the agent's own setting. Claude Code compacts somewhat before its window (room for the reply, about 33k by its
   code), so its own compaction usually runs before the host's end-of-turn one. A change restarts the agent before
   the next turn, into the same session; a bot's threads take the change too (`chat::work::bot_changed`). The apps also show the choice at the
-  bottom right of the chat's model panel, beside the permissions; a thread's panel has none and the thread inherits
+  bottom right of the chat's model panel, beside the permissions and the verified context-use percentage; a thread's panel has none and the thread inherits
   the bot's.
 - **The agent's own size, beside Auto** (`compaction::agents_own_size`, bot field `agentCompactSize`): before each
   turn the host reads where Claude Code compacts on its own by the user's settings, in the `settings.json` the bot's
@@ -396,8 +397,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill
   the new conversation), the open plan, and a bookmark for `search_history`. The user can
   edit it (`editHandoff`) or keep the conversation (`keepConversation`); otherwise their next message there starts
-  a new session that begins with it. A change of the threshold withdraws a card it no longer calls for (shown as
-  kept, not counted as the user turning it down).
+  a new session that begins with it. A thread or an agent without a compact command rolls over automatically at the
+  same safe boundary: its handoff is stored before the old session is forgotten, is accepted exactly once after a
+  restart, and carries the triggering turn's final reply. A change of the threshold withdraws a card it no longer
+  calls for (shown as kept, not counted as the user turning it down).
 - **After every compaction** the host records a notice ("Earlier context was summarized to make room.", its
   `compaction` field carrying Claude's summary, which the next handoff starts from). The apps don't show it: the
   same conversation goes on.

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
+import com.codync.android.core.ContextUsage
 
 /**
  * A model panel's bottom row (iOS `PanelMenus`, the desktop's footer): when the chat is summarized in the middle
@@ -26,8 +27,9 @@ import com.codync.android.core.AgentModels
  * [ownModes], its own agent's list, has it).
  */
 @Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
-    readOnly: Boolean = false, locked: String? = null, ownModes: AgentModels? = null) {
-    if (locked != null && (compaction != null || setMode != null)) {
+    readOnly: Boolean = false, locked: String? = null, ownModes: AgentModels? = null, context: ContextUsage? = null) {
+    val contextPercent = context?.percent
+    if (locked != null && (compaction != null || setMode != null || contextPercent != null)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
@@ -35,19 +37,21 @@ import com.codync.android.core.AgentModels
                     CompactionValue(compaction)
                     Spacer(Modifier.weight(1f))
                 }
+                if (contextPercent != null) ContextChip(contextPercent)
                 if (setMode != null) ModeValue(mode, ownModes)
             }
             Text(tr(locked), style = Type.caption, color = Palette.secondary)
         }
         return
     }
-    if (compaction == null && setMode == null && !readOnly) return
+    if (compaction == null && setMode == null && !readOnly && contextPercent == null) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
         if (compaction != null) {
             CompactionPicker(compaction)
             Spacer(Modifier.weight(1f))
         }
+        if (contextPercent != null) ContextChip(contextPercent)
         if (readOnly) ReadOnlyPermissions()
         else if (setMode != null) ModeMenu(mode, catalog, setMode)
     }
@@ -61,5 +65,16 @@ import com.codync.android.core.AgentModels
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Symbol("lock.fill", size = 13.dp, tint = Palette.secondary)
         Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
+    }
+}
+
+
+/** The main conversation's agent-reported context use: read-only, and absent whenever either side is unknown. */
+@Composable private fun ContextChip(percent: Int) {
+    val context = tr("Context")
+    Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp).clearAndSetSemantics { contentDescription = "$context: $percent%" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Symbol("chart.bar", size = 13.dp, tint = Palette.secondary)
+        Text("$percent%", style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }
 }

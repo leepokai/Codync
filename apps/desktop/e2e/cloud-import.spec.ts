@@ -7,7 +7,7 @@ import { attach, openPage } from './sandbox.ts'
 // Makes no machine: it needs a local cloud offering Codync Cloud (CLOUD_SECRET_KEYS) whose INSTABOX_API_URL, E2B_API_URL
 // and BOAT_API_URL are cloud/test/e2e/provider-stub.ts (`stub-awake` running, `stub-sleeper` refused a wake); the
 // sandbox runs on that cloud
-// (`CODYNC_CLOUD_URL=<url> CODYNC_DEVICE_CERT_KEY=<certPub> npm run dev -- --cdp --cloud`). Skips on any other cloud.
+// (`CODYNC_CLOUD_URL=<url> CODYNC_DEVICE_CERT_KEY=<certPub> npm run dev -- --cdp --cloud`). Skips on any other cloud, and on an account that already holds a cloud computer or provider key.
 
 type Offer = { available?: boolean; cloudComputers?: { cloudComputerId: string }[]; providers?: { provider: string; credential: unknown }[] }
 type Bridge = { codync: { cloud: { request(m: string, p: string, b: unknown, s: boolean): Promise<{ ok: boolean; value?: unknown }> } } }
@@ -20,11 +20,14 @@ const STUB_KEY = `ibk_${'a'.repeat(52)}`
 
 test('New cloud computer adds a machine already in the provider account', async () => {
   const { browser, page } = await attach()
+  // Set once the account is known to hold nothing of the user's: only then does the cleanup below delete anything.
+  let owned = false
   try {
     const offer = (await cloud(page, 'GET', 'v1/cloud-computers')).value as Offer | undefined
     const listed = (p: string) => offer?.providers?.some((x) => x.provider === p)
-    test.skip(!offer?.available || !listed('e2b') || !listed('instabox') || offer.cloudComputers?.length !== 0, 'Needs a cloud with stubbed providers and no cloud computer: see the top of this file.')
-    for (const p of offer!.providers ?? []) if (p.credential) await cloud(page, 'DELETE', `v1/cloud-credentials/${p.provider}`)
+    const empty = offer?.cloudComputers?.length === 0 && !offer.providers?.some((p) => p.credential)
+    test.skip(!offer?.available || !listed('e2b') || !listed('instabox') || !empty, 'Needs a cloud with stubbed providers and no cloud computer or provider key: see the top of this file.')
+    owned = true
     const saved = (await cloud(page, 'PUT', 'v1/cloud-credentials/instabox', { key: STUB_KEY })).ok
     const importable = saved
       ? ((await cloud(page, 'GET', 'v1/cloud-computers/importable?provider=instabox')).value as { machines?: { name: string }[] } | undefined)?.machines
@@ -68,10 +71,15 @@ test('New cloud computer adds a machine already in the provider account', async 
     await asking.getByRole('button', { name: 'Delete' }).click()
     await expect(row('stub-awake')).toHaveCount(0, { timeout: 30_000 })
   } finally {
-    const left = ((await cloud(page, 'GET', 'v1/cloud-computers')).value as Offer | undefined)?.cloudComputers ?? []
-    for (const m of left) await cloud(page, 'DELETE', `v1/cloud-computers/${m.cloudComputerId}`)
-    await cloud(page, 'DELETE', 'v1/cloud-credentials/instabox')
-    await page.reload()
+    if (owned) await cleanUp(page)
     await browser.close()
   }
 })
+
+/** Deletes the cloud computers and the InstaBox key the test left in an account it found empty. */
+async function cleanUp(page: Page) {
+  const left = ((await cloud(page, 'GET', 'v1/cloud-computers')).value as Offer | undefined)?.cloudComputers ?? []
+  for (const m of left) await cloud(page, 'DELETE', `v1/cloud-computers/${m.cloudComputerId}`)
+  await cloud(page, 'DELETE', 'v1/cloud-credentials/instabox')
+  await page.reload()
+}

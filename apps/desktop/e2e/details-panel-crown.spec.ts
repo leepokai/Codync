@@ -61,8 +61,8 @@ test('a lead bot opens the role explanation from its details panel, and a plain 
     await crown.click()
     const explanation = page.getByRole('alertdialog')
     await expect(explanation).toBeVisible()
-    await expect(explanation.locator('.dialog-card h2')).toHaveText('Lead agent')
-    await expect(explanation.locator('.dialog-card')).toContainText('first point of contact')
+    await expect(explanation.getByRole('heading', { level: 2 })).toHaveText('Lead agent')
+    await expect(explanation).toContainText('first point of contact')
     await explanation.getByRole('button', { name: 'Done' }).click()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
 

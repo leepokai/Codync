@@ -40,6 +40,8 @@ export function shellCall(request, command, extra = {}) {
 export function toolCall(request, name, args) {
   const tool = (request.tools ?? []).find((t) => name.test(t.function.name));
   if (!tool) return { content: `no ${name} tool among ${(request.tools ?? []).map((t) => t.function.name).join(", ")}` };
+  const props = tool.function.parameters?.properties ?? {};
+  if ("toolSummary" in props) args = { ...args, toolSummary: "Scenario tool call" };
   return call(tool, args);
 }
 
@@ -79,11 +81,14 @@ function shellArguments(schema, request, command) {
     const levels = props.sandbox_permissions.enum ?? ["require_escalated"];
     Object.assign(args, { sandbox_permissions: levels.includes("require_escalated") ? "require_escalated" : levels.at(-1), justification: "Run the scenario's command" });
   }
-  // Antigravity's run_command needs its working directory: the workspace its system prompt lists that isn't the bot's memory.
+  // Antigravity's run_command has its own metadata fields (older builds also require Cwd and toolAction; newer agy sets additionalProperties: false).
   if ("Cwd" in props) {
     const listed = systemText(request).match(/Active Workspaces:\n((?:- .*\n)+)/u)?.[1] ?? "";
     const cwd = listed.split("\n").map((line) => line.slice(2)).find((dir) => dir && !dir.endsWith("/bot-memory"));
-    Object.assign(args, { Cwd: cwd, WaitMsBeforeAsync: 10000, toolSummary: "Scenario command", toolAction: "Running the scenario" });
+    args.Cwd = cwd;
   }
+  if ("WaitMsBeforeAsync" in props) args.WaitMsBeforeAsync = 10000;
+  if ("toolSummary" in props) args.toolSummary = "Scenario command";
+  if ("toolAction" in props) args.toolAction = "Running the scenario";
   return args;
 }

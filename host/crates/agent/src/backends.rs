@@ -13,6 +13,7 @@ use crate::{acp, node, registry};
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub mod antigravity;
 mod catalog;
 mod codex_login;
 mod install_info;
@@ -29,7 +30,15 @@ pub use sign_in::{
     SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, end_checks,
     note_prompt_refused, refresh_sign_in, run_cli, set_signed_in, signed_in,
 };
-pub use workbuddy::{apply_process_env, move_saved_session_aside, session_proves_sign_in};
+pub use workbuddy::{move_saved_session_aside, session_proves_sign_in};
+
+/// Variables every Antigravity ACP process gets, whatever login it runs on.
+pub fn apply_process_env(id: &str, env: &mut Vec<(String, String)>) {
+    workbuddy::apply_process_env(id, env);
+    if id == "antigravity" && !env.iter().any(|(name, _)| name == "AGY_CLI_DISABLE_AUTO_UPDATE") {
+        env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
+    }
+}
 
 pub struct Harness {
     pub id: &'static str,
@@ -166,6 +175,11 @@ pub fn list() -> Vec<Value> {
     out
 }
 
+/// [`list`] off an async worker thread so probing `agy --version` never blocks Tokio.
+pub async fn list_async() -> anyhow::Result<Vec<Value>> {
+    Ok(tokio::task::spawn_blocking(list).await?)
+}
+
 /// `program` is some other harness's CLI (not `backend`'s own).
 pub fn belongs_to_other(backend: &str, program: &str) -> bool {
     // WorkBuddy's CLI shares CodeBuddy Code's file name. The app path decides which one it is.
@@ -226,6 +240,9 @@ pub fn is_known(id: &str) -> bool {
 /// Codex), then the registry build, for a CLI that isn't installed, has no ACP mode of its own, or is too old for it.
 /// A harness Codync adapts itself never falls back to a registry build.
 pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
+    if id == "antigravity" {
+        return antigravity_candidates();
+    }
     let h = harness(id);
     let build = match h {
         Some(h) if adapted_natively(h) => None,
@@ -243,6 +260,34 @@ pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
         return Err(acp::Failure::error(
             acp::FailureKind::NotSetUp,
             format!("{name} isn't set up on this computer. {hint}"),
+        ));
+    }
+    Ok(out)
+}
+
+pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
+    if id == "antigravity" {
+        return tokio::task::spawn_blocking(antigravity_candidates).await?;
+    }
+    launch_candidates(id)
+}
+
+/// Native `agy acp` first, then the registry build only on a platform that has
+/// one. An old or missing CLI is not a reason to offer a build-less platform.
+fn antigravity_candidates() -> anyhow::Result<Vec<registry::Candidate>> {
+    let h = harness("antigravity").expect("the catalog has Antigravity");
+    let mut out = Vec::new();
+    if let Some(cli) = antigravity::cli() {
+        out.push(registry::Candidate::Ready(antigravity::command(&cli, &[])));
+    }
+    let build = h.registry.and_then(registry::agent);
+    if let Some(build) = build.filter(|_| antigravity::registry_build_available()) {
+        out.push(registry::Candidate::Build(build));
+    }
+    if out.is_empty() {
+        return Err(acp::Failure::error(
+            acp::FailureKind::NotSetUp,
+            format!("{} isn't set up on this computer. {}", h.name, h.setup),
         ));
     }
     Ok(out)
@@ -280,8 +325,12 @@ pub async fn login_command(id: &str) -> anyhow::Result<String> {
     Ok(login.replace("{bin}", &bin))
 }
 
-/// Where this harness's CLI is installed: on `PATH`, or inside the `WorkBuddy` app.
+/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app,
+/// or for `antigravity` via the version-checked `agy` (`>= 1.5.5`) lookup.
 fn installed_cli(h: &Harness) -> Option<std::path::PathBuf> {
+    if h.id == "antigravity" {
+        return antigravity::cli().map(|cli| cli.path);
+    }
     h.bins.iter().find_map(|b| which(b)).or_else(|| (h.id == "workbuddy").then(workbuddy::find).flatten())
 }
 

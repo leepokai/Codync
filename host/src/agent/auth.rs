@@ -180,6 +180,10 @@ pub fn launch_env(
     // And its variables over the ones the user saved for the agent.
     env.retain(|(name, _)| !own.iter().any(|(set, _)| set == name));
     env.extend(own);
+    if backend == "antigravity" {
+        let gemini_home = env.iter().find(|(name, _)| name == "GEMINI_HOME").map(|(_, value)| value.as_str());
+        backends::antigravity::clear_stale_auth_state(gemini_home);
+    }
     Ok((env, grants))
 }
 
@@ -238,7 +242,7 @@ async fn probe(store: &Store, backend: &str) -> Result<Status> {
     if backends::agent_checks_off() {
         return Ok(Status::default());
     }
-    let Started { acp, mut inbox, init, cmd } = start(store, backend).await?;
+    let Started { acp, mut inbox, init, cmd, .. } = start(store, backend).await?;
     let methods = methods(backend, &init, &cmd.program);
     // Held until the check below is done.
     let (vars, _grants) = launch_env(store, backend, None)?;
@@ -327,5 +331,28 @@ mod tests {
         // No report and no CLI check: it can't tell, and still opens no session.
         assert_eq!(login_without_session(&reports, &mut rx, "x", &[]).await, ControlFlow::Break(None));
         assert_eq!(login_without_session(&json!({}), &mut rx, "x", &[]).await, ControlFlow::Continue(()));
+    }
+
+    #[test]
+    fn antigravity_launch_env_clears_stale_api_key_state_inside_profile_slot() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let id = uuid::Uuid::new_v4().to_string();
+        crate::agent::login_profiles::tests::insert(&store, &[(&id, "antigravity")]);
+        let slot = crate::service::data_dir().join("login-profiles").join("antigravity").join(&id);
+        let auth_state = slot.join("antigravity-acp/cache/acp-auth-state.json");
+        std::fs::create_dir_all(auth_state.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&auth_state, r#"{"methodId":"gemini-api-key"}"#).expect("write stale auth state");
+
+        let (env, _grants) = launch_env(&store, "antigravity", Some(&id)).expect("launch_env");
+        assert!(
+            env.iter().any(|(k, v)| k == "GEMINI_HOME" && v == &slot.to_string_lossy()),
+            "profile GEMINI_HOME should be present in launch_env"
+        );
+        assert!(!auth_state.exists(), "stale gemini-api-key auth state in profile slot must be cleared");
+
+        std::fs::write(&auth_state, r#"{"methodId":"oauth-personal"}"#).expect("write oauth auth state");
+        let _ = launch_env(&store, "antigravity", Some(&id)).expect("launch_env keeps oauth");
+        assert!(auth_state.exists(), "oauth-personal auth state in profile slot must be preserved");
+        let _ = std::fs::remove_dir_all(&slot);
     }
 }

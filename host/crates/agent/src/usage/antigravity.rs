@@ -9,19 +9,19 @@ use super::{App, Window};
 const BODY: &str =
     r#"{"metadata":{"ideName":"antigravity","extensionName":"antigravity","ideVersion":"unknown","locale":"en"}}"#;
 
-/// The running app answers without a download, until the ACP server has been installed here.
+/// The running app answers until the registry build is here; then that build's `/usage` report, and the app
+/// again when it has none. `agy acp` (1.5.16) has no `/usage` command, and an `agy` user's reading downloads
+/// nothing: without the registry build only the app can answer.
 pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
-    let server_here = crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir();
-    if !server_here && let Some(windows) = from_language_server().await {
-        return Some(windows);
+    if !crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir() {
+        return from_language_server().await;
     }
-    // The registry build's id, so its server answers: `agy acp` (1.5.16) has no `/usage` command.
     if signed_in_or_unknown()
         && let Some(windows) = super::acp_read::command_reading(app, "antigravity-acp", "usage", parse_report).await
     {
         return Some(windows);
     }
-    if server_here { from_language_server().await } else { None }
+    from_language_server().await
 }
 
 /// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a

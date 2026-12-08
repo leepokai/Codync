@@ -57,7 +57,7 @@ function expectContained(box: Awaited<ReturnType<typeof measure>>) {
   expect(box.endVisible).toBe(true)
   expect(box.chevronVisible).toBe(true)
   expect(box.nameRight).toBeLessThanOrEqual(box.rowRight + 0.5)
-  expect(box.endRight).toBeLessThanOrEqual(box.chevronLeft + 0.5)
+  expect(box.chevronLeft - box.endRight).toBeGreaterThanOrEqual(7.5)
   expect(box.chevronRight).toBeLessThanOrEqual(box.rowRight + 0.5)
   expect(box.contained).toBe(true)
 }
@@ -65,11 +65,11 @@ function expectContained(box: Awaited<ReturnType<typeof measure>>) {
 test('long unbroken approval text stays inside its settled row', async () => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  await setViewport(cdp, 887, 825)
-  const script = test.info().outputPath('permission_path_agent.py')
-  writeFileSync(script, agentSource())
   let botId: string | undefined
   try {
+    await setViewport(cdp, 887, 825)
+    const script = test.info().outputPath('permission_path_agent.py')
+    writeFileSync(script, agentSource())
     const name = `Approval overflow e2e ${Date.now()}`
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name, backend: 'custom', command: fixtureCommand(script), connectors: [], skills: [], notify: false, mode: 'ask',
@@ -101,11 +101,11 @@ test('long unbroken approval text stays inside its settled row', async () => {
 test('long unbroken approval outcomes stay inside a grouped request run', async () => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
-  await setViewport(cdp, 887, 825)
-  const script = test.info().outputPath('permission_path_run_agent.py')
-  writeFileSync(script, agentSource(true))
   let botId: string | undefined
   try {
+    await setViewport(cdp, 887, 825)
+    const script = test.info().outputPath('permission_path_run_agent.py')
+    writeFileSync(script, agentSource(true))
     const name = `Approval run overflow e2e ${Date.now()}`
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name, backend: 'custom', command: fixtureCommand(script), connectors: [], skills: [], notify: false, mode: 'ask',

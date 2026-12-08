@@ -222,7 +222,7 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
     <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
-      <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
+      <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
     </button>
   )
@@ -244,7 +244,7 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
-        <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>
+        <Text size="caption" tone="tertiary" truncate className="request-line-end">{outcome(entries[0])}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
       </button>
       <Reveal show={open}>

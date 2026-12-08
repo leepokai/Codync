@@ -83,6 +83,23 @@ public extension AgentModels {
         return selected(catalog, model: model)?.options ?? []
     }
 
+    /// What a compact model control names for `model` and `options`: the catalog's display name and the reasoning level in use.
+    static func runLabel(_ catalog: AgentModels?, model: String?, options: [String: String], defaultName: String) -> String {
+        let value = listValue(catalog, model: model)
+        let rows = Self.choices(catalog, selection: model)
+        let modelName: String
+        if value.isEmpty {
+            let listed = rows.first?.name
+            modelName = listed == "Default" ? defaultName : listed ?? defaultName
+        } else {
+            modelName = rows.first { $0.id == value }?.name ?? value
+        }
+        guard let effort = settings(catalog, model: model).first(where: { $0.isReasoning }) else { return modelName }
+        let index = effort.restingLevel(options[effort.id])
+        guard effort.values.indices.contains(index) else { return modelName }
+        return "\(modelName) · \(effort.values[index].name)"
+    }
+
     /// Whether Standard / Fast shows for `backend`: the agent offers it, it is on, or `bot`'s sessions on that agent do.
     static func showsFast(_ catalog: AgentModels?, backend: String, on: Bool, bot: Bot?) -> Bool {
         (backend != "custom" && catalog?.fastMode == true) || on || (bot?.backend == backend && bot?.fastModeShown == true)

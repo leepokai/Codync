@@ -39,9 +39,10 @@ struct ThreadModelChip: View {
     }
 
     var body: some View {
+        let label = AgentModels.runLabel(store.models(for: saved.login), model: saved.model.id, options: saved.model.options, defaultName: L10n.tr("Default"))
         Button { open = true } label: {
             RunChipLabel(registry: store.agentRegistry(agent), account: store.accountName(saved.login),
-                         model: saved.model.id ?? L10n.tr("Default"), run: task.fallbackRun)
+                         model: label, run: task.fallbackRun)
         }
         .buttonStyle(PressScale())
         // Switching needs the computer, as a bot's model chip does.

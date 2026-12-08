@@ -46,6 +46,7 @@ import com.codync.android.core.ThreadSetup
 import com.codync.android.core.fill
 import com.codync.android.core.folderName
 import com.codync.android.core.threadsAgent
+import com.codync.android.core.runLabel
 import com.codync.android.design.*
 
 // A thread the user starts from the Threads tab (the desktop's `ThreadStart`): a chat nothing was said in yet, pushed
@@ -123,6 +124,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     val botAgent = bot?.bot?.threadsAgent
     val botDefault = botAgent?.let { ThreadSetup.Model.of(it) }
     val shownBotModel = botModel ?: botDefault
+    val plainModelLabel = plain?.modelLists?.get(modelListKey(login.backend, login.loginProfile)).runLabel(model, options, tr("Default"))
+    val botModelLabel = bot?.state?.modelLists?.get(modelListKey(botAgent?.backend.orEmpty(), botAgent?.loginProfile))
+        .runLabel(shownBotModel?.id, shownBotModel?.options.orEmpty(), tr("Default"))
     // Nothing left to start a thread with.
     LaunchedEffect(shownStore == null) { if (shownStore == null) back() }
     if (shown == null || shownStore == null) return
@@ -145,9 +149,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                                 BotChip(bots, bot, pick == null, plain != null, Modifier) { pick = it }
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, { folder = it.takeUnless { path -> path == fallback } }) { browsing = true }
                                 if (pick == null && plain != null)
-                                    ModelChipLabel(agentRegistry(plain, login.backend), model) { choosingModel = true }
+                                    ModelChipLabel(agentRegistry(plain, login.backend), plainModelLabel) { choosingModel = true }
                                 else if (bot != null && botAgent != null && shownBotModel != null)
-                                    ModelChipLabel(agentRegistry(bot.state, botAgent.backend), shownBotModel.id) { choosingModel = true }
+                                    ModelChipLabel(agentRegistry(bot.state, botAgent.backend), botModelLabel) { choosingModel = true }
                             }
                         }) { message, _ ->
                         val starting = store ?: return@ThreadComposer

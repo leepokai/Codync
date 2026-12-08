@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { hidingCalls } from '@shared/calls'
-import { isWorking, quoteOf, type Entry } from '@shared/models'
+import { canRecall } from '@shared/recall'
+import { isWorking, quoteOf, type Entry, type ReplyQuote } from '@shared/models'
 import { IconButton } from '../../components/Controls'
 import { usePresence } from '../../components/Overlay'
 import { HStack } from '../../components/Stack'
@@ -16,9 +17,10 @@ const EXIT_MS = 300
 
 /**
  * The user's messages waiting while the bot works, oldest first, in a tray tucked under the composer's top edge: each
- * can go out now (`steer`) or be taken back (`unqueue`). A host older than steering only lists them.
+ * can come back to the box to edit (`recallQueued`), go out now (`steer`) or be taken back (`unqueue`). A host older
+ * than steering only lists them; one older than recalling has no Edit. A recalled quote goes to `restoreReply`.
  */
-export function QueuedMessages({ botId }: { botId: string }) {
+export function QueuedMessages({ botId, restoreReply }: { botId: string; restoreReply: (quote: ReplyQuote) => void }) {
   const store = useStore()
   const bot = store.bots.get(botId)
   const waiting = waitingMessages(hidingCalls(store.allEntries(botId)), !!bot && isWorking(bot))
@@ -26,13 +28,15 @@ export function QueuedMessages({ botId }: { botId: string }) {
   const list = useRevealSent(waiting.at(-1), store.lastSentNonce)
   const tray = usePresence(waiting.length > 0, EXIT_MS)
   const actions = canSteer(store.hostVersion?.version)
+  const edits = canRecall(store.hostVersion?.version)
   if (!tray.mounted) return null
   return (
     <div className={`queued-tray ${tray.shown ? 'shown' : ''}`} inert={waiting.length === 0}>
       <div>
         <div ref={list} className="queued-list" role="list" aria-label="Queued messages">
           {rows.map(({ entry, leaving }) => (
-            <QueuedRow key={entry.id} entry={entry} leaving={leaving} actions={actions} />
+            <QueuedRow key={entry.id} entry={entry} leaving={leaving} actions={actions}
+              edit={edits ? () => store.recallQueued(entry, { draftKey: botId, restoreReply }) : null} />
           ))}
         </div>
       </div>
@@ -40,9 +44,10 @@ export function QueuedMessages({ botId }: { botId: string }) {
   )
 }
 
-function QueuedRow({ entry, leaving, actions }: { entry: Entry; leaving: boolean; actions: boolean }) {
+function QueuedRow({ entry, leaving, actions, edit }: { entry: Entry; leaving: boolean; actions: boolean; edit: (() => void) | null }) {
   const store = useStore()
-  const answering = store.answering.has(entry.id)
+  // Also while Send now waits on the agent (`steering`).
+  const answering = store.answering.has(entry.id) || !!entry.data.steering
   return (
     <div className="queued-row" role="listitem">
       <ComposerReveal open={!leaving}>
@@ -50,6 +55,7 @@ function QueuedRow({ entry, leaving, actions }: { entry: Entry; leaving: boolean
           <Text size="callout" tone="secondary" truncate grow>{messagePreview(quoteOf(entry).text)}</Text>
           {actions ? (
             <>
+              {edit ? <IconButton title="Edit" icon="pencil" size={26} disabled={answering} onClick={edit} /> : null}
               <IconButton title="Send now" icon="arrow.turn.down.right" size={26} disabled={answering} onClick={() => store.steer(entry)} />
               <IconButton title="Remove" icon="trash" size={26} disabled={answering} onClick={() => store.unqueue(entry)} />
             </>

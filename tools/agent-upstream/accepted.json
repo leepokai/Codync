@@ -23,17 +23,11 @@
     "opencode": {
       "backend": "opencode",
       "version": "2.4.1",
-      "mode": "build",
-      "known": {
-        "mcp": {
-          "reason": "Codync's MCP tools aren't in the model's tool list (2.4.6, seen 2026-12-08), a row of docs/upstream-agents/opencode.md",
-          "match": "no /read_memory\\$/u tool among"
-        }
-      }
+      "mode": "build"
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.93",
+      "version": "1.0.107",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",
@@ -55,13 +49,7 @@
     "omp": {
       "backend": "omp",
       "registry": false,
-      "mode": "default",
-      "known": {
-        "mcp": {
-          "reason": "Codync's MCP tools aren't in the model's tool list (seen 2026-12-08), a row of docs/upstream-agents/oh-my-pi.md",
-          "match": "no /read_memory\\$/u tool among"
-        }
-      }
+      "mode": "default"
     },
     "dsh": {
       "backend": "dsh",
@@ -69,13 +57,7 @@
     },
     "hermes": {
       "backend": "hermes",
-      "registry": false,
-      "known": {
-        "mcp": {
-          "reason": "Codync's MCP tools aren't in the model's tool list (seen 2026-12-08), a row of docs/upstream-agents/hermes.md",
-          "match": "no /read_memory\\$/u tool among"
-        }
-      }
+      "registry": false
     }
   }
 }

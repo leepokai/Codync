@@ -110,6 +110,7 @@ export function driver({ request, send, asked, backend, mode, home }) {
       const answer = await Promise.race([sent.done, sleep(30_000).then(() => null)]);
       if (!answer) throw new Error("the stopped turn didn't end within 30 s");
       const seconds = (answer.endedAt - at) / 1000;
+      if (seconds < 0) throw new Error(`the turn ended ${answer.status} (${answer.stopReason}) before the Stop: ${answer.reply ?? ""}`);
       if (answer.stopReason !== "cancelled") throw new Error(`the stopped turn ended ${answer.status} (${answer.stopReason}), not cancelled: ${answer.reply ?? ""}`);
       if (seconds > STOP_LIMIT_SECONDS) throw new Error(`the stopped turn took ${seconds.toFixed(1)} s to end (the host's kill, not the agent)`);
       await t.idle(botId);

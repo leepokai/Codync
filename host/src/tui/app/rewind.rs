@@ -43,9 +43,8 @@ impl App {
     /// The host rewound `bot`'s chat: the message's text goes back to its box (an unsent draft there stays, after
     /// it), and what became of the folder says so.
     pub(super) fn rewound(&mut self, bot: &str, v: &Value) {
-        let text = v["text"].as_str().unwrap_or_default();
-        let draft = self.drafts.get(bot).map(|d| d.text.trim()).filter(|d| !d.is_empty());
-        let text = draft.map_or_else(|| text.to_owned(), |draft| [text, draft].join("\n\n"));
+        let draft = self.drafts.get(bot).map(|d| d.text.as_str()).unwrap_or_default();
+        let text = super::queue::refilled(v["text"].as_str().unwrap_or_default(), draft);
         self.drafts.insert(bot.to_owned(), super::editor::Editor::with(&text));
         if self.selected.as_deref() == Some(bot) {
             self.start_typing();

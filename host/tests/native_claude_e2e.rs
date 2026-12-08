@@ -245,3 +245,18 @@ fn a_cancel_before_the_echo_answers_at_the_result() {
     let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
     assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
 }
+
+/// A Stop while Claude Code still has the message queued: the interrupt's answer lists it under `cancelled`, no turn
+/// begins and no `result` comes, so the prompt answers `cancelled` at the interrupt's answer.
+#[test]
+fn a_cancel_of_a_queued_message_answers_at_the_interrupt() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUEUED_DROP", "1")]);
+    let (session, id) = adapter.send_prompt();
+    assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
+    adapter.notify("session/cancel", &json!({"sessionId": session}));
+    let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
+}

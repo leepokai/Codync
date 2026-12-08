@@ -21,7 +21,7 @@ extension BotStore {
         lastSentNonce = nonce
         var data = EntryData(text: trimmed, status: "sending", clientNonce: nonce)
         if !files.isEmpty {
-            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: Int64($0.data.count)) }
+            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
             outgoingFiles[nonce] = files
         }
         var local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,

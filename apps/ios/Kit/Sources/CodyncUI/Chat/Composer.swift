@@ -37,6 +37,8 @@ struct Composer: View {
         get { input.text }
         nonmutating set { input.replace(with: newValue) }
     }
+    /// Counts the recalls into this box: each flashes its outline (`RecallFlash`).
+    @State private var recallFlash = 0
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -158,6 +160,7 @@ struct Composer: View {
             box
         }
         .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -329,6 +332,13 @@ struct Composer: View {
             starting?.cancel()
         }
         .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
+        // A queued message brought back here: its quote returns, and the box's outline flashes once.
+        .onChange(of: model.lastRecall) { _, recall in
+            guard let recall, recall.draftKey == draftKey else { return }
+            if let reply = recall.reply, thread == nil, start == nil, artifact == nil { replyingTo = reply }
+            focused = true
+            recallFlash += 1
+        }
         // A draft put back from elsewhere (a rewind's message) shows in the box.
         .onChange(of: model.composerDraft(for: draftKey)) { _, saved in if saved != draft { draft = saved } }
         // Starting a command (a `/` that opens the list): list the computer's skills again.

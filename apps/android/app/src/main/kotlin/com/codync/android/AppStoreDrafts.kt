@@ -26,15 +26,15 @@ fun AppStore.addDraftFiles(botId: String, files: List<OutgoingFile>) {
     updateDraft(current.copy(files = current.files + files))
 }
 
-fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-file:" + file.path) {
+fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-file:" + file.key) {
     val current = state.value.drafts[botId] ?: return@action
     updateDraft(current.copy(files = current.files - file))
     draftWriter?.join()
-    check(savedDrafts.values.none { draft -> draft.files.any { it.path == file.path } }) { "Couldn't save the attachment removal. Retry before leaving this chat." }
+    check(savedDrafts.values.none { draft -> draft.files.any { it.key == file.key } }) { "Couldn't save the attachment removal. Retry before leaving this chat." }
     if (state.value.pending.none { send -> send.files.any { it.path == file.path } }) withContext(Dispatchers.IO) { attachments.discard(file) }
 }
 
-private fun AppStore.updateDraft(draft: ComposerDraft) {
+internal fun AppStore.updateDraft(draft: ComposerDraft) {
     val book = draftBook ?: return
     val drafts = if (draft.text.isEmpty() && draft.files.isEmpty()) state.value.drafts - draft.botId else state.value.drafts + (draft.botId to draft)
     book.validate(drafts.values, checkPaths = false)
@@ -71,7 +71,8 @@ fun AppStore.sendDraft(key: String, botId: String, text: String, replyTo: ReplyQ
         persistDrafts()
         draftWriter?.join()
         check(savedDrafts[key] == draft) { "Couldn't save this draft. Retry to send it." }
-        val send = PendingSend(draft.nonce, botId, draft.text.trim(), System.currentTimeMillis(), files = draft.files, replyTo = replyTo)
+        val send = PendingSend(draft.nonce, botId, draft.text.trim(), System.currentTimeMillis(), files = draft.files, replyTo = replyTo,
+            pasted = draft.pasted)
         lastSentNonce = send.nonce
         savePending(send)
         mutableState.update { it.copy(drafts = it.drafts - key) }

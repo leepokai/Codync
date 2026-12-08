@@ -139,6 +139,26 @@ def clip_data(root: ET.Element) -> str | None:
     return paths[0]
 
 
+def paint(shapes: list[tuple[ET.Element, bool]], root: ET.Element, size: float, clip: str | None) -> list[str] | None:
+    """Paths in source order. Each clipped run is one clip group, so a later plain path stays on top."""
+    if any(is_clipped for _, is_clipped in shapes) and clip is None:
+        return None
+    lines: list[str] = []
+    open_group = False
+    for path, is_clipped in shapes:
+        if is_clipped and not open_group:
+            lines.append("        <group>\n")
+            lines.append(f'            <clip-path android:pathData="{compact(clip, size)}"/>\n')
+            open_group = True
+        elif not is_clipped and open_group:
+            lines.append("        </group>\n")
+            open_group = False
+        lines.append(path_xml(path, root, size, "            " if open_group else "        "))
+    if open_group:
+        lines.append("        </group>\n")
+    return lines
+
+
 def convert(svg: pathlib.Path, logos: str = "agent logos") -> str | None:
     root = ET.parse(svg).getroot()
     clip = clip_data(root)
@@ -149,19 +169,9 @@ def convert(svg: pathlib.Path, logos: str = "agent logos") -> str | None:
         return None
     x, y, w, h = (float(v) for v in root.attrib["viewBox"].replace(",", " ").split())
     size = max(w, h)
-    body = []
-    clipped = [path for path, is_clipped in shapes if is_clipped]
-    plain = [path for path, is_clipped in shapes if not is_clipped]
-    if clipped and clip is None:
+    body = paint(shapes, root, size, clip)
+    if body is None:
         return None
-    for path in plain:
-        body.append(path_xml(path, root, size, "        "))
-    if clipped and clip is not None:
-        body.append("        <group>\n")
-        body.append(f'            <clip-path android:pathData="{compact(clip, size)}"/>\n')
-        for path in clipped:
-            body.append(path_xml(path, root, size, "            "))
-        body.append("        </group>\n")
     group = f'    <group android:translateX="{0.0 - x:g}" android:translateY="{0.0 - y:g}">\n'
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'

@@ -50,6 +50,15 @@ with tempfile.TemporaryDirectory() as folder:
     clipped_xml = icons.convert(clipped)
     assert clipped_xml is not None and '<clip-path android:pathData="M0 0h10v10z"/>' in clipped_xml, clipped_xml
     assert clipped_xml.index("#FF6C4DFF") < clipped_xml.index("<clip-path")
+    # A plain path after a clipped group stays above that group.
+    foreground = svg(
+        '<g clip-path="url(#tile)"><path d="M-2 -2h20v20z" fill="#FFFFFF"/></g>'
+        '<path d="M2 2h2v2z" fill="#6C4DFF"/>'
+        '<defs><clipPath id="tile"><path d="M0 0h10v10z"/></clipPath></defs>'
+    )
+    foreground_xml = icons.convert(foreground)
+    assert foreground_xml is not None
+    assert foreground_xml.index("<clip-path") < foreground_xml.index("</group>") < foreground_xml.index("#FF6C4DFF"), foreground_xml
     transformed = svg('<g transform="translate(1 1)"><path d="M0 0h1v1z" fill="#000"/></g>')
     assert icons.convert(transformed) is None
 print("agent_icons: ok")

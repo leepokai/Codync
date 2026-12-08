@@ -901,6 +901,7 @@
   "Install Amp (curl -fsSL https://ampcode.com/install.sh | bash) and run `amp login`.": "Instale o Amp (curl -fsSL https://ampcode.com/install.sh | bash) e execute `amp login`.",
   "Install Kilo CLI (npm install -g @kilocode/cli) and run `kilo auth login`.": "Instale o Kilo CLI (npm install -g @kilocode/cli) e execute `kilo auth login`.",
   "Install Cline CLI (npm install -g cline) and run `cline auth`.": "Instale o Cline CLI (npm install -g cline) e execute `cline auth`.",
+  "Install Doubao CLI (npm install -g @bytedance/doubao-cli) and run `doubao login`.": "Instale o Doubao CLI (npm install -g @bytedance/doubao-cli) e execute `doubao login`.",
   "Install Auggie (npm install -g @augmentcode/auggie) and run `auggie login`.": "Instale o Auggie (npm install -g @augmentcode/auggie) e execute `auggie login`.",
   "Install Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) and run `vibe --setup`.": "Instale o Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) e execute `vibe --setup`.",
   "Install Kiro CLI (curl -fsSL https://cli.kiro.dev/install | bash) and run `kiro-cli login`.": "Instale o Kiro CLI (curl -fsSL https://cli.kiro.dev/install | bash) e execute `kiro-cli login`.",
@@ -1571,6 +1572,10 @@
   "Code {code} copied: paste it at {url}, then Enter checks. Ctrl+X cancels.": "Código {code} copiado: cole em {url} e depois pressione Enter para verificar. Ctrl+X cancela.",
   "Show agent logos": "Mostrar logotipos dos agentes",
   "Marks each bot with its agent's logo when your bots use more than one agent.": "Marca cada bot com o logotipo do agente dele quando seus bots usam mais de um agente.",
+  "Agent portrait": "Retrato do agente",
+  "Original picture": "Só a imagem original",
+  "Icon with badge": "Ícone com emblema",
+  "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "Mostre só a imagem do agente de cada bot, ou deixe seu ícone grande com o logotipo do agente no canto.",
   " · archived": " · arquivado",
   " · undone": " · desfeito",
   ", over the {cap} cap": ", acima do limite de {cap}",
@@ -2934,5 +2939,11 @@
   "Same as the bot": "Igual ao bot",
   "Cheapest": "O mais barato",
   "Per agent": "Por agente",
-  "Dreaming's agent": "Agente dos sonhos"
+  "Dreaming's agent": "Agente dos sonhos",
+  "Create an API key named codync.": "Crie uma chave de API chamada codync.",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "O plano gratuito da E2B inclui US$ 100 de uso. Um sandbox dorme após uma hora ativo (um dia no Pro) e acorda quando você envia uma mensagem.",
+  "Existing on {provider}": "Já na {provider}",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Adiciona como está: um Codync que já esteja nele transfere seus bots. Se ele estava na sua conta, remova depois o computador antigo.",
+  "Add to Codync": "Adicionar ao Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Remove do Codync. A máquina e o que há nela continuam na sua conta do provedor."
 }

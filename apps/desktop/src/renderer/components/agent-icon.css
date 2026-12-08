@@ -6,3 +6,8 @@
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
 }
+
+/* A logo that paints its own colors, instead of a one-color mask. */
+.agent-picture {
+  object-fit: contain;
+}

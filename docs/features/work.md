@@ -758,7 +758,7 @@ thread), with at most 32,000 bytes. `hello` says `startThread: true` on a host t
 
 **A plan thread** (`kind: plan`; `/plan <topic>` in the chat, or the user's yes to the
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
-a place in its group of the threads list before the group's other threads, under a small Plans label,
+a place in its group of the threads list before the group's other threads, under a small Plans label that folds (a chevron; kept per group on the device),
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
 ([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
 open, in Threads, never done)
@@ -791,8 +791,9 @@ prompt or the request as it is, not a task's brief, and **their result takes no 
   chat (the latest instruction and progress note, the `Routine · <name>` line). Its last message is posted in the
   chat as the bot's message, in the turn that line took, and the run's outcome is saved: the alert, `(pass)`, the
   failure line, the retries after 1, 5 and 15 minutes and the Try again button are the routine's as before. The
-  routine's time limit stops its thread, its session's setup included, and only while the run is what the thread works
-  on (a task that followed the run into its thread has no limit). The task's title is the routine's name.
+  routine's time limit stops its thread, its session's setup included (setup it cuts short ends the run as timed out,
+  as the limit mid-turn does, not as a start failure: `Outcome::start_failed`), and only while the run is what the
+  thread works on (a task that followed the run into its thread has no limit). The task's title is the routine's name.
 - **A request** ([bot collaboration](bot-collaboration.md#how-a-message-runs)): the exchange's notices read
   `Running…` when a thread takes it, and the thread's last message is the reply the asking bot gets, with the same
   hop count, as it is: a reply of exactly `(pass)` goes back as those words, and a turn that ends with no text is

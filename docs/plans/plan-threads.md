@@ -260,7 +260,9 @@ would end the heredoc and run the rest) run once `plan::script::only_browses` pa
 global object, the file system), so the check fails closed: it lexes the script (`plan::script::lex`: no `\` outside
 strings, no `\x`/`\u`/octal escapes or line continuations in strings, no `\r`, U+2028 or U+2029, no HTML comment `<!--`
 / `-->`, no `/` right after `)`, `}` or a word that is a keyword in one place and a name in another, `of`, `let`,
-`yield`, `await`, which JavaScript may read either way) and refuses:
+`yield`, `await`, which JavaScript may read either way; numbers read the way JavaScript reads them, so the property in
+`0..constructor` or `0x1.constructor` is its own token, and no number with a leading zero, `01`, or with a name
+character straight after it, `1constructor`) and refuses:
 
 - names that reach Node, the global object or code from a string (`import`, `require`, `module`, `process`, `global`,
   `globalThis`, `this`, `arguments`, `caller`, `eval`, `Function`, `constructor`, `prototype`, `Reflect`, `Proxy`,
@@ -272,8 +274,9 @@ strings, no `\x`/`\u`/octal escapes or line continuations in strings, no `\r`, U
   a number, `rows[0]`) and a computed key (`{[k]: v}`);
 - the browser API's file writes and raw protocol: `path`, `saveAs`, `setFiles`, `setInputFiles`, `waitForFileChooser`,
   `cdp`; `screenshot`, `fetch`, `goto` and `newPage` only called right where they are named (no `?.(`, alias or
-  `(page.goto)(…)`), `screenshot` and `fetch` options only as an object written in the call, never spread (so a
-  screenshot goes to the temporary folder);
+  `(page.goto)(…)`), `screenshot` and `fetch` options only as one object written in the call and nothing else (its
+  first `{` closes on the argument's last token, so `{} && …`, `{} || opts` and `{}.constructor(opts)` are refused),
+  never spread (so a screenshot goes to the temporary folder);
 - an address in `goto`/`newPage` that isn't a plain `http:`/`https:` string, and any string naming `file:` or `.codync`
   once its control characters (which an address parser drops) are out.
 
@@ -377,14 +380,16 @@ Every client gets the same pieces; layout follows each platform.
 
 A plan lists where the list's grouping puts it, with no section of its own: grouped by bot under its bot, by folder
 under the folder it works in (in its bot's own folder, under Recent), by computer under its computer. Inside a group
-its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans); in a
+its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans) that folds on a tap, a chevron, kept per group on the device with the group's own fold (`plans/<group key>`); in a
 flat part (Recent, a status group, no grouping) a plan keeps its normal place and its row carries a clipboard
 (`list.bullet.clipboard`) that says it is a plan. A plan whose start card is open lists under Needs you until it is
 answered. On a bot's Details an open plan (working, or ended with no work started from it: `planOpen`)
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
 conversation (Threads only once it has left the bot's work), the iPhone pushes its thread page over the chat, Android
-opens it in the bot's details sheet and the terminal opens its thread sheet.
+opens it in the bot's details sheet and the terminal opens its thread sheet. On the desktop that thread's tab opens its
+plan (its `v<n>` button, a `Plan saved` row) as one more tab of the same panel, named by the thread with the plan's
+symbol: the bot's panel has no Plan view of its own.
 
 ## Notifications
 
@@ -408,6 +413,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
+| `plan_tab_opened` (desktop) | `outcome` (`shown`, `no_tab`: the panel had no tab for it) |
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries
 `planOpen: true` when no work started from it (it stays open). `kind: plan`, `outcome: done` without `planOpen` from

@@ -95,6 +95,7 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | Google Antigravity (`antigravity`) | `agy` | build | `antigravity-acp` | script | | yes | yes | stays on |
 | Cortex Code (`cortex`) | `cortex` | `acp serve` | `cortex-code` | script | | | | stays on |
 | Poolside (`poolside`) | `pool` | `acp` | `poolside` | script | | | | stays on |
+| Doubao (`doubao`) | `doubao` | `acp serve` | none | npm | `auth status` | | | stays on |
 
 "script" is the vendor's install script, with a PowerShell one for Windows unless marked Unix (`Install::Script`:
 nothing Codync can run on Windows, so the app offers no install there). "npm" is a global package on the computer's
@@ -133,6 +134,8 @@ variables reach an agent only when the user imports them into a [login profile](
 `which` looks a CLI up there (on Windows also as `.exe`, `.cmd`, `.bat`); `installed(id)` is "one of its CLI names
 is found". **WorkBuddy** is the exception (`backends/workbuddy.rs`): its CLI is inside the desktop app and is also
 named `codebuddy`, so it is looked up only under a WorkBuddy install (macOS and Windows; not offered on Linux).
+`list()` leaves out an agent whose CLI doesn't ship for this computer (`catalog::offered`): WorkBuddy off macOS and
+Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
@@ -202,7 +205,7 @@ Two agents need more:
 
 **When it quits at start**: the reader keeps the last 24 lines of stderr and hands them over as
 `Incoming::Closed { stderr_tail }`. `backends::explain_exit` turns that into the reason on the error: a CLI too old
-for its ACP mode is told to update (`catalog::OUTDATED`, DeepSeek Harness 0.1.0), anything else is the line that
+for its ACP mode is told to update (`catalog::OUTDATED`: DeepSeek Harness 0.1.0, Doubao before 2.38), anything else is the line that
 explains it (`acp::stderr_reason`: an error line, else the last one).
 
 ## The ACP client
@@ -489,6 +492,7 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 | Login `PATH` | login shell | login shell | registry |
 | Account folders | symlinks | symlinks | junctions; a file is copied once |
 | WorkBuddy | yes | not offered | yes |
+| Doubao | Apple silicon only | x64 only | x64 only |
 | Install scripts | all | all | not OpenCode's, goose's or Mistral Vibe's |
 
 ## Known limits

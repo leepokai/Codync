@@ -14,7 +14,7 @@ export interface NetworkActions {
   leave: () => void
   promote: (computer: NetworkComputer) => void
   remove: (computer: NetworkComputer) => void
-  /** Puts a computer this one manages over SSH in the network. */
+  /** Puts a computer this one manages over SSH, or a Codync Cloud computer of the account, in the network. */
   add: (computer: BotStore) => void
   addRule: (of: RulesOf) => void
   setRules: (of: RulesOf, rules: NetworkRule[]) => void
@@ -27,8 +27,8 @@ export interface RulesOf {
 }
 
 /**
- * One of this computer's networks: who is in it, the computers it manages over SSH that aren't
- * (`outside`), and who may message the bots on each computer here that is (`rulesOf`, this one first).
+ * One of this computer's networks: who is in it, the computers it manages over SSH and the account's cloud computers
+ * that aren't (`outside`), and who may message the bots on each computer here that is (`rulesOf`, this one first).
  */
 export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: { net: Network; outside: BotStore[]; rulesOf: RulesOf[]; several: boolean; disabled: boolean; act: NetworkActions }) {
   const tr = useTr()
@@ -60,7 +60,7 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
             <span className="network-dot" aria-hidden />
             <VStack grow className="settings-stack">
               <Text>{o.hostName}</Text>
-              <Text size="caption" tone="secondary">{`${tr('Over SSH')} · ${tr('Not in the network')}`}</Text>
+              <Text size="caption" tone="secondary">{`${tr(o.isLoopback ? 'Over SSH' : 'Codync Cloud')} · ${tr('Not in the network')}`}</Text>
             </VStack>
             <IconButton title="Add to the network" icon="plus" disabled={disabled || o.connection.kind !== 'online' || o.mismatch !== null} onClick={() => act.add(o)} />
           </HStack>

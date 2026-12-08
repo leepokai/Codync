@@ -267,6 +267,23 @@ fn a_pointer_memory_md_has_no_room_for_costs_the_run_nothing_else() {
 }
 
 #[test]
+fn a_line_the_user_took_out_while_the_run_thought_goes_into_no_note() {
+    let conn = db();
+    let content = lines((0..9).map(filler));
+    seed(&conn, Author::Bot, &content);
+    let snapshot = snapshot(&conn, "a", false, "2026-10-17").unwrap();
+    assert!(snapshot.full);
+    let plan = Plan { move_out: vec![move_out(&filler(0), "week.md", "The user's week", "")], ..Plan::default() };
+    let (kept, rejected) = audit(&snapshot, &[], plan);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    // Meanwhile the user deletes the line the run planned to move.
+    write(&conn, Some("a"), Author::App, MAIN, &lines((1..9).map(filler)));
+    let (edits, rejected) = edits(&conn, &snapshot, &kept, &[]).unwrap();
+    assert!(edits.files.is_empty(), "{edits:?}");
+    assert!(rejected.iter().any(|r| r.contains("changed meanwhile")), "{rejected:?}");
+}
+
+#[test]
 fn a_line_memory_md_keeps_doesnt_go_into_a_note_too() {
     let conn = db();
     let mut content = "- Trip on 2026-10-01\n".to_owned();

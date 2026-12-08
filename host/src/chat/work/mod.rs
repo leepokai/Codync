@@ -133,10 +133,33 @@ pub enum Outcome {
     Stopped,
 }
 
+/// A turn's session setup ran into its time limit (a routine run's or a workflow step's).
+#[derive(Debug)]
+pub struct SetupTimedOut;
+
+impl std::fmt::Display for SetupTimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("session setup ran past its time limit")
+    }
+}
+
+impl std::error::Error for SetupTimedOut {}
+
 impl Outcome {
     /// Its thread's turn never began, for `error`.
     pub fn not_started(error: &anyhow::Error) -> Self {
         Self::Failed(Failure::Start, format!("{NOT_STARTED}{error:#}"))
+    }
+
+    /// A routine run went past its time limit.
+    pub fn timed_out() -> Self {
+        Self::Failed(Failure::TimedOut, crate::routines::TIMED_OUT.into())
+    }
+
+    /// Its thread's turn couldn't start, for `error`: setup cut off by the time limit ([`SetupTimedOut`]) ends it as
+    /// timed out, as the box's own timer (`sources::watch`) does, so the run ends the same whichever fires first.
+    pub fn start_failed(error: &anyhow::Error) -> Self {
+        if error.is::<SetupTimedOut>() { Self::timed_out() } else { Self::not_started(error) }
     }
 
     /// The host couldn't give the task to its thread, for `error`: to the user, it could not start either.
@@ -1291,6 +1314,23 @@ mod tests {
         assert_eq!((told["error"].as_str(), told.get("agent")), (Some("start"), None), "no thread, no agent");
         let unstarted = Task { started_at: None, ..never };
         assert_eq!(finished_properties(&unstarted, None).get("waitedMs"), None, "it never started");
+    }
+
+    #[test]
+    fn setup_cut_off_by_the_time_limit_ends_as_timed_out_not_as_a_start_failure() {
+        let ended = |error: anyhow::Error| match Outcome::start_failed(&error) {
+            Outcome::Failed(failure, why) => (failure, why),
+            _ => panic!("a turn that couldn't start fails"),
+        };
+        let timed_out = (Failure::TimedOut, crate::routines::TIMED_OUT.to_owned());
+        assert_eq!(ended(anyhow::Error::new(SetupTimedOut)), timed_out);
+        assert_eq!(
+            ended(anyhow::Error::new(SetupTimedOut).context("starting the turn")),
+            timed_out,
+            "under context too"
+        );
+        let other = ended(anyhow!("agent process exited"));
+        assert_eq!(other, (Failure::Start, "it could not start: agent process exited".to_owned()));
     }
 
     #[test]

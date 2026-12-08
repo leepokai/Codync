@@ -21,6 +21,10 @@ pub struct ImportArgs {
     /// Print the skill that writes an export file in Grok Bot, and nothing else.
     #[arg(long)]
     skill: bool,
+    /// The bots of the host a cloud computer ran before Codync added it (its setup runs this): waits for this host to
+    /// start, and reports how the move went, a file that was never written too (its export failed).
+    #[arg(long, hide = true)]
+    moved: bool,
     #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
     port: u16,
 }
@@ -31,6 +35,9 @@ pub async fn run(args: ImportArgs) -> Result<()> {
         return Ok(());
     }
     let file = args.file.context("name the export file")?;
+    if args.moved {
+        return moved(&file, args.port).await;
+    }
     let path = std::fs::canonicalize(&file).with_context(|| format!("there's no file at {}", file.display()))?;
     let path = path.to_string_lossy();
     let timeout = Duration::from_mins(10);
@@ -57,6 +64,37 @@ pub async fn run(args: ImportArgs) -> Result<()> {
     }
     warnings(&v["warnings"]);
     Ok(())
+}
+
+/// `--moved`: imports `file` once this host answers (its service was just installed), reports the outcome, and deletes
+/// the file once it's in. A failed import keeps it, and the old host's data folder was never touched.
+async fn moved(file: &std::path::Path, port: u16) -> Result<()> {
+    use crate::analytics::reported::{App, CloudMoveOutcome, Reported, Track};
+    let report = async |outcome| {
+        let body = Track::body(App::Cli, Reported::CloudBotsMoved { outcome });
+        if let Err(e) = local_call_for(port, "track", body, Duration::from_secs(5)).await {
+            tracing::debug!(error = format!("{e:#}"), "the move wasn't counted");
+        }
+    };
+    // The service was just installed: it may take a few seconds to answer, the report of a failed export too. The
+    // import itself runs once.
+    for _ in 0..30 {
+        if local_call_for(port, "cloudStatus", json!({}), Duration::from_secs(5)).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    if !file.exists() {
+        report(CloudMoveOutcome::ExportFailed).await;
+        anyhow::bail!("the earlier host's bots weren't exported: its data folder is where it was");
+    }
+    let body = json!({"path": file.to_string_lossy()});
+    if let Err(e) = local_call_for(port, "importBots", body, Duration::from_mins(10)).await {
+        report(CloudMoveOutcome::ImportFailed).await;
+        return Err(e.context("couldn't move the earlier host's bots"));
+    }
+    report(CloudMoveOutcome::Moved).await;
+    std::fs::remove_file(file).with_context(|| format!("couldn't delete {}", file.display()))
 }
 
 #[derive(clap::Args)]

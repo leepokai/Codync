@@ -901,6 +901,7 @@
   "Install Amp (curl -fsSL https://ampcode.com/install.sh | bash) and run `amp login`.": "Установите Amp (curl -fsSL https://ampcode.com/install.sh | bash) и выполните `amp login`.",
   "Install Kilo CLI (npm install -g @kilocode/cli) and run `kilo auth login`.": "Установите Kilo CLI (npm install -g @kilocode/cli) и выполните `kilo auth login`.",
   "Install Cline CLI (npm install -g cline) and run `cline auth`.": "Установите Cline CLI (npm install -g cline) и выполните `cline auth`.",
+  "Install Doubao CLI (npm install -g @bytedance/doubao-cli) and run `doubao login`.": "Установите Doubao CLI (npm install -g @bytedance/doubao-cli) и выполните `doubao login`.",
   "Install Auggie (npm install -g @augmentcode/auggie) and run `auggie login`.": "Установите Auggie (npm install -g @augmentcode/auggie) и выполните `auggie login`.",
   "Install Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) and run `vibe --setup`.": "Установите Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) и выполните `vibe --setup`.",
   "Install Kiro CLI (curl -fsSL https://cli.kiro.dev/install | bash) and run `kiro-cli login`.": "Установите Kiro CLI (curl -fsSL https://cli.kiro.dev/install | bash) и выполните `kiro-cli login`.",
@@ -1571,6 +1572,10 @@
   "Code {code} copied: paste it at {url}, then Enter checks. Ctrl+X cancels.": "Код {code} скопирован: вставьте его на {url}, затем нажмите Enter для проверки. Ctrl+X — отмена.",
   "Show agent logos": "Показывать логотипы агентов",
   "Marks each bot with its agent's logo when your bots use more than one agent.": "Отмечает каждого бота логотипом его агента, когда ваши боты используют больше одного агента.",
+  "Agent portrait": "Портрет агента",
+  "Original picture": "Только оригинал",
+  "Icon with badge": "Значок с меткой",
+  "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "Показывать только картинку агента каждого бота или оставить ваш значок большим, а логотип агента в углу.",
   " · archived": " · в архиве",
   " · undone": " · отменено",
   ", over the {cap} cap": ", больше лимита {cap}",
@@ -2934,5 +2939,11 @@
   "Same as the bot": "Как у бота",
   "Cheapest": "Самая дешёвая",
   "Per agent": "По агенту",
-  "Dreaming's agent": "Агент упорядочивания памяти"
+  "Dreaming's agent": "Агент упорядочивания памяти",
+  "Create an API key named codync.": "Создайте API-ключ с именем codync.",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "Бесплатный план E2B включает использование на $100. Песочница засыпает после часа работы (на Pro — после суток) и просыпается, когда вы пишете.",
+  "Existing on {provider}": "Уже в {provider}",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Добавляет как есть: уже установленный Codync переносит своих ботов. Если он был в вашем аккаунте, потом удалите его старый компьютер.",
+  "Add to Codync": "Добавить в Codync",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Убирает её из Codync. Машина и всё на ней остаются в вашем аккаунте провайдера."
 }

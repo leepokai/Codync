@@ -111,6 +111,9 @@ export function clampRosterIconSize(size: number) {
   return ROSTER_ICON_MIN + Math.round((clamped - ROSTER_ICON_MIN) / ROSTER_ICON_STEP) * ROSTER_ICON_STEP
 }
 
+/** How a roster avatar shows its agent: its `original` picture as the face, or the `icon` with the logo as a badge. */
+export type AgentPortrait = 'original' | 'icon'
+
 export const prefs = {
   textSize: pref('conversationFontSize', DEFAULT_TEXT_SIZE),
   /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
@@ -157,6 +160,8 @@ export const prefs = {
   agentLogos: pref('showAgentLogos', true),
   /** The roster rows' avatar size (the Bots list's icons), for readability; the agent mark scales with it. Clamped and stepped on read and write, so a stored value is always one the slider can show. On this device only. */
   rosterIconSize: normalizedPref('rosterIconSize', clampRosterIconSize, DEFAULT_ROSTER_ICON_SIZE),
+  /** Each bot's agent picture alone, or the chosen icon large with the agent's logo in the corner. */
+  agentPortrait: pref<AgentPortrait>('agentPortrait', 'icon'),
   onboardingDone: pref('macAccountOnboardingCompleted', false),
   /** Chose to go on without signing in; signing in ends it. */
   withoutAccount: pref('withoutAccount', false),

@@ -41,6 +41,15 @@ on its own host); an SSH computer's own section lists only the networks this one
 Once added, the bots on both computers may message each other (no rules = everyone in the network): adding a
 computer is the permission.
 
+The account's Codync Cloud computers are listed there too, with the same **Add to the network** button (they never
+join on their own). A cloud computer takes `network*` calls only at itself, so the invite goes another way: this
+computer's host (`networkInviteCloud`, loopback only) makes it, seals it with the network's connector to the cloud
+computer's box key (`crypto::seal_invite`, bound to its computer id) and hands it to the Codync cloud
+(`POST /v1/host/network-invites`), which can't read it and only gives it to that computer in its
+`/v1/host/state` (`networkInvites`). The cloud computer opens it, joins (`remote::network_invites`), and says how it went
+(`POST /v1/host/network-invites/{id}`); the invite is dropped then (or once it expires after an hour), so the button
+works again. The invite is never logged.
+
 The iPhone and Android apps read the network from the event stream's hello and through `networkView` (allowed for
 paired devices over the encrypted channel): the computers with their roles, presence and offered bots, and whether
 cloud assistants are on (`assistants`) and can reach the computer at all (`assistantsAvailable`: it's in a Codync

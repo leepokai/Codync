@@ -30,6 +30,8 @@ export interface CloudMachineRow {
   keeper_key: string | null;
   /** 1 while its host last said its owner shares usage analytics (`analytics.ts`); 0 or null: nothing is sent. */
   analytics: number | null;
+  /** 1 when the user added it from their provider account: deleting it leaves the machine there. */
+  imported: number;
   created_at: number;
   updated_at: number;
 }
@@ -89,6 +91,12 @@ export const CLOUD_COMPUTER_LIMIT = 3;
 export const machinesOf = async (env: Env, userId: string) =>
   (await env.DB.prepare("SELECT * FROM cloud_machines WHERE user_id = ? AND state != 'deleted' ORDER BY created_at").bind(userId).all<CloudMachineRow>())
     .results;
+
+/** The user's cloud machine on `provider` with that provider's id, if it is one. */
+export const machineByProviderId = (env: Env, userId: string, provider: string, providerId: string) =>
+  env.DB.prepare("SELECT id FROM cloud_machines WHERE user_id = ? AND provider = ? AND provider_id = ? AND state != 'deleted'")
+    .bind(userId, provider, providerId)
+    .first<{ id: string }>();
 
 /** One of the user's cloud machines, by its id. */
 export const machineOf = (env: Env, userId: string, id: string) =>
@@ -201,7 +209,7 @@ async function fromBackup(env: Env, m: CloudMachineRow, now: number): Promise<Wa
     console.error(JSON.stringify({ msg: "cloud computer restore from backup failed", machine: m.id, code: made.detail }));
     return asked(made.retryable ? "retry" : "none", failure(made), m);
   }
-  await env.DB.prepare("UPDATE cloud_machines SET provider_id = ?, state = ?, updated_at = ? WHERE id = ?")
+  await env.DB.prepare("UPDATE cloud_machines SET provider_id = ?, state = ?, imported = 0, updated_at = ? WHERE id = ?")
     .bind(made.value.id, made.value.state, now, m.id)
     .run();
   return asked("started", "restored", m);
@@ -244,41 +252,45 @@ export async function dropBackup(env: Env, m: CloudMachineRow): Promise<Outcome<
  * once it runs (`live`): on the apps' reads while it prepares (every few seconds), or the cron's. The ticket is a new
  * one, so the host has its whole life to install and claim however long the machine took. One read takes it at a time
  * (`setup_at` is set first, and cleared again if the setup didn't go out), so two apps reading at once never install
- * the host twice. One its provider paused before it got them is started again, and set up on a later read.
+ * the host twice. One its provider paused before it got them is started again, and set up on a later read. Says what
+ * the provider made of the setup, when it was sent.
  */
-export async function setUp(env: Env, m: CloudMachineRow, live: Machine["state"], now: number): Promise<void> {
+export async function setUp(env: Env, m: CloudMachineRow, live: Machine, now: number): Promise<Outcome<null> | null> {
   const d = drivers[m.provider];
-  if (m.setup_at !== null || !d.setup) return;
-  if (live === "stopped") {
+  if (m.setup_at !== null || !d.setup) return null;
+  if (live.state === "stopped") {
     const woke = d.machine(await providerSend(env, m.user_id, m.provider, d.wake(m.provider_id, crypto.randomUUID()), now));
     if (!woke.ok) console.error(JSON.stringify({ msg: "cloud computer can't wake for its setup", machine: m.id, code: woke.detail }));
-    return;
+    return null;
   }
-  if (live !== "running") return;
+  if (live.state !== "running") return null;
   const took = await env.DB.prepare("UPDATE cloud_machines SET setup_at = ? WHERE id = ? AND setup_at IS NULL").bind(now, m.id).run();
-  if (!took.meta.changes) return;
+  if (!took.meta.changes) return null;
   const release = () => env.DB.prepare("UPDATE cloud_machines SET setup_at = NULL WHERE id = ? AND setup_at = ?").bind(m.id, now).run();
   try {
     const { claimId, nonce } = await newClaim(env, m.user_id, now + CLOUD_CLAIM_TTL_MS);
     await env.DB.prepare("UPDATE cloud_machines SET claim_id = ? WHERE id = ?").bind(claimId, m.id).run();
-    const sent = d.done(await providerSend(env, m.user_id, m.provider, d.setup(m.provider_id, machineSetup(env, claimId, nonce, m.user_id)), now));
-    if (sent.ok) return;
+    m.claim_id = claimId;
+    const sent = d.done(await providerSend(env, m.user_id, m.provider, d.setup({ ...live, id: m.provider_id }, machineSetup(env, claimId, nonce, m.user_id)), now));
+    if (sent.ok) return sent;
     console.error(JSON.stringify({ msg: "cloud computer setup failed", machine: m.id, code: sent.detail }));
+    await release();
+    return sent;
   } catch (e) {
     await release();
     throw e;
   }
-  await release();
 }
 
-/** `refresh`, then `setUp` once it runs. A provider out of reach is logged, not thrown: the machine keeps its last state,
- * and one that throws doesn't hold up the rest. */
-export async function settle(env: Env, m: CloudMachineRow, now: number): Promise<void> {
+/** `refresh`, then `setUp` once it runs (what the provider made of a setup it sent). A provider out of reach is logged,
+ * not thrown: the machine keeps its last state, and one that throws doesn't hold up the rest. */
+export async function settle(env: Env, m: CloudMachineRow, now: number): Promise<Outcome<null> | null> {
   try {
     const live = await refresh(env, m, now);
-    if (live.ok) await setUp(env, m, live.value.state, now);
+    return live.ok ? await setUp(env, m, live.value, now) : null;
   } catch (e) {
     console.error(JSON.stringify({ msg: "cloud computer check failed", machine: m.id, error: String(e) }));
+    return null;
   }
 }
 
@@ -286,6 +298,20 @@ export async function settle(env: Env, m: CloudMachineRow, now: number): Promise
 export async function setUpPending(env: Env, now: number): Promise<void> {
   const { results } = await env.DB.prepare("SELECT * FROM cloud_machines WHERE setup_at IS NULL AND state NOT IN ('deleted', 'failed')").all<CloudMachineRow>();
   for (const m of results) await settle(env, m, now);
+}
+
+/** Cron: running machines whose provider stops them after a while unless told again (`keepAwake`) are told again; a
+ * host that idles asks to sleep on its own (`/v1/host/sleep`). A refusal (a plan's longest run reached) is left: the
+ * provider pauses it, and the next message wakes it. */
+export async function keepAwake(env: Env, now: number): Promise<void> {
+  for (const d of Object.values(drivers)) {
+    if (!d.keepAwake) continue;
+    const { results } = await env.DB.prepare("SELECT * FROM cloud_machines WHERE provider = ? AND state = 'running'").bind(d.id).all<CloudMachineRow>();
+    for (const m of results) {
+      const kept = d.done(await providerSend(env, m.user_id, m.provider, d.keepAwake(m.provider_id), now));
+      if (!kept.ok) console.log(JSON.stringify({ msg: "cloud computer not kept awake", machine: m.id, code: kept.detail }));
+    }
+  }
 }
 
 /**

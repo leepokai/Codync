@@ -229,7 +229,12 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
 
 /// Whether the bot dreams: it uses Codync's memory (`super::on`).
 fn dreams(store: &Store, bot: &str) -> bool {
-    store.bot(bot).ok().flatten().is_some_and(|b| !b.deleted && super::on(&b.config))
+    dreaming_config(store, bot).ok().flatten().is_some()
+}
+
+/// The bot's saved settings when it dreams: not deleted, and on Codync's memory (`super::on`).
+fn dreaming_config(store: &Store, bot: &str) -> Result<Option<BotConfig>> {
+    Ok(store.bot(bot)?.filter(|b| !b.deleted && super::on(&b.config)).map(|b| b.config))
 }
 
 /// Analytics hears how a run ended (`dream_ran`): `report` as the run filled it, with its agent (the one it ran on), time and failure.
@@ -337,7 +342,7 @@ fn today() -> String {
 
 /// One run. `report` gets what analytics hears of it (`dream_ran`): its outcome and counts, never what it read.
 async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::Value) -> Result<Ran> {
-    let Some(cfg) = hub.store.bot(bot_id)?.filter(|b| !b.deleted && super::on(&b.config)).map(|b| b.config) else {
+    let Some(cfg) = dreaming_config(&hub.store, bot_id)? else {
         report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
     };
@@ -430,6 +435,12 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
     report["files"] = edits.files.len().into();
     report["outcome"] = if edits.files.is_empty() { "nothing" } else { "wrote" }.into();
     if !edits.files.is_empty() {
+        // The user may have turned memory, remembering them or the shared layer off while the agent thought: what it
+        // planned on the old settings isn't written, and the next run plans on the new ones.
+        if settings_changed(&hub.store, &cfg)? {
+            report["outcome"] = "settings_changed".into();
+            return Ok(Ran::Later);
+        }
         let (h, c) = (hub.clone(), cfg.clone());
         if !tokio::task::spawn_blocking(move || write(&h, &c, &edits)).await?? {
             report["outcome"] = "conflict".into();
@@ -445,6 +456,13 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         mark_tidied(&hub.store, snapshot.layer_bot(layer.shared), layer.content.as_deref().unwrap_or_default())?;
     }
     Ok(Ran::Done { more })
+}
+
+/// Whether the bot's saved memory settings differ from `cfg`'s, the ones a run planned on: memory off now (or the bot
+/// gone), or remembering the user or the shared layer switched.
+fn settings_changed(store: &Store, cfg: &BotConfig) -> Result<bool> {
+    Ok(dreaming_config(store, &cfg.id)?
+        .is_none_or(|now| super::person(&now) != super::person(cfg) || super::shared(&now) != super::shared(cfg)))
 }
 
 /// Writes a run's files over what it saw, and logs it. False when a file changed meanwhile: what was written stays,
@@ -721,6 +739,31 @@ mod tests {
         assert!(super::dreams(&store, "b"));
         store.save_bot(&bot(false)).expect("saved");
         assert!(!super::dreams(&store, "b"), "the harness's own memory is its memory");
+    }
+
+    #[test]
+    fn a_run_writes_nothing_once_its_memory_settings_changed() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
+        let bot = |extra: serde_json::Value| -> crate::store::BotConfig {
+            let mut cfg = json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp", "rememberPerson": true});
+            cfg.as_object_mut().expect("object").extend(extra.as_object().expect("object").clone());
+            serde_json::from_value(cfg).expect("bot")
+        };
+        let planned = bot(json!({}));
+        assert!(super::settings_changed(&store, &planned).expect("read"), "the bot is missing");
+        store.save_bot(&planned).expect("saved");
+        assert!(!super::settings_changed(&store, &planned).expect("read"), "nothing changed");
+        for (now, why) in [
+            (json!({"harnessMemory": true, "codyncMemory": false}), "memory off"),
+            (json!({"rememberPerson": false}), "remembering the user off"),
+            (json!({"sharedMemory": false}), "the shared layer off"),
+        ] {
+            store.save_bot(&bot(now)).expect("saved");
+            assert!(super::settings_changed(&store, &planned).expect("read"), "{why}");
+        }
+        store.save_bot(&planned).expect("saved");
+        store.delete_bot("b").expect("deleted");
+        assert!(super::settings_changed(&store, &planned).expect("read"), "the bot is deleted");
     }
 
     #[test]

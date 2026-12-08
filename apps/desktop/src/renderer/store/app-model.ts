@@ -216,6 +216,12 @@ export class AppModel extends Observable {
     return this.selection ? this.store(this.selection.computerId) : null
   }
 
+  /** The account's Codync Cloud computers this app reaches through the relay: the Network page adds them like the ones it
+   * manages over SSH. */
+  get cloudStores() {
+    return [...this.stores.values()].filter((s) => !s.isLoopback && s.cloudHosting !== null)
+  }
+
   /** Computers this app manages over loopback (itself and SSH tunnels), this one first: they take approvals and pairing. */
   get managedStores() {
     return [...this.stores.values()].filter((s) => s.isLoopback).sort((a, b) => Number(b === this.local) - Number(a === this.local))

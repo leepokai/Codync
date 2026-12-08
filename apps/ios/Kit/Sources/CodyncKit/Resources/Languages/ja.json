@@ -901,6 +901,7 @@
   "Install Amp (curl -fsSL https://ampcode.com/install.sh | bash) and run `amp login`.": "Amp をインストールし (curl -fsSL https://ampcode.com/install.sh | bash)、`amp login` を実行します。",
   "Install Kilo CLI (npm install -g @kilocode/cli) and run `kilo auth login`.": "Kilo CLI をインストールし (npm install -g @kilocode/cli)、`kilo auth login` を実行します。",
   "Install Cline CLI (npm install -g cline) and run `cline auth`.": "Cline CLI (npm install -g cline) をインストールし、`cline auth` を実行します。",
+  "Install Doubao CLI (npm install -g @bytedance/doubao-cli) and run `doubao login`.": "Doubao CLI（npm install -g @bytedance/doubao-cli）をインストールし、`doubao login` を実行します。",
   "Install Auggie (npm install -g @augmentcode/auggie) and run `auggie login`.": "Auggie をインストールし (npm install -g @augmentcode/auggie)、`auggie login` を実行します。",
   "Install Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) and run `vibe --setup`.": "Mistral Vibe (curl -LsSf https://mistral.ai/vibe/install.sh | bash) をインストールし、`vibe --setup` を実行します。",
   "Install Kiro CLI (curl -fsSL https://cli.kiro.dev/install | bash) and run `kiro-cli login`.": "Kiro CLI (curl -fsSL https://cli.kiro.dev/install | bash) をインストールし、`kiro-cli login` を実行します。",
@@ -1571,6 +1572,10 @@
   "Code {code} copied: paste it at {url}, then Enter checks. Ctrl+X cancels.": "コード {code} をコピーしました: {url} に貼り付けてから Enter で確認。Ctrl+X でキャンセル。",
   "Show agent logos": "エージェントのロゴを表示",
   "Marks each bot with its agent's logo when your bots use more than one agent.": "複数のエージェントを使っているとき、各ボットにそのエージェントのロゴを表示します。",
+  "Agent portrait": "エージェントの画像",
+  "Original picture": "元の画像だけ",
+  "Icon with badge": "アイコンとバッジ",
+  "Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.": "各ボットのエージェント画像だけにするか、選んだアイコンを大きくしてエージェントのロゴを隅に置きます。",
   " · archived": " · アーカイブ済み",
   " · undone": " · 取り消し済み",
   ", over the {cap} cap": ", 上限 {cap} を超えています",
@@ -2934,5 +2939,11 @@
   "Same as the bot": "bot と同じ",
   "Cheapest": "最安",
   "Per agent": "エージェントごと",
-  "Dreaming's agent": "記憶の整理の agent"
+  "Dreaming's agent": "記憶の整理の agent",
+  "Create an API key named codync.": "codync という名前の API キーを作成します。",
+  "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.": "E2B の無料プランには $100 分の利用枠が含まれます。サンドボックスは起動から 1 時間（Pro は 1 日）でスリープし、メッセージを送ると起動します。",
+  "Existing on {provider}": "{provider} にあるもの",
+  "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "そのまま追加します。すでに入っている Codync のボットは移行されます。その Codync がアカウントにあった場合は、あとで古いコンピュータを削除してください。",
+  "Add to Codync": "Codync に追加",
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。"
 }

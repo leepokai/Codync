@@ -253,9 +253,11 @@ pub(super) fn hand_on(from: &mut Option<Worktree>) -> Option<Worktree> {
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
 pub async fn create(workspace: &str, bot: &str, task: &str, title: &str) -> Result<Worktree> {
     let workspace = Path::new(workspace);
-    let base = crate::git::run(workspace, &["rev-parse", "--verify", "HEAD"], LIMIT).await?;
-    // The workspace's own place in the repository (`apps/web/`), empty at its top.
-    let within = crate::git::run(workspace, &["rev-parse", "--show-prefix"], LIMIT).await?;
+    let (base, within) = tokio::try_join!(
+        crate::git::run(workspace, &["rev-parse", "--verify", "HEAD"], LIMIT),
+        // The workspace's own place in the repository (`apps/web/`), empty at its top.
+        crate::git::run(workspace, &["rev-parse", "--show-prefix"], LIMIT),
+    )?;
     let dir = folder(bot, task)?;
     ensure!(!dir.exists(), "a worktree is already at {}", dir.display());
     let parent = dir.parent().context("a worktree's folder is inside Codync's")?.to_owned();

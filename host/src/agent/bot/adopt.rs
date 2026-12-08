@@ -105,15 +105,11 @@ impl Actor {
         }
         self.lane = lane.clone();
         self.turn = Some(turn);
-        // The generation this turn belongs to (`begun_epoch`). It began before this host process, so no pause of this
-        // one admitted it: with admission open it belongs to the generation it is taken over in, and a pause from here
-        // on moves that generation, so its cards — a permission the agent asks again, one it raises in the turn — are
-        // refused after its resume (`queue::card_epoch`). Without a generation the grant matched `(Some, None)`, took
-        // the current one, and reached the agent after a pause that had already stopped the turn.
-        //
-        // A pause that began while this turn was attached (the hand-off awaits) records none: the notice it queued has
-        // this generation, and must cancel the turn rather than read as stale (`stale_pause_notice`).
-        self.turn_epoch = self.begun_epoch();
+        // Attachment yields. The restored turn can keep its original generation only while admission is still open
+        // in that generation, so a queued pause can cancel the turn and its cards.
+        if self.turn_epoch != self.begun_epoch() {
+            self.turn_epoch = None;
+        }
         self.turn_session = Some(kept.session.clone());
         self.reset_turn_state();
         self.hidden_turn();

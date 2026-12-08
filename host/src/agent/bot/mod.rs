@@ -130,6 +130,12 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
     // `startup` was read under one pause transition by the caller. Reading the ids again here, or later
     // inside `run`, would cancel a routine admitted after a resume that landed before the task started.
     // `run` decides from this pair, not from the flag or the run list it would see later.
+    let turn_epoch = if !startup.0 && interrupted.is_some() && kept.as_ref().is_some_and(|kept| kept.prompt.is_some()) {
+        let generation = hub.pause.generation(cfg.owner());
+        (!generation.blocked).then_some(generation.epoch)
+    } else {
+        None
+    };
     let actor = Actor {
         hub,
         base,
@@ -164,7 +170,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
         announce: None,
         first_prompt: None,
         turn: None,
-        turn_epoch: None,
+        turn_epoch,
         queue: VecDeque::new(),
         steers_in_flight: HashMap::new(),
         held_done: None,

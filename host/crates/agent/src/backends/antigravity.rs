@@ -51,7 +51,7 @@ fn set_version_hook(hook: Option<VersionHook>) {
     *VERSION_HOOK.locked() = hook;
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn version_child_killed() -> bool {
     VERSION_HOOK.locked().is_none()
 }

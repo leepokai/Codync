@@ -221,7 +221,7 @@ impl Actor {
             })
             .unwrap_or_else(|| "Use a tool".into());
         let mut data = permission_card(&permission, &title, &self.cfg.cwd);
-        data["options"] = super::permission_scope::serialized(&self.cfg.backend, &permission.options).into();
+        data["options"] = super::permission_options::serialized(&self.cfg.backend, &permission.options).into();
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);

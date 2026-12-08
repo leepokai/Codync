@@ -12,6 +12,7 @@ import { permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIc
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolParams, toolTitle } from './tool-labels'
+import { useApprovalRowOverflowReport } from './use-approval-row-overflow'
 
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -218,12 +219,13 @@ export function DiffView({ diff }: { diff: FileDiff }) {
 function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: string; expanded: boolean; onClick: () => void }) {
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
+  const report = useApprovalRowOverflowReport('single')
   return (
-    <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <button ref={report.rowRef} className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
-      <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
-      <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+      <Text ref={report.endRef} size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
+      <span ref={report.chevronRef} className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
     </button>
   )
 }
@@ -235,17 +237,18 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
 export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: Entry) => React.ReactNode }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
+  const report = useApprovalRowOverflowReport('grouped')
   const mark = runMark(entries)
   const icons = new Set(entries.map((e) => requestIcon(e.data.toolKind, e.data.title)))
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
   return (
     <div className="agent-inset">
-      <button className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={report.rowRef} className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
-        <Text size="caption" tone="tertiary" truncate className="request-line-end">{outcome(entries[0])}</Text>
-        <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+        <Text ref={report.endRef} size="caption" tone="tertiary" truncate className="request-line-end">{outcome(entries[0])}</Text>
+        <span ref={report.chevronRef} className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
       </button>
       <Reveal show={open}>
         <div className="request-run-list">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>

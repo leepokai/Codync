@@ -283,6 +283,10 @@ pub enum Reported {
     /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
     /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
     MarkdownMarkerShown,
+    /// A desktop settled approval row's outcome or controls crossed its bounds again; never the request or outcome text.
+    ApprovalOutcomeOverflow {
+        layout: ApprovalRowLayout,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -829,6 +833,18 @@ pub enum SetupFailure {
     Other,
 }
 
+/// Which settled approval row went outside its bounds (`approval_outcome_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalRowLayout {
+    /// One settled request's own row.
+    Single,
+    /// The folded row of consecutive requests that ended alike.
+    Grouped,
+    #[serde(other)]
+    Other,
+}
+
 /// Which kind of thread outside a bot's seats a row opened (`outside_thread_opened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1114,6 +1130,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
+            (
+                json!({"event": "approval_outcome_overflow", "app": "desktop", "layout": "single"}),
+                Event::ApprovalOutcomeOverflow,
+            ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

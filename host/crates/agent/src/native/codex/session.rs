@@ -65,8 +65,8 @@ pub struct Session {
     totals: Mutex<Value>,
     /// Each running command's output so far, and when the client last got it.
     output: Mutex<HashMap<String, (String, Option<Instant>)>>,
-    /// Each running MCP tool call's item id by its `server.tool`, which an approval Codex asks for it names.
-    mcp_calls: Mutex<HashMap<String, String>>,
+    /// Each running MCP tool call's `server.tool` and arguments by its item id, for the approval Codex asks for it.
+    mcp_calls: Mutex<HashMap<String, (String, Value)>>,
     ended: AtomicBool,
 }
 
@@ -465,9 +465,11 @@ impl Session {
         let mut calls = self.mcp_calls.lock().await;
         match line["method"].as_str() {
             Some("item/started") => {
-                calls.insert(format!("{server}.{tool}"), id.to_owned());
+                calls.insert(id.to_owned(), (format!("{server}.{tool}"), item["arguments"].clone()));
             }
-            Some("item/completed") => calls.retain(|_, running| running != id),
+            Some("item/completed") => {
+                calls.remove(id);
+            }
             _ => {}
         }
     }
@@ -528,7 +530,7 @@ impl Session {
     /// An MCP tool call to approve as a permission, an MCP server's form as `elicitation/create`; any other kind is
     /// declined.
     async fn elicitation(&self, params: &Value) -> Value {
-        if params["_meta"]["codex_approval_kind"] == "mcp_tool_call" {
+        if is_mcp_tool_approval(params) {
             return self.mcp_tool_approval(params).await;
         }
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
@@ -542,6 +544,16 @@ impl Session {
         }
     }
 
+    /// The running call to `title` with `arguments`, else any running call to `title`.
+    async fn mcp_call(&self, title: &str, arguments: &Value) -> Option<String> {
+        let calls = self.mcp_calls.lock().await;
+        let running = |with: Option<&Value>| {
+            let call = calls.iter().find(|(_, (tool, args))| tool == title && with.is_none_or(|with| args == with));
+            call.map(|(id, _)| id.clone())
+        };
+        running(Some(arguments)).or_else(|| running(None))
+    }
+
     /// Codex's approval of an MCP tool call (a form with no fields) as `session/request_permission`.
     async fn mcp_tool_approval(&self, params: &Value) -> Value {
         let meta = &params["_meta"];
@@ -550,14 +562,12 @@ impl Session {
             params["serverName"].as_str().unwrap_or("mcp"),
             meta["tool_name"].as_str().unwrap_or("tool")
         );
-        let id = self.mcp_calls.lock().await.get(&title).cloned().unwrap_or_else(|| title.clone());
-        let message = params["message"].as_str().map(|text| vec![ToolContent::Text(text.to_owned())]);
+        let id = self.mcp_call(&title, &meta["tool_params"]).await.unwrap_or_else(|| title.clone());
         let call = ToolCall {
             id,
             title: Some(title),
             kind: Some("other".into()),
             status: Some("pending".into()),
-            content: message,
             input: Some(meta["tool_params"].clone()),
             ..ToolCall::default()
         };
@@ -572,6 +582,13 @@ impl Session {
         let picked = self.ask_permission(tool_call, options).await;
         mcp_approval_answer(picked.as_deref())
     }
+}
+
+/// Whether an elicitation is Codex's approval of an MCP tool call: marked so, and a form with no fields.
+fn is_mcp_tool_approval(params: &Value) -> bool {
+    params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+        && params["mode"] == "form"
+        && params["requestedSchema"]["properties"].as_object().is_some_and(Map::is_empty)
 }
 
 /// What an approval offers: once, for the session, or no.
@@ -722,6 +739,22 @@ mod tests {
         assert_eq!(decision(Some("allow-always")), "acceptForSession");
         assert_eq!(decision(Some("reject")), "decline");
         assert_eq!(decision(None), "cancel");
+    }
+
+    #[test]
+    fn only_a_marked_form_with_no_fields_is_an_mcp_tool_approval() {
+        let approval = json!({"mode": "form", "requestedSchema": {"type": "object", "properties": {}},
+            "_meta": {"codex_approval_kind": "mcp_tool_call"}});
+        assert!(is_mcp_tool_approval(&approval));
+        let mut url = approval.clone();
+        url["mode"] = "url".into();
+        let mut fields = approval.clone();
+        fields["requestedSchema"]["properties"] = json!({"name": {"type": "string"}});
+        let mut unmarked = approval.clone();
+        unmarked["_meta"] = json!({});
+        for form in [url, fields, unmarked] {
+            assert!(!is_mcp_tool_approval(&form), "{form}");
+        }
     }
 
     #[test]

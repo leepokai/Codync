@@ -60,10 +60,9 @@ fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
     let asked = until(&|l| l["method"].is_string() && !l["id"].is_null());
     assert_eq!(asked["method"], "session/request_permission", "{asked:#}");
     let params = &asked["params"];
-    assert_eq!(params["toolCall"]["toolCallId"], "call_1", "the card is on the call Codex started");
+    assert_eq!(params["toolCall"]["toolCallId"], "call_1", "the card is on the call it asks for");
     assert_eq!(params["toolCall"]["title"], "demo.echo");
     assert_eq!(params["toolCall"]["kind"], "other");
-    assert_eq!(params["toolCall"]["content"][0]["content"]["text"], "Allow the demo MCP server to run tool \"echo\"?");
     assert_eq!(params["toolCall"]["rawInput"], json!({"text": "hi"}));
     let options: Vec<&str> =
         params["options"].as_array().expect("options").iter().filter_map(|o| o["optionId"].as_str()).collect();

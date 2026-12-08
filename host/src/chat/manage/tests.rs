@@ -173,6 +173,8 @@ async fn a_model_change_cards_and_records_the_settings_it_clears() {
         notices(&hub, "dev").iter().map(|v| v.as_str().unwrap_or_default().to_owned()).collect();
     let timeline = timeline.join("\n");
     assert!(timeline.contains("modelOptions: effort=low -> default (the model changed)"), "{timeline}");
+    let sent = setup_patch(&json!({"model": "opus", "modelOptions": {"effort": "high"}}), &[]).unwrap();
+    assert_eq!(sent["modelOptions"]["effort"], json!("high"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

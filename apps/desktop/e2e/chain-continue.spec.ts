@@ -9,11 +9,26 @@ import { api, attach, claudeStatusline, hostApi, setPref, typeMessage } from './
 // until the first one's agent (Claude Code, the scripted agent standing in) nears its usage limit.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team_agent.py')
 
+// A test timeout doesn't wait for the test body's own `finally`: break the chain and reset the brake here first, so a
+// failed run can't leave it handing off (or Claude's usage at 95%) while the next specs share the sandbox.
+const chainBots: { id: string; cwd: string }[] = []
+
+test.afterEach(async () => {
+  for (const bot of chainBots) {
+    try { writeFileSync(join(bot.cwd, 'handoff.json'), JSON.stringify({ target: bot.id })) } catch {}
+  }
+  await claudeStatusline(0).catch(() => {})
+  for (const bot of chainBots) {
+    await hostApi('stop', { botId: bot.id }, 5_000).catch(() => {})
+    await hostApi('deleteBot', { botId: bot.id }, 5_000).catch(() => {})
+  }
+  chainBots.length = 0
+})
+
 test('a chain without the user goes on until its agent nears the usage limit, then leaves a notice whose Continue sends the bot "Continue", once', async () => {
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
-  const bots: { id: string; cwd: string }[] = []
   try {
     await setPref(page, 'appLanguage', 'en')
     await page.reload()
@@ -21,7 +36,7 @@ test('a chain without the user goes on until its agent nears the usage limit, th
       const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
         name: `${name} ${stamp}`, backend, command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
       })
-      bots.push(bot)
+      chainBots.push(bot)
       return bot
     }
     const first = await make('Chain first', 'claude')
@@ -56,14 +71,6 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     await expect(hostApi('continueChain', { entryId: pressed?.id })).rejects.toThrow()
     await expect(transcript.locator('.bubble.user', { hasText: /^Continue$/ })).toHaveCount(1)
   } finally {
-    for (const bot of bots) {
-      try { writeFileSync(join(bot.cwd, 'handoff.json'), JSON.stringify({ target: bot.id })) } catch {}
-    }
-    await claudeStatusline(0).catch(() => {})
-    for (const bot of bots) {
-      await hostApi('stop', { botId: bot.id }, 5_000).catch(() => {})
-      await hostApi('deleteBot', { botId: bot.id }, 5_000).catch(() => {})
-    }
     await page.evaluate(() => localStorage.removeItem('appLanguage')).catch(() => {})
     await page.reload().catch(() => {})
     await browser.close()

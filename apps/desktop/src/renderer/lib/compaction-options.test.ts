@@ -16,9 +16,9 @@ test('the menu lists the presets, then the sizes and a custom one', () => {
   const picked: unknown[] = []
   let custom = 0
   const menu = compactionMenu(200_000, million, (t) => picked.push(t), () => custom++)
-  assert.deepEqual(menu.map((m) => m.title), ['Auto (default)', 'Early', 'Near the limit', 'Set a size'])
-  assert.ok(menu.slice(0, 3).every((m) => m.selected === false))
-  const sizes = menu[3].submenu ?? []
+  assert.deepEqual(menu.map((m) => m.title), ['Auto (default)', 'Early', 'Proactive', 'Near the limit', 'Set a size'])
+  assert.ok(menu.slice(0, 4).every((m) => m.selected === false))
+  const sizes = menu[4].submenu ?? []
   assert.deepEqual(sizes.map((m) => m.title), ['100K', '200K', '300K', 'Custom size…'])
   assert.deepEqual(sizes.filter((m) => m.selected).map((m) => m.title), ['200K'])
   sizes[0].action?.()
@@ -26,7 +26,7 @@ test('the menu lists the presets, then the sizes and a custom one', () => {
   sizes.at(-1)?.action?.()
   assert.deepEqual(picked, [100_000, 'early'])
   assert.equal(custom, 1)
-  const own = compactionMenu(350_000, million, () => {}, () => {})[3].submenu ?? []
+  const own = compactionMenu(350_000, million, () => {}, () => {})[4].submenu ?? []
   assert.deepEqual(own.filter((m) => m.selected).map((m) => m.title), ['Custom size…'], 'a size of the user\'s own')
 })
 

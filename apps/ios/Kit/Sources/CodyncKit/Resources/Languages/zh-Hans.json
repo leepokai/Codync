@@ -1964,6 +1964,7 @@
   "Summarize long chats": "压缩对话",
   "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.": "“自动”交给 agent，对话快满时它会自己压缩。其他选项由 Codync 提早压缩。",
   "Early": "提早",
+  "Proactive": "主动",
   "Near the limit": "接近上限",
   "Set a size": "指定数量",
   "Sizes show after the bot's next reply": "Bot 下次回复后就能指定数量",

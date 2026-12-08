@@ -119,6 +119,7 @@ fn compaction_label(at: Threshold, own: Option<u64>) -> String {
             own.map_or_else(|| tr("Auto (default)").into_owned(), |n| format!("{} · {}K", tr("Default"), n / 1000))
         }
         Threshold::Early => tr("Early").into_owned(),
+        Threshold::Proactive => tr("Proactive").into_owned(),
         Threshold::NearLimit => tr("Near the limit").into_owned(),
         Threshold::Tokens(n) => format!("{}K", n / 1000),
     }

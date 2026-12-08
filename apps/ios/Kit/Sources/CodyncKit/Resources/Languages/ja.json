@@ -1964,6 +1964,7 @@
   "Summarize long chats": "長いチャットを要約",
   "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.": "「自動」はエージェントに任せ、チャットがいっぱいになると自分で要約します。ほかの選択肢では Codync が早めに要約します。",
   "Early": "早め",
+  "Proactive": "プロアクティブ",
   "Near the limit": "上限の手前",
   "Set a size": "サイズを指定",
   "Sizes show after the bot's next reply": "ボットの次の返信後にサイズを選べます",

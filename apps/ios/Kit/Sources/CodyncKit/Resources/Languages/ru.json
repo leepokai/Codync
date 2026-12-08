@@ -1964,6 +1964,7 @@
   "Summarize long chats": "Сжатие длинных чатов",
   "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.": "«Автоматически» — решает агент: он сам сжимает чат, когда тот заполнится. В остальных вариантах Codync делает это раньше.",
   "Early": "Рано",
+  "Proactive": "Заблаговременно",
   "Near the limit": "У предела",
   "Set a size": "Задать размер",
   "Sizes show after the bot's next reply": "Размеры появятся после следующего ответа бота",

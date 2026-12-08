@@ -4,6 +4,7 @@ import type { MenuItem } from '../components/Menu'
 const PRESETS: { id: Exclude<CompactionThreshold, number>; title: string }[] = [
   { id: 'off', title: 'Auto (default)' },
   { id: 'early', title: 'Early' },
+  { id: 'proactive', title: 'Proactive' },
   { id: 'nearLimit', title: 'Near the limit' },
 ]
 

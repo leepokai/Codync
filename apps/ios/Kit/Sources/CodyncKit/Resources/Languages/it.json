@@ -1964,6 +1964,7 @@
   "Summarize long chats": "Riassunto delle chat lunghe",
   "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.": "«Automatico» lascia fare all’agente, che riassume quando la chat è piena. Con le altre scelte Codync lo fa prima.",
   "Early": "Presto",
+  "Proactive": "Proattivo",
   "Near the limit": "Vicino al limite",
   "Set a size": "Imposta una dimensione",
   "Sizes show after the bot's next reply": "Le dimensioni compaiono dopo la prossima risposta del bot",

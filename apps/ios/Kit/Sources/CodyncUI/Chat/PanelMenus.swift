@@ -15,11 +15,14 @@ struct PanelMenus: View {
     let catalog: AgentModels?
 
     var body: some View {
-        if compaction != nil || mode != nil || readOnly {
+        if compaction != nil || mode != nil || readOnly || bot?.context?.percent != nil {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                if let percent = bot?.context?.percent {
+                    ContextChip(percent: percent)
+                }
                 if let compaction {
-                    CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize, context: bot?.context)
+                    CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }
@@ -37,5 +40,24 @@ struct PanelMenus: View {
                 }
             }
         }
+    }
+}
+
+
+/// The main conversation's agent-reported context use. It is read-only and absent whenever either side is unknown.
+private struct ContextChip: View {
+    let percent: Int
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "chart.bar").font(.caption)
+            Text(verbatim: "\(percent)%").lineLimit(1)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.secondary)
+        .frame(minHeight: 32)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.tr("Context"))
+        .accessibilityValue("\(percent)%")
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
+import com.codync.android.core.ContextUsage
 
 /**
  * A model panel's bottom row (iOS `PanelMenus`, the desktop's footer): when the chat is summarized in the middle
@@ -23,10 +24,12 @@ import com.codync.android.core.AgentModels
  * Read only, which is no choice: [readOnly]). Only the permissions' label gives way on a narrow screen.
  */
 @Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
-    readOnly: Boolean = false) {
-    if (compaction == null && setMode == null && !readOnly) return
+    readOnly: Boolean = false, context: ContextUsage? = null) {
+    val contextPercent = context?.percent
+    if (compaction == null && setMode == null && !readOnly && contextPercent == null) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
+        if (contextPercent != null) ContextChip(contextPercent)
         if (compaction != null) {
             CompactionPicker(compaction)
             Spacer(Modifier.weight(1f))
@@ -44,5 +47,16 @@ import com.codync.android.core.AgentModels
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Symbol("lock.fill", size = 13.dp, tint = Palette.secondary)
         Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
+    }
+}
+
+
+/** The main conversation's agent-reported context use: read-only, and absent whenever either side is unknown. */
+@Composable private fun ContextChip(percent: Int) {
+    val context = tr("Context")
+    Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp).clearAndSetSemantics { contentDescription = "$context: $percent%" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Symbol("chart.bar", size = 13.dp, tint = Palette.secondary)
+        Text("$percent%", style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }
 }

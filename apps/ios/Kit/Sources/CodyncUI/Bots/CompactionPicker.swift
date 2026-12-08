@@ -10,14 +10,12 @@ struct CompactionPicker: View {
     let range: TokenRange?
     /// The size the agent compacts at by the user's settings (`Bot.agentCompactSize`), shown beside Auto.
     let own: Int?
-    /// The conversation's agent-reported context use; nil where either side is unknown.
-    let context: ContextUsage?
     @State private var typing = false
     @State private var typed = ""
 
     var body: some View {
         DropdownMenu { items } label: {
-            PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: Self.shown(selection.value(own: own)) + (context?.percent.map { " · \($0)%" } ?? ""))
+            PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: Self.shown(selection.value(own: own)))
         }
         .accessibilityLabel(L10n.tr("Summarize long chats"))
         .accessibilityValue(label)

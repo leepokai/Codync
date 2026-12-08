@@ -67,9 +67,10 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       fast={!run.fallback && (own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
       modes={run.fallback ? undefined : ways}
       compaction={!run.fallback && bot.compaction !== null ? {
-        selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize, context: bot.context,
+        selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
         pick: (compaction) => save({ compaction }),
       } : null}
+      context={bot.context}
       status={state && fallbackStatus(state, name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}
     />

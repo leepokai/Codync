@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon'
 import { AnchoredPanel, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { contextPercent } from '../../lib/compaction-options'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
@@ -38,7 +39,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, context, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -53,6 +54,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
   compaction?: Compaction | null
+  /** This conversation's agent-reported context use and window, shown beside compaction whether or not Codync can compact it. */
+  context?: { used: number; size: number } | null
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
   status?: PickerStatus | null
   trigger?: 'chip' | 'row'
@@ -76,6 +79,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const modelName = options.find((o) => o.id === value)?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown?.name ?? null
+  const contextUsed = contextPercent(context ?? null)
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
   const pickEffort = (o: ModelOption, id: string) => {
     const level = effortSelection(o, id)
@@ -216,7 +220,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
-        {fast || modes || readOnly || compaction ? (
+        {fast || modes || readOnly || compaction || contextUsed !== null ? (
           <div className="model-picker-footer">
             {fast ? (
               <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
@@ -226,6 +230,12 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                   {tr('Fast')}
                 </button>
               </div>
+            ) : null}
+            {contextUsed !== null ? (
+              <span className="model-picker-footer-menu model-picker-context static" title={tr('Context')}>
+                <Icon name="gauge.with.dots.needle.33percent" size={11} />
+                <Text size="caption" tone="secondary" truncate>{contextUsed}%</Text>
+              </span>
             ) : null}
             {compaction ? (
               <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"

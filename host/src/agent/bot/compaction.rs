@@ -69,10 +69,7 @@ fn harness_adapter(backend: &str) -> Adapter {
 /// own compaction, and no rollovers.
 fn threshold(store: &Store, cfg: &BotConfig, running: Option<Adapter>) -> Threshold {
     let compacts = match running {
-        Some(adapter) => {
-            capabilities_of(store, cfg, adapter).compact.is_some()
-                || (adapter == Adapter::Other && cfg.backend == "custom" && context_window(store, &cfg.id).is_some())
-        }
+        Some(adapter) => capabilities_of(store, cfg, adapter).compact.is_some(),
         None => offers_threshold(store, cfg),
     };
     if compacts { cfg.compaction } else { Threshold::default() }
@@ -331,7 +328,7 @@ impl Actor {
             // The same compaction reported again; Claude's adapter carries the summary on one of its reports.
             Ok(false) => {
                 if let Some(summary) = summary {
-                    self.keep_summary(&sid, &summary);
+                    self.keep_summary(sid, &summary);
                 }
                 return;
             }
@@ -340,15 +337,15 @@ impl Actor {
                 return;
             }
         }
-        if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
+        if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
         if self.conn.as_ref().is_some_and(|c| c.instructions() == Instructions::FirstMessage) {
             self.profile_resend.insert(sid.to_owned());
         }
-        let mut c = self.conversation(&sid);
+        let mut c = self.conversation(sid);
         c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
-        self.save_conversation(&sid, &c);
+        self.save_conversation(sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         let data = json!({
             "text": "Earlier context was summarized to make room.",
@@ -357,7 +354,7 @@ impl Actor {
         });
         self.compaction_notice = self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id);
         if let Some(summary) = summary {
-            self.keep_summary(&sid, &summary);
+            self.keep_summary(sid, &summary);
         }
     }
 

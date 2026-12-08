@@ -42,7 +42,7 @@ internal class CompactionControl(val choice: Compaction, val bot: Bot?, val sele
     val current = shown(choice.fullLabel(own))
     DropdownMenu({ compactionRows(choice, tokens, control.select) { typing = true } }, Modifier.clip(Capsule()),
         label = "${tr("Summarize long chats")}: $current") {
-        PanelChip("arrow.down.right.and.arrow.up.left", shown(choice.shortValue(own)) + (control.bot?.context?.percent?.let { " · $it%" } ?: ""))
+        PanelChip("arrow.down.right.and.arrow.up.left", shown(choice.shortValue(own)))
     }
     if (tokens != null) CustomSizeDialog(typing, (choice as? Compaction.Tokens)?.tokens, tokens, { typing = false }) { control.select(Compaction.Tokens(it)) }
 }

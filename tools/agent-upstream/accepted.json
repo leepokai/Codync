@@ -44,13 +44,7 @@
     "antigravity-acp": {
       "backend": "antigravity",
       "version": "1.5.2",
-      "mode": "default",
-      "known": {
-        "mcp": {
-          "reason": "Codync's MCP tools sit behind Antigravity's own call_mcp_tool, not in the model's tool list by name, a row of docs/upstream-agents/antigravity.md",
-          "match": "no /read_memory\\$/u tool among"
-        }
-      }
+      "mode": "default"
     },
     "omp": {
       "backend": "omp",

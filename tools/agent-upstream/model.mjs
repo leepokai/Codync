@@ -38,6 +38,8 @@ export function shellCall(request, command, extra = {}) {
 export function toolCall(request, name, args) {
   const tool = (request.tools ?? []).find((t) => name.test(t.function.name));
   if (!tool) return { content: `no ${name} tool among ${(request.tools ?? []).map((t) => t.function.name).join(", ")}` };
+  const props = tool.function.parameters?.properties ?? {};
+  if ("toolSummary" in props) args = { ...args, toolSummary: "Scenario tool call" };
   return call(tool, args);
 }
 

@@ -325,11 +325,7 @@ impl Actor {
                 self.retire(Retired::ServersLost).await;
                 return Box::pin(self.ensure_session(slot)).await;
             }
-            let Some(reopen) = (if self.cfg.backend == "antigravity" {
-                conn.sessions.reopen_resume_first()
-            } else {
-                conn.sessions.reopen()
-            }) else {
+            let Some(reopen) = conn.sessions.reopen() else {
                 tracing::info!(bot = %self.cfg.id, "the agent can't resume sessions; starting a fresh one");
                 self.set_session(slot, None);
                 return Box::pin(self.ensure_session(slot)).await;

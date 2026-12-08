@@ -77,7 +77,7 @@ pub(super) async fn json_windows(
         Err(_) if says_signed_out(&text) => return None,
         Err(_) => Err(Stage::Parse),
     };
-    report(app, name, &reading);
+    report(app, name, None, &reading);
     reading.ok()
 }
 

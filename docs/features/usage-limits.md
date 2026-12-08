@@ -36,9 +36,9 @@ first, each with its own windows. An agent on one login looks as it always did.
   renamed, removed, signed in or signed out (a turn refused for auth too) changes its row right away
   (`usage::login_profiles_changed`), and a new row is read without waiting for the poll; so is a default login that
   has no reading yet. The default logins' names follow each sign-in refresh.
-- **How they're read:** the same local reading as the default login, with the agent's own variable pointing its CLI at
+- **How they're read:** the same local reading as the default login, with the agent's own variable pointing it at
   the profile's folder (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under
-  `CODEX_HOME`. The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
+  `CODEX_HOME`, and Antigravity's ACP `/usage` under `GEMINI_HOME` (`AGY_ACP_FORCE_FILE_STORAGE=1`). The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
   status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). No provider API is called. The other agents'
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
@@ -171,7 +171,7 @@ On a computer where Claude runs on a `claude setup-token` token (`CLAUDE_CODE_OA
 `host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login.
 
 - **Only when advertised.** The command is sent only after the session lists it in `available_commands_update`. Sent to an agent that doesn't know it, it would reach the model and spend the plan it was meant to read.
-- **One session per agent,** resumed for every reading (`usage.session.<id>` in the host's kv): each new Antigravity session leaves a conversation database behind, about 400 KB.
+- **One session per login,** resumed for every reading (`usage.session.<id>` for the default login, `usage.session.<id>/<profile>` for a login profile in the host's kv): each new Antigravity session leaves a conversation database behind, about 400 KB.
 - **Never a browser.** A signed-out Antigravity starts its browser sign-in as soon as a session opens, and it would do so at every poll. The reading runs with `BROWSER=true`, which its Python honors, then gives up after 30 seconds. Windows has no such command, so there it needs a saved login file first.
 - **One install at a time.** A reading and a sign-in check can start the same registry agent at once: its installs run one at a time and check again once they get their turn.
 - **A download isn't cut short.** No timeout wraps a reader's start, or a slow connection would start over at every poll. The handshake has its own.

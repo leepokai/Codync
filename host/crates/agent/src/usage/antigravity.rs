@@ -2,25 +2,56 @@
 //! or the language server of a running Antigravity app. No login goes to Google from here.
 
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{App, Window};
+use super::{App, Outcome, Window};
 
 const BODY: &str =
     r#"{"metadata":{"ideName":"antigravity","extensionName":"antigravity","ideVersion":"unknown","locale":"en"}}"#;
 
 /// The running app answers without a download, until the ACP server has been installed here.
-pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
+pub async fn collect(app: &dyn App) -> Outcome {
     let server_here = crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir();
     if !server_here && let Some(windows) = from_language_server().await {
-        return Some(windows);
+        return Outcome::Read(windows);
     }
-    if signed_in_or_unknown()
-        && let Some(windows) = super::acp_read::command_reading(app, "antigravity", "usage", parse_report).await
-    {
-        return Some(windows);
+    if signed_in_or_unknown() {
+        match super::acp_read::command_reading(app, "antigravity", None, "usage", parse_report).await {
+            Outcome::Failed => {}
+            outcome => return outcome,
+        }
     }
-    if server_here { from_language_server().await } else { None }
+    if server_here { from_language_server().await.into() } else { Outcome::Failed }
+}
+
+/// Quota for a specific Antigravity account login profile, whose token lives under its `GEMINI_HOME`
+/// (`AGY_ACP_FORCE_FILE_STORAGE=1`). Never falls back to the running IDE's language server, which
+/// belongs to a single desktop login.
+pub async fn collect_account(app: &dyn App, account: &str, env: &[(String, String)]) -> Outcome {
+    if account.is_empty() {
+        return Outcome::Failed;
+    }
+    let Some(home) = gemini_home(env) else {
+        return Outcome::Failed;
+    };
+    if !tokio::task::spawn_blocking(move || has_saved_token(&home)).await.unwrap_or(false) {
+        return Outcome::Failed;
+    }
+    super::acp_read::command_reading(app, "antigravity", Some(account), "usage", parse_report).await
+}
+
+fn gemini_home(env: &[(String, String)]) -> Option<PathBuf> {
+    env.iter()
+        .rev()
+        .find(|(name, _)| name == "GEMINI_HOME")
+        .map(|(_, value)| value.as_str())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn has_saved_token(gemini_home: &Path) -> bool {
+    crate::accounts::ANTIGRAVITY_TOKEN_FILES.iter().any(|file| gemini_home.join(file).is_file())
 }
 
 /// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a
@@ -29,13 +60,9 @@ pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
 fn signed_in_or_unknown() -> bool {
     let home = std::env::var_os("GEMINI_HOME")
         .filter(|home| !home.is_empty())
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".gemini")));
-    home.is_some_and(|home| {
-        ["acp_token.json", "acp_business_token.json"]
-            .iter()
-            .any(|file| home.join("antigravity-acp").join(file).is_file())
-    })
+    home.is_some_and(|home| has_saved_token(&home))
 }
 
 #[cfg(not(windows))]
@@ -419,5 +446,188 @@ mod tests {
                     codync-host 123 user 11u IPv6 TCP [::1]:19223 (LISTEN)\n\
                     codync-host 123 user 12u IPv4 TCP *:43122 (LISTEN)\n";
         assert_eq!(ports_in(text), vec![19223, 43122]);
+    }
+
+    #[test]
+    fn account_token_check_uses_profile_gemini_home_and_accepts_business_tokens() {
+        let dir = std::env::temp_dir().join(format!("codync-agy-token-{}", uuid::Uuid::new_v4()));
+        let server = dir.join("antigravity-acp");
+        std::fs::create_dir_all(&server).unwrap();
+
+        let env = vec![
+            ("GEMINI_HOME".to_owned(), "/ignored/earlier".to_owned()),
+            ("GEMINI_HOME".to_owned(), dir.to_string_lossy().into_owned()),
+        ];
+        assert_eq!(gemini_home(&env).as_deref(), Some(dir.as_path()));
+        assert_eq!(gemini_home(&[("GEMINI_HOME".to_owned(), String::new())]), None);
+        assert!(!has_saved_token(&dir), "neither token file exists yet");
+
+        let business = server.join("acp_business_token.json");
+        std::fs::write(&business, "{}").unwrap();
+        assert!(has_saved_token(&dir), "business token counts as signed in");
+        std::fs::remove_file(&business).unwrap();
+
+        let personal = server.join("acp_token.json");
+        std::fs::write(&personal, "{}").unwrap();
+        assert!(has_saved_token(&dir), "personal token counts as signed in");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn collect_account_skips_start_without_profile_token_and_passes_account_when_present() {
+        use super::super::{Stage, Started};
+        use crate::LockExt;
+        use futures::future::BoxFuture;
+        use std::sync::Mutex;
+
+        type ReportEntry = (String, Option<String>, Result<(), Stage>);
+
+        struct RecordingApp {
+            starts: Mutex<Vec<(String, Option<String>)>>,
+            reports: Mutex<Vec<ReportEntry>>,
+        }
+
+        impl App for RecordingApp {
+            fn start<'a>(
+                &'a self,
+                backend: &'a str,
+                account: Option<&'a str>,
+                _: &'a [(&'a str, &'a str)],
+            ) -> BoxFuture<'a, anyhow::Result<Started>> {
+                self.starts.locked().push((backend.to_owned(), account.map(str::to_owned)));
+                Box::pin(async { anyhow::bail!("stop after recording start") })
+            }
+
+            fn kept_session(&self, _: &str, _: Option<&str>) -> Option<String> {
+                None
+            }
+
+            fn keep_session(&self, _: &str, _: Option<&str>, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+
+            fn report(&self, agent: &str, account: Option<&str>, check: Result<(), Stage>) {
+                self.reports.locked().push((agent.to_owned(), account.map(str::to_owned), check));
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("codync-agy-collect-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("antigravity-acp")).unwrap();
+        let env = vec![("GEMINI_HOME".to_owned(), dir.to_string_lossy().into_owned())];
+        let app = RecordingApp { starts: Mutex::default(), reports: Mutex::default() };
+
+        assert_eq!(collect_account(&app, "p1", &env).await, Outcome::Failed);
+        assert!(app.starts.locked().is_empty(), "unsigned profile must not start the adapter");
+        assert!(app.reports.locked().is_empty(), "unsigned profile reports no failure");
+
+        std::fs::write(dir.join("antigravity-acp/acp_business_token.json"), "{}").unwrap();
+        assert_eq!(collect_account(&app, "p1", &env).await, Outcome::Failed);
+        assert_eq!(
+            *app.starts.locked(),
+            vec![("antigravity".to_owned(), Some("p1".to_owned()))],
+            "signed profile starts antigravity on that account"
+        );
+        assert_eq!(*app.reports.locked(), vec![("antigravity".to_owned(), Some("p1".to_owned()), Err(Stage::Start))]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn collect_account_reads_each_profile_separately_and_isolates_failures() {
+        use super::super::{Stage, Started};
+        use crate::LockExt;
+        use crate::acp::Acp;
+        use futures::future::BoxFuture;
+        use serde_json::json;
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+
+        struct FixtureApp {
+            dir: PathBuf,
+            reports: HashMap<String, String>,
+            sessions: Mutex<HashMap<(String, Option<String>), String>>,
+        }
+
+        impl App for FixtureApp {
+            fn start<'a>(
+                &'a self,
+                _: &'a str,
+                account: Option<&'a str>,
+                _: &'a [(&'a str, &'a str)],
+            ) -> BoxFuture<'a, anyhow::Result<Started>> {
+                let account = account.map(str::to_owned);
+                Box::pin(async move {
+                    let Some(id) = account else { anyhow::bail!("expected a login profile") };
+                    let Some(report) = self.reports.get(&id) else { anyhow::bail!("profile failed to start") };
+                    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage_command_agent.py");
+                    let log = self.dir.join(format!("{id}.log"));
+                    let env = [
+                        ("USAGE_AGENT_LOG".to_owned(), log.to_string_lossy().into_owned()),
+                        ("USAGE_AGENT_COMMAND".to_owned(), "usage".to_owned()),
+                        ("USAGE_AGENT_REPORT".to_owned(), report.clone()),
+                    ];
+                    let (acp, inbox) = Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &env)?;
+                    let init = acp.request("initialize", json!({"protocolVersion": 1})).await?;
+                    Ok(Started { acp, inbox, init, dir: self.dir.clone() })
+                })
+            }
+
+            fn kept_session(&self, backend: &str, account: Option<&str>) -> Option<String> {
+                self.sessions.locked().get(&(backend.to_owned(), account.map(str::to_owned))).cloned()
+            }
+
+            fn keep_session(&self, backend: &str, account: Option<&str>, id: &str) -> anyhow::Result<()> {
+                self.sessions.locked().insert((backend.to_owned(), account.map(str::to_owned)), id.to_owned());
+                Ok(())
+            }
+
+            fn report(&self, _: &str, _: Option<&str>, _: Result<(), Stage>) {}
+        }
+
+        let dir = std::env::temp_dir().join(format!("codync-agy-multi-{}", uuid::Uuid::new_v4()));
+        let home_a = dir.join("p-a");
+        let home_b = dir.join("p-b");
+        let home_fail = dir.join("p-fail");
+        std::fs::create_dir_all(home_a.join("antigravity-acp")).unwrap();
+        std::fs::create_dir_all(home_b.join("antigravity-acp")).unwrap();
+        std::fs::create_dir_all(home_fail.join("antigravity-acp")).unwrap();
+        std::fs::write(home_a.join("antigravity-acp/acp_token.json"), "{}").unwrap();
+        std::fs::write(home_b.join("antigravity-acp/acp_business_token.json"), "{}").unwrap();
+        std::fs::write(home_fail.join("antigravity-acp/acp_token.json"), "{}").unwrap();
+
+        let report = |remaining: u8| {
+            format!("### Quota Limits\n- **Claude**\n  - **5-Hour Limit Remaining:** {remaining}% remaining\n")
+        };
+        let app = FixtureApp {
+            dir: dir.clone(),
+            reports: HashMap::from([("p-a".to_owned(), report(25)), ("p-b".to_owned(), report(80))]),
+            sessions: Mutex::default(),
+        };
+
+        let env_a = vec![("GEMINI_HOME".to_owned(), home_a.to_string_lossy().into_owned())];
+        let env_b = vec![("GEMINI_HOME".to_owned(), home_b.to_string_lossy().into_owned())];
+        let env_fail = vec![("GEMINI_HOME".to_owned(), home_fail.to_string_lossy().into_owned())];
+
+        let (out_a, out_b, out_fail) = tokio::join!(
+            collect_account(&app, "p-a", &env_a),
+            collect_account(&app, "p-b", &env_b),
+            collect_account(&app, "p-fail", &env_fail),
+        );
+
+        let Outcome::Read(windows_a) = out_a else { panic!("expected p-a reading, got {out_a:?}") };
+        let Outcome::Read(windows_b) = out_b else { panic!("expected p-b reading, got {out_b:?}") };
+        assert_eq!(windows_a.len(), 1);
+        assert_eq!(windows_b.len(), 1);
+        assert_eq!(windows_a[0].percent, 75.0);
+        assert_eq!(windows_b[0].percent, 20.0);
+        assert_eq!(out_fail, Outcome::Failed, "a failing profile never inherits another login's quota");
+
+        let sessions = app.sessions.locked();
+        assert_eq!(sessions.get(&("antigravity".to_owned(), Some("p-a".to_owned()))).map(String::as_str), Some("s1"));
+        assert_eq!(sessions.get(&("antigravity".to_owned(), Some("p-b".to_owned()))).map(String::as_str), Some("s1"));
+        assert!(!sessions.contains_key(&("antigravity".to_owned(), None)));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

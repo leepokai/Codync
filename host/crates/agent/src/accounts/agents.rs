@@ -6,6 +6,10 @@ use crate::accounts::slot::{self, Shared};
 use crate::accounts::{ACCOUNT_VAR, Error, identity};
 use std::path::Path;
 
+/// Saved Antigravity ACP sign-in files relative to a `GEMINI_HOME` folder (personal and business).
+pub(crate) const ANTIGRAVITY_TOKEN_FILES: &[&str] =
+    &["antigravity-acp/acp_token.json", "antigravity-acp/acp_business_token.json"];
+
 /// How an account of the agent is signed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignIn {
@@ -22,8 +26,8 @@ pub enum SignedIn {
     AgentCheck,
     /// Its CLI run with `args` lists the logins: signed in unless the output has `none`.
     Lists { args: &'static str, none: &'static str },
-    /// The login is this file in the slot.
-    File(&'static str),
+    /// The login is any of these files in the slot.
+    Files(&'static [&'static str]),
     /// This JSON file in the slot holds the logins, by provider: signed in once it has one.
     Logins(&'static str),
 }
@@ -107,7 +111,7 @@ const AGENTS: [Agent; 7] = [
         login_keys: &[],
         sign_out: None,
         sign_in: SignIn::Terminal,
-        signed_in: SignedIn::File("data/devin/credentials.toml"),
+        signed_in: SignedIn::Files(&["data/devin/credentials.toml"]),
         names: None,
     },
     // Its ACP server keeps its own sign-in under `antigravity-acp` in the home, in the Keychain where there is
@@ -122,7 +126,7 @@ const AGENTS: [Agent; 7] = [
         login_keys: &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
         sign_out: None,
         sign_in: SignIn::Agent,
-        signed_in: SignedIn::File("antigravity-acp/acp_token.json"),
+        signed_in: SignedIn::Files(ANTIGRAVITY_TOKEN_FILES),
         names: None,
     },
     // Pi keeps its logins, sessions and setup in one folder.
@@ -155,7 +159,7 @@ const AGENTS: [Agent; 7] = [
         login_keys: &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
         sign_out: None,
         sign_in: SignIn::Terminal,
-        signed_in: SignedIn::File(".gemini/oauth_creds.json"),
+        signed_in: SignedIn::Files(&[".gemini/oauth_creds.json"]),
         names: Some(identity::GEMINI),
     },
 ];
@@ -201,7 +205,7 @@ impl Agent {
     pub fn signed_in_on_disk(&self, slot: &Path) -> Option<bool> {
         match self.signed_in {
             SignedIn::AgentCheck | SignedIn::Lists { .. } => None,
-            SignedIn::File(login) => Some(slot.join(login).is_file()),
+            SignedIn::Files(logins) => Some(logins.iter().any(|login| slot.join(login).is_file())),
             SignedIn::Logins(file) => {
                 let logins: Option<serde_json::Value> =
                     std::fs::read(slot.join(file)).ok().and_then(|raw| serde_json::from_slice(&raw).ok());
@@ -260,6 +264,19 @@ mod tests {
         std::fs::write(slot.join("data/devin/credentials.toml"), "").unwrap();
         assert_eq!(devin.signed_in_on_disk(&slot), Some(true));
         assert_eq!(agent("claude").unwrap().signed_in_on_disk(&slot), None, "its CLI is asked");
+
+        let antigravity = agent("antigravity").unwrap();
+        let personal = slot::tests::scratch();
+        assert_eq!(antigravity.signed_in_on_disk(&personal), Some(false));
+        std::fs::create_dir_all(personal.join("antigravity-acp")).unwrap();
+        std::fs::write(personal.join("antigravity-acp/acp_token.json"), "{}").unwrap();
+        assert_eq!(antigravity.signed_in_on_disk(&personal), Some(true));
+
+        let business = slot::tests::scratch();
+        assert_eq!(antigravity.signed_in_on_disk(&business), Some(false));
+        std::fs::create_dir_all(business.join("antigravity-acp")).unwrap();
+        std::fs::write(business.join("antigravity-acp/acp_business_token.json"), "{}").unwrap();
+        assert_eq!(antigravity.signed_in_on_disk(&business), Some(true));
     }
 
     #[test]

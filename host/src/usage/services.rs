@@ -33,7 +33,7 @@ pub struct Service {
     pub shown: bool,
 }
 
-type ReadProfile = fn(Vec<(String, String)>) -> BoxFuture<'static, Option<Vec<Window>>>;
+type ReadProfile = for<'a> fn(&'a Hub, &'a str, Vec<(String, String)>) -> BoxFuture<'a, Outcome>;
 
 pub(super) struct Reader {
     /// The agent's harness id (`backends::HARNESSES`), which also names it.
@@ -42,8 +42,8 @@ pub(super) struct Reader {
     /// Something to read without the agent's CLI: an app's saved login or quota file.
     pub(super) found_without_cli: Option<fn() -> bool>,
     pub(super) read: for<'a> fn(&'a Hub) -> BoxFuture<'a, Outcome>,
-    /// The same reading for a login profile, given the variables that point the agent's CLI at the profile's
-    /// folder. Without one, the agent's login profiles list with no reading.
+    /// The same reading for a login profile, given the host, the profile's id and the variables that point the
+    /// agent at the profile's folder. Without one, the agent's login profiles list with no reading.
     pub(super) read_profile: Option<ReadProfile>,
 }
 
@@ -58,21 +58,23 @@ pub(super) const READERS: &[Reader] = &[
         source: "claude",
         found_without_cli: None,
         read: |_| Box::pin(claude::collect(Vec::new()).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(claude::collect(env))),
+        read_profile: Some(|_, _, env| Box::pin(claude::collect(env).map(Outcome::from))),
     },
     Reader {
         id: "codex",
         source: "Codex CLI",
         found_without_cli: None,
         read: |_| Box::pin(codex::collect(Vec::new(), CODEX_CLIENT).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(codex::collect(env, CODEX_CLIENT))),
+        read_profile: Some(|_, _, env| Box::pin(codex::collect(env, CODEX_CLIENT).map(Outcome::from))),
     },
     Reader {
         id: "antigravity",
         source: "antigravity",
         found_without_cli: None,
-        read: |hub| Box::pin(antigravity::collect(hub).map(Outcome::from)),
-        read_profile: None,
+        read: |hub| Box::pin(antigravity::collect(hub)),
+        read_profile: Some(|hub, profile, env| {
+            Box::pin(async move { antigravity::collect_account(hub, profile, &env).await })
+        }),
     },
     Reader {
         id: "cursor",
@@ -92,7 +94,7 @@ pub(super) const READERS: &[Reader] = &[
         id: "grok",
         source: "Grok CLI",
         found_without_cli: None,
-        read: |hub| Box::pin(grok::collect(hub).map(Outcome::from)),
+        read: |hub| Box::pin(grok::collect(hub)),
         read_profile: None,
     },
     Reader {
@@ -522,5 +524,60 @@ pub(super) mod tests {
         let hub = hub();
         assert!(set_shown(&hub, "not-an-agent", true).is_err());
         assert_eq!(hub.store.kv_get(&choice_key("not-an-agent")), None);
+    }
+
+    #[test]
+    fn signed_in_antigravity_login_profiles_are_tracked_as_unread_until_asked() {
+        use super::super::Reading;
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "antigravity", None)).unwrap();
+        login_profiles::tests::insert(&hub.store, &[("a1", "antigravity"), ("a2", "antigravity")]);
+        login_profiles::note_signed_in(&hub.store, "a1", true);
+        login_profiles::note_signed_in(&hub.store, "a2", true);
+        sync(&hub);
+
+        let agy = reader("antigravity").unwrap();
+        assert!(agy.read_profile.is_some(), "antigravity reads login profile usage");
+        assert_eq!(super::super::listed_profiles(&hub, agy), vec!["a1", "a2"]);
+
+        let window = |percent| vec![Window::new("five_hour", "Gemini 5h", percent, None)];
+        hub.update_usage(|usage| usage.land(agy, agy.source, None, Reading::All(window(15.0))));
+        assert_eq!(unread_readers(&hub).len(), 1, "profiles are still unread after default login lands");
+
+        hub.update_usage(|usage| usage.land(agy, agy.source, Some("a1"), Reading::All(window(45.0))));
+        assert_eq!(unread_readers(&hub).len(), 1, "second profile is still unread");
+
+        hub.update_usage(|usage| usage.land(agy, agy.source, Some("a2"), Reading::All(window(85.0))));
+        assert!(unread_readers(&hub).is_empty(), "all logins have been read");
+
+        let usage = hub.usage.locked();
+        assert_eq!(usage.windows("antigravity", None).unwrap()[0].percent, 15.0);
+        assert_eq!(usage.windows("antigravity", Some("a1")).unwrap()[0].percent, 45.0);
+        assert_eq!(usage.windows("antigravity", Some("a2")).unwrap()[0].percent, 85.0);
+    }
+
+    #[tokio::test]
+    async fn skipping_a_profile_reading_preserves_its_previous_windows() {
+        static PROFILE_SKIPS: Reader = Reader {
+            id: "antigravity",
+            source: "antigravity",
+            found_without_cli: None,
+            read: |_| Box::pin(async { Outcome::Skipped }),
+            read_profile: Some(|_, _, _| Box::pin(async { Outcome::Skipped })),
+        };
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "antigravity", None)).unwrap();
+        login_profiles::tests::insert(&hub.store, &[("a1", "antigravity")]);
+        login_profiles::note_signed_in(&hub.store, "a1", true);
+        sync(&hub);
+        let windows = vec![Window::new("five_hour", "Gemini 5h", 30.0, None)];
+        hub.update_usage(|usage| {
+            usage.land(&PROFILE_SKIPS, PROFILE_SKIPS.source, Some("a1"), super::super::Reading::All(windows.clone()));
+        });
+        super::super::read(&hub, vec![&PROFILE_SKIPS]).await;
+        let usage = hub.usage.locked();
+        let agy = usage.providers.iter().find(|provider| provider.id == "antigravity").unwrap();
+        assert_eq!(agy.login_profiles[0].checked.failed_at, None);
+        assert_eq!(agy.login_profiles[0].windows, windows);
     }
 }

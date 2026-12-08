@@ -122,7 +122,11 @@ pub enum Event {
     /// A bot's new Codex session was put in Codex's own Codync section, or wasn't (`agent::bot::codex_section`).
     CodexSessionFiled,
     QueuedMessageRemoved,
+    /// Edit on a queued message (`recallQueued`): back to the message box, or too late.
+    QueuedMessageRecalled,
     TurnStopped,
+    /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
+    StopForced,
     TurnFinished,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
@@ -153,6 +157,11 @@ pub enum Event {
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
     OpencodeLoginsImported,
+    /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
+    /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
+    /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
+    /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
+    AgentServerStarted,
     /// Memory's revision moved since a session last heard it (`chat::memory::change_notice`): `outcome` `sent` (one
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
@@ -163,6 +172,9 @@ pub enum Event {
     OwnFolderSaveFailed,
     /// Codync started summarizing a bot's chat (`agent::bot::compaction`).
     ContextCompacted,
+    /// A compaction Codync ran with the agent's command failed, or the agent never showed it summarized
+    /// (`reason`: `analytics::CompactionFailure`).
+    ContextCompactionFailed,
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
@@ -580,7 +592,9 @@ impl Event {
             Self::MemoryImported => "memory_imported",
             Self::CodexSessionFiled => "codex_session_filed",
             Self::QueuedMessageRemoved => "queued_message_removed",
+            Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
+            Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
             Self::AgentFellBack => "agent_fell_back",
             Self::ChatModelPicked => "chat_model_picked",
@@ -593,10 +607,12 @@ impl Event {
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
+            Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
+            Self::ContextCompactionFailed => "context_compaction_failed",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
             Self::SessionReset => "session_reset",

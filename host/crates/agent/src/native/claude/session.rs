@@ -36,7 +36,13 @@ const START_FAILURE_WAIT: Duration = Duration::from_secs(2);
 
 /// How the turn a prompt waits for ended.
 enum Ended {
-    Turn { end: TurnEnd, result: Value, cancelled: bool },
+    Turn {
+        end: TurnEnd,
+        result: Value,
+        cancelled: bool,
+    },
+    /// The client's cancel took the prompt's message off Claude Code's queue: no turn began, so no `result` comes.
+    Dropped,
     Exited(String),
 }
 
@@ -44,7 +50,7 @@ enum Ended {
 #[derive(Default)]
 struct Turn {
     /// The prompt waiting for its turn's end.
-    waiting: Option<oneshot::Sender<Ended>>,
+    waiting: Option<Waiting>,
     /// Messages sent (a prompt, steering) that Claude Code hasn't echoed yet: a `result` that comes before them ends
     /// a turn they aren't in yet, so the prompt waits on for the turn they start.
     unread: HashSet<String>,
@@ -61,6 +67,13 @@ struct Turn {
     waits: u64,
 }
 
+/// A prompt waiting for its turn's end.
+struct Waiting {
+    /// The prompt's message.
+    message: String,
+    answer: oneshot::Sender<Ended>,
+}
+
 /// A turn of Claude Code's own it owes ([`Turn::owe_own`]).
 struct Owed {
     /// The wait's number ([`Turn::owed`]).
@@ -70,6 +83,34 @@ struct Owed {
 }
 
 impl Turn {
+    /// The prompt a `result` answers: once Claude Code has read every message sent for it, or at once when the client
+    /// cancelled it (an interrupt during the `UserPromptSubmit` hooks drops the message unechoed, and the prompt would
+    /// wait for an echo that never comes; the cancel's `cancel_queued` drops the rest). With whether it was cancelled.
+    fn take_waiting(&mut self) -> Option<(oneshot::Sender<Ended>, bool)> {
+        if !self.unread.is_empty() && !self.cancelled {
+            return None;
+        }
+        let cancelled = self.cancelled;
+        self.end_wait().map(|waiting| (waiting, cancelled))
+    }
+
+    /// The prompt to answer `cancelled` at once when an interrupt's answer (`interrupted`) lists its message under
+    /// `cancelled`: Claude Code took it off its queue and began no turn for it, so no `result` would ever answer it.
+    fn take_dequeued(&mut self, interrupted: &Value) -> Option<oneshot::Sender<Ended>> {
+        let message = &self.waiting.as_ref()?.message;
+        if !interrupted["cancelled"].as_array().is_some_and(|ids| ids.iter().any(|id| id == message.as_str())) {
+            return None;
+        }
+        self.end_wait()
+    }
+
+    /// The wait ends: the next prompt starts from a clean state.
+    fn end_wait(&mut self) -> Option<oneshot::Sender<Ended>> {
+        self.unread.clear();
+        self.cancelled = false;
+        self.waiting.take().map(|waiting| waiting.answer)
+    }
+
     /// A turn of Claude Code's own begins: its task's id.
     fn begin_own(&mut self) -> String {
         self.own_count += 1;
@@ -171,22 +212,23 @@ impl Session {
         let uuid = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
         {
+            // Held while the message is written: a cancel's interrupt, which waits for it, goes after the message.
+            // Claude Code takes an interrupt that comes first as one with nothing to stop, then runs the whole turn.
             let mut turn = self.turn.lock().await;
             if turn.early_cancel.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
                 return Ok(json!({"stopReason": "cancelled"}));
             }
-            turn.waiting = Some(tx);
+            turn.waiting = Some(Waiting { message: uuid.clone(), answer: tx });
             turn.cancelled = false;
             turn.unread.insert(uuid.clone());
-        }
-        if let Err(e) = self.process.send_user(&uuid, super::prompt::content(prompt)).await {
-            let mut turn = self.turn.lock().await;
-            turn.waiting = None;
-            turn.unread.clear();
-            return Err(e.into());
+            if let Err(e) = self.process.send_user(&uuid, super::prompt::content(prompt)).await {
+                turn.end_wait();
+                return Err(e.into());
+            }
         }
         match rx.await {
             Ok(Ended::Turn { end, result, cancelled }) => answer(&end, &result, cancelled),
+            Ok(Ended::Dropped) => Ok(json!({"stopReason": "cancelled"})),
             Ok(Ended::Exited(why)) => {
                 Err(RpcError::new(INTERNAL_ERROR, format!("The Claude Code session has ended: {why}")))
             }
@@ -221,8 +263,16 @@ impl Session {
             }
             turn.cancelled = true;
         }
-        if let Err(e) = self.process.control(json!({"subtype": "interrupt"})).await {
-            tracing::debug!(target: "agent", error = format!("{e:#}"), "interrupting Claude Code");
+        // `cancel_queued`: the messages queued behind the running one (steering) are cancelled with it, not run after
+        // it. Claude Code without `interrupt_cancel_queued_v1` ignores it and runs them as a turn of its own.
+        let interrupt = json!({"subtype": "interrupt", "cancel_queued": true});
+        match self.process.control(interrupt).await {
+            Ok(interrupted) => {
+                if let Some(waiting) = self.turn.lock().await.take_dequeued(&interrupted) {
+                    let _ = waiting.send(Ended::Dropped);
+                }
+            }
+            Err(e) => tracing::debug!(target: "agent", error = format!("{e:#}"), "interrupting Claude Code"),
         }
     }
 
@@ -300,7 +350,7 @@ impl Session {
                     let why = if stderr.is_empty() { format!("exit code {code:?}") } else { stderr };
                     let waiting = std::mem::take(&mut *self.turn.lock().await).waiting;
                     if let Some(waiting) = waiting {
-                        let _ = waiting.send(Ended::Exited(why));
+                        let _ = waiting.answer.send(Ended::Exited(why));
                     }
                 }
             }
@@ -359,8 +409,7 @@ impl Session {
         let unheard_done = unheard && self.tasks && end.outcome == TurnOutcome::Completed;
         let (waiting, own, owed) = {
             let mut turn = self.turn.lock().await;
-            let waiting = if turn.unread.is_empty() { turn.waiting.take() } else { None };
-            let waiting = waiting.map(|w| (w, std::mem::take(&mut turn.cancelled)));
+            let waiting = turn.take_waiting();
             let goes_on = unheard_done && waiting.as_ref().is_none_or(|(_, cancelled)| !cancelled);
             if goes_on { (waiting, None, Some(turn.owe_own())) } else { (waiting, turn.own.take(), None) }
         };
@@ -682,6 +731,32 @@ fn permission_answer(picked: Option<&str>, input: &Value, request: &Value) -> Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {
+        let mut turn = Turn::default();
+        let (tx, _rx) = oneshot::channel();
+        turn.waiting = Some(Waiting { message: "prompt".to_owned(), answer: tx });
+        turn.unread.extend(["prompt".to_owned(), "steered".to_owned()]);
+        assert!(turn.take_waiting().is_none(), "an unread message is still part of the turn");
+        turn.cancelled = true;
+        let (_, cancelled) = turn.take_waiting().expect("a cancel ends the turn at its result");
+        assert!(cancelled);
+        assert!(turn.unread.is_empty(), "the next prompt doesn't wait for them");
+    }
+
+    #[test]
+    fn an_interrupt_that_dequeued_the_prompts_message_ends_its_wait() {
+        let mut turn = Turn::default();
+        let (tx, _rx) = oneshot::channel();
+        turn.waiting = Some(Waiting { message: "m1".to_owned(), answer: tx });
+        turn.unread.insert("m1".to_owned());
+        turn.cancelled = true;
+        assert!(turn.take_dequeued(&json!({})).is_none(), "a running turn ends at its result");
+        assert!(turn.take_dequeued(&json!({"cancelled": ["m2"]})).is_none(), "another message dequeued");
+        assert!(turn.take_dequeued(&json!({"still_queued": [], "cancelled": ["m1"]})).is_some());
+        assert!(turn.waiting.is_none() && turn.unread.is_empty() && !turn.cancelled, "the next prompt starts clean");
+    }
 
     #[test]
     fn a_turns_answer_carries_its_tokens_and_a_cancel_wins() {

@@ -1973,7 +1973,7 @@
   "Sizes show after the bot's next reply": "Los tamaños aparecen tras la próxima respuesta del bot",
   "Auto (default)": "Automático (predeterminado)",
   "Summarize": "Resumir",
-  "Claude Code and Codex bots only": "Solo para bots de Claude Code y Codex",
+  "Shows once the agent reports how full the chat is": "Aparece cuando el agente informa de cuánto ocupa el chat",
   "Custom size…": "Tamaño personalizado…",
   "Custom size": "Tamaño personalizado",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "En miles de tokens, redondeado a 10K, hasta lo que admite el modelo.",
@@ -2958,5 +2958,13 @@
   "Existing on {provider}": "Ya en {provider}",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Lo añade tal cual: un Codync que ya esté en él traslada sus bots. Si estaba en tu cuenta, quita después su ordenador antiguo.",
   "Add to Codync": "Añadir a Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Lo quita de Codync. La máquina y lo que contiene siguen en tu cuenta del proveedor."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Lo quita de Codync. La máquina y lo que contiene siguen en tu cuenta del proveedor.",
+  "Already handed to the bot, too late to edit.": "Ya se entregó al bot, es tarde para editarlo.",
+  "Handing it to the bot. Try again in a moment.": "Se está entregando al bot. Inténtalo de nuevo en un momento.",
+  "That message isn't waiting anymore.": "Ese mensaje ya no está en espera.",
+  "Back in the message box to edit": "De vuelta en el cuadro de mensaje para editarlo",
+  "Y edits": "Y edita",
+  "E edits": "E edita",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Actualiza Codync en {host}: editar un mensaje en cola requiere {version} o posterior.",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Los ajustes propios del bot, que también siguen sus agentes de respaldo. Cámbialos en Ajustes."
 }

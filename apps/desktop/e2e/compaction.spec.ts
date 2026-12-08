@@ -87,6 +87,8 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
     await typeMessage(page, 'USAGE 10000 SIZE 1000000')
     await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
     await page.locator('.details-panel .model-picker-field').click()
+    // The read-only context chip uses only the complete usage the agent reported.
+    await expect(page.locator('.model-picker-context')).toHaveText('1%')
     // Auto reads the user's own Claude Code window for the model when they set one (`400K`).
     await expect(pill).toHaveText(autoLabel, { timeout: 20_000 })
     await pill.click()

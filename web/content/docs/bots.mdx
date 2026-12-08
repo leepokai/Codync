@@ -171,7 +171,7 @@ For a bot whose agent can summarize its chat (Claude Code or Codex, and Grok onc
 
 | Setting | When Codync summarizes |
 | --- | --- |
-| **Auto** (default) | The agent summarizes on its own when a chat fills its window. Codync doesn't summarize ahead of time or start fresh conversations. |
+| **Auto** (default) | Claude Code and Codex summarize on their own when a chat fills its window. For an agent whose own summarization is missing or unverified, Codync protects the chat at the Proactive point instead. |
 | **Early** | Once the chat uses three quarters of the model's window or 200K tokens, whichever is less. It may also summarize a chat over 100K while you're away, before its cache expires, or start a [fresh conversation](/docs/conversations#fresh-conversations) when you come back after the cache went cold. |
 | **Proactive** | At 80% of the model's window, but always leaving 40K room for the summary itself (800K on a 1M window, 88K on a 128K window). |
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |

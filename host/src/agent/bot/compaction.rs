@@ -142,6 +142,34 @@ impl Actor {
         }
     }
 
+    /// Marks a session opened for a workflow step or routine run as per-run before anything can report its usage:
+    /// the run's own kv row is deleted when it ends, while a usage report can still arrive afterwards.
+    pub(super) fn mark_ephemeral_session(&self, session: &str) {
+        let mut c = self.conversation(session);
+        c.ephemeral = true;
+        self.save_conversation(session, &c);
+    }
+
+    /// Drops window sizes recorded for another model or login. A report that carries no size must not keep
+    /// protecting this conversation by the previous model's window.
+    pub(super) fn clear_conversation_windows(&self) {
+        for key in self.hub.store.kv_prefix(&format!("compaction.{}.", self.cfg.id)) {
+            let Some(mut c) = self.hub.store.kv_get(&key).and_then(|v| serde_json::from_str::<Conversation>(&v).ok())
+            else {
+                continue;
+            };
+            if c.size == 0 {
+                continue;
+            }
+            c.size = 0;
+            if let Err(error) =
+                serde_json::to_string(&c).map_err(anyhow::Error::from).and_then(|v| self.hub.store.kv_set(&key, &v))
+            {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't clear the conversation's window");
+            }
+        }
+    }
+
     fn cache_life_key(&self) -> String {
         format!("cache.life.{}", self.cfg.id)
     }
@@ -182,7 +210,7 @@ impl Actor {
         let c = self.conversation(sid);
         c.last_turn != 0
             && self.compacts_here()
-            && rules::idle_compaction_ahead(&c, self.threshold(), self.cache_life(), now_ms())
+            && rules::idle_compaction_ahead(&c, self.decision_threshold(), self.cache_life(), now_ms())
     }
 
     /// The conversation this turn just ended in. Usage is recorded for all of them, but compaction and
@@ -202,14 +230,17 @@ impl Actor {
 
     /// The conversation a usage report belongs to, independent of the lane the actor happens to hold now.
     fn usage_session_kind(&self, sid: &str) -> ConversationKind {
+        if self.conversation(sid).ephemeral || self.run_sessions.values().any(|run| run == sid) {
+            return ConversationKind::EphemeralSlot;
+        }
         if self.session_id.as_deref() == Some(sid) {
+            if self.in_routine() {
+                return ConversationKind::EphemeralSlot;
+            }
             if self.cfg.is_group_chat() {
                 return ConversationKind::GroupReplyThread;
             }
             return if self.cfg.is_thread() { ConversationKind::WorkThread } else { ConversationKind::MainChat };
-        }
-        if self.run_sessions.values().any(|run| run == sid) {
-            return ConversationKind::EphemeralSlot;
         }
         let prefix = crate::store::run_session_key(&self.cfg.id, "");
         let stored_run = self
@@ -253,10 +284,13 @@ impl Actor {
     /// The policy that protects this agent's conversations. Compaction-capable agents follow the user's setting.
     /// An agent with reliable telemetry but no compact command and no verified self-compaction has no other
     /// protection, so the host applies the real Proactive percentage as a rollover-only safety net even while
-    /// its user-facing compaction setting remains Auto. An agent that reports nothing still gets nothing.
+    /// its user-facing compaction setting remains Auto. Grok gets the same net once its compact command is verified:
+    /// its own compaction is not. An agent that reports nothing still gets nothing.
     fn decision_threshold(&self) -> Threshold {
         let configured = self.threshold();
-        if configured == Threshold::Off && capabilities_of(&self.hub.store, &self.cfg, self.adapter()).rollover_only() {
+        let capabilities = capabilities_of(&self.hub.store, &self.cfg, self.adapter());
+        let unverified_self_compaction = self.cfg.backend == "grok";
+        if configured == Threshold::Off && (capabilities.rollover_only() || unverified_self_compaction) {
             Threshold::Proactive
         } else {
             configured
@@ -327,6 +361,11 @@ impl Actor {
 
     /// The agent reported `sid`'s context use, whether or not that session owns the running turn.
     pub(super) fn track_usage_for(&mut self, sid: &str, used: u64, size: u64) {
+        let size = if size > 0 {
+            size
+        } else {
+            self.conn.as_ref().and_then(|conn| conn.context_windows.get(sid)).copied().unwrap_or(0)
+        };
         // A thread's header shows how full its conversation is.
         if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
@@ -433,6 +472,9 @@ impl Actor {
     /// their session and revalidate before they run; rollovers replace only the session the decision was about.
     fn protect_conversation(&mut self, sid: &str, kind: ConversationKind) {
         let c = self.conversation(sid);
+        if c.ephemeral {
+            return;
+        }
         let capabilities = capabilities_of(&self.hub.store, &self.cfg, self.adapter());
         let decision = rules::at_turn_end(&c, self.decision_threshold(), now_ms());
         match kind {
@@ -529,7 +571,7 @@ impl Actor {
         }
         let now = now_ms();
         let life = self.cache_life();
-        let at = self.threshold();
+        let at = self.decision_threshold();
         if self.compacts_here() && rules::while_idle(&c, at, life, now) == Decision::Compact {
             self.queue.push_back(Queued::Compact { idle: true, session: sid.clone() });
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
@@ -553,7 +595,7 @@ impl Actor {
     pub(super) fn threshold_changed(&self) {
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
-        let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
+        let (c, at, now) = (self.conversation(sid), self.decision_threshold(), now_ms());
         if !rules::rollover_due(&c, at, self.cache_life(), now) && rules::at_turn_end(&c, at, now) != Decision::Rollover
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
@@ -662,7 +704,7 @@ impl Actor {
         {
             let c = self.settle_kept(&sid);
             let life = self.cache_life();
-            if rules::rollover_due(&c, self.threshold(), life, now_ms()) {
+            if rules::rollover_due(&c, self.decision_threshold(), life, now_ms()) {
                 let reason =
                     if now_ms() - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
                 self.draft_handoff(&sid, reason);

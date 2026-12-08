@@ -71,7 +71,7 @@ for line in sys.stdin:
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        capabilities = {"loadSession": mode in ("claude", "flaky"), "sessionCapabilities": {}}
+        capabilities = {"loadSession": mode in ("claude", "flaky", "resumable"), "sessionCapabilities": {}}
         if mode == "standard":
             capabilities["sessionCapabilities"]["systemPrompt"] = {}
         if mode == "claude":

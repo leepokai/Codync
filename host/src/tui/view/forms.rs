@@ -180,7 +180,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
         Field::Compaction => {
             let about = tr(
-                "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.",
+                "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.",
             );
             let sizes = f.compaction_sizes.as_ref().map_or_else(
                 || tr("Sizes show after the bot's next reply").into_owned(),

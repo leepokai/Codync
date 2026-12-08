@@ -364,15 +364,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   it changed), then the compact command the agent advertised. Claude takes `/compact <keep-list>`; Codex's
   keep-list is its `CODEX_CONFIG` `compact_prompt`; Grok takes plain `/compact` and gets the same keep-list from
   the refreshed opening because its command ignores trailing instructions. Devin is agent-managed: the host reads
-  its usage and compaction epochs but sends no compact command. An agent with reliable usage but no compact command
-  does not fake compaction: when it reliably reports usage, the real Proactive percentage is the host's always-on
-  rollover-only safety net even though its compaction setting stays Auto. At that boundary its next turn starts a
+  its usage and compaction epochs but sends no compact command. An agent whose own compaction is missing or
+  unverified does not fake it: when it reliably reports usage, the real Proactive percentage is the host's always-on
+  safety net even though its compaction setting stays Auto. With no compact command that net is a rollover; for
+  Grok it uses the verified compact command once advertised. At that boundary its next turn starts a
   fresh session with an automatic handoff (a group chat instead starts fresh from the room's speaker-attributed
   prompt). The keep-list is also in the opening. A compaction queued behind another turn runs only if it is still
   due then and still names the same session.
-- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
-  bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
-  own), Early (the rules above, unchanged for existing users), Proactive (`min(80% of the window, window − 40k)`),
+- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
+  Codync can compact, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default:
+  Claude Code and Codex compact on their own, while an agent whose own compaction is missing or unverified gets the
+  host's Proactive safety net), Early (the rules above, unchanged for existing users), Proactive (`min(80% of the window, window − 40k)`),
   Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`

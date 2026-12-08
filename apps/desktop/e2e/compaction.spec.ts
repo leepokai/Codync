@@ -51,7 +51,7 @@ test('before its first reply a Claude Code bot offers the four choices, in the m
     const pill = await settingsMenu(page, name)
     await expect(pill).toHaveText(autoLabel)
     // Its tooltip names the setting and says what the choices do.
-    await expect(pill).toHaveAttribute('title', /^Summarize long chats: .*\nAuto leaves it to the agent/)
+    await expect(pill).toHaveAttribute('title', /^Summarize long chats: .*\nAuto uses the agent's own summarization/)
     // Between Standard | Fast and Permissions, roughly centered in the footer.
     const footer = await page.locator('.model-picker-footer').boundingBox()
     const box = await pill.boundingBox()

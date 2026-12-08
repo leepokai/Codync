@@ -1962,7 +1962,6 @@
   "View": "Voir",
   "Voice note": "Message vocal",
   "Summarize long chats": "Résumer les longues discussions",
-  "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.": "« Auto » laisse faire l’agent, qui résume quand la conversation est pleine. Avec les autres choix, Codync le fait plus tôt.",
   "Early": "Tôt",
   "Proactive": "Proactif",
   "Near the limit": "Près de la limite",
@@ -2938,5 +2937,6 @@
   "Existing on {provider}": "Déjà sur {provider}",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "L'ajoute tel quel : un Codync déjà présent y transfère ses bots. S'il était dans votre compte, supprimez ensuite son ancien ordinateur.",
   "Add to Codync": "Ajouter à Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Le retire de Codync. La machine et son contenu restent dans votre compte chez le fournisseur."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Le retire de Codync. La machine et son contenu restent dans votre compte chez le fournisseur.",
+  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "« Auto » laisse faire l’agent, qui résume quand la conversation est pleine. Avec les autres choix, Codync le fait plus tôt."
 }

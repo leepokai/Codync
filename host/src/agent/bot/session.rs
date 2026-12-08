@@ -435,6 +435,9 @@ impl Actor {
         let options = select_model(&acp, res, &sid, &self.cfg).await?;
         self.note_context_window(&sid, &options);
         self.note_options(&sid, &options, Listing::Session);
+        if slot.is_some() || self.in_routine() {
+            self.mark_ephemeral_session(&sid);
+        }
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());

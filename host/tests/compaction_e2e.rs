@@ -260,6 +260,38 @@ async fn late_usage_rolls_over_once_after_a_restart() {
     assert_eq!(host.prompts(&bot).iter().filter(|p| p.contains("<handoff>")).count(), 1, "not carried twice");
 }
 
+/// The crash window of an automatic rollover is handoff recorded but old session not forgotten yet. On the next
+/// turn the host must forget that session before composing, never carry the handoff backward into the full one.
+#[tokio::test]
+async fn a_restart_inside_the_rollover_write_still_starts_fresh() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Crash", "instructions_agent.py", "resumable").await;
+    host.reply(&bot, "LATE_USAGE 810000 SIZE 1000000").await;
+    notice(&host, &bot, "handoff").await;
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let stored: String = db
+        .query_row("SELECT v FROM kv WHERE k = ?1", [format!("handoff.automatic.{bot}")], |row| row.get(0))
+        .expect("the automatic handoff is durable");
+    let kept: Value = serde_json::from_str(&stored).expect("the automatic handoff is json");
+    let old = kept["session"].as_str().expect("the handoff names its session").to_owned();
+    db.execute("UPDATE bots SET session_id = ?1 WHERE id = ?2", (old.as_str(), bot.as_str()))
+        .expect("restore the crash window's old session");
+    drop(db);
+
+    host.restart(|_| {}).await;
+    host.reply(&bot, "after the crash window").await;
+    assert_eq!(host.requests(&bot, "session/load").len(), 0, "the full session was not resumed");
+    assert_eq!(host.requests(&bot, "session/new").len(), 2, "a fresh session replaced it");
+    let last = host.prompts(&bot).last().unwrap().clone();
+    assert!(last.contains("<handoff>") && last.contains("after the crash window"), "{last}");
+    assert_eq!(
+        host.prompts(&bot).iter().filter(|p| p.contains("<handoff>")).count(),
+        1,
+        "the handoff was accepted once"
+    );
+}
+
 #[tokio::test]
 async fn a_new_session_carries_no_fresh_conversation_already_drafted() {
     let host = Host::start().await;
@@ -407,6 +439,40 @@ async fn a_routine_run_reporting_a_full_context_is_not_rolled_over() {
     let mut keys = db.prepare("SELECT k FROM kv WHERE k LIKE 'handoff.automatic.%'").expect("query handoffs");
     let left: Vec<String> = keys.query_map([], |row| row.get(0)).expect("read handoffs").flatten().collect();
     assert!(left.is_empty(), "a routine slot must not leave a rollover handoff: {left:?}");
+}
+
+/// A workflow step's usage report can arrive after the step finished and its session bookkeeping was deleted. The
+/// session is still a per-run slot, so recording that report must not turn it into a work-thread rollover.
+#[tokio::test]
+async fn late_usage_after_a_workflow_step_is_not_rolled_over() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Late step", "instructions_agent.py", "silent").await;
+    let step = run_step(&host, &bot, "workflow LATE_USAGE 950000 SIZE 1000000 LATE_USAGE_FILE").await;
+    step_done(&host, &step).await;
+    let key = format!("lane.session.{bot}@{bot}/workflow-{step}");
+    common::eventually("the step's session row is gone", Duration::from_secs(10), async || {
+        let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+        db.query_row("SELECT COUNT(*) FROM kv WHERE k = ?1", [key.as_str()], |row| row.get::<_, i64>(0)).unwrap_or(0)
+            == 0
+    })
+    .await;
+
+    std::fs::write(host.workspace(&bot).join("fire_late_usage"), "").expect("fire the late usage report");
+    common::eventually("the late usage was recorded", Duration::from_secs(10), async || {
+        let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+        db.query_row("SELECT COUNT(*) FROM kv WHERE k GLOB 'compaction.*' AND v LIKE '%\"used\":950000%'", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap_or(0)
+            > 0
+    })
+    .await;
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let handoffs: i64 = db
+        .query_row("SELECT COUNT(*) FROM kv WHERE k GLOB 'handoff.automatic.*'", [], |row| row.get(0))
+        .expect("count handoffs");
+    assert_eq!(handoffs, 0, "the workflow slot must not roll over after its run");
 }
 
 /// Holds a turn that fills the conversation, queues "second" (held too) behind it and lets the first end: the

@@ -26,7 +26,7 @@ export function CompactionMenu({ selection, sizes, own, pick, onCustom, classNam
   const shown = (l: { title: string; verbatim: boolean }) => (l.verbatim ? l.title : tr(l.title))
   const full = compactionLabel(selection, own)
   const choice = shown(full) + (full.own ? ` · ${full.own}` : '')
-  const tooltip = `${tr('Summarize long chats')}: ${choice}\n${tr('Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.')}`
+  const tooltip = `${tr('Summarize long chats')}: ${choice}\n${tr('Auto uses the agent\'s own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.')}`
   const value = shown(compactionValue(selection, own))
   return (
     <DropdownMenu title={tooltip} className={className}

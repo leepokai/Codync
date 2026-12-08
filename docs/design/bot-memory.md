@@ -438,13 +438,14 @@ doubles the write cost on API billing.
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
-These are Early's rules. Each Claude Code or Codex bot has a **Summarize long chats** setting (`compaction` in its
-config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
-default is Auto: the host stays out and the harness compacts on its own.
+These are Early's rules. Each bot whose agent Codync can compact has a **Summarize long chats** setting (`compaction`
+in its config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
+default is Auto: for Claude Code and Codex the host stays out and the harness compacts on its own; for an agent whose
+own compaction is missing or unverified, the host applies the Proactive safety net instead.
 
 | Setting | End-of-turn trigger | Idle compaction and cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | None: the harness's own auto-compaction is all there is |
+| Auto (`"off"`, the default) | None for Claude Code and Codex; Proactive for an agent whose own compaction is missing or unverified | Same as the end-of-turn rule |
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
 | Proactive (`"proactive"`) | `min(0.8 × size, size − 40k)` | Only past the trigger |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
@@ -459,13 +460,13 @@ compaction usually comes first and the host's end-of-turn one (and its dream flu
 
 The 40k headroom is the compaction turn itself (its prompt and a summary of about 20k). Below 50k, the summary and
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
-the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
+the loop guard apply to every host-enforced setting, Auto's safety net included. The apps take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
 lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept
 in `context.window.<bot>`); before that they offer only the named choices. A custom command that
 reported a window keeps its setting while its agent isn't running. An agent without verified compaction support has
-no user setting (`compaction` is `null`); one that reliably reports its context use still gets the rollover-only
-safety net, while one that reports nothing gets neither compaction nor rollover from the host.
+no user setting (`compaction` is `null`); one that reliably reports its context use still gets the Proactive
+safety net as a rollover, while one that reports nothing gets neither compaction nor rollover from the host.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another
 turn may have gone first, or the user changed the setting). When the setting changes, a handoff card it no longer

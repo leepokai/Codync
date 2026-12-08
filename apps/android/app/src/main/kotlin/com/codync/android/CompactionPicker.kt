@@ -48,7 +48,7 @@ internal class CompactionControl(val choice: Compaction, val bot: Bot?, val sele
 }
 
 /** What the choices do. */
-private const val EXPLANATION = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+private const val EXPLANATION = "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner."
 
 /** A [CompactionText] in the app's language. */
 @Composable private fun shown(text: CompactionText): String = when {

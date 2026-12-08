@@ -598,7 +598,17 @@ impl Actor {
             return;
         }
         match handoff::automatic(&self.hub, &self.cfg, session, reason) {
-            Ok(_) => self.forget_session(),
+            Ok(_) => {
+                // A thread's row keeps the reading its finished conversation reached: the rollover is exactly why
+                // that telemetry matters, and hiding it would make the protection invisible.
+                let reading = crate::chat::work::context_use::read(&self.hub.store, &self.cfg.id);
+                self.forget_session();
+                if crate::store::is_side_id(&self.cfg.id)
+                    && let Some((used, size)) = reading
+                {
+                    crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
+                }
+            }
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't roll the conversation over");
             }

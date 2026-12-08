@@ -103,7 +103,7 @@ mod tests {
         }];
         app.steps_open = Some(("bot".into(), 1));
         let (text, buttons) = render_with(&app, &entries, false);
-        assert!(text.contains("1 steps so far · t full conversation"));
+        assert!(text.contains("1 steps so far · 1 tool call · t full conversation"));
         assert!(!text.contains("> show") && !text.contains("> hide") && !text.contains("rg TODO"));
         assert_eq!(buttons, 0);
     }
@@ -144,7 +144,7 @@ mod tests {
         ];
         let (folded, buttons) = render(&app, &entries);
         assert!(folded.contains("Searching files…"));
-        assert!(folded.contains("2 steps so far · > show · t full conversation"));
+        assert!(folded.contains("2 steps so far · 1 tool call · > show · t full conversation"));
         assert!(!folded.contains("Looking for the parser") && !folded.contains("rg TODO"));
         assert_eq!(buttons, 1);
 

@@ -65,6 +65,8 @@ pub struct Session {
     totals: Mutex<Value>,
     /// Each running command's output so far, and when the client last got it.
     output: Mutex<HashMap<String, (String, Option<Instant>)>>,
+    /// Each running MCP tool call's item id by its `server.tool`, which an approval Codex asks for it names.
+    mcp_calls: Mutex<HashMap<String, String>>,
     ended: AtomicBool,
 }
 
@@ -127,6 +129,7 @@ impl Session {
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
             output: Mutex::default(),
+            mcp_calls: Mutex::default(),
             ended: AtomicBool::new(false),
         });
         let mut reader = Reader::new();
@@ -403,6 +406,7 @@ impl Session {
         if line["method"] == "thread/tokenUsage/updated" {
             *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
         }
+        self.track_mcp_call(&line).await;
         for event in reader.read(line).events {
             match event {
                 Event::TurnEnded(end) => {
@@ -447,6 +451,27 @@ impl Session {
         }
     }
 
+    /// Notes an MCP tool call that started or ended.
+    async fn track_mcp_call(&self, line: &Value) {
+        let item = &line["params"]["item"];
+        let (Some(server), Some(tool), Some(id)) =
+            (item["server"].as_str(), item["tool"].as_str(), item["id"].as_str())
+        else {
+            return;
+        };
+        if item["type"] != "mcpToolCall" {
+            return;
+        }
+        let mut calls = self.mcp_calls.lock().await;
+        match line["method"].as_str() {
+            Some("item/started") => {
+                calls.insert(format!("{server}.{tool}"), id.to_owned());
+            }
+            Some("item/completed") => calls.retain(|_, running| running != id),
+            _ => {}
+        }
+    }
+
     /// One of Codex's requests, answered from the client; anything unknown is left to answer itself.
     async fn asked(self: Arc<Self>, request: Request) {
         let params = request.params().clone();
@@ -486,12 +511,11 @@ impl Session {
         }
         let tool_call = json!({"toolCallId": params["itemId"], "title": title.as_str().unwrap_or(kind),
             "kind": kind, "status": "pending", "rawInput": raw});
-        let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
-        let options = [
-            option("allow-once", "Yes", "allow_once"),
-            option("allow-always", "Yes, for this session", "allow_always"),
-            option("reject", "No", "reject_once"),
-        ];
+        self.ask_permission(tool_call, permission_options()).await
+    }
+
+    /// `session/request_permission` for `tool_call`; the option picked, `None` if cancelled.
+    async fn ask_permission(&self, tool_call: Value, options: Vec<Value>) -> Option<String> {
         let ask = json!({"sessionId": self.id, "toolCall": tool_call, "options": options});
         match self.client.request("session/request_permission", ask).await {
             Ok(answer) if answer["outcome"]["outcome"] == "selected" => {
@@ -501,8 +525,12 @@ impl Session {
         }
     }
 
-    /// An MCP server's form as `elicitation/create`; any other kind is declined.
+    /// An MCP tool call to approve as a permission, an MCP server's form as `elicitation/create`; any other kind is
+    /// declined.
     async fn elicitation(&self, params: &Value) -> Value {
+        if params["_meta"]["codex_approval_kind"] == "mcp_tool_call" {
+            return self.mcp_tool_approval(params).await;
+        }
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
         }
@@ -512,6 +540,62 @@ impl Session {
             Ok(answer) => json!({"action": answer["action"], "content": answer["content"]}),
             Err(_) => json!({"action": "cancel"}),
         }
+    }
+
+    /// Codex's approval of an MCP tool call (a form with no fields) as `session/request_permission`.
+    async fn mcp_tool_approval(&self, params: &Value) -> Value {
+        let meta = &params["_meta"];
+        let title = format!(
+            "{}.{}",
+            params["serverName"].as_str().unwrap_or("mcp"),
+            meta["tool_name"].as_str().unwrap_or("tool")
+        );
+        let id = self.mcp_calls.lock().await.get(&title).cloned().unwrap_or_else(|| title.clone());
+        let message = params["message"].as_str().map(|text| vec![ToolContent::Text(text.to_owned())]);
+        let call = ToolCall {
+            id,
+            title: Some(title),
+            kind: Some("other".into()),
+            status: Some("pending".into()),
+            content: message,
+            input: Some(meta["tool_params"].clone()),
+            ..ToolCall::default()
+        };
+        let mut tool_call = to_acp::update(&Event::ToolUpdated(Box::new(call))).unwrap_or_default();
+        if let Some(fields) = tool_call.as_object_mut() {
+            fields.remove("sessionUpdate");
+        }
+        let mut options = permission_options();
+        if !offers_session(&meta["persist"]) {
+            options.retain(|option| option["optionId"] != "allow-always");
+        }
+        let picked = self.ask_permission(tool_call, options).await;
+        mcp_approval_answer(picked.as_deref())
+    }
+}
+
+/// What an approval offers: once, for the session, or no.
+fn permission_options() -> Vec<Value> {
+    let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
+    vec![
+        option("allow-once", "Yes", "allow_once"),
+        option("allow-always", "Yes, for this session", "allow_always"),
+        option("reject", "No", "reject_once"),
+    ]
+}
+
+/// Whether Codex's `persist` (one mode or a list) lets an approval hold for the session.
+fn offers_session(persist: &Value) -> bool {
+    persist == "session" || persist.as_array().is_some_and(|modes| modes.iter().any(|m| m == "session"))
+}
+
+/// Codex's answer to an MCP tool approval for the option picked.
+fn mcp_approval_answer(picked: Option<&str>) -> Value {
+    match picked {
+        Some("allow-once") => json!({"action": "accept", "content": null}),
+        Some("allow-always") => json!({"action": "accept", "content": null, "_meta": {"persist": "session"}}),
+        Some(_) => json!({"action": "decline", "content": null}),
+        None => json!({"action": "cancel", "content": null}),
     }
 }
 
@@ -638,6 +722,18 @@ mod tests {
         assert_eq!(decision(Some("allow-always")), "acceptForSession");
         assert_eq!(decision(Some("reject")), "decline");
         assert_eq!(decision(None), "cancel");
+    }
+
+    #[test]
+    fn an_mcp_tool_approval_holds_for_the_session_only_where_codex_offers_it() {
+        assert!(offers_session(&json!(["session", "always"])));
+        assert!(offers_session(&json!("session")));
+        assert!(!offers_session(&json!("always")));
+        assert!(!offers_session(&Value::Null));
+        assert_eq!(mcp_approval_answer(Some("allow-once"))["action"], "accept");
+        assert_eq!(mcp_approval_answer(Some("allow-always"))["_meta"], json!({"persist": "session"}));
+        assert_eq!(mcp_approval_answer(Some("reject"))["action"], "decline");
+        assert_eq!(mcp_approval_answer(None)["action"], "cancel");
     }
 
     #[test]

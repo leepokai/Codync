@@ -3,7 +3,7 @@ import type { PickedFile } from '@shared/ipc'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { MAX_FILE_SIZE, type OutgoingFile } from '../../store/outgoing-files'
-import { pastedFiles, readPicked } from './composer-files'
+import { pasteOutcome, pastedFiles, readPicked } from './composer-files'
 
 /**
  * The files a message box sends with its next message: picked (`pick`), dropped on the box (`drop`) or pasted
@@ -44,12 +44,13 @@ export function useComposerFiles(enabled: boolean, key: string) {
         void readPicked([...e.dataTransfer.files]).then(append)
       },
     },
-    /** ⌘V with a copied file or image attaches it (the field alone would paste a name); plain text is left to the field. */
+    /** ⌘V with a copied file or image attaches it (the field alone would paste a name); text still goes into the field. */
     paste: (e: ClipboardEvent) => {
-      const types = [...e.clipboardData.types]
-      if (!enabled || !types.includes('Files')) return
-      if (types.includes('text/plain') && !e.clipboardData.files.length) return
-      e.preventDefault()
+      if (!enabled) return
+      const outcome = pasteOutcome([...e.clipboardData.types], e.clipboardData.getData('text/plain'))
+      if (outcome === 'none') return
+      // With text too the field handles it below; swallowing the paste here would take only the files.
+      if (outcome === 'attach') e.preventDefault()
       void pastedFiles(window.codync.app.readClipboardFiles, [...e.clipboardData.files]).then(append)
     },
   }

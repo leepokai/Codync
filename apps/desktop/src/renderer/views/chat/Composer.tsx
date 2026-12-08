@@ -236,7 +236,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, onCall,
               }}
               onPaste={(e) => {
                 // Pasted text is sent marked as pasted: memory never takes it as the user's own words.
-                if (e.clipboardData.types.includes('text/plain') && !e.clipboardData.files.length) pasted.current.push(e.clipboardData.getData('text/plain'))
+                const text = e.clipboardData.getData('text/plain')
+                if (text) pasted.current.push(text)
                 attach.paste(e)
               }}
             />

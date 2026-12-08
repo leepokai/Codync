@@ -42,6 +42,10 @@ ImageIO creates display-sized thumbnails off the main actor; the desktop app
 back to the filename chip, as do non-image files. Multiple attachments scroll
 horizontally and remain removable individually.
 
+On the desktop a copied image or file goes in with ⌘V / Ctrl+V in the field. A
+clipboard holding both text and files attaches the files and still pastes the
+text as plain text.
+
 On the iPhone a copied image goes in through the field's own Paste (its edit
 menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the

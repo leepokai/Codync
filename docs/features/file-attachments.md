@@ -5,7 +5,8 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
 - Composer: the **+** button at the bottom left of the message box. iPhone: a menu with Photos (sent as JPEG) and
   Files (plus Paste when the clipboard has an image); desktop: an open panel. Files and images can
   also be dropped on the box or pasted: ⌘V / Ctrl+V on the desktop takes a copied image or file
-  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); on the phones through Paste in the
+  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); a clipboard holding both text and files attaches
+  the files and still pastes the text. On the phones through Paste in the
   + menu or the field's own Paste (its edit menu, ⌘V on a keyboard), which attaches the clipboard's images and
   pastes its text as text. iPhone: SwiftUI's `TextField` has no image paste before iOS 27, and its `UITextView`
   offers Paste for an image only while it edits rich text, so `ComposerPaste.swift` turns that on while the

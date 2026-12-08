@@ -98,6 +98,13 @@ fn conversation(store: &Store, bot: &str, session: &str) -> Conversation {
     store.kv_get(&conversation_key(bot, session)).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
+/// The last usage the agent reported for `bot`'s `session`: tokens in the context and the window's size. None when
+/// either is unknown; callers never derive a percentage without both.
+pub fn context_use(store: &Store, bot: &str, session: &str) -> Option<(u64, u64)> {
+    let c = conversation(store, bot, session);
+    (c.used > 0 && c.size > 0).then_some((c.used, c.size))
+}
+
 impl Actor {
     fn conversation_key(&self, session: &str) -> String {
         conversation_key(&self.cfg.id, session)
@@ -207,6 +214,11 @@ impl Actor {
             (_, 0) => return,
             (_, size) => Some(size),
         };
+        self.set_context_window(window);
+    }
+
+    /// Records the main chat's window; none drops it, as on a model or login change, until that model reports one.
+    pub(super) fn set_context_window(&self, window: Option<u64>) {
         let was = context_window(&self.hub.store, &self.cfg.id);
         self.record(&window_key(&self.cfg.id), was, window, "couldn't record the window");
     }
@@ -350,6 +362,7 @@ impl Actor {
             c.usage(used, size);
             self.note_window(size);
             self.note_agent_window(size);
+            self.hub.emit_bot(&self.cfg.id);
         }
         // The compaction turn itself is no turn of the conversation: it neither counts nor resets the idle clock.
         if compacting.is_some() {
@@ -369,9 +382,9 @@ impl Actor {
                 self.queue.push_back(Queued::Compact { idle: false });
             }
             Decision::Compact if capabilities_of(&self.hub.store, &self.cfg, self.adapter()).rollover_only() => {
-                self.draft_handoff(&sid, handoff::Reason::Full);
+                self.rollover(&sid, handoff::Reason::Full);
             }
-            Decision::Rollover => self.draft_handoff(&sid, handoff::Reason::Full),
+            Decision::Rollover => self.rollover(&sid, handoff::Reason::Full),
             _ => {}
         }
     }
@@ -433,6 +446,30 @@ impl Actor {
         }
         if let Err(error) = handoff::draft(&self.hub, &self.cfg, session, reason) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't prepare the handoff");
+        }
+    }
+
+    /// Starts the conversation over at this safe end-of-turn boundary. Threads always roll over automatically: nobody
+    /// is watching their chat to edit a draft. In the main chat only an agent that can't compact gets the automatic
+    /// safety net; a compaction-capable conversation keeps the user's editable rollover card.
+    fn rollover(&mut self, session: &str, reason: handoff::Reason) {
+        let automatic =
+            self.cfg.is_thread() || capabilities_of(&self.hub.store, &self.cfg, self.adapter()).rollover_only();
+        if !automatic {
+            self.draft_handoff(session, reason);
+            return;
+        }
+        if self.session_id.as_deref() != Some(session) || self.handoff.is_some() {
+            return;
+        }
+        match handoff::automatic(&self.hub, &self.cfg, session, reason) {
+            Ok(text) => {
+                self.handoff = Some(text);
+                self.forget_session();
+            }
+            Err(error) => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't roll the conversation over");
+            }
         }
     }
 

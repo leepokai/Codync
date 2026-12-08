@@ -202,8 +202,9 @@ impl Actor {
                 }
                 self.cfg = cfg;
                 if new_login || new_model {
-                    // Read again for the new one on its next turn (`note_agents_own_size`), from its own agent.
+                    // Read both again for the new one on its next turn (`note_agents_own_size`), from its own agent.
                     self.set_agents_own_size(None);
+                    self.set_context_window(None);
                 }
                 if threshold_changed {
                     self.threshold_changed();

@@ -54,6 +54,10 @@ mod tests {
         assert_eq!(grok_response_usage("_x.ai/session_notification", &params), Some(("s".into(), 1020)));
         let turn = json!({"sessionId": "s", "update": {"sessionUpdate": "turn_completed",
             "usage": {"inputTokens": 1000, "outputTokens": 20}}});
-        assert_eq!(grok_response_usage("_x.ai/session_notification", &turn), None, "aggregate turn usage double-counts");
+        assert_eq!(
+            grok_response_usage("_x.ai/session_notification", &turn),
+            None,
+            "aggregate turn usage double-counts"
+        );
     }
 }

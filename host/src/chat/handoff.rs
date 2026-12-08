@@ -55,6 +55,21 @@ impl Reason {
             }
         }
     }
+
+    /// An automatic rollover's card: no draft waits for the user's next message.
+    fn automatic_line(self) -> &'static str {
+        match self {
+            Self::Cold => {
+                "This conversation is long and has gone quiet, so the next turn starts a fresh one carrying this summary."
+            }
+            Self::Away => {
+                "This conversation has been summarized several times over a long stretch, so the next turn starts a fresh one carrying this summary."
+            }
+            Self::Full => {
+                "This conversation is too full to summarize usefully, so the next turn starts a fresh one carrying this summary."
+            }
+        }
+    }
 }
 
 fn key(bot: &str) -> String {
@@ -81,6 +96,22 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
         .ok_or_else(|| anyhow!("couldn't post the handoff"))?;
     hub.store.kv_set(&key(&cfg.id), &entry.id)?;
     Ok(entry)
+}
+
+/// Builds `session`'s handoff for an automatic rollover and posts it as a settled card. The text is what the next
+/// turn's fresh session carries.
+pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Result<String> {
+    let text = build(&hub.store, &cfg.id, session)?;
+    let lane = Lane::main(&cfg.id);
+    let data = json!({
+        "text": reason.automatic_line(),
+        "style": "info",
+        "author": cfg.id,
+        "handoff": {"status": Status::Sent, "reason": reason, "text": text},
+    });
+    hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(&cfg.id), &data)
+        .ok_or_else(|| anyhow!("couldn't post the rollover handoff"))?;
+    Ok(text)
 }
 
 fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
@@ -225,6 +256,27 @@ mod tests {
         assert!(handoff.contains("ship the release"), "{handoff}");
         assert!(!handoff.contains("how far"), "{handoff}");
         drop(store);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_automatic_rollover_posts_a_settled_card_and_returns_its_handoff() {
+        let dir = std::env::temp_dir().join(format!("codync-handoff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "custom"})).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        store.save_bot(&cfg).unwrap();
+        store.insert_entry(&Lane::main("b"), EntryKind::User, 1, &json!({"text": "finish the migration"})).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+
+        let handoff = automatic(&hub, &cfg, "s1", Reason::Full).unwrap();
+        assert!(handoff.contains("finish the migration"), "{handoff}");
+        let entries = hub.store.history("b", i64::MAX, 10).unwrap();
+        let card = entries.iter().find(|e| e.data["handoff"].is_object()).unwrap();
+        assert_eq!(card.data["handoff"]["status"], json!(Status::Sent), "nothing waits for the user's review");
+        assert_eq!(card.data["handoff"]["text"], json!(handoff));
+        assert!(pending(&hub.store, "b").is_none(), "the rollover doesn't wait as a draft");
+        drop(hub);
         std::fs::remove_dir_all(dir).ok();
     }
 }

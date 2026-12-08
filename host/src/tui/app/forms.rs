@@ -448,7 +448,10 @@ impl Form {
     /// When Codync summarizes the chat, in the order ← → steps through: the named choices, then the sizes a menu lists.
     pub fn compaction_choices(&self) -> Vec<Threshold> {
         let presets = self.compaction_sizes.iter().flat_map(|s| s.presets.iter().map(|&n| Threshold::Tokens(n)));
-        [Threshold::Off, Threshold::Early, Threshold::Proactive, Threshold::NearLimit].into_iter().chain(presets).collect()
+        [Threshold::Off, Threshold::Early, Threshold::Proactive, Threshold::NearLimit]
+            .into_iter()
+            .chain(presets)
+            .collect()
     }
 
     /// A digit typed into the size (thousands of tokens), or Backspace (`None`); held to the window's sizes on save.

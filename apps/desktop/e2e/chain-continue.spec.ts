@@ -56,10 +56,10 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     await expect(hostApi('continueChain', { entryId: pressed?.id })).rejects.toThrow()
     await expect(transcript.locator('.bubble.user', { hasText: /^Continue$/ })).toHaveCount(1)
   } finally {
-    await claudeStatusline(0).catch(() => {})
     for (const bot of bots) {
       try { writeFileSync(join(bot.cwd, 'handoff.json'), JSON.stringify({ target: bot.id })) } catch {}
     }
+    await claudeStatusline(0).catch(() => {})
     for (const bot of bots) {
       await hostApi('stop', { botId: bot.id }, 5_000).catch(() => {})
       await hostApi('deleteBot', { botId: bot.id }, 5_000).catch(() => {})

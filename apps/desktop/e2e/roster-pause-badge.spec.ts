@@ -47,8 +47,12 @@ test('a paused bot wears the pause mark on its avatar until it is resumed, and a
     // The same minimal patch the roster's Pause bot menu sends (lead-menus → store.setPaused).
     await call(page, 'updateBot', { id: made[0], paused: true })
     await expect(row(bot).locator('.avatar-paused')).toBeVisible()
-    // Decorative by design: the row's own marks announce Paused.
+    // Announced once: the row's own label names Paused, so its avatar's mark stays decorative. (Where the roster
+    // mixes agents the label carries the agent's name between the two.)
     await expect(row(bot).locator('.avatar-paused')).toHaveAttribute('aria-hidden', 'true')
+    const label = await row(bot).getAttribute('aria-label')
+    expect(label?.startsWith(`${bot},`)).toBe(true)
+    expect(label).toMatch(/, Paused(, on .+)?$/)
     // A group's face stays bare: groups carry no pause state of their own.
     await expect(row(group).locator('.avatar-paused')).toHaveCount(0)
 

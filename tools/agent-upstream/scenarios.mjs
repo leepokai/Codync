@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
 import { completed } from "./driver.mjs";
-import { markOf, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { markOf, mcpCall, shellCall, textOf, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -171,12 +171,22 @@ const stopQueued = {
   },
 };
 
-/** A tool of Codync's own MCP servers (the bot's memory), which must be in the model's tool list without a search. */
+// The line the mcp scenario leaves in the bot's MEMORY.md, which only a real read_memory call brings back.
+const MEMORY_WORD = "UPSTREAM-MCP-WORD";
+
+/** A tool of Codync's own MCP servers (the bot's memory), called by name or through the agent's own way to its MCP
+ * tools, whose result must be the memory file. */
 const mcp = {
   name: "mcp",
-  model: (request, { after }) => doneWith(after) ?? toolCall(request, /read_memory$/u, { file: "MEMORY.md" }),
+  model: (request, { after }) => {
+    const result = toolResult(after);
+    if (!result) return mcpCall(request, "memory", "read_memory", { file: "MEMORY.md" });
+    const text = textOf(result.content);
+    return { content: text.includes(MEMORY_WORD) ? "done: memory read" : `done without the memory: ${text.trim().slice(0, 200)}` };
+  },
   async run(t, mark) {
     const bot = await t.bot();
+    await t.api("editMemoryLine", { botId: bot.id, new: MEMORY_WORD });
     // The servers are up once a turn has run (an agent may connect them after its first request).
     completed(await t.send(bot.id, "CODYNC-WARM: hello").done);
     const approving = t.answerCards(bot.id, "allow_once");
@@ -187,7 +197,7 @@ const mcp = {
     const tool = entries.find((e) => e.kind === "tool");
     if (!tool) throw new Error(`no tool call (the model said: ${answer.reply})`);
     if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
-    if (!/done:/u.test(answer.reply ?? "")) throw new Error(`the reply missed the tool result: ${answer.reply}`);
+    if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
     return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
   },
 };

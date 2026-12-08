@@ -41,6 +41,28 @@ export function toolCall(request, name, args) {
   return call(tool, args);
 }
 
+/** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
+ * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices).
+ * Grok's `use_tool` and Antigravity's `call_mcp_tool` aren't followed yet. */
+export function mcpCall(request, server, tool, args) {
+  const direct = toolCall(request, new RegExp(`${tool}$`, "u"), args);
+  if (direct.toolCalls) return direct;
+  const tools = (request.tools ?? []).map((t) => t.function);
+  const system = systemText(request);
+  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && system.includes(`- ${server} (`)) {
+    return toolCall(request, /^execute$/u, { code: `return await tools.${server}.${tool}(${JSON.stringify(args)});` });
+  }
+  const hermes = tools.find((t) => t.name === "tool_search")?.description?.match(new RegExp(`mcp__\\w+?__${tool}`, "u"))?.[0];
+  if (hermes && tools.some((t) => t.name === "tool_call")) return toolCall(request, /^tool_call$/u, { calls: [{ name: hermes, arguments: args }] });
+  const device = system.match(new RegExp(`xd://(mcp__\\w*${tool})`, "u"))?.[1];
+  if (device && tools.some((t) => t.name === "write")) {
+    return toolCall(request, /^write$/u, { i: `Calling ${tool}`, path: `xd://${device}`, content: JSON.stringify(args) });
+  }
+  return direct;
+}
+
+const systemText = (request) => request.messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n");
+
 const call = (tool, args) => ({ toolCalls: [{ name: tool.function.name, arguments: JSON.stringify(args), ...(tool.namespace ? { namespace: tool.namespace } : {}) }] });
 
 /** The command in whatever argument the tool's schema names, asking to leave the sandbox where the tool can. */
@@ -57,7 +79,7 @@ function shellArguments(schema, request, command) {
   }
   // Antigravity's run_command needs its working directory: the workspace its system prompt lists that isn't the bot's memory.
   if ("Cwd" in props) {
-    const listed = textOf(request.messages.find((m) => m.role === "system")?.content).match(/Active Workspaces:\n((?:- .*\n)+)/u)?.[1] ?? "";
+    const listed = systemText(request).match(/Active Workspaces:\n((?:- .*\n)+)/u)?.[1] ?? "";
     const cwd = listed.split("\n").map((line) => line.slice(2)).find((dir) => dir && !dir.endsWith("/bot-memory"));
     Object.assign(args, { Cwd: cwd, WaitMsBeforeAsync: 10000, toolSummary: "Scenario command", toolAction: "Running the scenario" });
   }

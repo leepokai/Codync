@@ -1970,7 +1970,7 @@
   "Sizes show after the bot's next reply": "Bot 下次回复后就能指定数量",
   "Auto (default)": "自动（默认）",
   "Summarize": "压缩",
-  "Claude Code and Codex bots only": "仅适用于 Claude Code 和 Codex 的 bot",
+  "Shows once the agent reports how full the chat is": "agent 报告对话用量后才会出现",
   "Custom size…": "自定义数量…",
   "Custom size": "自定义数量",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "以千 token 为单位，会取到 10K 的倍数，最多到模型容纳的上限。",
@@ -2938,5 +2938,13 @@
   "Existing on {provider}": "{provider} 上现有的",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "按原样加入：上面已有的 Codync 会把它的 bot 迁移过来。如果那个 Codync 原本在你的账号里，之后再把它的旧电脑移除。",
   "Add to Codync": "加入 Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。",
+  "Already handed to the bot, too late to edit.": "已经交给 bot 了，来不及撤回。",
+  "Handing it to the bot. Try again in a moment.": "正在交给 bot，请稍后再试。",
+  "That message isn't waiting anymore.": "这条消息已经不在排队了。",
+  "Back in the message box to edit": "已放回输入框，可以编辑",
+  "Y edits": "Y 编辑",
+  "E edits": "E 编辑",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "请更新 {host} 上的 Codync：编辑排队中的消息需要 {version} 或更高版本。",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "这是 bot 自己的设置，备用 agent 也照着用。要改请到设置。"
 }

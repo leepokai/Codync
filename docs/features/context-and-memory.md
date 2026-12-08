@@ -350,39 +350,27 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps prompts
   cached is learned from turns that came after a pause (`cache.life.<bot>`); until then it is an hour for Claude
   on a subscription and five minutes otherwise. Each turn's cached read and write tokens are logged (`turn usage`).
-- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), at a safe end-of-turn
-  boundary in the bot's own chat, in its work threads and in a bot's long-lived group chat. Routine runs and
-  workflow steps are never compacted: their sessions are per-run and deleted when the run drops. A group chat is
-  compacted only after a member's whole turn, never mid-turn; when compaction would thrash or the agent cannot
-  compact, its session starts over at that boundary and the next room prompt again carries the recent speaker-attributed lines:
+- **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), in the bot's own chat
+  only (never rooms, routines or bot requests):
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
   - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
 
   It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
-  it changed), then the compact command the agent advertised. Claude takes `/compact <keep-list>`; Codex's
-  keep-list is its `CODEX_CONFIG` `compact_prompt`; Grok takes plain `/compact` and gets the same keep-list from
-  the refreshed opening because its command ignores trailing instructions. Devin is agent-managed: the host reads
-  its usage and compaction epochs but sends no compact command. An agent whose own compaction is missing or
-  unverified does not fake it: when it reliably reports usage, the real Proactive percentage is the host's always-on
-  safety net even though its compaction setting stays Auto. With no compact command that net is a rollover; for
-  Grok it uses the verified compact command once advertised. At that boundary its next turn starts a
-  fresh session with an automatic handoff (a group chat instead starts fresh from the room's speaker-attributed
-  prompt). The keep-list is also in the opening. A compaction queued behind another turn runs only if it is still
-  due then and still names the same session.
+  it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
+  `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
+  `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
+  keep-list is also in the opening.
+  A compaction queued behind another turn runs only if it is still due when its turn comes.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
-  Codync can compact, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default:
-  Claude Code and Codex compact on their own, while an agent whose own compaction is missing or unverified gets the
-  host's Proactive safety net), Early (the rules above, unchanged for existing users), Proactive (`min(80% of the window, window − 40k)`),
-  Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+  own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
-  (`null` where there is no evidence of a compact command, except the legacy custom-backend window path) and
-  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept in
-  `context.window.<bot>`). It also carries `context` (`{used, size}`, or `null`) only when the agent reliably
-  reported both; clients never estimate a percentage without them. A model or login change drops the remembered
-  window until the new one reports it. The rules and the table are in the [design](../design/bot-memory.md#compaction).
+  (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
+  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
+  `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag
@@ -404,14 +392,12 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
   fewer than five turns ago, the host rolls over instead of compacting again.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired) or after eight hours away
-  with three compactions behind it. In a compaction-capable main chat a handoff card appears (`chat/handoff.rs`):
-  the last summary, the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted
-  document doesn't fill the new conversation), the open plan, and a bookmark for `search_history`. The user can
+  with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,
+  the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill
+  the new conversation), the open plan, and a bookmark for `search_history`. The user can
   edit it (`editHandoff`) or keep the conversation (`keepConversation`); otherwise their next message there starts
-  a new session that begins with it. Threads and telemetry-only agents don't wait for review: at the same safe
-  boundary the host posts a settled handoff card, forgets the session, and prepends that handoff to the next turn.
-  A change of the threshold withdraws a draft card it no longer calls for (shown as kept, not counted as the user
-  turning it down).
+  a new session that begins with it. A change of the threshold withdraws a card it no longer calls for (shown as
+  kept, not counted as the user turning it down).
 - **After every compaction** the host records a notice ("Earlier context was summarized to make room.", its
   `compaction` field carrying Claude's summary, which the next handoff starts from). The apps don't show it: the
   same conversation goes on.
@@ -429,9 +415,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory, a fallback's retry). An agent that then ends that turn `cancelled` on its own, before writing anything
   after the message, has dropped it (Codex, on a refused card): it goes back to `queued`, first in line
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
-  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Another agent's turn in the user's chat stops for it,
+  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
+  the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
   with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
-  never goes out, its files are deleted and the chat hides it (`removed`).
+  never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
+  taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
+  bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not
+  there `gone`), so a message is never both sent and recalled. It answers the text the user wrote (not the
+  `/skill`-expanded prompt), `attachments`, `replyTo` and `pasted`, and marks the entry `recalled` (when); asked again it
+  answers `gone`, so no client replays it after reconnecting. Every hour
+  the host deletes the files of messages recalled over a day ago that no message still shown, nor one recalled since,
+  names (`agent::bot::recall::sweep`). *New session* leaves a message Send now handed to the agent where it is. The box: [composer](../guides/composer.md#queued-messages).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
 - A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on

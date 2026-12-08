@@ -58,7 +58,8 @@ private const val NEWEST = 6
  * agent doesn't list is offered as a model ID, and a pull reads the list from the agent again. Under them one card holds
  * the model's effort (a slider) and its other settings and Fast mode (where [setFast] is given and the agent has it), the
  * bottom when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
- * permission control (the [mode], where [setMode] is given: [ModeMenu]; Read only, no choice, for a plan thread: [readOnly]), then [notes]. Picking a
+ * permission control (the [mode], where [setMode] is given: [ModeMenu]; Read only, no choice, for a plan thread: [readOnly]), then [notes];
+ * with [locked] (the bot's own settings while a fallback runs) Fast mode, the summarizing and the mode show as they are. Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
  * when a resting login of the agent row resets.
@@ -68,7 +69,7 @@ private const val NEWEST = 6
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: Compaction? = null,
     setCompaction: ((Compaction) -> Unit)? = null, status: (@Composable () -> Unit)? = null,
-    seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, modifier: Modifier = Modifier) {
+    seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null, modifier: Modifier = Modifier) {
     val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
@@ -89,7 +90,10 @@ private const val NEWEST = 6
     val empty = if (models.loading) null else models.failure
         ?: if (custom != null || (listed && found.isNotEmpty())) null
         else if (listed) "No results" else "This agent doesn't advertise a model list. Leave Default or enter a model ID."
-    val showsFast = setFast != null && catalog.showsFast(backend, fast == true, bot)
+    // While locked, the bot's own agent's list: Fast mode and the mode are that agent's, not the fallback's.
+    val ownModes = if (locked == null) null else bot?.let { state.modelLists[modelListKey(it.backend, it.loginProfile)] }
+    val showsFast = setFast != null && if (locked != null && bot != null) ownModes.showsFast(bot.backend, fast == true, bot)
+        else catalog.showsFast(backend, fast == true, bot)
     fun pick(id: String) { if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
     // The one in use is never folded away.
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
@@ -131,7 +135,8 @@ private const val NEWEST = 6
         }
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
-            fast == true, bot?.fastModeRefusal, compaction?.let { c -> setCompaction?.let { CompactionControl(c, bot, it) } }, readOnly, bot?.context)
+            fast == true, bot?.fastModeRefusal, compaction?.let { c -> setCompaction?.let { CompactionControl(c, bot, it) } }, readOnly,
+            locked, ownModes)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
@@ -188,10 +193,10 @@ private const val NEWEST = 6
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
-    compaction: CompactionControl?, readOnly: Boolean, context: com.codync.android.core.ContextUsage?) {
+    compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
-    if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly && context?.percent == null) return
+    if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
         .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (option in settings) {
@@ -205,13 +210,20 @@ private const val NEWEST = 6
             }
         }
         error?.let { Text(it, style = Type.caption, color = Palette.warning) }
-        if (setFast != null) {
+        if (setFast != null && locked != null) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Symbol("bolt", size = 14.dp, tint = Palette.secondary)
+                Text(tr("Fast mode"), Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
+                Text(tr(if (fast) "Fast" else "Standard"), style = Type.subheadline, color = Palette.secondary)
+            }
+        } else if (setFast != null) {
             CodyncSwitch(fast, setFast, Modifier.fillMaxWidth().heightIn(min = 32.dp)) {
                 Symbol("bolt", size = 14.dp, tint = Palette.secondary)
                 Text(tr("Fast mode"), style = Type.subheadline, color = Palette.secondary)
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, catalog, setMode, readOnly, context)
+        PanelMenus(compaction, mode, catalog, setMode, readOnly, locked, ownModes)
     }
 }

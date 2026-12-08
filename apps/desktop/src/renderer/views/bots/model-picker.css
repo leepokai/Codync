@@ -260,6 +260,17 @@
   padding: 8px 10px;
   background: var(--group);
 }
+/* Shown, not chosen (a fallback runs: the bot's settings stay as they are): the values, then where they change. */
+.model-picker-footer.locked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.model-picker-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .model-picker-speed {
   flex: none;
   display: flex;

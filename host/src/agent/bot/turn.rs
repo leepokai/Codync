@@ -2,7 +2,7 @@
 
 use super::background_work::Left;
 use super::held::Held;
-use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg};
+use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -12,7 +12,7 @@ use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -420,6 +420,7 @@ impl Actor {
         self.stop_requested = false;
         self.stopped_for_message = false;
         self.cancel_deadline = None;
+        self.heard = Instant::now();
         self.exit_tail = None;
         self.agent_error = None;
         self.joined_failure = None;
@@ -656,6 +657,14 @@ impl Actor {
         self.notice_data(json!({"text": text, "style": NoticeStyle::Info, "stopReason": reason}));
     }
 
+    /// `stop_forced`, with what the turn was doing when its agent ignored the cancel.
+    pub(super) fn report_stop_forced(&self) {
+        let tools: Vec<Value> = self.tools.values().filter_map(|id| self.hub.store.entry(id)).map(|e| e.data).collect();
+        let (tool, streaming) = activity(&tools, &self.seg);
+        let silent = self.heard.elapsed().as_secs();
+        analytics::stop_forced(&self.hub, &self.cfg.backend, self.adapter_name(), tool, streaming, silent);
+    }
+
     /// Ends what an attempt left open: file shares, the last text, unanswered permission cards (they can't be
     /// answered after the turn) and tool calls the agent never closed out (they'd spin forever in the trace).
     pub(super) fn close_attempt(&mut self, failed: bool) {
@@ -665,7 +674,7 @@ impl Actor {
         self.expire_perms();
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
-                && matches!(e.data["status"].as_str(), Some("pending" | "in_progress"))
+                && tool_open(&e.data)
             {
                 e.data["status"] = if failed { "failed" } else { "completed" }.into();
                 self.hub.set_entry(entry_id, &e.data);
@@ -809,9 +818,42 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
     (stop_reason == "end_turn" && !quiet).then_some(AlertKind::Done)
 }
 
+/// A tool call the agent hasn't closed out yet.
+fn tool_open(data: &Value) -> bool {
+    matches!(data["status"].as_str(), Some("pending" | "in_progress"))
+}
+
+/// What a turn was doing: the kind of a tool call still open (given its tool entries' data), and what it was streaming.
+fn activity<'a>(tools: &'a [Value], seg: &Seg) -> (Option<&'a str>, Option<SegKind>) {
+    let tool = tools.iter().find(|data| tool_open(data)).map(|data| data["toolKind"].as_str().unwrap_or("other"));
+    let streaming = match seg {
+        Seg::Open { kind, .. } => Some(*kind),
+        Seg::None => None,
+    };
+    (tool, streaming)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forced_stop_names_what_the_turn_was_doing() {
+        let tools = [
+            json!({"status": "completed", "toolKind": "read"}),
+            json!({"status": "in_progress", "toolKind": "execute"}),
+        ];
+        assert_eq!(activity(&tools, &Seg::None), (Some("execute"), None));
+        assert_eq!(activity(&[json!({"status": "pending"})], &Seg::None), (Some("other"), None));
+        let thought = Seg::Open {
+            kind: SegKind::Thought,
+            entry_id: String::new(),
+            buf: String::new(),
+            flushed: Instant::now(),
+            dirty: false,
+        };
+        assert_eq!(activity(&tools[..1], &thought), (None, Some(SegKind::Thought)));
+    }
 
     #[test]
     fn only_finished_threads_alert() {

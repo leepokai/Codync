@@ -38,6 +38,9 @@ impl Actor {
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
+            Cmd::Recall { entry_id, ask, reply } => {
+                let _ = reply.send(self.recall(&entry_id, ask));
+            }
             Cmd::Group(turn) => {
                 // The room asks again: this turn answers for any still waiting there.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
@@ -204,7 +207,6 @@ impl Actor {
                 if new_login || new_model {
                     // Read both again for the new one on its next turn (`note_agents_own_size`), from its own agent.
                     self.set_agents_own_size(None);
-                    self.set_context_window(None);
                     self.clear_conversation_windows();
                 }
                 if threshold_changed {

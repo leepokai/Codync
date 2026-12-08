@@ -5,14 +5,13 @@ import { Icon } from '../../components/Icon'
 import { AnchoredPanel, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { contextPercent } from '../../lib/compaction-options'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
-import { CompactionMenu, CustomSizeDialog, type Compaction } from './CompactionMenu'
+import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
 import { modelChoices, type AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
@@ -39,7 +38,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, context, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -54,8 +53,9 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
   compaction?: Compaction | null
-  /** This conversation's agent-reported context use and window, shown beside compaction whether or not Codync can compact it. */
-  context?: { used: number; size: number } | null
+  /** The footer shows `fast`, `compaction` and `modes` as they are, without changing them (the bot's own settings while
+   *  a fallback runs): this says where they change, under them. */
+  locked?: string | null
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
   status?: PickerStatus | null
   trigger?: 'chip' | 'row'
@@ -79,7 +79,6 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const modelName = options.find((o) => o.id === value)?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown?.name ?? null
-  const contextUsed = contextPercent(context ?? null)
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
   const pickEffort = (o: ModelOption, id: string) => {
     const level = effortSelection(o, id)
@@ -220,7 +219,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
-        {fast || modes || readOnly || compaction || contextUsed !== null ? (
+        {locked && (fast || modes || compaction) ? (
+          <div className="model-picker-footer locked">
+            <div className="model-picker-footer-row">
+              {fast ? <StaticChip icon={fast.on ? 'bolt' : undefined} label={tr(fast.on ? 'Fast' : 'Standard')} title={`${tr('Fast mode')}: ${tr(fast.on ? 'Fast' : 'Standard')}\n${locked}`} /> : null}
+              {compaction ? <StaticChip icon="arrow.down.right.and.arrow.up.left" label={compactionShown(compaction, tr)} title={`${tr('Summarize long chats')}: ${compactionShown(compaction, tr)}\n${locked}`} className="model-picker-compaction" /> : null}
+              {modes ? <StaticChip icon={modes.icon} label={modes.label} title={`${tr('Permissions')}: ${modes.label}\n${locked}`} className="model-picker-permissions" /> : null}
+            </div>
+            <Text size="caption" tone="tertiary">{locked}</Text>
+          </div>
+        ) : fast || modes || readOnly || compaction ? (
           <div className="model-picker-footer">
             {fast ? (
               <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
@@ -231,12 +239,6 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 </button>
               </div>
             ) : null}
-            {contextUsed !== null ? (
-              <span className="model-picker-footer-menu model-picker-context static" title={tr('Context')}>
-                <Icon name="gauge.with.dots.needle.33percent" size={11} />
-                <Text size="caption" tone="secondary" truncate>{contextUsed}%</Text>
-              </span>
-            ) : null}
             {compaction ? (
               <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"
                 onCustom={(text) => { close(); setTyping(text) }}>
@@ -245,10 +247,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             ) : null}
             {/* The label alone can give way on a narrow footer: the tooltip names the whole mode. */}
             {readOnly ? (
-              <span className="model-picker-footer-menu model-picker-permissions static" title={`${tr('Permissions')}: ${tr('Read only')}`}>
-                <Icon name="lock" size={11} />
-                <Text size="caption" tone="secondary" truncate>{tr('Read only')}</Text>
-              </span>
+              <StaticChip icon="lock" label={tr('Read only')} title={`${tr('Permissions')}: ${tr('Read only')}`} className="model-picker-permissions" />
             ) : modes ? (
               <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className="model-picker-footer-menu model-picker-permissions">
                 <FooterChip icon={modes.icon} label={modes.label} />
@@ -262,6 +261,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         <CustomSizeDialog text={typing} sizes={compaction.sizes} onText={setTyping} onClose={() => setTyping(null)} onSave={compaction.pick} />
       ) : null}
     </>
+  )
+}
+
+/** A footer value shown, not chosen here: its icon and value, the whole of it on hover. */
+function StaticChip({ icon, label, title, className = '' }: { icon?: string; label: string; title: string; className?: string }) {
+  return (
+    <span className={`model-picker-footer-menu static ${className}`} title={title}>
+      {icon ? <Icon name={icon} size={11} /> : null}
+      <Text size="caption" tone="secondary" truncate>{label}</Text>
+    </span>
   )
 }
 

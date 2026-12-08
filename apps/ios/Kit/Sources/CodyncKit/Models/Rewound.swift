@@ -23,11 +23,15 @@ public struct Rewound: Decodable, Sendable, Equatable {
     }
 
     /// The message box after the rewind: the message's text, and after it an unsent `draft` that was there.
-    public func refilled(keeping draft: String) -> String {
-        let kept = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !kept.isEmpty else { return text }
-        return text.isEmpty ? kept : "\(text)\n\n\(kept)"
-    }
+    public func refilled(keeping draft: String) -> String { refill(text, keeping: draft) }
+}
+
+/// A message box given back a message's `text` (a rewind's, a recalled queued message's): that text, and after it an
+/// unsent `draft` that was there.
+public func refill(_ text: String, keeping draft: String) -> String {
+    let kept = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !kept.isEmpty else { return text }
+    return text.isEmpty ? kept : "\(text)\n\n\(kept)"
 }
 
 public extension Entry {

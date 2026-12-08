@@ -16,6 +16,10 @@ Not one agent's bug: the protocol leaves these open, and the host covers them fo
   `host/src/agent/bot/session.rs`).
 - Agents that send no `compaction_update`: a drop in context use by more than half stands in for one, and a stream's
   provisional zero (reported before the model answers) is not a reading at all (`host/src/agent/bot/compaction.rs`).
+- No request to compact a session (only the `usage_update` and `compaction_update` notifications): the host prompts
+  the compaction command the agent lists (`compact`, `compress`, `summarize`) and rolls over into a fresh
+  conversation for an agent that lists none (`host/crates/agent/src/compaction.rs`, `host/src/agent/bot/compaction.rs`;
+  [compaction](../design/bot-memory.md#compaction)).
 - Mode ids have no fixed meaning: Auto is found by id or name, and Goose's `auto` (approves everything) is hidden
   (`host/crates/agent/src/modes.rs`).
 - No way in ACP v1 to hand a running turn another message: *Send now* uses the agents' own `_session/steering`

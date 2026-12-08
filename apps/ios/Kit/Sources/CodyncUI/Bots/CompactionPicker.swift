@@ -58,8 +58,23 @@ struct CompactionPicker: View {
     private var label: String { Self.shown(selection.label(own: own)) }
 
     /// A `CompactionText` in the app's language.
-    private static func shown(_ text: CompactionText) -> String {
+    fileprivate static func shown(_ text: CompactionText) -> String {
         if text.verbatim { return text.title }
         return text.own.map { "\(L10n.tr(text.title)) · \($0)" } ?? L10n.tr(text.title)
+    }
+}
+
+/// When the chat is summarized, shown, not chosen (`PanelMenus` while a fallback runs): `CompactionPicker`'s button.
+struct CompactionValue: View {
+    let selection: CompactionThreshold
+    /// The size the agent compacts at by the user's settings, for Auto.
+    let own: Int?
+
+    var body: some View {
+        let value = CompactionPicker.shown(selection.value(own: own))
+        PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: value, chevron: false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L10n.tr("Summarize long chats"))
+            .accessibilityValue(value)
     }
 }

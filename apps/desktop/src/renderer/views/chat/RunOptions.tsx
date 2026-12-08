@@ -33,7 +33,7 @@ export function Option({ title, items, leading, label, disabled = false, strong 
 /** What a bot's chat runs on, in its message box: what it runs on now (`chatRun`: on a fallback, that step, with the ↪
  * mark and the panel's status row and Switch back), with the installed agents' signed-in logins in the panel's rail
  * (`readySeats`; adding one stays in Settings, a resting one says when it resets), Fast mode where the agent has it,
- * and how it is approved (both the bot's own, so left to Settings on a fallback). A pick becomes the bot's own
+ * and how it is approved (all the bot's own: on a fallback they show as they are, left to Settings). A pick becomes the bot's own
  * (`setChatModel`: the host moves the agent it ran on to the front of its fallbacks); a host before it saves the bot's
  * own setup as its settings would, and its message box shows only that. */
 export function BotRunOptions({ bot }: { bot: Bot }) {
@@ -64,13 +64,13 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       model={run.model}
       models={running}
       set={(m) => choose(run.login, m)}
-      fast={!run.fallback && (own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
-      modes={run.fallback ? undefined : ways}
-      compaction={!run.fallback && bot.compaction !== null ? {
+      fast={(own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
+      modes={ways}
+      compaction={bot.compaction !== null ? {
         selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
         pick: (compaction) => save({ compaction }),
       } : null}
-      context={bot.context}
+      locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
       status={state && fallbackStatus(state, name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}
     />

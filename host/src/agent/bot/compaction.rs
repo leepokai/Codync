@@ -471,7 +471,7 @@ impl Actor {
                         self.queue.push_back(Queued::Compact { idle: false, session: sid.to_owned() });
                     }
                 }
-                Decision::Compact if self.rollover_only() => self.rollover(sid, handoff::Reason::Full),
+                Decision::Compact if self.rollover_only() => self.rollover(sid, handoff::Reason::Long),
                 Decision::Rollover => self.rollover(sid, handoff::Reason::Full),
                 _ => {}
             },

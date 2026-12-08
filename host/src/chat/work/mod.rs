@@ -1837,6 +1837,17 @@ mod tests {
         (hub, identity, path)
     }
 
+    async fn wait_for_settled_worktree(hub: &Hub, path: &std::path::Path) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if !path.exists() && !stop_held(hub, "thread-1") {
+                return;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "the worktree was not settled within 5s");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// The watchdog's timeout sweep must apply the same guard as the independent timer.
     #[tokio::test]
     async fn an_unheard_turn_keeps_its_worktree_when_the_stop_sweep_runs() {
@@ -1863,7 +1874,7 @@ mod tests {
             id = next;
         }
         fire_stop_timeout(&hub, &thread_id, id);
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        wait_for_settled_worktree(&hub, &path).await;
         assert!(!path.exists(), "the bounded retries end in cleanup, not a permanent hold");
         assert!(!stop_held(&hub, "thread-1"), "the close is released at the cap");
     }
@@ -1878,7 +1889,7 @@ mod tests {
         hub.set_entry(&entry.id, &data);
         hub.set_runtime("thread-1", |rt| rt.started_at = None);
         fire_stop_timeout(&hub, &thread_id, id);
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        wait_for_settled_worktree(&hub, &path).await;
         assert!(!path.exists(), "a stopped turn releases its worktree at the timeout");
         assert!(!stop_held(&hub, "thread-1"), "no continuation: no reschedule");
         let ended = tasks::load(&hub.store, "b1").remove(0);

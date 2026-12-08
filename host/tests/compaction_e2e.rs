@@ -313,7 +313,9 @@ async fn an_idle_rollover_only_conversation_rolls_over_automatically() {
     let stored: String =
         db.query_row("SELECT v FROM kv WHERE k = ?1", [key.as_str()], |row| row.get(0)).expect("the conversation");
     let mut conversation: Value = serde_json::from_str(&stored).expect("the conversation is json");
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("time").as_millis() as i64;
+    let now =
+        i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("time").as_millis())
+            .expect("time");
     conversation["used"] = json!(810_000);
     conversation["lastTurn"] = json!(now - 6 * 60_000);
     db.execute("UPDATE kv SET v = ?1 WHERE k = ?2", (serde_json::to_string(&conversation).unwrap(), key.as_str()))

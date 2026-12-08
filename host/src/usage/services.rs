@@ -14,8 +14,8 @@ use crate::store::Store;
 use anyhow::{Context, Result};
 use codync_agent::backends;
 use codync_agent::usage::{
-    Outcome, amp, antigravity, auggie, claude, codex, copilot, cursor, grok, hermes, junie, kilo, kimi, kiro, omp,
-    opencode, vibe,
+    Outcome, amp, antigravity, auggie, claude, codex, copilot, cursor, devin, grok, hermes, junie, kilo, kimi, kiro,
+    omp, opencode, vibe,
 };
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -80,6 +80,13 @@ pub(super) const READERS: &[Reader] = &[
         found_without_cli: Some(cursor::login_saved),
         read: |_| Box::pin(cursor::collect().map(Outcome::from)),
         read_profile: None,
+    },
+    Reader {
+        id: "devin",
+        source: "Devin account service",
+        found_without_cli: Some(devin::login_saved),
+        read: |_| Box::pin(devin::collect(Vec::new()).map(Outcome::from)),
+        read_profile: Some(|env| Box::pin(devin::collect(env))),
     },
     Reader {
         id: "copilot",

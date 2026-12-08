@@ -86,7 +86,7 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | Mistral Vibe (`vibe`) | `vibe-acp`, `vibe` | build | `mistral-vibe` | script (Unix) | | | yes | stays on |
 | DeepSeek Harness (`dsh`) | `dsh` | `--profile acp` | none | npm | | | | stays on |
 | Kiro CLI (`kiro`) | `kiro-cli` | `acp` | none | script | | | yes | stays on |
-| Devin (`devin`) | `devin` | `acp` | `devin` | script | | yes | | stays on |
+| Devin (`devin`) | `devin` | `acp` | `devin` | script | | yes | yes | stays on |
 | Qoder CLI (`qoder`) | `qodercli` | `--acp` | `qoder` | script | `status -o json` | | | stays on |
 | CodeBuddy Code (`codebuddy`) | `codebuddy`, `cbc` | `--acp` | `codebuddy-code` | npm | | | | off any launch |
 | WorkBuddy (`workbuddy`) | inside the app | `--serve --acp` | none | the user (the app) | | | | off any launch |
@@ -438,7 +438,7 @@ The variables per agent, what is shared, the API-key kind of profile and what th
 ## Plan usage
 
 `usage.rs` (the `usage` feature): how much of its plan each agent has used, as `Window`s (a share used and when it
-resets, or a text note such as a balance). **No reading starts a model turn.** Sixteen agents have a reader, each a
+resets, or a text note such as a balance). **No reading starts a model turn.** Seventeen agents have a reader, each a
 module with its own `collect`:
 
 | How it reads | Agents |
@@ -446,7 +446,7 @@ module with its own `collect`:
 | Files on this computer | OpenCode (its database), Mistral Vibe (its session logs), Junie (the JetBrains quota file) |
 | The agent's own CLI | Claude Code, Amp, Auggie, Hermes, Kilo, Kiro, oh-my-pi, Kimi Code (its screen, in a terminal) |
 | The agent's own server, which asks its provider with its own login | Codex (`codex app-server`), Copilot (its headless server), Grok Build (its ACP billing extension), Antigravity (its ACP `/usage` command, or the running app's language server) |
-| The provider's service | Cursor only: the one reader that sends a login anywhere, never logged |
+| The provider's service | Cursor and Devin: the readers that send a saved login anywhere, never logged |
 
 - Claude has two more sources (`usage/claude.rs`): the status-line JSON (`statusline`) and the adapter's
   rate-limit event (`rate_limit`), the only reading for a `claude setup-token` login.

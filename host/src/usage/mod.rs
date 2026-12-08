@@ -1,7 +1,8 @@
 //! Subscription usage: which agents' plan limits this computer reads, when, and what the apps get.
 //!
 //! Each agent's reader is in the agent crate (`codync_agent::usage`): its CLI's own report, its server's account API,
-//! or its files here (Cursor's saved login reads Cursor's own service, the only provider request). The host adds
+//! or its files here (Cursor's and Devin's saved logins read their own account services, the only provider requests).
+//! The host adds
 //! Claude's status line and the ACP rate-limit event ([`claude`]), chooses which agents are read and shown
 //! ([`services`]), lands each reading on its login, and reports failures ([`reading`]).
 

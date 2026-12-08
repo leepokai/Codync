@@ -23,6 +23,8 @@ mod cmd;
 mod codex_section;
 mod commands;
 mod compaction;
+mod context_capability;
+mod context_usage;
 mod decisions;
 mod elicitations;
 mod fallback;
@@ -240,9 +242,12 @@ pub(crate) struct Conn {
     mode_set: HashSet<String>,
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     reports_compaction: bool,
-    /// Each session's context use and window size at its last `usage_update` that reported use (a stream's
+    /// Each session's context use and window size at its last usage report that reported use (a stream's
     /// provisional zero is skipped, see `record_usage`).
     usage: HashMap<String, (u64, u64)>,
+    /// Each session's context window from model metadata, where the agent reports none in its usage updates
+    /// (Grok Build's `totalContextTokens`).
+    context_windows: HashMap<String, u64>,
     /// Codync's MCP servers each session knows by another name (`codync_agent::mcp_names`), as it was created or loaded with.
     renamed: HashMap<String, Renamed>,
     /// The login profile the process runs on, which isn't removed meanwhile.

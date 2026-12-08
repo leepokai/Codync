@@ -367,6 +367,7 @@ impl Actor {
                     conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
+                    self.note_context_window(&sid, &res);
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
                         self.on_session_wide(update);
@@ -428,7 +429,9 @@ impl Actor {
         conn.renamed.insert(sid.clone(), renamed);
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
-        let options = select_model(&conn.acp, res, &sid, &self.cfg).await?;
+        let acp = conn.acp.clone();
+        self.note_context_window(&sid, res);
+        let options = select_model(&acp, res, &sid, &self.cfg).await?;
         self.note_options(&sid, &options, Listing::Session);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;

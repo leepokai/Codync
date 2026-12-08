@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::context_capability::{CompactInput, of as capabilities_of};
 use super::{Actor, Adapter, Conn, Done, Instructions, Queued};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Lane, Store, now_ms};
@@ -13,12 +14,17 @@ use serde_json::{Value, json};
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
 
-/// Whether Codync summarizes the bot's chat ahead of time, so the apps offer the user a [`Threshold`] for it: its
-/// agent is Claude Code or Codex, or a custom command turned out to run one of their adapters.
+/// Whether Codync summarizes the bot's chat ahead of time, so the apps offer the user a [`Threshold`] for it. The
+/// owned adapters are known; another backend needs evidence of the compact command it advertised, except Devin,
+/// whose compaction stays agent-managed.
 pub fn offers_threshold(store: &Store, cfg: &BotConfig) -> bool {
     !cfg.is_group()
         && match harness_adapter(&cfg.backend) {
-            Adapter::Other => cfg.backend == "custom" && context_window(store, &cfg.id).is_some(),
+            Adapter::Other => {
+                cfg.backend != "devin"
+                    && (capabilities_of(store, cfg, Adapter::Other).compact.is_some()
+                        || (cfg.backend == "custom" && context_window(store, &cfg.id).is_some()))
+            }
             _ => true,
         }
 }
@@ -168,12 +174,21 @@ impl Actor {
         self.conn.as_ref().map_or_else(|| harness_adapter(&self.cfg.backend), Conn::adapter)
     }
 
-    /// The command that makes the agent compact, with the keep-list where it takes one.
+    /// The command that makes the agent compact, with the keep-list where it takes one. Grok's command takes no
+    /// trailing instructions (verified on 1.0.107): the refreshed opening already carries the same keep-list.
     fn compact_command(&self) -> Option<String> {
-        match self.adapter() {
-            Adapter::Claude => Some(format!("/compact {}", rules::KEEP)),
-            Adapter::Codex => Some("/compact".into()),
-            Adapter::Other => None,
+        match capabilities_of(&self.hub.store, &self.cfg, self.adapter()).compact {
+            Some(CompactInput::KeepList) => Some(format!("/compact {}", rules::KEEP)),
+            Some(CompactInput::None) => Some("/compact".into()),
+            None => None,
+        }
+    }
+
+    /// The context window the session answer's model metadata reports, kept per session until usage carries one.
+    pub(super) fn note_context_window(&mut self, sid: &str, session: &Value) {
+        let Some(size) = super::context_usage::window_from_session(session) else { return };
+        if let Some(conn) = self.conn.as_mut() {
+            conn.context_windows.insert(sid.to_owned(), size);
         }
     }
 
@@ -342,6 +357,9 @@ impl Actor {
         match rules::at_turn_end(&c, self.threshold(), now) {
             Decision::Compact if self.compact_command().is_some() => {
                 self.queue.push_back(Queued::Compact { idle: false });
+            }
+            Decision::Compact if capabilities_of(&self.hub.store, &self.cfg, self.adapter()).rollover_only() => {
+                self.draft_handoff(&sid, handoff::Reason::Full);
             }
             Decision::Rollover => self.draft_handoff(&sid, handoff::Reason::Full),
             _ => {}

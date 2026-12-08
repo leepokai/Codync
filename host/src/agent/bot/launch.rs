@@ -283,6 +283,7 @@ impl Conn {
             mode_set: HashSet::new(),
             reports_compaction: false,
             usage: HashMap::new(),
+            context_windows: HashMap::new(),
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,

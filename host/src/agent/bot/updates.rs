@@ -43,7 +43,16 @@ impl Actor {
                     self.on_update(update.event);
                 }
             }
-            Some(Incoming::Notification { .. }) => {}
+            Some(Incoming::Notification { method, params }) => {
+                if self.cfg.backend == "grok"
+                    && let Some((sid, used)) = super::context_usage::grok_response_usage(&method, &params)
+                {
+                    let size = self.conn.as_ref().and_then(|c| c.context_windows.get(&sid)).copied().unwrap_or(0);
+                    if self.turn_session.as_deref() == Some(sid.as_str()) {
+                        self.track_usage(used, size);
+                    }
+                }
+            }
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,
                 // A question for the user, never a permission: the approval setting doesn't answer it.

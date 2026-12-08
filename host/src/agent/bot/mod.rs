@@ -168,6 +168,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         plan_mode: None,
         stopped_for_message: false,
         cancel_deadline: None,
+        heard: Instant::now(),
         exit_tail: None,
         agent_error: None,
         agent_text: String::new(),
@@ -292,6 +293,16 @@ enum Reacted {
 pub(crate) enum SegKind {
     Text,
     Thought,
+}
+
+impl SegKind {
+    /// Its name in analytics (`stop_forced`'s `streaming`).
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Thought => "thought",
+        }
+    }
 }
 
 enum Seg {
@@ -423,6 +434,8 @@ struct Actor {
     stopped_for_message: bool,
     /// A cancelled turn still running past this stops its agent process.
     cancel_deadline: Option<Instant>,
+    /// When the agent last sent an update, or the turn began.
+    heard: Instant,
     /// Last stderr lines of an agent process that just exited.
     exit_tail: Option<String>,
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
@@ -548,7 +561,7 @@ impl Actor {
                     // The agent ignored the cancel: stop its process so the bot is free again.
                     if self.turn.is_some() && self.cancel_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                         self.cancel_deadline = None;
-                        crate::analytics::stop_forced(&self.hub, &self.cfg.backend, self.adapter_name());
+                        self.report_stop_forced();
                         self.kill_agent().await;
                     }
                     self.tend_own_turn();

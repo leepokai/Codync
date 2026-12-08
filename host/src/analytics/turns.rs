@@ -1,6 +1,7 @@
 //! `turn_finished`: how each agent turn ended, never its text or the error's.
 
 use super::{Event, capture};
+use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use serde::Serialize;
@@ -130,9 +131,25 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
 }
 
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
-/// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart.
-pub fn stop_forced(hub: &Hub, agent: &str, adapter: Option<&str>) {
-    capture(hub, Event::StopForced, obj(json!({"agent": agent, "adapter": adapter})));
+/// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart. What the turn was doing then: `tool`, the kind
+/// of a tool call still running (`execute`, `other`, ...); `streaming`, `text` or `thought` when it was writing one;
+/// `silent_secs`, how long the agent had sent nothing (long: it hung before the Stop).
+pub fn stop_forced(
+    hub: &Hub,
+    agent: &str,
+    adapter: Option<&str>,
+    tool: Option<&str>,
+    streaming: Option<SegKind>,
+    silent_secs: u64,
+) {
+    let streaming = streaming.map(SegKind::name);
+    capture(
+        hub,
+        Event::StopForced,
+        obj(
+            json!({"agent": agent, "adapter": adapter, "tool": tool, "streaming": streaming, "silent_secs": silent_secs}),
+        ),
+    );
 }
 
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).

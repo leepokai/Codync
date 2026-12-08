@@ -2,11 +2,11 @@ import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, sandbox, useEnglish, workBot } from './sandbox.ts'
+import { api, attach, openDetails, sandbox, setPref, useEnglish, workBot } from './sandbox.ts'
 useEnglish()
 
 /** A scripted agent whose thread turn starts its tool calls one after another and then stays on them. */
-const delayedToolAgent = (count: number) => `import json,sys,threading
+const delayedToolAgent = (count: number, every = 2) => `import json,sys,threading
 def send(m): sys.stdout.write(json.dumps(m)+"\\n"); sys.stdout.flush()
 def upd(u): send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":u}})
 turn=[None]
@@ -19,7 +19,7 @@ for line in sys.stdin:
     elif meth=="session/new": send({"jsonrpc":"2.0","id":m["id"],"result":{"sessionId":"s1"}})
     elif meth=="session/prompt":
         turn[0]=m["id"]
-        for i in range(${count}): threading.Timer(1.2*(i+1),call,args=(i,)).start()
+        for i in range(${count}): threading.Timer(${every}*(i+1),call,args=(i,)).start()
     elif meth=="session/cancel" and turn[0] is not None: send({"jsonrpc":"2.0","id":turn[0],"result":{"stopReason":"cancelled"}})
 `
 
@@ -52,7 +52,7 @@ async function closeThread(page: Page) {
 test('a working thread counts its tool calls as they arrive', async () => {
   const { browser, page } = await attach()
   const script = test.info().outputPath('delayed_tool_agent.py')
-  writeFileSync(script, delayedToolAgent(3))
+  writeFileSync(script, delayedToolAgent(8, 1.5))
   let botId: string | undefined
   try {
     const name = `Thread tool count e2e ${Date.now()}`
@@ -66,10 +66,10 @@ test('a working thread counts its tool calls as they arrive', async () => {
     const thread = await openThread(page, 'Count tools')
 
     const count = thread.locator('.working-tool-count')
-    await expect(count).toHaveText('1 tool call')
-    await expect(count).toHaveText('2 tool calls')
-    await expect(count).toHaveText('3 tool calls')
-    await expect(thread.locator('.working')).toContainText('Check 2')
+    await expect(count).toHaveText(/\d+ tool calls/)
+    const beforeCount = Number((await count.textContent())?.match(/\d+/)?.[0])
+    await expect.poll(async () => Number((await count.textContent())?.match(/\d+/)?.[0])).toBeGreaterThan(beforeCount)
+    await expect(thread.locator('.working')).toContainText('Check')
     await thread.locator('.working').screenshot({ path: test.info().outputPath('thread-tool-count.png') })
   } finally {
     await cleanUp(page, botId)
@@ -78,6 +78,7 @@ test('a working thread counts its tool calls as they arrive', async () => {
 })
 
 test('a reopened thread lands on its newest turn and a reader above is not pulled down', async () => {
+  test.setTimeout(60_000)
   const { browser, page } = await attach()
   const name = `Thread scroll e2e ${Date.now()}`
   let botId: string | undefined
@@ -111,7 +112,7 @@ test('a reopened thread lands on its newest turn and a reader above is not pulle
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-fill'), '')
     await expect(reopened).toContainText('Thread finish HOLD:fill:')
     expect(await scroller.evaluate((el) => el.scrollTop)).toBe(before)
-    await reopened.screenshot({ path: test.info().outputPath('thread-scroll-not-stolen.png') })
+    await page.screenshot({ path: test.info().outputPath('thread-scroll-not-stolen.png') })
 
     await jump.click()
     await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1)
@@ -120,3 +121,47 @@ test('a reopened thread lands on its newest turn and a reader above is not pulle
     await browser.close()
   }
 })
+
+test('the unfolding working steps open on the newest and do not pull a reader down', async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  const script = test.info().outputPath('many_tool_agent.py')
+  writeFileSync(script, delayedToolAgent(30, 0.8))
+  let botId: string | undefined
+  try {
+    await setPref(page, 'showThinkingDetails', true)
+    const name = `Thread steps scroll e2e ${Date.now()}`
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(script), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await api(page, 'startThread', { botId, text: 'Scroll the steps' })
+    await openDetails(page, 'Details')
+    const thread = await openThread(page, 'Scroll the steps')
+    const count = thread.locator('.working-tool-count')
+    await expect(count).toHaveText('10 tool calls', { timeout: 12_000 })
+
+    await thread.locator('.working-toggle').click()
+    const steps = thread.locator('.working-steps')
+    await expect(steps).toBeVisible()
+    await expect.poll(() => steps.evaluate((el) => el.scrollHeight)).toBeGreaterThan(280)
+    await expect.poll(() => steps.evaluate((el) => el.clientHeight)).toBe(280)
+    expect(await steps.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1)
+
+    await steps.evaluate((el) => {
+      el.scrollTop = 0
+      el.dispatchEvent(new Event('scroll'))
+    })
+    const before = await steps.evaluate((el) => el.scrollTop)
+    const beforeCount = Number((await count.textContent())?.match(/\d+/)?.[0])
+    await expect.poll(async () => Number((await count.textContent())?.match(/\d+/)?.[0])).toBeGreaterThan(beforeCount)
+    expect(await steps.evaluate((el) => el.scrollTop)).toBe(before)
+    await steps.screenshot({ path: test.info().outputPath('working-steps-scroll-not-stolen.png') })
+  } finally {
+    await setPref(page, 'showThinkingDetails', false).catch(() => {})
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+

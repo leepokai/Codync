@@ -55,6 +55,14 @@
   padding: 0 18px;
   animation: fade-in var(--fade) both;
 }
+/* The text-size stepper stays put while its value gains or loses "(Default)". */
+.text-size-stepper {
+  display: contents;
+}
+.text-size-stepper .stepper-value {
+  min-width: 12ch;
+}
+
 /* One filled group, like a CardSection's. */
 .settings-card {
   padding: 16px;

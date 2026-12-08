@@ -59,14 +59,14 @@
   position: absolute;
   right: 2px;
   bottom: 2px;
-  min-width: 14px;
-  padding: 0 2px;
+  min-width: calc(14px * var(--scale));
+  padding: 0 calc(2px * var(--scale));
   border-radius: 4px;
   background: var(--text);
   color: var(--background);
-  font-size: 8px;
+  font-size: calc(8px * var(--scale));
   font-weight: 700;
-  line-height: 12px;
+  line-height: calc(12px * var(--scale));
   text-align: center;
 }
 .model-picker-add {

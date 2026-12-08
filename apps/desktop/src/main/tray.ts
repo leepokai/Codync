@@ -9,6 +9,7 @@ import { setShowInDock, showInDock } from './dock'
 import { identity } from './environment'
 import { islandSupported, type Island } from './island'
 import { islandLabel } from '../shared/island'
+import { DEFAULT_TEXT_SIZE, TEXT_SIZES, textSizeLabel } from '../shared/text-size'
 import { resolvedLanguage, translate } from '../shared/l10n'
 import { launchAtLogin, setLaunchAtLogin } from './login-item'
 
@@ -22,7 +23,6 @@ interface Deps {
 }
 
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
-const TEXT_SIZES = [11, 12, 13, 14, 15, 16, 18]
 
 /** The menu bar icon and its system menu: macOS owns layout, selection and submenus. */
 export class Tray {
@@ -216,7 +216,7 @@ export class Tray {
     const { host, send, island } = this.deps
     const s = this.summary
     const style = s?.usageIconStyle ?? 'character'
-    const size = s?.textSize ?? 12
+    const size = s?.textSize ?? DEFAULT_TEXT_SIZE
     return [
       {
         label: this.tr('Usage icons'),
@@ -228,7 +228,7 @@ export class Tray {
       {
         label: this.tr('Text Size'),
         submenu: TEXT_SIZES.map((pt) => ({
-          label: pt === 12 ? this.tr('{size} pt (Default)').replaceAll('{size}', String(pt)) : `${pt} pt`,
+          label: textSizeLabel(pt, (text) => this.tr(text)),
           type: 'radio' as const,
           checked: pt === size,
           click: () => send({ kind: 'setTextSize', size: pt }, false),

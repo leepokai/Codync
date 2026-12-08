@@ -44,15 +44,15 @@
   position: absolute;
   top: 2px;
   right: 2px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  min-width: calc(15px * var(--scale));
+  height: calc(15px * var(--scale));
+  padding: 0 calc(4px * var(--scale));
   border-radius: var(--radius-pill);
   background: var(--accent-fill);
   color: var(--on-accent);
-  font-size: 10px;
+  font-size: calc(10px * var(--scale));
   font-weight: 600;
-  line-height: 15px;
+  line-height: calc(15px * var(--scale));
   text-align: center;
   font-variant-numeric: tabular-nums;
 }

@@ -1,12 +1,12 @@
 ﻿import { test, expect, type Page } from '@playwright/test'
-import { attach, api, setPref } from './sandbox.ts'
+import { attach, api, setPref, withPrefs } from './sandbox.ts'
 
 /**
  * A frozen lead's section is off the screen, but it is still a section: renaming another one or moving a
  * section must keep it in this device's saved order, or lifting the freeze shows it last (#608).
  */
 test('a frozen lead\'s section keeps its place through a rename and a section move (#608)', async () => {
-  const { page } = await attach()
+  const { browser, page } = await attach()
   await setPref(page, 'macAccountOnboardingCompleted', true)
   await setPref(page, 'withoutAccount', true)
   if (await page.locator('.welcome').count()) await page.reload()
@@ -23,7 +23,7 @@ test('a frozen lead\'s section keeps its place through a rename and a section mo
   const mine = (names: string[]) => names.filter((name) => ours.includes(name))
   const shown = async (page: Page) => mine(await groups(page))
   const saved = async (page: Page, computer: string) => mine(await page.evaluate((id) => JSON.parse(localStorage.getItem('rosterSectionOrder') ?? '{}')[id] ?? [], computer) as string[])
-  let computer = ''
+  const restore = await withPrefs(page, { freezeLeadAtTop: false, rosterSectionOrder: {} })
   try {
     for (const section of [lead, work, home]) {
       const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name: section, backend: 'claude' })
@@ -31,7 +31,7 @@ test('a frozen lead\'s section keeps its place through a rename and a section mo
       await api(page, 'updateBot', { id: bot.id, section })
     }
     await api(page, 'setLead', { botId: made[0] })
-    computer = (await page.locator('[data-section-computer]').first().getAttribute('data-section-computer'))!
+    const computer = (await page.locator('[data-section-computer]').first().getAttribute('data-section-computer'))!
     // Unfrozen, the sections stand by name.
     await expect.poll(() => shown(page)).toEqual([home, lead, work])
 
@@ -64,12 +64,8 @@ test('a frozen lead\'s section keeps its place through a rename and a section mo
     await setPref(page, 'freezeLeadAtTop', false)
     await expect.poll(() => shown(page)).toEqual([lead, job, home])
   } finally {
-    await setPref(page, 'freezeLeadAtTop', false).catch(() => {})
-    if (computer) {
-      const orders = JSON.parse(await page.evaluate(() => localStorage.getItem('rosterSectionOrder') ?? '{}'))
-      delete orders[computer]
-      await setPref(page, 'rosterSectionOrder', orders).catch(() => {})
-    }
     for (const id of made.reverse()) await api(page, 'deleteBot', { botId: id }).catch(() => {})
+    await restore()
+    await browser.close()
   }
 })

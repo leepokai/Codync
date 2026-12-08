@@ -39,7 +39,8 @@ export async function stopHost(host) {
     .join("; ");
 }
 
-async function processTable() {
+/** Every process running, with its pid, parent pid and command line. */
+export async function processTable() {
   const { stdout } = await run("ps", ["-eo", "pid=,ppid=,command="], PS);
   return stdout.split("\n").filter(Boolean).map((line) => {
     const [pid, ppid, ...command] = line.trim().split(/\s+/u);

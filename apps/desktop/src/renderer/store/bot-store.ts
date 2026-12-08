@@ -35,7 +35,8 @@ import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
-import { filesToResend, type OutgoingFile } from './outgoing-files.ts'
+import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
+import { canRecall, refusalText, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
@@ -97,7 +98,7 @@ export class BotStore extends BotSync {
     if (call) data.call = call
     if (replyTo) data.replyTo = replyTo
     if (files.length) {
-      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: f.data.length }))
+      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
       this.outgoingFiles.set(nonce, files)
     }
     this.upsert({
@@ -554,6 +555,49 @@ export class BotStore extends BotSync {
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
   }
 
+  /** Edit on a queued message (`recallQueued`): once the computer takes it out of the queue, its words go to the message
+   *  box `draftKey` before what was there, its files with the box's (still on the computer, sent again by id), and
+   *  what was pasted goes with the next send. Its quote comes back for the caller (`restoreReply`). Too late (the
+   *  agent has it) or gone, the box stays and the reason shows. Its row's buttons wait meanwhile. */
+  recallQueued(entry: Entry, { thread, draftKey, via = 'button', restoreReply }: {
+    thread?: ThreadRef; draftKey: string; via?: 'button' | 'key'; restoreReply?: (quote: ReplyQuote) => void
+  }) {
+    const draftMerged = !!this.composerDrafts.get(draftKey).trim() || this.draftFiles.get(draftKey).length > 0
+    this.answer(entry, 'edit', async (c) => {
+      const res = await c.call<RecallAnswer>('recallQueued', {
+        botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id, via, draftMerged,
+      })
+      if (res.refused) {
+        this.lastError = trNow(refusalText(res.refused))
+        return
+      }
+      const text = refilled(res.text ?? '', this.composerDrafts.get(draftKey))
+      this.composerDrafts.set(draftKey, text)
+      const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
+        id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
+      }))
+      if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
+      if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+      if (res.replyTo && !thread) restoreReply?.(res.replyTo)
+      this.lastRecall = { draftKey, at: Date.now(), text, via }
+    })
+  }
+
+  /** ↑ in a box: `last`, the last message queued there, comes back to edit; false when none waits, the host can't or
+   *  it is already on its way. */
+  recallLast(last: Entry | undefined, opts: { thread?: ThreadRef; draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
+    if (!last || !canRecall(this.hostVersion?.version) || this.answering.has(last.id) || last.data.steering) return false
+    this.recallQueued(last, { ...opts, via: 'key' })
+    return true
+  }
+
+  /** What was pasted into recalled messages now in draft `key`, taken for its next send. */
+  takeRecalledPasted(key: string): string[] {
+    const pasted = this.recalledPasted.get(key) ?? []
+    this.recalledPasted.delete(key)
+    return pasted
+  }
+
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
   unqueue(entry: Entry, thread?: ThreadRef) {
     const show = (e: Entry) => {
@@ -579,7 +623,7 @@ export class BotStore extends BotSync {
     }
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (files.length) {
-      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: f.data.length }))
+      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
       this.outgoingFiles.set(nonce, files)
     }
     const local: Entry = {
@@ -1020,6 +1064,11 @@ const attachmentCache = new Map<string, Uint8Array>()
 async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], taskId?: string): Promise<string[]> {
   const ids: string[] = []
   for (const file of files) {
+    // A recalled message's file is on the computer already.
+    if (file.uploaded) {
+      ids.push(file.id)
+      continue
+    }
     const id = crypto.randomUUID()
     await client.upload(botId, id, file.name, file.data, taskId)
     cacheAttachment(id, file.data)

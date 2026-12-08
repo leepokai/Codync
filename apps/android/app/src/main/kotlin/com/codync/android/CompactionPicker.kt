@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +48,13 @@ internal class CompactionControl(val choice: Compaction, val bot: Bot?, val sele
         PanelChip("arrow.down.right.and.arrow.up.left", shown(choice.shortValue(own)))
     }
     if (tokens != null) CustomSizeDialog(typing, (choice as? Compaction.Tokens)?.tokens, tokens, { typing = false }) { control.select(Compaction.Tokens(it)) }
+}
+
+/** The setting's short value shown, not chosen (a fallback runs: the bot's own). */
+@Composable internal fun CompactionValue(control: CompactionControl) {
+    val value = shown(control.choice.shortValue(control.bot?.agentCompactSize))
+    val name = tr("Summarize long chats")
+    Box(Modifier.clearAndSetSemantics { contentDescription = "$name: $value" }) { PanelChip("arrow.down.right.and.arrow.up.left", value, chevron = false) }
 }
 
 /** What the choices do. */

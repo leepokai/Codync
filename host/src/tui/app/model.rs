@@ -48,6 +48,9 @@ pub enum After {
     Analytics,
     /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
     Rewound(String),
+    /// A queued message came back for the box (`recallQueued`): the `botId` and, for a thread's, `taskId` it was
+    /// asked with.
+    Recalled(Value),
     AutoOrder,
     HopReview,
     AutoResend,

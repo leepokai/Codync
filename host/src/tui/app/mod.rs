@@ -54,6 +54,7 @@ pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
 pub use project_groups::{Group, agent_summary};
 pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
+pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
@@ -144,6 +145,14 @@ pub struct App {
     pub slash_closed: Option<(String, String)>,
     /// Files dropped on the composer (pasted paths), per draft like the text.
     pub files: HashMap<String, Vec<std::path::PathBuf>>,
+    /// Files already on the computer, per draft: those of a queued message brought back (`recallQueued`), sent again
+    /// by their upload ids. ponytail: kept only while the TUI runs (the saved drafts keep paths); save them with the
+    /// drafts if a recalled file lost to a restart shows.
+    pub uploaded: HashMap<String, Vec<Value>>,
+    /// Each draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
+    pub recalled_text: HashMap<String, String>,
+    /// A thread's recalled message whose page closed before the host answered, by task: its box gets it on opening.
+    pub thread_recalls: HashMap<String, (String, Vec<Value>)>,
     /// What was pasted into each draft, sent along so memory never takes it as the user's own words.
     pub pasted: HashMap<String, Vec<String>>,
     pub download: Option<super::net::files::Download>,
@@ -282,6 +291,9 @@ impl App {
             slash_pick: (String::new(), 0),
             slash_closed: None,
             files: HashMap::new(),
+            uploaded: HashMap::new(),
+            recalled_text: HashMap::new(),
+            thread_recalls: HashMap::new(),
             pasted: HashMap::new(),
             sends: HashMap::new(),
             chat_scroll: 0,
@@ -432,6 +444,11 @@ impl App {
 
     pub fn draft_files(&self) -> &[std::path::PathBuf] {
         self.selected.as_ref().and_then(|id| self.files.get(id)).map_or(&[], Vec::as_slice)
+    }
+
+    /// The selected draft's files already on the computer (`uploaded`).
+    pub fn draft_uploaded(&self) -> &[Value] {
+        self.selected.as_ref().and_then(|id| self.uploaded.get(id)).map_or(&[], Vec::as_slice)
     }
 
     /// Name of an entry's author (a group reply's bot), as the apps show it.

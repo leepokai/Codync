@@ -22,6 +22,9 @@ public enum Motion {
     /// finishes well inside the 2 s iOS gives activity updates.
     public static let activityPhase = Animation.spring(duration: 0.6, bounce: 0.3)
 
+    /// A one-time outline flash fading out (a queued message back in the message box): the desktop's `0.7s` ease-out.
+    public static let flash = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.7)
+
     /// `--ui-press-scale`.
     public static let pressScale: CGFloat = 0.98
 

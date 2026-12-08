@@ -35,5 +35,9 @@ pub use node::{INVITE_FOR, Node};
 pub use reach::{Reach, post_to_own_claude_session};
 pub use roster::Role;
 pub use rules::{Access, Rule};
-pub use types::{Address, Connector, Letter, Message, Peer, Sent};
+pub use types::{
+    Address, AdvertiseAddr, Connector, ENV_ADVERTISE_ADDRS, ENV_PEER_ADDRS, Letter, Message, NodeOptions, Peer,
+    PeerAddrHint, Sent, is_routable_ip, is_tailscale_cgnat, parse_advertise_addrs, parse_peer_addrs,
+    prioritize_direct_addrs,
+};
 pub use wire::{Agent, AgentKind, InviteInfo, MAX_ADDRESS, MAX_BODY, read_invite};

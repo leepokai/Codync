@@ -43,11 +43,24 @@ pub(super) async fn take_requests(inner: Weak<Inner>, conn: Connection) {
         // A node dropped without a shutdown answers nothing more.
         let Some(inner) = inner.upgrade() else { return };
         inner.adopt(&conn);
+        inner.touch_conn(&conn);
         tokio::spawn(async move {
             if let Err(e) = serve(&inner, peer, send, recv).await {
                 tracing::debug!(peer = %peer.fmt_short(), error = format!("{e:#}"), "request failed");
             }
         });
+    }
+    if let Some(inner) = inner.upgrade() {
+        if !inner.is_member(peer) {
+            inner.forget_activity(&conn);
+        }
+        let reason = conn.close_reason().map_or_else(|| "closed".to_owned(), |r| format!("{r}"));
+        tracing::info!(
+            peer = %peer.fmt_short(),
+            name = %inner.peer_label(peer),
+            reason = %reason,
+            "p2p connection closed"
+        );
     }
 }
 
@@ -329,6 +342,41 @@ mod tests {
         for node in [&desk, &laptop] {
             node.shutdown().await;
         }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn non_member_connection_is_not_tracked_in_conn_activity() {
+        let root = std::env::temp_dir().join(format!("codync-network-nonmember-{}", wire::random_hex(8)));
+        let (desk, _) = Node::start(&root.join("desk"), &Connector::Private).await.expect("start desk");
+        desk.create("desk").expect("create");
+        let (stranger, _) = Node::start(&root.join("stranger"), &Connector::Private).await.expect("start stranger");
+        let stranger_id = stranger.id();
+
+        let conn = super::super::conns::dial(&stranger.inner.endpoint, desk.inner.endpoint.addr())
+            .await
+            .expect("stranger dials desk");
+        let resp = super::super::conns::ask(
+            &conn,
+            &Request::Join {
+                network: desk.network_id().unwrap().parse().unwrap(),
+                secret: "wrong".into(),
+                name: "stranger".into(),
+            },
+        )
+        .await
+        .expect("desk responds");
+        assert!(matches!(resp, Response::Refused { .. }));
+        assert!(
+            !locked(&desk.inner.conn_activity).contains_key(&stranger_id),
+            "non-member must never be tracked in conn_activity"
+        );
+        conn.close(0u32.into(), b"done");
+        stranger.shutdown().await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!locked(&desk.inner.conn_activity).contains_key(&stranger_id));
+
+        desk.shutdown().await;
         let _ = std::fs::remove_dir_all(root);
     }
 }

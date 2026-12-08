@@ -36,12 +36,18 @@ use delivery::{hook_item, mailbox_item};
 const PATH: &str = "/v1/relay/host?v=1";
 /// Must be exactly this string: the relay answers it without waking up.
 const PING: &str = r#"{"t":"ping"}"#;
-const PING_EVERY: Duration = Duration::from_secs(30);
+const PING_EVERY: Duration = Duration::from_secs(15);
+const PING_TIMEOUT: Duration = Duration::from_secs(10);
 /// Nothing heard for this long (not even a pong): the socket is dead.
-const SILENT: Duration = Duration::from_secs(90);
+const SILENT: Duration = Duration::from_secs(35);
+/// If wall clock and monotonic clock diverge by more than this (or a tick is delayed this long),
+/// the host likely woke from sleep: actively probe and tighten the response deadline.
+const WAKE_CHECK_EVERY: Duration = Duration::from_secs(5);
+const WAKE_DRIFT: Duration = Duration::from_secs(15);
+const WAKE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const STATE_WAIT: Duration = Duration::from_secs(10);
 const STATE_EVERY: Duration = Duration::from_mins(5);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const STABLE: Duration = Duration::from_mins(1);
 const REPLACED_WAIT: Duration = Duration::from_mins(5);
 /// A device's messages waiting for its channel; the relay already rate-limits devices.
@@ -91,9 +97,11 @@ pub async fn run(hub: Arc<Hub>) {
         } else {
             // No cloud: account devices can't be renewed, so they aren't honored either.
             hub.cloud_synced.store(false, Ordering::Release);
+            *hub.cloud.sync_cache.locked() = None;
             config.changed().await
         };
         hub.cloud_synced.store(false, Ordering::Release);
+        *hub.cloud.sync_cache.locked() = None;
         if restart.is_err() {
             return;
         }
@@ -238,10 +246,52 @@ fn relay_url(base: &str) -> Result<String> {
     Ok(format!("{rest}{PATH}"))
 }
 
-type Sink = futures::stream::SplitSink<
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
-    Message,
->;
+type WsStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Sink = futures::stream::SplitSink<WsStream, Message>;
+type Stream = futures::stream::SplitStream<WsStream>;
+
+fn configure_tcp_keepalive(stream: &tokio::net::TcpStream) -> Result<()> {
+    let keepalive = socket2::TcpKeepalive::new().with_time(PING_EVERY).with_interval(Duration::from_secs(5));
+    socket2::SockRef::from(stream).set_tcp_keepalive(&keepalive)?;
+    let _ = stream.set_nodelay(true);
+    Ok(())
+}
+
+async fn connect_ws(
+    req: tungstenite::handshake::client::Request,
+) -> Result<(WsStream, tungstenite::handshake::client::Response)> {
+    let uri = req.uri();
+    let host = uri
+        .host()
+        .map(|h| h.trim_start_matches('[').trim_end_matches(']'))
+        .ok_or_else(|| anyhow!("relay URL has no host"))?;
+    let port = uri
+        .port_u16()
+        .or_else(|| match uri.scheme_str() {
+            Some("wss") => Some(443),
+            Some("ws") => Some(80),
+            _ => None,
+        })
+        .ok_or_else(|| anyhow!("unsupported relay URL scheme"))?;
+    let stream = tokio::net::TcpStream::connect((host, port)).await?;
+    configure_tcp_keepalive(&stream)?;
+    Ok(tokio_tungstenite::client_async_tls_with_config(req, stream, None, None).await?)
+}
+
+fn has_fresh_sync(hub: &Hub, address: &cloud::Address) -> bool {
+    if address.kind == cloud::RelayKind::Private || !hub.cloud_synced.load(Ordering::Acquire) {
+        return false;
+    }
+    let current_owner = owner::owner(&hub.store).map(|o| o.user_id);
+    let mut cache = hub.cloud.sync_cache.locked();
+    let valid = cache.as_ref().is_some_and(|c| {
+        c.url == address.url && c.owner_user_id == current_owner && c.synced_at.elapsed() < STATE_EVERY
+    });
+    if !valid {
+        *cache = None;
+    }
+    valid
+}
 
 /// One relay connection, `outage` the one it ends (none for the first), cleared once the connection is ready;
 /// returns the close code the relay sent, if any.
@@ -249,11 +299,22 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
     let mut req = relay_url(&address.url)?.into_client_request()?;
     let sig = hub.identity.sign_request("GET", &cloud::authority(&address.url)?, PATH, b"");
     req.headers_mut().insert("Codync-Sig", sig.parse()?);
-    let (ws, _) = timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req))
-        .await
-        .map_err(|_| anyhow!("timed out connecting to the relay"))??;
-    // Account devices wait for this connection's state pull (§4.3).
-    hub.cloud_synced.store(false, Ordering::Release);
+    let (ws, _) = if let Ok(res) = timeout(CONNECT_TIMEOUT, connect_ws(req)).await {
+        res?
+    } else {
+        crate::analytics::relay_probe(
+            hub,
+            crate::analytics::RelayProbeTrigger::Connect,
+            crate::analytics::RelayProbeOutcome::ConnectTimeout,
+            address.kind,
+        );
+        bail!("timed out connecting to the relay");
+    };
+    // Account devices wait for this connection's state pull (§4.3) unless a recent sync cache is still fresh.
+    let fresh_sync = has_fresh_sync(hub, address);
+    if !fresh_sync {
+        hub.cloud_synced.store(false, Ordering::Release);
+    }
     cloud::update_status(hub, |s| {
         s.connected = true;
         s.last_error = None;
@@ -273,89 +334,222 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
         retried: false,
         outage: *outage,
     };
-    if timeout(STATE_WAIT, pull_state(hub.clone(), address.clone())).await.is_err() {
+    if fresh_sync {
+        s.pull();
+    } else if timeout(STATE_WAIT, pull_state(hub.clone(), address.clone())).await.is_err() {
         tracing::warn!("the cloud state didn't arrive in time; account devices wait for it");
     }
-    // The connection is served in a block so whatever ends it, `supervise` learns whether it got ready.
-    let ended: Result<Option<u16>> = async {
-        let mut auth = hub.auth.subscribe();
-        auth.mark_unchanged();
-        let mut hooks = hub.routines.subscribe_hooks();
-        hooks.mark_unchanged();
-        let mut workflow_hooks = hub.workflows.subscribe_hooks();
-        workflow_hooks.mark_unchanged();
-        // What this computer pushes for the cloud's task streams (§7.9): lost while no connection is up, which the
-        // cloud's renewal makes up for.
-        let mut task_pushes = hub.control.listens.pushes.subscribe();
-        s.publish_acl().await?;
-        let mut ping = tokio::time::interval(PING_EVERY);
-        ping.reset();
-        let mut poll = tokio::time::interval(STATE_EVERY);
-        poll.reset();
-        let mut heard = Instant::now();
-        loop {
-            tokio::select! {
-                // Links first: a pairing answer and its `4100` go out before the ACL that ends the offer.
-                biased;
-                Some((link, out)) = s.outs.next() => s.link_out(link, out).await?,
-                msg = stream.next() => {
-                    heard = Instant::now();
-                    match msg {
-                        None => return Ok(None),
-                        Some(Err(e)) => return Err(e).context("relay socket"),
-                        Some(Ok(Message::Text(t))) => s.on_message(t.as_str()).await?,
-                        Some(Ok(Message::Close(frame))) => return Ok(frame.map(|f| u16::from(f.code))),
-                        Some(Ok(_)) => {}
-                    }
-                }
-                changed = auth.changed() => {
-                    if changed.is_err() {
-                        return Ok(None);
-                    }
-                    s.publish_acl().await?;
-                }
-                changed = hooks.changed() => {
-                    if changed.is_err() {
-                        return Ok(None);
-                    }
-                    if s.ready {
-                        s.publish_hooks().await?;
-                    }
-                }
-                changed = workflow_hooks.changed() => {
-                    if changed.is_err() {
-                        return Ok(None);
-                    }
-                    if s.ready {
-                        s.publish_hooks().await?;
-                    }
-                }
-                _ = ping.tick() => {
-                    if !owner::wants_relay(hub, address) {
-                        return Ok(None);
-                    }
-                    if heard.elapsed() > SILENT {
-                        bail!("the relay stopped answering");
-                    }
-                    s.sink.send(Message::Text(PING.into())).await?;
-                    // The state pull failed on this connection: account devices stay out until one works.
-                    if !hub.cloud_synced.load(Ordering::Acquire) && s.pulls.is_empty() {
-                        s.pull();
-                    }
-                }
-                // Also without an owner: a claim whose `cloud.changed` never arrived is picked up here.
-                _ = poll.tick() => s.pull(),
-                Some(_) = s.pulls.join_next() => s.deliver_held().await?,
-                Some(Ok(result)) = s.assistant.join_next() => s.send(&result).await?,
-                Ok(frame) = task_pushes.recv(), if s.ready => s.send(&frame).await?,
-            }
-        }
-    }
-    .await;
+    let ended = run_session_loop(&mut s, &mut stream).await;
     if s.ready {
         *outage = None;
     }
     ended
+}
+
+fn detect_sleep_wake(
+    prev_wall: std::time::SystemTime,
+    now_wall: std::time::SystemTime,
+    prev_mono: Instant,
+    now_mono: Instant,
+    threshold: Duration,
+) -> bool {
+    let wall_elapsed = now_wall.duration_since(prev_wall).unwrap_or(Duration::ZERO);
+    let mono_elapsed = now_mono.saturating_duration_since(prev_mono);
+    mono_elapsed > threshold || wall_elapsed.saturating_sub(mono_elapsed) > threshold
+}
+
+fn check_sleep_wake(
+    prev_wall: &mut std::time::SystemTime,
+    prev_mono: &mut Instant,
+    now_wall: std::time::SystemTime,
+    now_mono: Instant,
+) -> bool {
+    let woke = detect_sleep_wake(*prev_wall, now_wall, *prev_mono, now_mono, WAKE_DRIFT);
+    *prev_wall = now_wall;
+    *prev_mono = now_mono;
+    woke
+}
+
+async fn run_session_loop(s: &mut Session, stream: &mut Stream) -> Result<Option<u16>> {
+    run_session_loop_with_clock(s, stream, std::time::SystemTime::now).await
+}
+
+async fn run_session_loop_with_clock<F>(s: &mut Session, stream: &mut Stream, mut wall_clock: F) -> Result<Option<u16>>
+where
+    F: FnMut() -> std::time::SystemTime,
+{
+    let mut auth = s.hub.auth.subscribe();
+    auth.mark_unchanged();
+    let mut hooks = s.hub.routines.subscribe_hooks();
+    hooks.mark_unchanged();
+    let mut workflow_hooks = s.hub.workflows.subscribe_hooks();
+    workflow_hooks.mark_unchanged();
+    // What this computer pushes for the cloud's task streams (§7.9): lost while no connection is up, which the
+    // cloud's renewal makes up for.
+    let mut task_pushes = s.hub.control.listens.pushes.subscribe();
+    s.publish_acl().await?;
+    let mut wake_check = tokio::time::interval(WAKE_CHECK_EVERY);
+    wake_check.reset();
+    let mut ping = tokio::time::interval(PING_EVERY);
+    ping.reset();
+    let mut poll = tokio::time::interval(STATE_EVERY);
+    poll.reset();
+    let mut heard = Instant::now();
+    let mut prev_mono = heard;
+    let mut prev_wall = wall_clock();
+    let mut ping_deadline: Option<Instant> = None;
+    let mut pending_probe: Option<crate::analytics::RelayProbeTrigger> = None;
+    loop {
+        tokio::select! {
+            // Links first: a pairing answer and its `4100` go out before the ACL that ends the offer.
+            biased;
+            Some((link, out)) = s.outs.next() => s.link_out(link, out).await?,
+            msg = stream.next() => {
+                let now_mono = Instant::now();
+                heard = now_mono;
+                prev_mono = now_mono;
+                prev_wall = wall_clock();
+                ping_deadline = None;
+                match msg {
+                    None => return Ok(None),
+                    Some(Err(e)) => return Err(e).context("relay socket"),
+                    Some(Ok(Message::Close(frame))) => return Ok(frame.map(|f| u16::from(f.code))),
+                    Some(Ok(Message::Text(t))) => {
+                        if pending_probe.take() == Some(crate::analytics::RelayProbeTrigger::Wake) {
+                            crate::analytics::relay_probe(
+                                &s.hub,
+                                crate::analytics::RelayProbeTrigger::Wake,
+                                crate::analytics::RelayProbeOutcome::Answered,
+                                s.address.kind,
+                            );
+                        }
+                        s.on_message(t.as_str()).await?;
+                    }
+                    Some(Ok(_)) => {
+                        if pending_probe.take() == Some(crate::analytics::RelayProbeTrigger::Wake) {
+                            crate::analytics::relay_probe(
+                                &s.hub,
+                                crate::analytics::RelayProbeTrigger::Wake,
+                                crate::analytics::RelayProbeOutcome::Answered,
+                                s.address.kind,
+                            );
+                        }
+                    }
+                }
+            }
+            changed = auth.changed() => {
+                if changed.is_err() {
+                    return Ok(None);
+                }
+                s.publish_acl().await?;
+            }
+            changed = hooks.changed() => {
+                if changed.is_err() {
+                    return Ok(None);
+                }
+                if s.ready {
+                    s.publish_hooks().await?;
+                }
+            }
+            changed = workflow_hooks.changed() => {
+                if changed.is_err() {
+                    return Ok(None);
+                }
+                if s.ready {
+                    s.publish_hooks().await?;
+                }
+            }
+            () = async {
+                match ping_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let trigger = pending_probe.take().unwrap_or(crate::analytics::RelayProbeTrigger::Periodic);
+                crate::analytics::relay_probe(
+                    &s.hub,
+                    trigger,
+                    crate::analytics::RelayProbeOutcome::ReplyTimeout,
+                    s.address.kind,
+                );
+                bail!("relay ping timed out");
+            }
+            _ = wake_check.tick() => {
+                let now_mono = Instant::now();
+                let now_wall = wall_clock();
+                if check_sleep_wake(&mut prev_wall, &mut prev_mono, now_wall, now_mono) {
+                    tracing::info!("system sleep/wake clock jump detected; probing relay connection");
+                    match timeout(WAKE_PROBE_TIMEOUT, s.sink.send(Message::Text(PING.into()))).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => return Err(e).context("relay socket"),
+                        Err(_) => {
+                            crate::analytics::relay_probe(
+                                &s.hub,
+                                crate::analytics::RelayProbeTrigger::Wake,
+                                crate::analytics::RelayProbeOutcome::SendTimeout,
+                                s.address.kind,
+                            );
+                            bail!("relay wake probe send timed out");
+                        }
+                    }
+                    pending_probe = Some(crate::analytics::RelayProbeTrigger::Wake);
+                    let wake_deadline = Instant::now() + WAKE_PROBE_TIMEOUT;
+                    ping_deadline = Some(ping_deadline.map_or(wake_deadline, |d| d.min(wake_deadline)));
+                }
+            }
+            _ = ping.tick() => {
+                if !owner::wants_relay(&s.hub, &s.address) {
+                    return Ok(None);
+                }
+                let now_mono = Instant::now();
+                let now_wall = wall_clock();
+                let woke = check_sleep_wake(&mut prev_wall, &mut prev_mono, now_wall, now_mono);
+                if !woke && heard.elapsed() > SILENT {
+                    crate::analytics::relay_probe(
+                        &s.hub,
+                        crate::analytics::RelayProbeTrigger::Periodic,
+                        crate::analytics::RelayProbeOutcome::SilentTimeout,
+                        s.address.kind,
+                    );
+                    bail!("the relay stopped answering");
+                }
+                let trigger = if woke {
+                    tracing::info!("system sleep/wake clock jump detected; probing relay connection");
+                    crate::analytics::RelayProbeTrigger::Wake
+                } else {
+                    crate::analytics::RelayProbeTrigger::Periodic
+                };
+                let probe_timeout = if woke { WAKE_PROBE_TIMEOUT } else { PING_TIMEOUT };
+                match timeout(probe_timeout, s.sink.send(Message::Text(PING.into()))).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => return Err(e).context("relay socket"),
+                    Err(_) => {
+                        crate::analytics::relay_probe(
+                            &s.hub,
+                            trigger,
+                            crate::analytics::RelayProbeOutcome::SendTimeout,
+                            s.address.kind,
+                        );
+                        bail!("relay ping send timed out");
+                    }
+                }
+                if pending_probe != Some(crate::analytics::RelayProbeTrigger::Wake) {
+                    pending_probe = Some(trigger);
+                }
+                let deadline = Instant::now() + probe_timeout;
+                ping_deadline = Some(ping_deadline.map_or(deadline, |d| d.min(deadline)));
+                // The state pull failed on this connection: account devices stay out until one works.
+                if !s.hub.cloud_synced.load(Ordering::Acquire) && s.pulls.is_empty() {
+                    s.pull();
+                }
+            }
+            // Also without an owner: a claim whose `cloud.changed` never arrived is picked up here.
+            _ = poll.tick() => s.pull(),
+            Some(_) = s.pulls.join_next() => s.deliver_held().await?,
+            Some(Ok(result)) = s.assistant.join_next() => s.send(&result).await?,
+            Ok(frame) = task_pushes.recv(), if s.ready => s.send(&frame).await?,
+        }
+    }
 }
 
 /// A state pull on the current connection; success lets account devices in. A private relay
@@ -366,8 +560,17 @@ async fn pull_state(hub: Arc<Hub>, address: cloud::Address) {
         return;
     }
     match cloud::pull(&hub, &address.url).await {
-        Ok(()) => hub.cloud_synced.store(true, Ordering::Release),
+        Ok(()) => {
+            let owner_user_id = owner::owner(&hub.store).map(|o| o.user_id);
+            *hub.cloud.sync_cache.locked() =
+                Some(cloud::SyncCache { synced_at: Instant::now(), url: address.url.clone(), owner_user_id });
+            hub.cloud_synced.store(true, Ordering::Release);
+        }
         Err(e) => {
+            if matches!(cloud::cloud_status_of(&e), Some(401 | 403)) {
+                *hub.cloud.sync_cache.locked() = None;
+                hub.cloud_synced.store(false, Ordering::Release);
+            }
             tracing::warn!(error = format!("{e:#}"), "couldn't get the cloud state");
             cloud::update_status(&hub, |s| s.last_error = Some(format!("{e:#}")));
         }

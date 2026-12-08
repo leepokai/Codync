@@ -362,8 +362,22 @@ async fn boot(hub: &Arc<Hub>, saved: &saved::Saved) -> Result<Slot> {
     Ok(take_in(hub, saved, node, inbox))
 }
 
+fn merge_node_options(mut options: codync_network::NodeOptions, saved: &saved::Saved) -> codync_network::NodeOptions {
+    for (peer, addrs) in &saved.peer_overrides {
+        options.add_peer_addr_strs(peer, addrs);
+    }
+    options.add_advertise_addr_strs(&saved.advertised_addrs);
+    options
+}
+
+fn node_options_for(saved: &saved::Saved) -> codync_network::NodeOptions {
+    merge_node_options(codync_network::NodeOptions::from_env(), saved)
+}
+
 async fn start_node(saved: &saved::Saved) -> Result<(Node, tokio::sync::mpsc::Receiver<codync_network::Message>)> {
-    Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")
+    Node::start_with_options(&saved::dir(&saved.id), &saved.connector, node_options_for(saved))
+        .await
+        .context("couldn't start the network")
 }
 
 /// A started node becomes one of this computer's networks: its rules and name, what this computer
@@ -518,5 +532,28 @@ mod tests {
             slot.node.shutdown().await;
         }
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn saved_peer_and_advertise_addrs_wire_into_node_options() {
+        let mut saved = saved::Saved::new("network".into(), "home".into(), Connector::Private);
+        saved.peer_overrides.insert("mini".into(), vec!["100.65.200.80".into(), "mini.tail.ts.net:5555".into()]);
+        saved.advertised_addrs = vec!["100.64.0.9".into(), "203.0.113.5:41641".into()];
+        let env_base = codync_network::NodeOptions {
+            peer_addrs: codync_network::parse_peer_addrs("mini=100.65.200.81,desk=100.65.200.82:41641"),
+            advertise_addrs: codync_network::parse_advertise_addrs("100.64.0.8"),
+        };
+        let opts = merge_node_options(env_base, &saved);
+        let mini_hints = opts.peer_addrs.get("mini").expect("mini peer hints");
+        assert!(mini_hints.iter().any(|h| h.host == "100.65.200.81" && h.port.is_none()));
+        assert!(mini_hints.iter().any(|h| h.host == "100.65.200.80" && h.port.is_none()));
+        assert!(mini_hints.iter().any(|h| h.host == "mini.tail.ts.net" && h.port == Some(5555)));
+        assert!(opts.peer_addrs.get("desk").is_some_and(|h| h.len() == 1 && h[0].host == "100.65.200.82"));
+        assert!(opts.advertise_addrs.contains(&codync_network::AdvertiseAddr::Ip("100.64.0.8".parse().unwrap())));
+        assert!(opts.advertise_addrs.contains(&codync_network::AdvertiseAddr::Ip("100.64.0.9".parse().unwrap())));
+        assert!(
+            opts.advertise_addrs.contains(&codync_network::AdvertiseAddr::Socket("203.0.113.5:41641".parse().unwrap()))
+        );
+        let _ = node_options_for(&saved);
     }
 }

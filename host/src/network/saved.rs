@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use codync_network::rules::{ANY, MAX_RULES};
 use codync_network::{Access, Connector, Rule};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const KV: &str = "networks";
@@ -27,12 +28,26 @@ pub struct Saved {
     /// default keeps each computer already in it at `allow` once, with a rule ([`kept_members`]).
     #[serde(default)]
     pub auto_default: bool,
+    /// Optional per-peer static/Tailscale address overrides (`peer_name_or_id -> ["host[:port]", ...]`).
+    #[serde(default, alias = "peer_addrs", skip_serializing_if = "HashMap::is_empty")]
+    pub peer_overrides: HashMap<String, Vec<String>>,
+    /// Optional local direct IP / socket addresses to advertise in `Locate`.
+    #[serde(default, alias = "advertise_addrs", skip_serializing_if = "Vec::is_empty")]
+    pub advertised_addrs: Vec<String>,
 }
 
 impl Saved {
     /// A network this computer creates or joins now.
     pub fn new(id: String, name: String, connector: Connector) -> Self {
-        Self { id, name, connector, rules: Vec::new(), auto_default: true }
+        Self {
+            id,
+            name,
+            connector,
+            rules: Vec::new(),
+            auto_default: true,
+            peer_overrides: HashMap::new(),
+            advertised_addrs: Vec::new(),
+        }
     }
 }
 
@@ -97,8 +112,15 @@ pub fn migrate(store: &Store, data: &Path) -> Result<()> {
         return Ok(());
     }
     let connector = store.kv_get(FIRST_CONNECTOR).map_or(Ok(Connector::Public), |c| c.parse())?;
-    let first =
-        Saved { id: FIRST.into(), name: DEFAULT_NAME.into(), connector, rules: Vec::new(), auto_default: false };
+    let first = Saved {
+        id: FIRST.into(),
+        name: DEFAULT_NAME.into(),
+        connector,
+        rules: Vec::new(),
+        auto_default: false,
+        peer_overrides: HashMap::new(),
+        advertised_addrs: Vec::new(),
+    };
     save(store, &[first])?;
     store.kv_delete(FIRST_CONNECTOR)
 }
@@ -181,6 +203,8 @@ mod tests {
             connector: Connector::Private,
             rules: Vec::new(),
             auto_default: false,
+            peer_overrides: HashMap::new(),
+            advertised_addrs: Vec::new(),
         };
         assert_eq!(load(&store), std::slice::from_ref(&home));
         assert_eq!(store.kv_get(FIRST_CONNECTOR), None, "kept with the network now");
@@ -190,5 +214,27 @@ mod tests {
         assert_eq!(load(&store), []);
         assert!(new_id(&[home]).starts_with("network-"), "the folder is taken");
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn saved_deserializes_legacy_json_and_round_trips_addr_overrides() {
+        let legacy = r#"[{"id":"network","name":"home","connector":"public"}]"#;
+        let parsed: Vec<Saved> = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].peer_overrides, HashMap::new());
+        assert_eq!(parsed[0].advertised_addrs, Vec::<String>::new());
+
+        let mut item = Saved::new("network".into(), "home".into(), Connector::Private);
+        item.peer_overrides.insert("mini".into(), vec!["100.65.200.80".into(), "mini.tail.ts.net:41641".into()]);
+        item.advertised_addrs = vec!["100.64.0.10:51820".into(), "100.64.0.11".into()];
+        let encoded = serde_json::to_string(&[item.clone()]).unwrap();
+        assert!(encoded.contains("peer_overrides"));
+        assert!(encoded.contains("advertised_addrs"));
+        let decoded: Vec<Saved> = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, vec![item.clone()]);
+
+        let aliased = r#"[{"id":"network","name":"home","connector":"private","auto_default":true,"peer_addrs":{"mini":["100.65.200.80","mini.tail.ts.net:41641"]},"advertise_addrs":["100.64.0.10:51820","100.64.0.11"]}]"#;
+        let from_alias: Vec<Saved> = serde_json::from_str(aliased).unwrap();
+        assert_eq!(from_alias, vec![item]);
     }
 }

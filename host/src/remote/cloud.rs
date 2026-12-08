@@ -115,6 +115,13 @@ impl Request {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct SyncCache {
+    pub synced_at: tokio::time::Instant,
+    pub url: String,
+    pub owner_user_id: Option<String>,
+}
+
 pub struct Cloud {
     status: Mutex<CloudStatus>,
     requests: Mutex<Vec<Request>>,
@@ -130,6 +137,8 @@ pub struct Cloud {
     pub relay_wake: tokio::sync::Notify,
     /// When the relay no longer stays up for a claim just signed (`owner::wants_relay`).
     pub(super) join_pending_until: Mutex<i64>,
+    /// Most recent successful state pull, kept across brief transient reconnects.
+    pub(super) sync_cache: Mutex<Option<SyncCache>>,
 }
 
 impl Default for Cloud {
@@ -143,6 +152,7 @@ impl Default for Cloud {
             account_changed: watch::Sender::new(0),
             relay_wake: tokio::sync::Notify::new(),
             join_pending_until: Mutex::default(),
+            sync_cache: Mutex::default(),
         }
     }
 }
@@ -193,7 +203,7 @@ impl std::fmt::Display for CloudError {
 
 impl std::error::Error for CloudError {}
 
-fn cloud_status_of(e: &anyhow::Error) -> Option<u16> {
+pub(crate) fn cloud_status_of(e: &anyhow::Error) -> Option<u16> {
     e.downcast_ref::<CloudError>().map(|c| c.status)
 }
 

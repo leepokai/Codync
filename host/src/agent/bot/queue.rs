@@ -42,7 +42,6 @@ impl Actor {
                 // is that fact. A message that arrived while admission was open is held when this actor
                 // only reads it after a later pause began.
                 let pause_began_after_arrival = self.hub.pause.epoch(self.cfg.owner()) != arrived_epoch;
-                let paused_now = pause_began_after_arrival && self.paused();
                 // A host brief for this thread's own request is coordination between bots, not the user's words: a
                 // pause since it arrived gives it back at once — the entry is cancelled and the task ended as stopped
                 // — whether the actor reads it during the pause or after the resume that follows, so nothing of it
@@ -58,17 +57,20 @@ impl Actor {
                     } else {
                         self.cancel_paused_message(&entry_id);
                     }
-                } else if paused_now
-                    || pause_began_after_arrival
-                    || self.cfg.is_thread()
-                    || !self.try_decision_message(&lane, &entry_id, &mut text)
-                {
-                    // A message this actor reads only during a pause is an ordinary message to the bot:
-                    // a card that was open is being cancelled with the turn, and the words wait for the
-                    // resume as any other message that arrived before the pause does. A message that
-                    // arrived before a pause does not answer a card either, even once the resume has
-                    // completed: the card belonged to the turn the pause stopped (the epoch, not
-                    // `paused_now`, says so — a finished pause leaves `paused_now` false).
+                } else {
+                    let open = self.open_card.as_ref().map(|card| card.epoch);
+                    let has_card = open.is_some() || !self.asked.is_empty();
+                    if has_card && !pause_began_after_arrival && !self.cfg.is_thread() {
+                        let hub = self.hub.clone();
+                        // The words and the card must belong to the same open generation.
+                        if card_epoch(open, self.turn, self.turn_epoch, arrived_epoch) == Some(arrived_epoch)
+                            && let Some(_ticket) = hub.pause.admit_prompt(self.cfg.owner(), arrived_epoch)
+                            && self.try_decision_message(&lane, &entry_id, &mut text)
+                        {
+                            return true;
+                        }
+                    }
+                    // A message from before a pause waits as ordinary input, even after resume.
                     if pause_began_after_arrival {
                         tracing::debug!(arrived_epoch, "holding a message that arrived before this pause");
                     }

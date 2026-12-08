@@ -440,7 +440,7 @@ async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<W
         anyhow::Ok((running, login_profiles::env(&hub.store, reader.id, Some(profile))?.0))
     };
     match ready() {
-        Ok((_running, env)) => read(env).await,
+        Ok((_running, env)) => read(hub, env).await,
         Err(error) => {
             tracing::debug!(agent = reader.id, error = format!("{error:#}"), "couldn't read a login profile's usage");
             None

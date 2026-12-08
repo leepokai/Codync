@@ -226,9 +226,10 @@ let opencode = tokio::task::spawn_blocking(usage::opencode::collect).await;
 ```
 
 The readers that start an agent's ACP server (Antigravity, Grok Build) or tell how a check ended (those and Copilot,
-Auggie, Hermes, Kilo) take the app as `usage::App`: it starts the agent the way the app does (its keys and login), keeps
-the one session an agent's readings share, and is told where a failing check stopped (`Stage`), so a changed report
-format shows up as `Stage::Parse`. `usage::busy` says whether an agent is being read already: one is read at a time.
+Auggie, Hermes, Kilo, Devin) take the app as `usage::App`: it starts the agent the way the app does (its keys and
+login), keeps the one session an agent's readings share, and is told where a failing check stopped (`Stage`), so a
+changed report format shows up as `Stage::Parse`. `usage::busy` says whether an agent is being read already: one is
+read at a time.
 
 ## Accounts
 

@@ -33,7 +33,7 @@ pub struct Service {
     pub shown: bool,
 }
 
-type ReadProfile = fn(Vec<(String, String)>) -> BoxFuture<'static, Option<Vec<Window>>>;
+type ReadProfile = for<'a> fn(&'a Hub, Vec<(String, String)>) -> BoxFuture<'a, Option<Vec<Window>>>;
 
 pub(super) struct Reader {
     /// The agent's harness id (`backends::HARNESSES`), which also names it.
@@ -58,14 +58,14 @@ pub(super) const READERS: &[Reader] = &[
         source: "claude",
         found_without_cli: None,
         read: |_| Box::pin(claude::collect(Vec::new()).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(claude::collect(env))),
+        read_profile: Some(|_, env| Box::pin(claude::collect(env))),
     },
     Reader {
         id: "codex",
         source: "Codex CLI",
         found_without_cli: None,
         read: |_| Box::pin(codex::collect(Vec::new(), CODEX_CLIENT).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(codex::collect(env, CODEX_CLIENT))),
+        read_profile: Some(|_, env| Box::pin(codex::collect(env, CODEX_CLIENT))),
     },
     Reader {
         id: "antigravity",
@@ -85,8 +85,8 @@ pub(super) const READERS: &[Reader] = &[
         id: "devin",
         source: "Devin account service",
         found_without_cli: Some(devin::login_saved),
-        read: |_| Box::pin(devin::collect(Vec::new()).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(devin::collect(env))),
+        read: |hub| Box::pin(devin::collect_reporting(hub, Vec::new()).map(Outcome::from)),
+        read_profile: Some(|hub, env| Box::pin(devin::collect_reporting(hub, env))),
     },
     Reader {
         id: "copilot",

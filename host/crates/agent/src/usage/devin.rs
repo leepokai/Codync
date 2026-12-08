@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use url::Url;
 
-use super::Window;
+use super::reading::{self, Stage};
+use super::{App, Window};
 
 const DEFAULT_SERVER: &str = "https://server.codeium.com";
 const STATUS_PATH: &str = "exa.seat_management_pb.SeatManagementService/GetUserStatus";
@@ -29,10 +30,21 @@ enum CredentialRead {
 
 /// The default login's usage, or a login profile's when `env` points `XDG_DATA_HOME` at its slot.
 pub async fn collect(env: Vec<(String, String)>) -> Option<Vec<Window>> {
-    let read = tokio::task::spawn_blocking(move || read_credential(&env)).await.ok()?;
+    read(env).await.ok()
+}
+
+/// The same reading, telling the app whether it read or where it stopped.
+pub async fn collect_reporting(app: &dyn App, env: Vec<(String, String)>) -> Option<Vec<Window>> {
+    let outcome = read(env).await;
+    reading::report(app, "devin", &outcome);
+    outcome.ok()
+}
+
+async fn read(env: Vec<(String, String)>) -> Result<Vec<Window>, Stage> {
+    let read = tokio::task::spawn_blocking(move || read_credential(&env)).await.map_err(|_| Stage::Credentials)?;
     let credential = match read {
-        CredentialRead::SignedOut => return Some(Vec::new()),
-        CredentialRead::Invalid => return None,
+        CredentialRead::SignedOut => return Ok(Vec::new()),
+        CredentialRead::Invalid => return Err(Stage::Credentials),
         CredentialRead::Found(credential) => credential,
     };
     ask(&credential).await
@@ -43,9 +55,12 @@ pub fn login_saved() -> bool {
     credential_path(&[]).is_some_and(|path| path.is_file())
 }
 
-async fn ask(credential: &Credential) -> Option<Vec<Window>> {
-    let client =
-        reqwest::Client::builder().timeout(READ_TIMEOUT).redirect(reqwest::redirect::Policy::none()).build().ok()?;
+async fn ask(credential: &Credential) -> Result<Vec<Window>, Stage> {
+    let client = reqwest::Client::builder()
+        .timeout(READ_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| Stage::Request)?;
     let body = json!({"metadata": {
         "apiKey": credential.token,
         "ideName": "devin",
@@ -55,22 +70,32 @@ async fn ask(credential: &Credential) -> Option<Vec<Window>> {
         "locale": "en",
     }});
     let response = client
-        .post(endpoint(credential.server.clone())?)
+        .post(endpoint(credential.server.clone()).ok_or(Stage::Request)?)
         .header("Connect-Protocol-Version", "1")
         .json(&body)
         .send()
         .await
-        .ok()?;
+        .map_err(|error| request_error(&error))?;
     if matches!(response.status().as_u16(), 401 | 403) {
         tracing::debug!(status = %response.status(), "devin usage login was refused");
-        return Some(Vec::new());
+        return Ok(Vec::new());
     }
     if !response.status().is_success() {
         tracing::debug!(status = %response.status(), "devin usage request was refused");
-        return None;
+        return Err(Stage::Request);
     }
-    let body = response.json::<Value>().await.ok()?;
-    parse(&body)
+    let body = response.json::<Value>().await.map_err(|error| request_error(&error))?;
+    parse(&body).ok_or(Stage::Parse)
+}
+
+fn request_error(error: &reqwest::Error) -> Stage {
+    if error.is_timeout() {
+        Stage::Timeout
+    } else if error.is_decode() {
+        Stage::Parse
+    } else {
+        Stage::Request
+    }
 }
 
 fn read_credential(env: &[(String, String)]) -> CredentialRead {
@@ -164,7 +189,7 @@ fn parse(body: &Value) -> Option<Vec<Window>> {
     let plan_status = user_status.get("planStatus").unwrap_or(&empty).as_object()?;
     let plan_info = plan_status.get("planInfo").unwrap_or(&empty).as_object()?;
     if let Some(raw) = plan_info.get("billingStrategy") {
-        let Some(strategy) = raw.as_str() else { return None };
+        let strategy = raw.as_str()?;
         if strategy != "BILLING_STRATEGY_QUOTA" {
             return Some(Vec::new());
         }
@@ -253,11 +278,48 @@ fn number(value: &Value) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockExt;
+    use anyhow::{Result, bail};
+    use futures::future::BoxFuture;
     use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn status(plan_status: &Value) -> Value {
         json!({"userStatus": {"planStatus": plan_status}})
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        reports: std::sync::Mutex<Vec<Result<(), Stage>>>,
+    }
+
+    impl Recorder {
+        fn reports(&self) -> Vec<Result<(), Stage>> {
+            self.reports.locked().clone()
+        }
+    }
+
+    impl App for Recorder {
+        fn start<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [(&'a str, &'a str)],
+        ) -> BoxFuture<'a, Result<super::super::Started>> {
+            Box::pin(async { bail!("Devin's reader doesn't start an agent") })
+        }
+
+        fn kept_session(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        fn keep_session(&self, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn report(&self, agent: &str, check: Result<(), Stage>) {
+            assert_eq!(agent, "devin");
+            self.reports.locked().push(check);
+        }
     }
 
     #[test]
@@ -486,9 +548,11 @@ mod tests {
         .to_string();
         let (server, task) = serve_once("200 OK", &body).await;
         let (root, env) = login_env(&server);
-        let windows = collect(env).await.unwrap();
+        let app = Recorder::default();
+        let windows = collect_reporting(&app, env).await.unwrap();
         let request = task.await.unwrap();
         let _ = std::fs::remove_dir_all(root);
+        assert_eq!(app.reports(), [Ok(())]);
         assert!((windows[0].percent - 10.0).abs() < 1e-9);
         assert!((windows[1].percent - 7.0).abs() < 1e-9);
         assert!(request.starts_with("POST /exa.seat_management_pb.SeatManagementService/GetUserStatus HTTP/1.1"));
@@ -507,9 +571,32 @@ mod tests {
 
         let (server, task) = serve_once("500 Internal Server Error", "{}").await;
         let (root, env) = login_env(&server);
-        assert_eq!(collect(env).await, None);
+        let app = Recorder::default();
+        assert_eq!(collect_reporting(&app, env).await, None);
         let _ = task.await.unwrap();
         let _ = std::fs::remove_dir_all(root);
+        assert_eq!(app.reports(), [Err(Stage::Request)]);
+    }
+
+    #[tokio::test]
+    async fn credential_and_answer_failures_report_their_safe_category() {
+        let root = std::env::temp_dir().join(format!("codync-devin-usage-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("data/devin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("credentials.toml"), "not [toml\n").unwrap();
+        let env = vec![("XDG_DATA_HOME".to_owned(), root.join("data").to_string_lossy().into_owned())];
+        let app = Recorder::default();
+        assert_eq!(collect_reporting(&app, env).await, None);
+        assert_eq!(app.reports(), [Err(Stage::Credentials)]);
+        let _ = std::fs::remove_dir_all(root);
+
+        let (server, task) = serve_once("200 OK", "not json").await;
+        let (root, env) = login_env(&server);
+        let app = Recorder::default();
+        assert_eq!(collect_reporting(&app, env).await, None);
+        let _ = task.await.unwrap();
+        let _ = std::fs::remove_dir_all(root);
+        assert_eq!(app.reports(), [Err(Stage::Parse)]);
     }
 
     #[tokio::test]

@@ -182,7 +182,7 @@ The report is Markdown meant for people, so an update can change it; `parse` is 
 
 ### Failures
 
-`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity, Grok Build, Copilot) or read a CLI's JSON report (Hermes, Auggie, Kilo): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
+`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity, Grok Build, Copilot), read a CLI's JSON report (Hermes, Auggie, Kilo), or ask Devin's account service: a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Devin's `credentials` means its saved login can't be read in the shape the reader knows, and `request` means the service didn't answer or refused the request; neither category carries the token, address or response. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
 
 ### Copilot's log files
 

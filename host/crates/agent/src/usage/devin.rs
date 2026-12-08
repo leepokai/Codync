@@ -81,12 +81,13 @@ fn read_credential(env: &[(String, String)]) -> CredentialRead {
         Err(_) => return CredentialRead::Invalid,
     };
     let Ok(document) = raw.parse::<toml_edit::DocumentMut>() else { return CredentialRead::Invalid };
-    let token = document
-        .get("windsurf_api_key")
-        .and_then(toml_edit::Item::as_str)
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_owned();
+    let token = match document.get("windsurf_api_key") {
+        None => return CredentialRead::SignedOut,
+        Some(item) => {
+            let Some(token) = item.as_str() else { return CredentialRead::Invalid };
+            token.trim().to_owned()
+        }
+    };
     if token.is_empty() {
         return CredentialRead::SignedOut;
     }
@@ -385,6 +386,11 @@ mod tests {
         assert!(matches!(read_credential(&env), CredentialRead::SignedOut), "no token: signed out, no request");
         std::fs::write(dir.join("credentials.toml"), "not [toml\n").unwrap();
         assert!(matches!(read_credential(&env), CredentialRead::Invalid), "malformed TOML fails the check");
+        std::fs::write(dir.join("credentials.toml"), "windsurf_api_key = 123\n").unwrap();
+        assert!(
+            matches!(read_credential(&env), CredentialRead::Invalid),
+            "a malformed credential shape fails the check"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -483,10 +489,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_login_clears_the_reading_but_a_server_failure_keeps_it() {
-        let (server, task) = serve_once("401 Unauthorized", "{}").await;
-        let windows = collect_against(server).await;
-        let _ = task.await.unwrap();
-        assert_eq!(windows, Some(vec![]), "a revoked login is not out of date: it is signed out");
+        for status in ["401 Unauthorized", "403 Forbidden"] {
+            let (server, task) = serve_once(status, "{}").await;
+            let windows = collect_against(server).await;
+            let _ = task.await.unwrap();
+            assert_eq!(windows, Some(vec![]), "a revoked login is not out of date: it is signed out");
+        }
 
         let (server, task) = serve_once("500 Internal Server Error", "{}").await;
         let (root, env) = login_env(&server);

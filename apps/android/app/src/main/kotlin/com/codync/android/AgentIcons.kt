@@ -27,6 +27,7 @@ import androidx.annotation.DrawableRes
     "goose" -> R.drawable.agent_goose
     "grok-build" -> R.drawable.agent_grok_build
     "harn" -> R.drawable.agent_harn
+    "imate" -> R.drawable.agent_imate
     "junie" -> R.drawable.agent_junie
     "kilo" -> R.drawable.agent_kilo
     "kimchi" -> R.drawable.agent_kimchi
@@ -46,6 +47,9 @@ import androidx.annotation.DrawableRes
 
 /** Logos that carry their own colors. The rest are one-color and tinted. */
 internal fun agentIconIsColor(registry: String?): Boolean = when (registry) {
+    "codebuddy-code" -> true
     "doubao" -> true
+    "imate" -> true
+    "workbuddy" -> true
     else -> false
 }

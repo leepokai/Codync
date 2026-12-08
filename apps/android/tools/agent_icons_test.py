@@ -42,4 +42,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert icons.keeps_its_colors(two_fills)
     xml = icons.convert(two_fills)
     assert 'android:fillColor="#FF37E1BE"' in xml and 'android:fillColor="#FF123456"' in xml, xml
+    clipped = svg(
+        '<path d="M0 0h10v10z" fill="#6C4DFF"/>'
+        '<g clip-path="url(#tile)"><path d="M-2 -2h20v20z" fill="#FFFFFF"/></g>'
+        '<defs><clipPath id="tile"><path d="M0 0h10v10z"/></clipPath></defs>'
+    )
+    clipped_xml = icons.convert(clipped)
+    assert clipped_xml is not None and '<clip-path android:pathData="M0 0h10v10z"/>' in clipped_xml, clipped_xml
+    assert clipped_xml.index("#FF6C4DFF") < clipped_xml.index("<clip-path")
+    transformed = svg('<g transform="translate(1 1)"><path d="M0 0h1v1z" fill="#000"/></g>')
+    assert icons.convert(transformed) is None
 print("agent_icons: ok")

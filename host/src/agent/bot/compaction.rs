@@ -575,7 +575,15 @@ impl Actor {
             self.queue.push_back(Queued::Compact { idle: true, session: sid.clone() });
         } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
-            self.draft_handoff(&sid, reason);
+            if self.cfg.is_group_chat() {
+                // A room's next prompt already carries its recent speaker-attributed lines; nobody reviews a card in
+                // the member's hidden reply thread, so it simply starts fresh.
+                self.forget_session();
+            } else {
+                // Threads and rollover-only agents roll over automatically inside `rollover`; a compaction-capable
+                // main chat still gets the user's editable card there.
+                self.rollover(&sid, reason);
+            }
         }
     }
 

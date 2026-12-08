@@ -186,7 +186,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
                 || tr("Sizes show after the bot's next reply").into_owned(),
                 |s| format!("{} {}K–{}K", tr("Or type a size in K:"), s.min / 1000, s.max / 1000),
             );
-            [about.into_owned(), sizes].join(" ")
+            [sizes, about.into_owned()].join(" ")
         }
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()

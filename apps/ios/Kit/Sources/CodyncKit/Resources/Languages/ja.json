@@ -1962,6 +1962,7 @@
   "View": "表示",
   "Voice note": "ボイスメッセージ",
   "Summarize long chats": "長いチャットを要約",
+  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "「自動」は確認済みの場合はエージェント自身の要約を使い、そうでなければ Codync が「プロアクティブ」でチャットを保護します。ほかの選択肢では Codync が早めに要約します。",
   "Early": "早め",
   "Proactive": "プロアクティブ",
   "Near the limit": "上限の手前",
@@ -2937,6 +2938,5 @@
   "Existing on {provider}": "{provider} にあるもの",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "そのまま追加します。すでに入っている Codync のボットは移行されます。その Codync がアカウントにあった場合は、あとで古いコンピュータを削除してください。",
   "Add to Codync": "Codync に追加",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。",
-  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "「自動」はエージェントに任せ、チャットがいっぱいになると自分で要約します。ほかの選択肢では Codync が早めに要約します。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。"
 }

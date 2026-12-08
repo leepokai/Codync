@@ -1962,6 +1962,7 @@
   "View": "查看",
   "Voice note": "语音消息",
   "Summarize long chats": "压缩对话",
+  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "“自动”在代理的自行摘要经过验证时使用它；否则 Codync 按“主动”保护聊天。其他选项由 Codync 更早摘要。",
   "Early": "提早",
   "Proactive": "主动",
   "Near the limit": "接近上限",
@@ -2937,6 +2938,5 @@
   "Existing on {provider}": "{provider} 上现有的",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "按原样加入：上面已有的 Codync 会把它的 bot 迁移过来。如果那个 Codync 原本在你的账号里，之后再把它的旧电脑移除。",
   "Add to Codync": "加入 Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。",
-  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "“自动”交给 agent，对话快满时它会自己压缩。其他选项由 Codync 提早压缩。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。"
 }

@@ -297,6 +297,37 @@ async fn a_restart_inside_the_rollover_write_still_starts_fresh() {
     );
 }
 
+/// An idle rollover-only conversation must not stop at a draft nobody can review: once its cache is cold the host
+/// sends its automatic handoff and the next turn starts fresh with it.
+#[tokio::test]
+async fn an_idle_rollover_only_conversation_rolls_over_automatically() {
+    let host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", std::ffi::OsStr::new("1"))]).await;
+    let bot = host.fixture_bot("Idle", "instructions_agent.py", "silent").await;
+    host.reply(&bot, "USAGE 100000 SIZE 1000000").await;
+
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let session: String = db
+        .query_row("SELECT session_id FROM bots WHERE id = ?1", [bot.as_str()], |row| row.get(0))
+        .expect("the bot's session");
+    let key = format!("compaction.{bot}.{session}");
+    let stored: String =
+        db.query_row("SELECT v FROM kv WHERE k = ?1", [key.as_str()], |row| row.get(0)).expect("the conversation");
+    let mut conversation: Value = serde_json::from_str(&stored).expect("the conversation is json");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("time").as_millis() as i64;
+    conversation["used"] = json!(810_000);
+    conversation["lastTurn"] = json!(now - 6 * 60_000);
+    db.execute("UPDATE kv SET v = ?1 WHERE k = ?2", (serde_json::to_string(&conversation).unwrap(), key.as_str()))
+        .expect("age the conversation past its cache life");
+    drop(db);
+
+    let card = notice(&host, &bot, "handoff").await;
+    assert_eq!(card["data"]["handoff"]["status"], "sent", "not a draft nobody can review");
+    host.reply(&bot, "after the cold cache").await;
+    assert_eq!(host.requests(&bot, "session/new").len(), 2, "the next turn started fresh");
+    let last = host.prompts(&bot).last().unwrap().clone();
+    assert!(last.contains("<handoff>") && last.contains("after the cold cache"), "{last}");
+}
+
 #[tokio::test]
 async fn a_new_session_carries_no_fresh_conversation_already_drafted() {
     let host = Host::start().await;

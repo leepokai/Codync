@@ -1962,6 +1962,7 @@
   "View": "보기",
   "Voice note": "음성 메시지",
   "Summarize long chats": "긴 채팅 요약",
+  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "“자동”은 확인된 경우 에이전트 자체 요약을 사용하고, 그렇지 않으면 Codync가 “프로액티브”에서 채팅을 보호합니다. 다른 선택지는 Codync가 더 일찍 요약합니다.",
   "Early": "일찍",
   "Proactive": "선제적",
   "Near the limit": "한도 직전",
@@ -2937,6 +2938,5 @@
   "Existing on {provider}": "{provider}에 있는 항목",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "있는 그대로 추가합니다. 이미 설치된 Codync의 봇은 옮겨집니다. 그 Codync가 계정에 있었다면 나중에 이전 컴퓨터를 제거하세요.",
   "Add to Codync": "Codync에 추가",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync에서 제거합니다. 머신과 그 안의 내용은 공급자 계정에 그대로 남습니다.",
-  "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner.": "'자동'은 에이전트에 맡기며, 채팅이 가득 차면 에이전트가 직접 요약합니다. 다른 선택지는 Codync가 더 일찍 요약합니다."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync에서 제거합니다. 머신과 그 안의 내용은 공급자 계정에 그대로 남습니다."
 }

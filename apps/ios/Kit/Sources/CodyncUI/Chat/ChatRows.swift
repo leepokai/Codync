@@ -534,7 +534,11 @@ private struct WorkingSteps: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .defaultScrollAnchor(.bottom)
+            // A short turn reads from the top; once its steps overflow, the box opens on the newest
+            // and keeps it in view as more arrive.
+            .defaultScrollAnchor(.top, for: .alignment)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
         }
     }
 }

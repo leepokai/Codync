@@ -627,7 +627,9 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 /** The turn's thinking, narration, tool calls and plan: hugs them, scrolls past 280 dp, and follows new steps until
  *  the reader scrolls up. A turn can have none yet: Claude's thinking text arrives as its thinking ends. */
 @Composable private fun WorkingSteps(steps: List<Entry>) {
-    val scroll = rememberScrollState()
+    // Starts beyond the end so the first layout clamps it to the newest step; later steps follow it
+    // until the reader scrolls up.
+    val scroll = rememberScrollState(initial = Int.MAX_VALUE)
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(scroll.isScrollInProgress) { if (!scroll.isScrollInProgress) follow = !scroll.canScrollForward }
     // Follows new steps once they're laid out, not a row the reader unfolds (that grows the box too).

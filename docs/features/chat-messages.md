@@ -145,7 +145,7 @@ unfolds; off, it stays a plain status line. On, the pill ends in a chevron, and 
 turn's steps inside it:
 the turn's thinking text, narration (never a `(pass)`), tool calls (MCP tools included) and plan, in order, with each
 tool's output and diffs one more tap away. The pill widens to an agent bubble's width, the steps
-scroll inside it past 280 pt and follow new ones until the reader scrolls up, and each turn starts
+scroll inside it past 280 pt, opening on the newest step and following new ones until the reader scrolls up, and each turn starts
 folded; the pill leaves with the turn. The host sets `bookkeeping` on every tool entry: `true` for
 the bot's own bookkeeping (a `send_message` call, a `memory` MCP call, or a call naming a file in a
 memory folder the bot sees), which the steps leave out, as the working line does. A host older than

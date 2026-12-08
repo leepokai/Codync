@@ -261,6 +261,12 @@ impl DevServers {
         self.take(store, |saved| saved.bot == bot);
     }
 
+    /// Whether a server the host runs or is starting has its folder in `dir` or below it. Stopped ones don't count:
+    /// their folder's build cache may go without touching a process.
+    pub fn runs_in(&self, dir: &Path) -> bool {
+        self.live.locked().values().any(|live| live.status.active() && Path::new(&live.saved.folder).starts_with(dir))
+    }
+
     /// The servers that run in `dir` or below it end with it, whoever's they are: a task's worktree that went (its
     /// sandbox app, its watch build) leaves nothing running out of a deleted folder. How many there were.
     pub fn forget_folder(&self, hub: &Hub, dir: &Path) -> usize {

@@ -20,6 +20,7 @@
 
 pub mod archive;
 pub mod ask_chat;
+mod cargo_targets;
 pub mod context_use;
 mod dispatch;
 pub mod external;

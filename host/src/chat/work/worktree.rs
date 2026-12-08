@@ -8,7 +8,7 @@
 
 use super::tasks::{Status, Task};
 use crate::hub::Hub;
-use crate::store::{BotConfig, WorktreeMode};
+use crate::store::{BotConfig, WorktreeMode, now_ms};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -21,6 +21,9 @@ const LIMIT: Duration = Duration::from_mins(1);
 /// Every branch Codync makes starts with this, and it deletes no other.
 const BRANCH_PREFIX: &str = "codync/";
 const SLUG_MOST: usize = 40;
+/// A kept worktree's cargo build output stays this long after its task ends: same-day follow-ups still build warm,
+/// while a branch kept for review stops holding tens of GB of reproducible artifacts.
+const BUILD_OUTPUT_KEEP_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Where a task's new thread works.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -554,11 +557,14 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
         let path = dir.to_string_lossy().into_owned();
         // No base known: only its merged commits let it go.
         let orphan = Worktree { branch, cwd: path.clone(), path, base: String::new(), left: Left::Kept };
-        let gone = settle(Some(hub), &orphan).await == Left::Removed;
-        if gone {
+        let left = settle(Some(hub), &orphan).await;
+        if left == Left::Removed {
             end_servers_in(hub, &orphan);
+        } else if left == Left::Kept {
+            // No task can pick this worktree up again: its build output has no warm-follow-up value left.
+            empty_cargo_targets(hub, &orphan).await;
         }
-        removed += usize::from(gone);
+        removed += usize::from(left == Left::Removed);
     }
     removed
 }
@@ -595,6 +601,59 @@ pub(super) fn over(tasks: &mut [Task], busy: impl Fn(&str) -> bool) -> Vec<(Stri
     ids.into_iter().filter_map(|id| claim(tasks, &id).map(|worktree| (id, worktree))).collect()
 }
 
+/// Whether `bot`'s ended `task` has kept its worktree long enough that follow-up work is unlikely, so its cargo
+/// build output costs more disk than warmth. Missing task data keeps it: deleting a cache must never guess.
+fn build_output_old(hub: &Hub, bot: &str, task: &str) -> bool {
+    super::tasks::load(&hub.store, bot)
+        .into_iter()
+        .find(|i| i.id == task)
+        .and_then(|i| i.ended_at)
+        .is_some_and(|at| now_ms() - at >= BUILD_OUTPUT_KEEP_MS)
+}
+
+/// Moves the cargo target folders of `worktree` to the trash, where they are deleted in the background. Only folders
+/// git ignores count: a `target` directory someone tracks or leaves unignored is content, never a cache to empty.
+async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree) {
+    let dir = PathBuf::from(&worktree.path);
+    if hub.dev_servers.runs_in(&dir) {
+        return;
+    }
+    let root = dir.clone();
+    let found = match tokio::task::spawn_blocking(move || super::cargo_targets::find(&root)).await {
+        Ok(found) => found,
+        Err(error) => {
+            tracing::warn!(
+                path = worktree.path,
+                error = format!("{error:#}"),
+                "couldn't look for a worktree's cargo targets"
+            );
+            return;
+        }
+    };
+    let (mut moved, mut failed) = (0, 0);
+    for target in found {
+        let relative = target
+            .strip_prefix(&dir)
+            .map(|path| path.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+            .unwrap_or_default();
+        if relative.is_empty() || crate::git::run(&dir, &["check-ignore", "-q", "--", &relative], LIMIT).await.is_err()
+        {
+            continue;
+        }
+        match trash(&target).await {
+            Ok(()) => moved += 1,
+            Err(error) => {
+                failed += 1;
+                tracing::warn!(path = %target.display(), error = format!("{error:#}"), "couldn't empty a worktree's cargo target");
+            }
+        }
+    }
+    if moved > 0 || failed > 0 {
+        let properties = serde_json::json!({"count": moved, "failed": failed}).as_object().cloned().unwrap_or_default();
+        crate::analytics::capture(hub, crate::analytics::Event::WorktreeBuildOutputEmptied, properties);
+    }
+}
+
 /// Looks over the claimed `worktree` of `bot`'s task `task` (it goes when untouched) and notes what became of it,
 /// then does `then`: what had to wait for where the work is. When the task just ended (`stop`:
 /// `Some(When::TaskEnd)`) and its worktree stays, what its thread left running there stops ([`super::leftovers`]);
@@ -612,10 +671,14 @@ pub(super) fn settle_then(
     runtime.spawn(async move {
         // A host that stops here looks it over again when it starts (`recheck`).
         let left = settle(Some(&hub), &worktree).await;
-        if !left.there() {
+        if left.there() {
+            if let Some(when) = stop {
+                end_leftovers(&hub, &worktree, when);
+            } else if left == Left::Kept && build_output_old(&hub, &bot, &task) {
+                empty_cargo_targets(&hub, &worktree).await;
+            }
+        } else {
             end_servers_in(&hub, &worktree);
-        } else if let Some(when) = stop {
-            end_leftovers(&hub, &worktree, when);
         }
         let noted = super::tasks::change(&hub, &bot, |tasks| {
             let task = tasks.iter_mut().find(|i| i.id == task);
@@ -1047,6 +1110,67 @@ mod tests {
         // Nothing done in it: it goes, with its link, and the main checkout keeps its folder.
         assert_eq!(settle(None, &made).await, Left::Removed);
         assert!(!new.exists() && repo.join("node_modules/pkg/index.js").exists());
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[tokio::test]
+    async fn a_kept_worktrees_ignored_cargo_target_goes_after_a_day() {
+        use crate::chat::work::tasks;
+
+        let Some(repo) = repo().await else { return };
+        std::fs::write(repo.join(".gitignore"), "target/\n!/manual/target/\n").expect("gitignore");
+        crate::git::run(&repo, &["add", ".gitignore"], LIMIT).await.expect("stage");
+        crate::git::run(
+            &repo,
+            &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignore builds"],
+            LIMIT,
+        )
+        .await
+        .expect("commit");
+        let web = repo.join("web").to_string_lossy().into_owned();
+        let id = task();
+        let made = create(&web, BOT, &id, "Keep builds").await.expect("a worktree");
+        let root = Path::new(&made.path);
+        std::fs::create_dir_all(root.join("host")).expect("host");
+        std::fs::write(root.join("host/Cargo.toml"), "[package]\nname = \"x\"\n").expect("manifest");
+        std::fs::create_dir_all(root.join("manual")).expect("manual");
+        std::fs::write(root.join("manual/Cargo.toml"), "[package]\nname = \"manual\"\n").expect("manual manifest");
+        std::fs::write(root.join("web/index.html"), "<p>work</p>").expect("a change");
+        crate::git::run(root, &["add", "."], LIMIT).await.expect("stage work");
+        crate::git::run(root, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "work"], LIMIT)
+            .await
+            .expect("commit work");
+        let target = root.join("host/target");
+        let unignored = root.join("manual/target");
+        for dir in [&target, &unignored] {
+            std::fs::create_dir_all(dir.join("debug")).expect("target");
+            std::fs::write(dir.join("debug/build.o"), "object").expect("build output");
+        }
+
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut stored = made.clone();
+        stored.left = Left::Settling;
+        let ended = now_ms() - BUILD_OUTPUT_KEEP_MS - 1000;
+        let task_json = serde_json::json!({"id": id, "title": "Keep builds", "brief": "x", "status": "done",
+            "order": 1, "createdAt": 0, "endedAt": ended, "worktree": stored});
+        hub.store
+            .kv_set(&format!("{}{BOT}", tasks::PREFIX), &serde_json::json!([task_json]).to_string())
+            .expect("task");
+        let (done, wait) = tokio::sync::oneshot::channel();
+        settle_then(&hub, BOT, &id, made.clone(), None, move |_| {
+            let _ = done.send(());
+        });
+        tokio::time::timeout(Duration::from_secs(10), wait).await.expect("settling finished").expect("callback");
+
+        assert!(!target.exists(), "the ignored cargo target went to the trash");
+        assert!(unignored.exists(), "a target git does not ignore is content and stays");
+        assert!(
+            root.join("host/Cargo.toml").exists() && root.join("web/index.html").exists(),
+            "the source checkout stays"
+        );
+        let tasks = tasks::load(&hub.store, BOT);
+        assert_eq!(tasks[0].worktree.as_ref().map(|w| w.left), Some(Left::Kept));
+        let _ = std::fs::remove_dir_all(&made.path);
         let _ = std::fs::remove_dir_all(repo);
     }
 

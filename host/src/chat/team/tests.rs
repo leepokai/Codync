@@ -1064,10 +1064,26 @@ fn queue_lead_notice_for_stop(f: &Fixture, letter: &str) -> (String, u64) {
     (notice.id, refusal)
 }
 
-async fn stop_lead_notice(f: &Fixture, entry_id: &str, detail: &str) {
+async fn notice_at_marker(f: &Fixture, marker: &str, entry: &str, refusal: u64, expected_slot: Option<u64>) -> Value {
+    let (reply, handled) = tokio::sync::oneshot::channel();
+    f.hub.send_cmd("a", Cmd::SendToUser { text: marker.into(), quote: None, reply }).unwrap();
+    // Even when the stopped turn declines the message, only the lead actor can return its result.
+    let ack = tokio::time::timeout(Duration::from_secs(30), handled).await.expect("lead marker timed out").unwrap();
+    let notice = f.hub.store.entry(entry).unwrap().data;
+    let slot = f.hub.team.refusal_for("b");
+    let open = f.hub.team.refusal_open(refusal);
+    let receipt = json!({
+        "marker": marker, "messageAccepted": ack.is_ok(), "entry": entry, "refusal": refusal,
+        "status": notice["status"], "detail": notice["botMessage"]["detail"], "senderSlot": slot, "reviewOpen": open
+    });
+    println!("Stop receipt {receipt}");
+    assert_eq!(slot, expected_slot, "sender's review at {marker}");
+    assert_eq!(open, expected_slot.is_some(), "refusal {refusal} at {marker}");
+    notice
+}
+
+async fn stop_lead(f: &Fixture) {
     crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "stop", json!({"botId": "a"})).await.unwrap();
-    f.until(|| f.idle("a") && f.hub.store.entry(entry_id).unwrap().data["status"] == "cancelled").await;
-    assert_eq!(f.hub.store.entry(entry_id).unwrap().data["botMessage"]["detail"], detail);
 }
 
 async fn assert_no_lift_reply(f: &Fixture) {
@@ -1085,25 +1101,23 @@ async fn stopping_a_queued_lead_notice_releases_its_review_without_a_prompt() {
     let (entry, refusal) = queue_lead_notice_for_stop(&f, "queued letter");
     let other = f.hub.team.open_review_if_on("c", 8, "other letter", "to").unwrap();
 
-    // A reply from this actor puts the preceding notice in its FIFO before Stop.
-    let (reply, acknowledged) = tokio::sync::oneshot::channel();
-    f.hub.send_cmd("a", Cmd::SendToUser { text: "queue marker".into(), quote: None, reply }).unwrap();
-    let handled = tokio::time::timeout(Duration::from_secs(30), acknowledged).await.expect("actor queue marker");
-    handled.unwrap().unwrap();
-    assert_eq!(f.hub.store.entry(&entry).unwrap().data["status"], "queued");
-    assert!(f.hub.team.refusal_open(refusal));
-
-    stop_lead_notice(&f, &entry, "Cancelled before execution.").await;
-    assert!(!f.hub.team.refusal_open(refusal));
+    let queued = notice_at_marker(&f, "pre-Stop", &entry, refusal, Some(refusal)).await;
+    assert_eq!(queued["status"], "queued");
+    stop_lead(&f).await;
+    let stopped = notice_at_marker(&f, "post-Stop", &entry, refusal, None).await;
+    assert_eq!(stopped["status"], "cancelled");
+    assert_eq!(stopped["botMessage"]["detail"], "Cancelled before execution.");
+    assert_eq!(f.prompts_of("a"), ["BLOCK current turn"]);
     let replacement = f.hub.team.open_review_if_on("b", 8, "queued letter", "to").expect("the same slot is free");
     assert_ne!(replacement, refusal);
     assert_eq!(f.hub.team.refusal_for("c"), Some(other));
     assert!(f.hub.team.refusal_open(other));
+    println!("queued notice {entry}, refusal {refusal}, replacement {replacement}, other review {other}");
+    f.until(|| f.idle("a")).await;
     f.send_to("a", "after Stop").await;
     f.until(|| f.idle("a") && f.prompts_of("a").iter().any(|p| p == "after Stop")).await;
     assert_eq!(f.prompts_of("a"), ["BLOCK current turn", "after Stop"]);
     assert_no_lift_reply(&f).await;
-    println!("queued notice {entry}, refusal {refusal}, replacement {replacement}, other review {other}");
     f.shutdown().await;
 }
 
@@ -1118,10 +1132,22 @@ async fn stopping_a_started_lead_notice_keeps_its_review() {
     })
     .await;
 
-    stop_lead_notice(&f, &entry, "Recipient stopped. Partial work may have happened.").await;
-    assert_eq!(f.hub.team.refusal_for("b"), Some(refusal));
-    assert!(f.hub.team.refusal_open(refusal));
+    let partial = "Recipient stopped. Partial work may have happened.";
+    let running = notice_at_marker(&f, "pre-Stop", &entry, refusal, Some(refusal)).await;
+    assert_eq!(running["status"], "sent");
+    stop_lead(&f).await;
+    let stopped = notice_at_marker(&f, "post-Stop", &entry, refusal, Some(refusal)).await;
+    // Stop requests cancellation. The agent's turn result can arrive on either side of the mailbox marker.
+    match stopped["status"].as_str() {
+        Some("sent") => assert!(stopped["botMessage"]["detail"].is_null()),
+        Some("cancelled") => assert_eq!(stopped["botMessage"]["detail"], partial),
+        status => panic!("unexpected started notice at Stop acknowledgment: {status:?}"),
+    }
     assert!(f.hub.team.open_review_if_on("b", 8, "another letter", "to").is_none());
+    f.until(|| f.idle("a")).await;
+    let settled = notice_at_marker(&f, "turn-settled", &entry, refusal, Some(refusal)).await;
+    assert_eq!(settled["status"], "cancelled");
+    assert_eq!(settled["botMessage"]["detail"], partial);
     assert_no_lift_reply(&f).await;
     println!("started notice {entry}, retained refusal {refusal}");
     f.shutdown().await;

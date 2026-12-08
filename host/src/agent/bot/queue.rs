@@ -701,7 +701,7 @@ impl Actor {
         // The actor's own copy follows the notice: nothing else may move the flag (see `Cmd::Reconfigure`).
         self.base.paused = paused;
         if paused {
-            // `notice_epoch` is the generation `Pause::block` stored for this pause. A turn admitted
+            // `notice_epoch` is the generation committed for this pause. A turn admitted
             // at that generation or a later one started after the pause: a resume does not move the
             // generation. Cancelling it drops work a newer resume already started, and `cancel_turn`
             // does not put the message back.
@@ -711,6 +711,7 @@ impl Actor {
                 // the pause stopped, and answering it after the resume would send the asker into work that no longer
                 // stands. (A press already read is refused by `card_epoch`, which recorded the card's generation.)
                 self.expire_open_card(crate::chat::decision::Expiry::Stopped);
+                self.stop_paused_background(notice_epoch).await;
             }
             // The running turn is stopped. A resume can admit new work before the queue is refused.
             super::race_gate::wait("before_refuse_paused").await;
@@ -728,6 +729,26 @@ impl Actor {
     /// A pause notice from `notice_epoch` is older than the running turn. It must not cancel it.
     fn stale_pause_notice(&self, notice_epoch: u64) -> bool {
         self.turn.is_some() && self.turn_epoch.is_some_and(|started| notice_epoch <= started)
+    }
+
+    /// Between turns the task can still own work on its agent. A delayed notice must spare a resumed task.
+    async fn stop_paused_background(&mut self, notice_epoch: u64) {
+        if self.turn.is_some() || self.agent_turn.is_some() || self.conn.is_none() || !self.cfg.in_box() {
+            return;
+        }
+        let owner = self.cfg.owner();
+        if self.turn_epoch.is_some_and(|started| started >= notice_epoch)
+            || self.hub.runtime(&self.cfg.id).background.is_empty()
+            || !self.hub.paused(owner)
+            || self.hub.pause.epoch(owner) != notice_epoch
+            || !work::thread_works(&self.hub.store, owner, &self.cfg.id)
+        {
+            return;
+        }
+        // As on user Stop, claim the reported work before teardown. Otherwise background_lost settles it as failed.
+        self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
+        self.kill_agent().await;
+        self.turn_over(Outcome::Stopped);
     }
 
     /// A user message that reached an already-paused bot. It was not waiting in the queue, so it does not run

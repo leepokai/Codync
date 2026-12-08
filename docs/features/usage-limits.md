@@ -38,7 +38,9 @@ first, each with its own windows. An agent on one login looks as it always did.
   has no reading yet. The default logins' names follow each sign-in refresh.
 - **How they're read:** the same local reading as the default login, with the agent's own variable pointing its CLI at
   the profile's folder (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under
-  `CODEX_HOME`. The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
+  `CODEX_HOME`, and `agy usage --json` under `GEMINI_HOME` when the official `agy` CLI is installed. Antigravity profiles
+  without CLI token files keep their ACP `/usage` reading, so installing `agy` does not take a legacy login's reading
+  away. The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
   status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). No provider API is called. The other agents'
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
@@ -147,7 +149,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 |---|---|---|
 | Claude | `claude -p /usage`, the status line, ACP rate-limit events | a real login |
 | Codex | the CLI's `account/rateLimits/read` ([Codex usage](marketplace.md#codex-usage)) | a real login |
-| Google Antigravity | its ACP server's `/usage`, or the running app's language server | a real login (ACP) |
+| Google Antigravity | `agy usage --json` for a CLI token or an OS keychain login, its ACP server's `/usage` for an older token, or the running app's language server; the official `agy` CLI is needed for a CLI token or an OS keychain login, and each login profile reads from its own `GEMINI_HOME` | a real login |
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
@@ -168,7 +170,7 @@ On a computer where Claude runs on a `claude setup-token` token (`CLAUDE_CODE_OA
 
 ### An agent's own slash command
 
-`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login.
+`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login. Once the official `agy` CLI is installed, a login with CLI token files instead reads `agy usage --json`; a login with an older `acp_token.json` keeps the ACP report, so installing the CLI doesn't take its reading away. A default login with only an OS keychain token uses `agy usage --json` with the real home, and an explicit `GEMINI_HOME` without file tokens does not try the keychain. Login profiles are read the same way, by the format of the token in their slot: the host passes each profile's `GEMINI_HOME` to `agy`, and a failure in one slot is isolated from the other slots. Antigravity login profiles therefore have readings alongside Claude and Codex when the official CLI is available and the profile has a readable token; accounts other than Claude, Codex and Antigravity still show **No reading yet**.
 
 - **Only when advertised.** The command is sent only after the session lists it in `available_commands_update`. Sent to an agent that doesn't know it, it would reach the model and spend the plan it was meant to read.
 - **One session per agent,** resumed for every reading (`usage.session.<id>` in the host's kv): each new Antigravity session leaves a conversation database behind, about 400 KB.

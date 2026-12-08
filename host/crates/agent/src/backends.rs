@@ -13,6 +13,7 @@ use crate::{acp, node, registry};
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub mod antigravity;
 mod catalog;
 mod codex_login;
 mod install_info;
@@ -29,7 +30,20 @@ pub use sign_in::{
     SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, end_checks,
     note_prompt_refused, refresh_sign_in, run_cli, set_signed_in, signed_in,
 };
-pub use workbuddy::{apply_process_env, move_saved_session_aside, session_proves_sign_in};
+pub use workbuddy::{move_saved_session_aside, session_proves_sign_in};
+
+/// Variables every Antigravity ACP process gets, whatever login it runs on.
+pub fn apply_process_env(id: &str, env: &mut Vec<(String, String)>) {
+    workbuddy::apply_process_env(id, env);
+    if id == "antigravity" {
+        if !env.iter().any(|(name, _)| name == "AGY_CLI_DISABLE_AUTO_UPDATE") {
+            env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
+        }
+        if cfg!(windows) && !env.iter().any(|(name, _)| name == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE") {
+            env.push(("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()));
+        }
+    }
+}
 
 pub struct Harness {
     pub id: &'static str,

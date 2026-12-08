@@ -179,3 +179,32 @@ fn an_outdated_doubao_is_told_to_update() {
     assert!(why.contains("@bytedance/doubao-cli@latest"), "{why}");
     assert_eq!(exit_reason("kilo", "未知命令或选项").as_deref(), Some("未知命令或选项"));
 }
+
+#[test]
+fn antigravity_process_env_sets_update_disable_and_windows_file_storage() {
+    let mut env = Vec::new();
+    apply_process_env("antigravity", &mut env);
+    assert!(env.contains(&("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into())));
+    if cfg!(windows) {
+        assert!(env.contains(&("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into())));
+    } else {
+        assert!(!env.iter().any(|(name, _)| name == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"));
+    }
+
+    let mut explicit = vec![
+        ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "false".into()),
+        ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "0".into()),
+    ];
+    apply_process_env("antigravity", &mut explicit);
+    assert_eq!(
+        explicit,
+        vec![
+            ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "false".into()),
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "0".into()),
+        ]
+    );
+
+    let mut other = Vec::new();
+    apply_process_env("claude", &mut other);
+    assert_eq!(other, [] as [(String, String); 0]);
+}

@@ -26,6 +26,27 @@ pub enum SignedIn {
     File(&'static str),
     /// This JSON file in the slot holds the logins, by provider: signed in once it has one.
     Logins(&'static str),
+    /// The login is any of these files in the slot.
+    Files(&'static [&'static str]),
+}
+
+/// Token files written by the official `agy` ACP server (`>= 1.5.5`), shared by consumer and
+/// business OAuth (the latter distinguishes itself inside the stored token payload).
+const ANTIGRAVITY_CLI_TOKEN_FILES: &[&str] =
+    &["antigravity-acp/antigravity-oauth-token", "antigravity-acp/jetski-cli-oauth-token"];
+
+/// Token files accepted for an Antigravity login slot across both `agy` (`>= 1.5.5`) and the
+/// legacy `.par` fallback.
+const ANTIGRAVITY_TOKEN_FILES: &[&str] = &[
+    "antigravity-acp/antigravity-oauth-token",
+    "antigravity-acp/jetski-cli-oauth-token",
+    "antigravity-acp/acp_token.json",
+    "antigravity-acp/acp_business_token.json",
+];
+
+/// Whether `slot` holds a saved token written by the official `agy` CLI (`>= 1.5.5`).
+pub fn antigravity_cli_signed_in(slot: &Path) -> bool {
+    ANTIGRAVITY_CLI_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
 }
 
 pub struct Agent {
@@ -115,14 +136,14 @@ const AGENTS: [Agent; 7] = [
     Agent {
         id: "antigravity",
         folders: &[("GEMINI_HOME", "")],
-        fixed: &[("AGY_ACP_FORCE_FILE_STORAGE", "1")],
+        fixed: &[("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1"), ("AGY_ACP_FORCE_FILE_STORAGE", "1")],
         home: ".gemini",
         mirror: "",
         shared: Shared::Antigravity,
         login_keys: &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
         sign_out: None,
         sign_in: SignIn::Agent,
-        signed_in: SignedIn::File("antigravity-acp/acp_token.json"),
+        signed_in: SignedIn::Files(ANTIGRAVITY_TOKEN_FILES),
         names: None,
     },
     // Pi keeps its logins, sessions and setup in one folder.
@@ -202,6 +223,7 @@ impl Agent {
         match self.signed_in {
             SignedIn::AgentCheck | SignedIn::Lists { .. } => None,
             SignedIn::File(login) => Some(slot.join(login).is_file()),
+            SignedIn::Files(logins) => Some(logins.iter().any(|login| slot.join(login).is_file())),
             SignedIn::Logins(file) => {
                 let logins: Option<serde_json::Value> =
                     std::fs::read(slot.join(file)).ok().and_then(|raw| serde_json::from_slice(&raw).ok());
@@ -239,6 +261,7 @@ mod tests {
         assert_eq!(opencode[0], ("XDG_DATA_HOME".into(), slot.join("data").to_string_lossy().into_owned()));
         assert_eq!(opencode[1], ("XDG_STATE_HOME".into(), slot.join("state").to_string_lossy().into_owned()));
         assert_eq!(opencode[2], ("OPENCODE_AUTH_CONTENT".into(), String::new()), "an inline login is cleared");
+        assert!(env("antigravity").contains(&("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into())));
         assert!(env("antigravity").contains(&("AGY_ACP_FORCE_FILE_STORAGE".into(), "1".into())));
         assert_eq!(env("pi")[0].0, "PI_CODING_AGENT_DIR");
         assert!(env("gemini").contains(&("GEMINI_FORCE_ENCRYPTED_FILE_STORAGE".into(), "false".into())));

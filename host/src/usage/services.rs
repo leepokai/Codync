@@ -33,7 +33,14 @@ pub struct Service {
     pub shown: bool,
 }
 
-type ReadProfile = fn(Vec<(String, String)>) -> BoxFuture<'static, Option<Vec<Window>>>;
+type ReadFromCli = fn(Vec<(String, String)>) -> BoxFuture<'static, Option<Vec<Window>>>;
+type ReadFromApp = for<'a> fn(&'a Hub, &'a str) -> BoxFuture<'a, Option<Vec<Window>>>;
+
+#[derive(Clone, Copy)]
+pub(super) enum ProfileRead {
+    Cli(ReadFromCli),
+    App(ReadFromApp),
+}
 
 pub(super) struct Reader {
     /// The agent's harness id (`backends::HARNESSES`), which also names it.
@@ -44,7 +51,7 @@ pub(super) struct Reader {
     pub(super) read: for<'a> fn(&'a Hub) -> BoxFuture<'a, Outcome>,
     /// The same reading for a login profile, given the variables that point the agent's CLI at the profile's
     /// folder. Without one, the agent's login profiles list with no reading.
-    pub(super) read_profile: Option<ReadProfile>,
+    pub(super) read_profile: Option<ProfileRead>,
 }
 
 fn blocking(read: fn() -> Option<Vec<Window>>) -> BoxFuture<'static, Outcome> {
@@ -58,21 +65,26 @@ pub(super) const READERS: &[Reader] = &[
         source: "claude",
         found_without_cli: None,
         read: |_| Box::pin(claude::collect(Vec::new()).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(claude::collect(env))),
+        read_profile: Some(ProfileRead::Cli(|env| Box::pin(claude::collect(env)))),
     },
     Reader {
         id: "codex",
         source: "Codex CLI",
         found_without_cli: None,
         read: |_| Box::pin(codex::collect(Vec::new(), CODEX_CLIENT).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(codex::collect(env, CODEX_CLIENT))),
+        read_profile: Some(ProfileRead::Cli(|env| Box::pin(codex::collect(env, CODEX_CLIENT)))),
     },
     Reader {
         id: "antigravity",
         source: "antigravity",
         found_without_cli: None,
-        read: |hub| Box::pin(antigravity::collect(hub).map(Outcome::from)),
-        read_profile: None,
+        read: |hub| {
+            let gemini_home = antigravity_gemini_home(hub);
+            Box::pin(async move { antigravity::collect(hub, gemini_home.as_deref()).await.into() })
+        },
+        read_profile: Some(ProfileRead::App(|hub, profile| {
+            Box::pin(super::reading::read_antigravity_profile(hub, profile))
+        })),
     },
     Reader {
         id: "cursor",
@@ -172,6 +184,14 @@ impl Reader {
     pub(super) fn name(&self) -> &'static str {
         backends::harness(self.id).expect("every usage reader is a known harness").name
     }
+}
+
+fn antigravity_gemini_home(hub: &Hub) -> Option<std::path::PathBuf> {
+    crate::agent::auth::saved_value(&hub.store, "antigravity", "GEMINI_HOME")
+        .unwrap_or(None)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
 }
 
 /// Whether Copilot's last reading is still held: its reader skips between server starts.
@@ -518,9 +538,36 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn antigravity_reads_each_login_profile_with_its_own_app() {
+        let reader = reader("antigravity").expect("a reader");
+        assert!(reader.read_profile.is_some(), "multi-slot Antigravity has no reading yet");
+        assert!(matches!(reader.read_profile, Some(ProfileRead::App(_))));
+    }
+
+    #[test]
     fn only_a_known_agent_can_be_chosen() {
         let hub = hub();
         assert!(set_shown(&hub, "not-an-agent", true).is_err());
         assert_eq!(hub.store.kv_get(&choice_key("not-an-agent")), None);
+    }
+
+    #[test]
+    fn antigravity_reads_custom_gemini_home_from_agent_env_vault() {
+        let hub = hub();
+        assert_eq!(antigravity_gemini_home(&hub), None);
+        crate::agent::auth::save_env(
+            &hub.store,
+            "agent-env:antigravity",
+            &[("GEMINI_HOME".to_owned(), Some("  /tmp/custom-gemini  ".to_owned()))],
+        )
+        .unwrap();
+        assert_eq!(antigravity_gemini_home(&hub), Some(std::path::PathBuf::from("/tmp/custom-gemini")));
+        crate::agent::auth::save_env(
+            &hub.store,
+            "agent-env:antigravity",
+            &[("GEMINI_HOME".to_owned(), Some("   ".to_owned()))],
+        )
+        .unwrap();
+        assert_eq!(antigravity_gemini_home(&hub), None);
     }
 }

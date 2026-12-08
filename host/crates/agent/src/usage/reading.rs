@@ -30,6 +30,9 @@ pub enum Stage {
 /// Agents being read: a second reading meanwhile doesn't start a second copy.
 static READING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
+#[cfg(test)]
+pub(crate) struct Reading(String);
+#[cfg(not(test))]
 struct Reading(String);
 
 impl Reading {
@@ -47,6 +50,12 @@ impl Drop for Reading {
 /// Whether `agent` is being read now, by a reader that starts it: a failure meanwhile is that reading's to tell.
 pub fn busy(agent: &str) -> bool {
     READING.locked().contains(agent)
+}
+
+/// Test-only guard probe: holds a key the same way an in-flight reading does.
+#[cfg(test)]
+pub(crate) fn test_guard(agent: &str) -> Option<Reading> {
+    Reading::start(agent)
 }
 
 /// What a reader brings back.
@@ -71,10 +80,43 @@ pub(super) async fn guarded(
     agent: &str,
     reading: impl Future<Output = Result<Vec<Window>, Stage>>,
 ) -> Option<Vec<Window>> {
-    let _reading = Reading::start(agent)?;
+    guarded_for(app, agent, agent, reading).await
+}
+
+/// A reading under `guard_key`, reported as `report_agent`: profiles need their own guard without turning the
+/// profile id into the agent name the app reports.
+pub(super) async fn guarded_for(
+    app: &dyn App,
+    guard_key: &str,
+    report_agent: &str,
+    reading: impl Future<Output = Result<Vec<Window>, Stage>>,
+) -> Option<Vec<Window>> {
+    let _reading = Reading::start(guard_key)?;
     let outcome = reading.await;
-    report(app, agent, &outcome);
+    report(app, report_agent, &outcome);
     outcome.ok()
+}
+
+/// A reading under `guard_key`, reported as `report_agent`: `Ok(None)` means nothing to read (signed out), so
+/// it reports nothing.
+pub(super) async fn guarded_optional_for(
+    app: &dyn App,
+    guard_key: &str,
+    report_agent: &str,
+    reading: impl Future<Output = Result<Option<Vec<Window>>, Stage>>,
+) -> Option<Vec<Window>> {
+    let _reading = Reading::start(guard_key)?;
+    match reading.await {
+        Ok(Some(windows)) => {
+            report::<()>(app, report_agent, &Ok(()));
+            Some(windows)
+        }
+        Ok(None) => None,
+        Err(stage) => {
+            report::<()>(app, report_agent, &Err(stage));
+            None
+        }
+    }
 }
 
 /// Tells the app how a check ended.

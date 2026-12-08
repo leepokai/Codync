@@ -176,6 +176,20 @@ pub fn on_path(bin: &str) -> bool {
 #[cfg(any(test, feature = "test-support"))]
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
+#[cfg(any(test, feature = "test-support"))]
+static TEST_OVERRIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn is_test_override() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        TEST_OVERRIDE.load(std::sync::atomic::Ordering::Acquire)
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        false
+    }
+}
+
 /// Holds the search path on `dir` until dropped, one test at a time.
 #[cfg(any(test, feature = "test-support"))]
 #[must_use]
@@ -187,6 +201,7 @@ pub struct TestSearchPath {
 impl TestSearchPath {
     pub fn set(dir: PathBuf) -> Self {
         let lock = TEST_LOCK.locked();
+        TEST_OVERRIDE.store(true, std::sync::atomic::Ordering::Release);
         *SEARCH_PATH.locked() = vec![dir];
         Self { _lock: lock }
     }
@@ -196,6 +211,7 @@ impl TestSearchPath {
 impl Drop for TestSearchPath {
     fn drop(&mut self) {
         SEARCH_PATH.locked().clear();
+        TEST_OVERRIDE.store(false, std::sync::atomic::Ordering::Release);
     }
 }
 

@@ -43,7 +43,18 @@ pub(super) async fn command_reading(
     command: &str,
     parse: fn(&str) -> Option<Vec<Window>>,
 ) -> Option<Vec<Window>> {
-    reading::guarded(app, backend, async {
+    command_reading_for(app, backend, backend, command, parse).await
+}
+
+/// The same reading under `guard_key`: separate login profiles of one agent must not share its guard.
+pub(super) async fn command_reading_for(
+    app: &dyn App,
+    backend: &str,
+    guard_key: &str,
+    command: &str,
+    parse: fn(&str) -> Option<Vec<Window>>,
+) -> Option<Vec<Window>> {
+    reading::guarded_for(app, guard_key, backend, async {
         let text = ask(app, backend, command).await?;
         parse(&text).ok_or(Stage::Parse)
     })
@@ -175,6 +186,49 @@ mod tests {
         assert!(can_resume(&json!({"agentCapabilities": {"sessionCapabilities": {"resume": {}}}})));
         assert!(!can_resume(&json!({"agentCapabilities": {"sessionCapabilities": {"list": {}}}})));
         assert!(!can_resume(&json!({})));
+    }
+
+    #[test]
+    fn separate_guard_keys_of_one_backend_can_read_together() {
+        let first = reading::test_guard("antigravity").expect("the default login isn't reading");
+        let second = reading::test_guard("antigravity:profile").expect("another profile isn't reading");
+        assert!(reading::test_guard("antigravity").is_none(), "the default login is still guarded");
+        assert!(reading::test_guard("antigravity:profile").is_none(), "that profile is still guarded");
+        assert!(
+            reading::test_guard("antigravity:antigravity").is_some(),
+            "a profile named like the backend is separate"
+        );
+        drop(first);
+        assert!(reading::test_guard("antigravity").is_some(), "the default login is free again");
+        drop(second);
+        assert!(reading::test_guard("antigravity:profile").is_some(), "the profile is free again");
+    }
+
+    #[tokio::test]
+    async fn a_profile_reading_reports_its_backend_not_its_guard_key() {
+        use std::sync::Mutex;
+        struct Reporter(Mutex<Vec<String>>);
+        impl App for Reporter {
+            fn start<'a>(&'a self, _: &'a str, _: &'a [(&'a str, &'a str)]) -> BoxFuture<'a, Result<Started>> {
+                Box::pin(async { bail!("the report happens before an agent starts") })
+            }
+
+            fn kept_session(&self, _: &str) -> Option<String> {
+                None
+            }
+
+            fn keep_session(&self, _: &str, _: &str) -> Result<()> {
+                Ok(())
+            }
+
+            fn report(&self, agent: &str, _: Result<(), Stage>) {
+                self.0.locked().push(agent.to_owned());
+            }
+        }
+
+        let app = Reporter(Mutex::new(Vec::new()));
+        let _ = command_reading_for(&app, "antigravity", "antigravity:report-only-profile", "usage", |_| None).await;
+        assert_eq!(app.0.locked().as_slice(), ["antigravity"]);
     }
 
     /// A fake agent's scratch folder, and the app's memory of its session.

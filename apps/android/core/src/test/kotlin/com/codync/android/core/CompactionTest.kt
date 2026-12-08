@@ -28,6 +28,9 @@ class CompactionTest {
         assertNull(bot(""", "compactionTokens": null""").compactionTokens)
         assertEquals(400_000L, bot(""", "agentCompactSize": 400000""").agentCompactSize)
         assertNull(bot("").agentCompactSize)
+        assertEquals(80, bot(""", "context": {"used": 160000, "size": 200000}""").context?.percent)
+        assertNull(bot(""", "context": {"used": 0, "size": 200000}""").context?.percent)
+        assertNull(bot("").context)
         val small = bot(""", "compactionTokens": {"min": 50000, "max": 90000, "step": 10000, "presets": []}""")
         assertEquals(emptyList<Long>(), small.compactionTokens!!.presets)
     }

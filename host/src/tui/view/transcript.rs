@@ -98,6 +98,12 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     // A message doesn't end the turn: the bot may send several.
     if app.shows_activity(b) {
         super::activity::activity(&mut out, app, b, &entries, width, super::super::details::enabled());
+    } else if let Some(percent) = b.context_percent() {
+        // The main conversation's size is a reading of the session, never an estimate; it fades as newer messages
+        // arrive and disappears when either side is unknown.
+        gap(&mut out);
+        let style = if percent >= 80 { t.amber } else { t.dim };
+        out.lines.push(Line::from(Span::styled(format!(" Context {percent}% used"), style)));
     } else if let Some(group) = b.away().filter(|_| b.busy()) {
         // Busy in a group it's in.
         let place = app.author_name(Some(group));

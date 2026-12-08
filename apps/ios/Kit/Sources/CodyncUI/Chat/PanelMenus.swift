@@ -19,7 +19,7 @@ struct PanelMenus: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if let compaction {
-                    CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize)
+                    CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize, context: bot?.context)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }

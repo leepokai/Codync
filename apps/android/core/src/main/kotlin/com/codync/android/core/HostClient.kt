@@ -11,6 +11,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** A conversation's context use as the agent reported it. A percentage exists only when both sides are present. */
+@Serializable
+data class ContextUsage(val used: Long, val size: Long) {
+    val percent: Int? get() = if (used > 0 && size > 0) ((used.toDouble() / size) * 100).let { kotlin.math.round(it).toInt() } else null
+}
+
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Bot(
@@ -75,6 +81,8 @@ data class Bot(
     val compactionTokens: CompactionTokens? = null,
     /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
     val agentCompactSize: Long? = null,
+    /** The main conversation's last agent-reported context use and window; null unless both were reliably reported. */
+    val context: ContextUsage? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,

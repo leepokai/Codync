@@ -98,6 +98,8 @@ pub struct Bot {
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
+    /// The main conversation's last agent-reported context use and window; `None` unless both were reported.
+    pub context: Option<(u64, u64)>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
@@ -354,6 +356,10 @@ impl Bot {
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),
+            context: match (v["context"]["used"].as_u64(), v["context"]["size"].as_u64()) {
+                (Some(used), Some(size)) if used > 0 && size > 0 => Some((used, size)),
+                _ => None,
+            },
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
@@ -543,6 +549,14 @@ pub fn pressed(scale: Scale, limit: Limit, toggle: bool, d: isize) -> Limit {
         (true, _) => Limit { on: !limit.on, ..limit },
         (false, true) => stepped(scale, limit, d),
         (false, false) => limit,
+    }
+}
+
+impl Bot {
+    /// How full the main conversation is, only from a complete agent-reported reading.
+    pub fn context_percent(&self) -> Option<u64> {
+        let (used, size) = self.context?;
+        (used > 0 && size > 0).then_some(used.saturating_mul(100) / size)
     }
 }
 

@@ -94,6 +94,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside
     /// Auto; nil when unknown.
     public var agentCompactSize: Int?
+    /// The main conversation's last agent-reported context use and window; nil unless both were reliably reported.
+    public var context: ContextUsage?
     /// Moves whenever memory changes, so an open memory screen fetches it again.
     public var memoryRev: Int64?
     /// Created without a name: the host names it after its first few conversations.
@@ -206,6 +208,17 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// A conversation's context use as the agent reported it. A percentage exists only when both sides are present.
+public struct ContextUsage: Codable, Hashable, Sendable {
+    public var used: Int
+    public var size: Int
+
+    public var percent: Int? {
+        guard used > 0, size > 0 else { return nil }
+        return Int((Double(used) / Double(size) * 100).rounded())
+    }
+}
+
 /// Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent.
 public enum DreamModelRule: String, Codable, Hashable, Sendable, CaseIterable {
     case same, cheapest, perAgent
@@ -291,6 +304,7 @@ extension Bot {
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
         agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
+        context = try? c.decodeIfPresent(ContextUsage.self, forKey: .context)
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
         autoName = try c.decodeIfPresent(Bool.self, forKey: .autoName) ?? false
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false

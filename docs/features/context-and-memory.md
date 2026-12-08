@@ -351,8 +351,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   cached is learned from turns that came after a pause (`cache.life.<bot>`); until then it is an hour for Claude
   on a subscription and five minutes otherwise. Each turn's cached read and write tokens are logged (`turn usage`).
 - **Compacting ahead of time**, when the user's threshold asks for it (Early's rules here), at a safe end-of-turn
-  boundary in the bot's own chat and in its work threads. Rooms, routine runs and workflow steps are not compacted
-  mid-turn; their protection is the agent's own size setting or a rollover at a durable boundary:
+  boundary in the bot's own chat, in its work threads and in a bot's long-lived group chat. Routine runs and
+  workflow steps are never compacted: their sessions are per-run and deleted when the run drops. A group chat is
+  compacted only after a member's whole turn, never mid-turn; when compaction would thrash or the agent cannot
+  compact, its session starts over at that boundary and the next room prompt again carries the recent speaker-attributed lines:
   - at the end of a turn past three quarters of the window or 200k tokens, whichever is less;
   - while idle, with a one-hour cache and over 100k in use, five minutes before the cache expires, once per stretch
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
@@ -363,8 +365,11 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   keep-list is its `CODEX_CONFIG` `compact_prompt`; Grok takes plain `/compact` and gets the same keep-list from
   the refreshed opening because its command ignores trailing instructions. Devin is agent-managed: the host reads
   its usage and compaction epochs but sends no compact command. An agent with reliable usage but no compact command
-  does not fake compaction: at the threshold its next turn starts a fresh session with an automatic handoff. The
-  keep-list is also in the opening. A compaction queued behind another turn runs only if it is still due then.
+  does not fake compaction: when it reliably reports usage, the real Proactive percentage is the host's always-on
+  rollover-only safety net even though its compaction setting stays Auto. At that boundary its next turn starts a
+  fresh session with an automatic handoff (a group chat instead starts fresh from the room's speaker-attributed
+  prompt). The keep-list is also in the opening. A compaction queued behind another turn runs only if it is still
+  due then and still names the same session.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
   bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
   own), Early (the rules above, unchanged for existing users), Proactive (`min(80% of the window, window − 40k)`),

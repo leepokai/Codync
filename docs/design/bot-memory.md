@@ -36,8 +36,9 @@ Built differently from the plan below, for now:
   matter, and a compaction renders the whole memory into its instructions again.
 - The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
   not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
-- The host compacts only Claude and Codex ahead of time; other harnesses keep their own timing. Codex's
-  compaction line in the chat has no summary, since Codex reports none; its handoff is built from the chat.
+- Claude, Codex and evidence-verified Grok sessions can be compacted ahead of time; Devin stays agent-managed;
+  telemetry-only agents get rollover instead. Codex's compaction line in the chat has no summary, since Codex
+  reports none; its handoff is built from the chat.
 - The handoff card appears as soon as a rollover is due, not when the user returns, so it can be edited before
   the message that sends it.
 - A memory file changed outside every bot's turn (an editor, another program) is recorded without the checks or a

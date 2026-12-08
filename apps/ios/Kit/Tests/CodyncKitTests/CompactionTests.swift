@@ -21,6 +21,9 @@ private func bot(_ extra: String) throws -> Bot {
     #expect(try bot(#","compaction":"early","compactionTokens":null"#).compactionTokens == nil, "window not known yet")
     #expect(try bot(#","compaction":"off","agentCompactSize":400000"#).agentCompactSize == 400_000)
     #expect(try bot(#","compaction":"off""#).agentCompactSize == nil, "the agent's own size isn't known")
+    #expect(try bot(#","context":{"used":160000,"size":200000}"#).context?.percent == 80)
+    #expect(try bot(#","context":{"used":0,"size":200000}"#).context?.percent == nil, "no percentage from a zero reading")
+    #expect(try bot("").context == nil, "an older host")
 }
 
 @Test func theDraftSendsCompactionOnlyWhereTheHostOffersIt() throws {

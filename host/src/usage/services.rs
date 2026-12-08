@@ -96,8 +96,8 @@ pub(super) const READERS: &[Reader] = &[
         id: "devin",
         source: "Devin account service",
         found_without_cli: Some(devin::login_saved),
-        read: |_| Box::pin(devin::collect(Vec::new()).map(Outcome::from)),
-        read_profile: Some(|env| Box::pin(devin::collect(env))),
+        read: |hub| Box::pin(devin::collect_reporting(hub, Vec::new()).map(Outcome::from)),
+        read_profile: Some(ProfileRead::App(|hub, _profile, env| Box::pin(devin::collect_reporting(hub, env)))),
     },
     Reader {
         id: "copilot",

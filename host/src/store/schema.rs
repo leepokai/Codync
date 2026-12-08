@@ -390,6 +390,10 @@ impl Store {
              CREATE INDEX IF NOT EXISTS entries_rev ON entries(rev);
              CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);",
         )?;
+        let recalled = super::entries::RECALLED;
+        c.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;"
+        ))?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         migrate(&c)?;

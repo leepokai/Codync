@@ -254,7 +254,7 @@ pub async fn sign_in_account(hub: &Hub, id: &str) -> Result<Value> {
     let backend = login_profiles::find_account(&hub.store, id)?.agent;
     // The login profile isn't removed under its sign-in.
     let _running = login_profiles::Running::on(id);
-    crate::agent::auth::authenticate_account(&hub.store, &backend, id).await?;
+    crate::agent::auth::authenticate_account(hub, &backend, id).await?;
     // A finished sign-in counts again, whatever a prompt was refused for before.
     backends::clear_prompt_refused(id);
     check_login_profile(hub, id).await

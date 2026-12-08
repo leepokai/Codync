@@ -52,6 +52,8 @@ data class Entry(
     val isQueued: Boolean get() = kind == "user" && status == "queued"
     /** A queued message the user took back (`unqueue`): the app's state leaves it out (`withRemovals`). */
     val isRemoved: Boolean get() = data["removed"]?.jsonPrimitive?.booleanOrNull == true
+    /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
+    val isSteering: Boolean get() = data["steering"]?.jsonPrimitive?.booleanOrNull == true
     /** Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
      *  summary keeps the same conversation going, and a kept handoff changed nothing. */
     val isChat: Boolean get() = kind in listOf("user", "permission") ||
@@ -185,8 +187,13 @@ data class PendingSend(
     }
 }
 
+/** A file a message goes out with: a copy on this phone ([path]), or one already on the computer under the upload id
+ *  [upload] (a recalled queued message's, `recallQueued`), which is sent again by that id and has no copy here. */
 @Serializable
-data class OutgoingFile(val path: String, val name: String, val size: Long)
+data class OutgoingFile(val path: String, val name: String, val size: Long, val upload: String? = null) {
+    /** What tells it apart from the draft's other files: its copy, or its upload id. */
+    val key: String get() = upload ?: path
+}
 
 sealed interface MirrorEvent {
     data class Icons(val icons: Map<String, CustomIcon>, val revision: Long = 0) : MirrorEvent

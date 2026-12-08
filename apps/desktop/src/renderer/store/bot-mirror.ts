@@ -145,6 +145,10 @@ export class BotMirror extends Observable {
   selection: string | null = null
   /** Permission cards whose answer is on its way, with the chosen option. */
   answering = new Map<string, string>()
+  /** Pasted text of queued messages brought back to a draft (`recallQueued`), by draft key, sent with its next message. */
+  readonly recalledPasted = new Map<string, string[]>()
+  /** The last message brought back to a box: its draft key, and when (the box's outline flashes). */
+  lastRecall: { draftKey: string; at: number; text: string; via: 'button' | 'key' } | null = null
 
   onRosterChanged: (() => void) | null = null
   /** The host's alerts for bots no chat on screen shows (a system notification, if the user turned those on). */

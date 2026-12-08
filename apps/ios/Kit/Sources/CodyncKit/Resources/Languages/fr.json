@@ -1971,7 +1971,7 @@
   "Sizes show after the bot's next reply": "Les tailles apparaissent après la prochaine réponse du bot",
   "Auto (default)": "Auto (par défaut)",
   "Summarize": "Résumés",
-  "Claude Code and Codex bots only": "Uniquement pour les bots Claude Code et Codex",
+  "Shows once the agent reports how full the chat is": "S'affiche dès que l'agent indique le remplissage de la conversation",
   "Custom size…": "Taille personnalisée…",
   "Custom size": "Taille personnalisée",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "En milliers de tokens, arrondi à 10K, jusqu’à ce que le modèle peut contenir.",
@@ -2945,5 +2945,13 @@
   "Existing on {provider}": "Déjà sur {provider}",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "L'ajoute tel quel : un Codync déjà présent y transfère ses bots. S'il était dans votre compte, supprimez ensuite son ancien ordinateur.",
   "Add to Codync": "Ajouter à Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Le retire de Codync. La machine et son contenu restent dans votre compte chez le fournisseur."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Le retire de Codync. La machine et son contenu restent dans votre compte chez le fournisseur.",
+  "Already handed to the bot, too late to edit.": "Déjà transmis au bot, trop tard pour le modifier.",
+  "Handing it to the bot. Try again in a moment.": "Transmission au bot en cours. Réessayez dans un instant.",
+  "That message isn't waiting anymore.": "Ce message n'est plus en attente.",
+  "Back in the message box to edit": "De retour dans la zone de message pour le modifier",
+  "Y edits": "Y modifie",
+  "E edits": "E modifie",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Mettez à jour Codync sur {host} : modifier un message en attente nécessite {version} ou une version ultérieure.",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Les réglages du bot, que ses agents de secours suivent aussi. Modifiez-les dans les Réglages."
 }

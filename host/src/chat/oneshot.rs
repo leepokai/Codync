@@ -104,13 +104,15 @@ async fn job(
         crate::market::vault::unlock(hub.clone()).await?;
     }
     let (env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
-    let candidates = crate::agent::bot::launch_commands(cfg)?;
+    let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
-    let mut conn = crate::agent::bot::start_first(hub, candidates, &env, |candidate, mut env, _| async move {
-        let mut command = [candidate.resolve(|_| {}).await?.acp()];
+    let mut conn = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
+        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let mut command = [cmd.acp()];
         crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         crate::agent::bot::start_agent(
             &cfg.backend,
+            server,
             &command[0],
             workspace,
             &env,

@@ -579,4 +579,21 @@ mod tests {
         stop_following(&mut tasks, "b").expect("found");
         assert_eq!((tasks[1].after.as_deref(), tasks[1].setup.cwd.as_deref()), (None, Some("/projects/api")));
     }
+
+    #[tokio::test]
+    async fn stopping_a_task_clears_its_report_request_so_retry_cannot_ask_again() {
+        use super::super::phase::{SettleWhy, Settling};
+        let (hub, _) = near_the_limit(3, &[]);
+        let task = Task { settling: Some(Settling::now(SettleWhy::NoText)), ..working("i1", 1, "bot") };
+        hub.store.kv_set(&tasks::key("b1"), &serde_json::to_string(&[task]).expect("json")).expect("saved");
+        stop(&hub, "b1", Some("i1")).expect("stopped");
+        let stopped = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!(stopped.status, Status::Stopped);
+        assert!(stopped.settling.is_none(), "a stopped task has no report to ask for");
+        retry(&hub, "b1", "i1").expect("retried");
+        let again = tasks::load(&hub.store, "b1").remove(0);
+        assert!(again.settling.is_none(), "retry doesn't bring back the stale request");
+        let transcript = hub.store.history("t-i1", i64::MAX, 10).expect("no stale question");
+        assert!(transcript.iter().all(|e| e.data["from"] != "host"), "no old follow-up was reinjected");
+    }
 }

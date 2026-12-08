@@ -255,6 +255,41 @@ mod tests {
     use crate::remote::identity::Identity;
     use crate::store::{BotConfig, Store};
 
+    fn arrays_have_items(value: &Value, path: &str) {
+        match value {
+            Value::Object(map) => {
+                if map.get("type").and_then(Value::as_str) == Some("array") {
+                    assert!(
+                        map.get("items").is_some_and(Value::is_object),
+                        "{path} is an array without a schema in `items`: {value}"
+                    );
+                }
+                for (key, child) in map {
+                    arrays_have_items(child, &format!("{path}.{key}"));
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    arrays_have_items(item, &format!("{path}[{index}]"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn every_workflow_tool_array_declares_item_schema() {
+        let listed = tools();
+        arrays_have_items(&listed, "tools");
+        let save_workflow = listed
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|tool| tool["name"] == "save_workflow")
+            .expect("save_workflow");
+        assert_eq!(save_workflow["inputSchema"]["properties"]["triggers"]["items"], json!({"type": "object"}));
+    }
+
     fn hub() -> Arc<Hub> {
         let dir = std::env::temp_dir().join(format!("codync-wf-tools-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("a temp dir");

@@ -22,6 +22,49 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// The protocol versions the `codync` server speaks, newest first (`server/discover`).
 const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", PROTOCOL_VERSION, "2025-03-26"];
 
+/// `agy acp` forwards MCP schemas to Gemini's `GenerateContentRequest`, which rejects an array
+/// without `items`. Normalize every schema in `tools/list` before it leaves Codync: missing or null
+/// `items` becomes the loosest legal object schema; an existing `items` is left untouched.
+/// The result says whether this repair ran, so the normalizer can be checked without reading the
+/// whole schema back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArrayItemsRepair {
+    Kept,
+    Filled,
+}
+
+pub(crate) fn normalize_tool_schemas(value: &mut Value) -> ArrayItemsRepair {
+    let mut repaired = ArrayItemsRepair::Kept;
+    match value {
+        Value::Object(map) => {
+            if map.get("type").and_then(Value::as_str) == Some("array") && map.get("items").is_none_or(Value::is_null) {
+                map.insert("items".into(), json!({"type": "object"}));
+                repaired = ArrayItemsRepair::Filled;
+            }
+            for child in map.values_mut() {
+                if normalize_tool_schemas(child) == ArrayItemsRepair::Filled {
+                    repaired = ArrayItemsRepair::Filled;
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if normalize_tool_schemas(item) == ArrayItemsRepair::Filled {
+                    repaired = ArrayItemsRepair::Filled;
+                }
+            }
+        }
+        _ => {}
+    }
+    repaired
+}
+
+fn tools_list(value: Value) -> (Value, ArrayItemsRepair) {
+    let mut value = value;
+    let repaired = normalize_tool_schemas(&mut value);
+    (value, repaired)
+}
+
 /// A call that may wait for a session's mail, with time for the host to answer.
 const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAIT_MAX_SECS + 15);
 
@@ -189,13 +232,16 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                     tasks::listen(port, &token, client, &id, params, &replies).await.map(|v| (v, None))
                 }
                 "ping" => Ok((json!({}), None)),
-                "tools/list" => Ok((
-                    match server {
+                "tools/list" => {
+                    let (listed, repaired) = tools_list(match server {
                         Server::Computer => computer_tools(port, &token, &bot).await,
                         _ => json!({"tools": available_tools}),
-                    },
-                    None,
-                )),
+                    });
+                    if repaired == ArrayItemsRepair::Filled {
+                        tracing::debug!(server = name, "filled missing items on MCP array schema");
+                    }
+                    Ok((listed, None))
+                }
                 "tools/call" => Ok(match server {
                     Server::Network => {
                         network_call(port, &token, client.get().map_or("", String::as_str), params).await
@@ -534,6 +580,36 @@ pub(crate) mod tests {
         ] {
             assert_tool_arrays_declare_items(server, &tools);
         }
+    }
+
+    #[test]
+    fn tools_list_fills_missing_array_items_without_touching_existing_schemas() {
+        let (listed, repaired) = tools_list(json!({"tools": [{
+            "name": "save_workflow",
+            "inputSchema": {"type": "object", "properties": {
+                "triggers": {"type": "array", "description": "triggers"},
+                "nested": {"type": "array", "items": {"type": "string"}},
+                "nulled": {"type": "array", "items": null},
+                "composed": {"anyOf": [{"type": "array"}, {"oneOf": [{"allOf": [{"type": "array"}]}]}]}
+            }}
+        }]}));
+        assert_eq!(repaired, ArrayItemsRepair::Filled);
+        let properties = &listed["tools"][0]["inputSchema"]["properties"];
+        assert_eq!(properties["triggers"]["items"], json!({"type": "object"}));
+        assert_eq!(properties["nested"]["items"], json!({"type": "string"}));
+        assert_eq!(properties["nulled"]["items"], json!({"type": "object"}));
+        assert_eq!(properties["composed"]["anyOf"][0]["items"], json!({"type": "object"}));
+        assert_eq!(properties["composed"]["anyOf"][1]["oneOf"][0]["allOf"][0]["items"], json!({"type": "object"}));
+    }
+
+    #[test]
+    fn tools_list_leaves_a_clean_schema_untouched() {
+        let (listed, repaired) = tools_list(json!({"tools": [{
+            "name": "clean",
+            "inputSchema": {"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string"}}}}
+        }]}));
+        assert_eq!(repaired, ArrayItemsRepair::Kept);
+        assert_eq!(listed["tools"][0]["inputSchema"]["properties"]["names"]["items"], json!({"type": "string"}));
     }
 
     #[tokio::test]

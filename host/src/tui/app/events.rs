@@ -157,6 +157,8 @@ impl App {
             self.floors.remove(id);
             self.drafts.remove(id);
             self.files.remove(id);
+            self.uploaded.remove(id);
+            self.recalled_text.remove(id);
             if self.selected.as_deref() == Some(id) {
                 self.close_find();
                 self.selected = None;
@@ -244,6 +246,12 @@ impl App {
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
+                    After::Recalled(to) => {
+                        if let Some(id) = to["entryId"].as_str() {
+                            self.answering.remove(id);
+                        }
+                        self.flash(&e);
+                    }
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
@@ -281,6 +289,7 @@ impl App {
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
+            After::Recalled(to) => self.recalled(&to, &v),
             After::Nothing
             | After::Read(_)
             | After::Tracked
@@ -453,6 +462,8 @@ impl App {
                 {
                     self.drafts.remove(key);
                     self.files.remove(key);
+                    self.uploaded.remove(key);
+                    self.recalled_text.remove(key);
                     self.pasted.remove(key);
                 }
                 self.sends.remove(key);

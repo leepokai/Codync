@@ -74,10 +74,24 @@ A long queue stays bounded, so the chat keeps its room. The desktop's tray stops
 phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
-Each row has icon-only Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S` (send the oldest
-now) and `D` (take back the newest). A host older than 2.39.0 has neither, so the rows only show. Remove hides the
-message at once and brings it back if the host refuses. What each does on the host:
-[turns](../features/context-and-memory.md#turns).
+Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
+(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). A host older than
+2.39.0 has none of them, so the rows only show; one older than 2.59.1 has no Edit. Remove hides the message at once and
+brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
+and Android grey all three on that row. What each does on the host: [turns](../features/context-and-memory.md#turns).
+
+**Edit** (`recallQueued`) brings the message back to this device's box to change and send again. The row's buttons
+wait (greyed) until the host answers, and nothing is filled in before then, so a message the agent took meanwhile never
+shows twice: the host answers `{text, attachments, replyTo?, pasted?}`, or `{refused: "sent" | "sending" | "gone"}`
+(the agent has it, Send now still waits on the agent, or it is gone), which shows as an error with the box left as it
+was. The words go before a draft already in the box, a blank line between, as a [rewind](../features/rewind.md)'s do;
+the files join the box's as files already on the computer (`uploaded` on iOS and desktop, `upload` on Android, the
+terminal's `uploaded`), sent again by their upload ids without uploading; a quote comes back to the chat's box; pasted
+text stays marked pasted. The box's outline flashes once (`Motion.flash`, 0.7 s). Sent again, it queues at the end.
+↑ in an empty box brings back the newest queued message on the desktop and in the terminal (again, while the box
+holds what that ↑ left: the one before; once typed in, ↑ moves the caret). Android checks the box can
+hold the message (size, file count) before asking, and the terminal keeps a thread's recalled message for its page if
+it closed before the answer. The draft is this device's alone; other devices see the row leave.
 
 ## Draft lifetime
 

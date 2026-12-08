@@ -172,7 +172,10 @@ impl Client {
                     }
                     ids.push(id);
                 }
-                body["attachments"] = ids.into();
+                // After those already on the computer (a recalled message's), sent again by id.
+                let mut all = body["attachments"].as_array().cloned().unwrap_or_default();
+                all.extend(ids.into_iter().map(Value::from));
+                body["attachments"] = all.into();
                 c.call("send", &body).await
             };
             let _ = tx.send(Msg::Reply(after, upload.await));

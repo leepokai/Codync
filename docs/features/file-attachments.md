@@ -32,7 +32,8 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   its own tools (Claude and Codex read images too). The entry keeps `attachments: [{id, name, size}]`
   for display.
 - A queued message taken back (`unqueue`) deletes its uploads: the bot finds nothing of it in its folder, and
-  `readUpload` refuses them. A message Stop dropped keeps its files, for the chat's *Not sent* row.
+  `readUpload` refuses them. One brought back to the box (`recallQueued`) keeps them: the clients send them again by
+  their upload ids, and the host deletes those no message went out with a day later. A message Stop dropped keeps its files, for the chat's *Not sent* row.
 - Files don't go through the relay mailbox: while the computer is offline, a message with files
   waits in the composer's send button (disabled) instead. A failed send keeps its files on the device
   for Resend until the app quits. After that the iPhone and desktop refuse Resend with an error and the

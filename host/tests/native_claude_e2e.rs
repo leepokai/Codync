@@ -53,6 +53,11 @@ impl Adapter {
         self.next
     }
 
+    fn notify(&mut self, method: &str, params: &Value) {
+        let line = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        writeln!(self.stdin, "{line}").expect("the adapter reads");
+    }
+
     /// Lines until one matches `until` (included), within `within`.
     fn read_until(&self, within: Duration, until: impl Fn(&Value) -> bool) -> Vec<Value> {
         let mut seen = Vec::new();
@@ -82,6 +87,12 @@ impl Adapter {
 
     /// `initialize` asking for tasks, a session, and one prompt: every line up to the prompt's answer.
     fn prompt(&mut self) -> Vec<Value> {
+        let (_, id) = self.send_prompt();
+        self.read_until(Duration::from_secs(10), |l| l["id"] == id)
+    }
+
+    /// `initialize` asking for tasks, a session, and one prompt sent: the session's id and the prompt's request id.
+    fn send_prompt(&mut self) -> (Value, u64) {
         let air = json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}});
         let id = self.send("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {"_meta": air}}));
         self.read_until(Duration::from_secs(10), |l| l["id"] == id);
@@ -91,7 +102,7 @@ impl Adapter {
         let session = session["result"]["sessionId"].clone();
         let id =
             self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}));
-        self.read_until(Duration::from_secs(10), |l| l["id"] == id)
+        (session, id)
     }
 }
 
@@ -217,4 +228,35 @@ fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
     let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
     let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
     assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
+}
+
+/// A Stop during the `UserPromptSubmit` hooks (Claude Code 2.1.339): the message is dropped without its echo, and the
+/// prompt answers `cancelled` at the interrupt's `result` instead of waiting for an echo until the host kills Claude.
+#[test]
+fn a_cancel_before_the_echo_answers_at_the_result() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_HOOK_DROP", "1")]);
+    let (session, id) = adapter.send_prompt();
+    // Past the prompt's start, so the cancel stops its turn rather than crossing with it.
+    assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
+    adapter.notify("session/cancel", &json!({"sessionId": session}));
+    let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
+}
+
+/// A Stop while Claude Code still has the message queued: the interrupt's answer lists it under `cancelled`, no turn
+/// begins and no `result` comes, so the prompt answers `cancelled` at the interrupt's answer.
+#[test]
+fn a_cancel_of_a_queued_message_answers_at_the_interrupt() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUEUED_DROP", "1")]);
+    let (session, id) = adapter.send_prompt();
+    assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
+    adapter.notify("session/cancel", &json!({"sessionId": session}));
+    let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
 }

@@ -42,8 +42,8 @@
       "mode": "default",
       "known": {
         "mcp": {
-          "reason": "the read_memory call completes, but aimock reads Antigravity's tool results (sent in a model turn) as an empty message, so the scripted model can't see the memory it brought back (model.mjs toolResult)",
-          "match": "didn't bring the memory back: done without the memory: (\\n|$)"
+          "reason": "the read_memory call completes, but aimock reads Antigravity's tool results (sent in a model turn) as an empty message, so the scripted model can't see the memory it brought back (model.mjs toolResult); newer agy (CI) doesn't list Codync's MCP tools by name at all, a row of docs/upstream-agents/antigravity.md",
+          "match": "didn't bring the memory back: done without the memory: (\\n|$)|no /read_memory\\$/u tool among"
         },
         "stop-subagent": {
           "reason": "agy acp (1.5.16) never runs the subagent's command, so the stop has nothing to stop, a row of docs/upstream-agents/antigravity.md",

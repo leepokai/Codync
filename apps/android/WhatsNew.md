@@ -49,6 +49,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Thread 列表中，每個 bot 底下的「Plans」標題現在可以點一下收起或展開，狀態會記在這台裝置上。
 - 排隊中的訊息每列多了「編輯」（鉛筆）：把它撤回輸入框，連同附件和引用，改完再送出，會重新排到最後。輸入框已有的字會接在後面；如果 bot 剛好已經拿走，會告訴你來不及撤回。需要電腦上的 Codync 2.59.1 以上。
 - 登入 agent 的終端畫面完成時，左下角不再顯示綠色的「已完成」，只留「完成」按鈕；出錯時仍會顯示錯誤。
+- 「壓縮對話」支援更多 agent；備援時模型面板唯讀顯示 bot 的許可權、快速模式和壓縮對話。
 
 ### en-US
 - A working bot or thread now shows how many tool calls this turn has made. Threads open at their newest activity, and scrolling up keeps your place while new output arrives.
@@ -91,6 +92,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - In the Threads list, each bot's Plans heading now folds and unfolds with a tap, remembered on this device.
 - Each queued message now has Edit (the pencil): it comes back to the message box with its files and quote, so you can change it and send it again, at the end of the line. Anything you had typed stays after it; if the bot just took the message, it says it's too late. Needs Codync 2.59.1 on the computer.
 - When an agent's sign-in terminal finishes, its footer no longer shows a green "Finished.", only the Done button; a failed sign-in still shows its error.
+- Summarize long chats for more agents; on a fallback the model panel shows the bot's Permissions, Fast mode and Summarize read-only.
 
 ## 2.57.2
 ### zh-Hant

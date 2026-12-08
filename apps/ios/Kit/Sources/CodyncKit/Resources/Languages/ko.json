@@ -1969,7 +1969,7 @@
   "Sizes show after the bot's next reply": "봇의 다음 답장 후에 크기를 고를 수 있습니다",
   "Auto (default)": "자동(기본값)",
   "Summarize": "압축",
-  "Claude Code and Codex bots only": "Claude Code와 Codex 봇에서만",
+  "Shows once the agent reports how full the chat is": "에이전트가 채팅 사용량을 알려 주면 표시됩니다",
   "Custom size…": "직접 입력…",
   "Custom size": "직접 입력",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "천 토큰 단위이며 10K 단위로 맞춰지고, 모델이 담을 수 있는 한도까지입니다.",
@@ -2946,5 +2946,6 @@
   "Back in the message box to edit": "입력란으로 돌아왔습니다. 편집할 수 있습니다",
   "Y edits": "Y 편집",
   "E edits": "E 편집",
-  "Update Codync on {host}: editing a queued message needs {version} or newer.": "{host}의 Codync를 업데이트하세요. 대기 중인 메시지를 편집하려면 {version} 이상이 필요합니다."
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "{host}의 Codync를 업데이트하세요. 대기 중인 메시지를 편집하려면 {version} 이상이 필요합니다.",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "봇 자체 설정이며 대체 에이전트도 이를 따릅니다. 설정에서 변경하세요."
 }

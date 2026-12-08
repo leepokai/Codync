@@ -121,9 +121,10 @@ const AGENTS = {
   },
 
   // Antigravity's ACP server takes its auth method from settings.json under the Gemini home, and its Gemini client
-  // (google-genai) the endpoint from GOOGLE_GEMINI_BASE_URL.
+  // (google-genai) the endpoint from GOOGLE_GEMINI_BASE_URL. `agy >= 1.5.25` needs `modelProvider: "gemini"` to use
+  // that key and endpoint rather than signing in with Google.
   antigravity: ({ url, home }) => {
-    put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" } }));
+    put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" }, modelProvider: "gemini" }));
     return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
   },
 };

@@ -743,8 +743,8 @@ mod tests {
 
     #[test]
     fn a_run_writes_nothing_once_its_memory_settings_changed() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
-        let bot = |extra: serde_json::Value| -> crate::store::BotConfig {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let bot = |extra: serde_json::Value| -> BotConfig {
             let mut cfg = json!({"id": "b", "name": "B", "backend": "claude", "cwd": "/tmp", "rememberPerson": true});
             cfg.as_object_mut().expect("object").extend(extra.as_object().expect("object").clone());
             serde_json::from_value(cfg).expect("bot")

@@ -107,7 +107,7 @@ mod tests {
     fn a_scan_error_is_reported_instead_of_passing_as_no_targets() {
         let missing = std::env::temp_dir().join(format!("codync-cargo-targets-missing-{}", uuid::Uuid::new_v4()));
         let scan = find(&missing);
-        assert!(scan.targets.is_empty());
+        assert_eq!(scan.targets, Vec::<PathBuf>::new());
         assert_eq!(scan.errors.len(), 1);
         assert_eq!(scan.errors[0].step, "read_dir");
         assert_eq!(scan.errors[0].path, missing);

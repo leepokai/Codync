@@ -19,7 +19,11 @@ export interface AgentModelsState {
  * `modelOptions` its own settings.
  */
 export function modelChoices(catalog: AgentModels | null, selection: string | null | undefined, tr: (text: string) => string) {
-  const agentDefault = catalog?.models.find((m) => m.name.toLowerCase().startsWith('default'))
+  const agentDefault = catalog?.defaultModelId === ''
+    ? undefined
+    : catalog?.defaultModelId
+      ? catalog.models.find((m) => m.id === catalog.defaultModelId)
+      : catalog?.models.find((m) => m.name.toLowerCase().startsWith('default'))
   const available = (catalog?.models ?? []).filter((m) => m.id !== agentDefault?.id)
   const current = catalog?.models.find((m) => m.id === catalog.currentModelId)
   const value = selection === agentDefault?.id ? '' : (selection ?? '')

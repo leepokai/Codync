@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.59.0
 ### zh-Hant
+- 可以把 iMate 數字同事加入為 Bot，列表會顯示 iMate 圖示。
 - 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
 - 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
 - Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。
@@ -47,6 +48,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Thread 列表中，每個 bot 底下的「Plans」標題現在可以點一下收起或展開，狀態會記在這台裝置上。
 
 ### en-US
+- Add iMate colleagues as bots, with the iMate icon.
 - Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
 - Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.
 - Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.

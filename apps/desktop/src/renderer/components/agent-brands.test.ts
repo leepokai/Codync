@@ -27,7 +27,9 @@ test('the pictures are the logos with a fill of their own, as Android generates 
     // The shapes `keeps_its_colors` reads: paths and square-cornered rects.
     const shapes = [...readFileSync(new URL(file, folder), 'utf8').matchAll(/<(?:path|rect)\b[^>]*>/g)].map(([shape]) => shape).filter((shape) => !/\br[xy]=/.test(shape))
     const fills = shapes.flatMap((shape) => [.../\bfill="(#[0-9A-Fa-f]{3,6})"/.exec(shape)?.slice(1) ?? []]).map((fill) => fill.toUpperCase())
-    const ownColors = fills.some((fill) => !['#000', '#000000', '#FFF', '#FFFFFF'].includes(fill))
+    // A gradient (`fill="url(#…)"`) is the logo's own paint. Android's vector converter cannot keep it, so that
+    // logo ships as a color bitmap and is listed by hand; on the desktop it is still a picture.
+    const ownColors = shapes.some((shape) => /\bfill="url\(#/.test(shape)) || fills.some((fill) => !['#000', '#000000', '#FFF', '#FFFFFF'].includes(fill))
     assert.equal(isAgentPicture(file.replace('.svg', '')), ownColors, file)
   }
 })

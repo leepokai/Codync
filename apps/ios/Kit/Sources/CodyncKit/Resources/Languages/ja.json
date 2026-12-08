@@ -2937,5 +2937,11 @@
   "Existing on {provider}": "{provider} にあるもの",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "そのまま追加します。すでに入っている Codync のボットは移行されます。その Codync がアカウントにあった場合は、あとで古いコンピュータを削除してください。",
   "Add to Codync": "Codync に追加",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Codync から外します。マシンとその中身はプロバイダのアカウントに残ります。",
+  "iMate token": "iMate トークン",
+  "Personal token": "個人トークン",
+  "Create a personal token on the {name} open platform.": "{name} のオープンプラットフォームで個人トークンを作成します。",
+  "Edit iMate token": "iMate トークンを編集",
+  "Add iMate token": "iMate トークンを追加",
+  "Uses the personal token from the iMate open platform.": "iMate オープンプラットフォームの個人トークンを使います。"
 }

@@ -55,3 +55,9 @@ test('a line calls a login by its agent, and its login profile or (when asked) t
   assert.equal(loginName([claude], { backend: 'claude' }, false, agentName, tr), 'CLAUDE')
   assert.equal(loginName([], { backend: 'codex', loginProfile: 'gone' }, false, agentName, tr), 'CODEX (New login profile)')
 })
+
+test('iMate stays in the picker without looking uninstalled', () => {
+  const imate = agent('imate', { available: false, name: 'iMate' })
+  assert.deepEqual(loginSeats({ backends: [imate], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.name), ['iMate'])
+  assert.deepEqual(readySeats({ backends: [imate], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.backend), ['imate'])
+})

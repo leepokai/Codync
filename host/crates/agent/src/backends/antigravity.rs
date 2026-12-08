@@ -281,15 +281,21 @@ mod tests {
         let empty = command(&cli, &[("GEMINI_HOME".into(), "   ".into())]);
         assert_eq!(empty.program, "/bin/agy acp --app-data-dir antigravity-acp");
         let cmd = Cli { path: PathBuf::from("/path/with space/agy"), version: MIN_VERSION };
+        let quoted_path = shell::quote("/path/with space/agy");
+        let expected_path = if cfg!(windows) { "\"/path/with space/agy\"" } else { "'/path/with space/agy'" };
+        assert_eq!(quoted_path, expected_path);
         let quoted = command(&cmd, &[("GEMINI_HOME".into(), "/tmp/other".into())]);
-        assert_eq!(quoted.program, "'/path/with space/agy' acp --gemini-dir /tmp/other --app-data-dir antigravity-acp");
+        assert_eq!(
+            quoted.program,
+            format!("{expected_path} acp --gemini-dir /tmp/other --app-data-dir antigravity-acp")
+        );
         let rewritten = command_for_env(
-            &Cmd { program: "'/path/with space/agy'".into(), args: String::new() },
+            &Cmd { program: expected_path.into(), args: String::new() },
             &[("GEMINI_HOME".into(), "/tmp/other".into())],
         );
         assert_eq!(
             rewritten.program,
-            "'/path/with space/agy' acp --gemini-dir /tmp/other --app-data-dir antigravity-acp"
+            format!("{expected_path} acp --gemini-dir /tmp/other --app-data-dir antigravity-acp")
         );
     }
 

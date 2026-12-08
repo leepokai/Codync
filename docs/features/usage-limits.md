@@ -38,9 +38,9 @@ first, each with its own windows. An agent on one login looks as it always did.
   has no reading yet. The default logins' names follow each sign-in refresh.
 - **How they're read:** the same local reading as the default login, with the agent's own variable pointing its CLI at
   the profile's folder (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under
-  `CODEX_HOME`, and for Antigravity `agy usage --json` on a copy of the profile's CLI token, or the registry build's
+  `CODEX_HOME`, Devin's saved credential under `XDG_DATA_HOME`, and for Antigravity `agy usage --json` on a copy of the profile's CLI token, or the registry build's
   `/usage` under `GEMINI_HOME` for a login only that build signed in ([Antigravity](#an-agents-own-slash-command)). The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
-  status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). No provider API is called. The other agents'
+  status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). Claude's and Codex's readings call no provider API; Devin's makes the same account-service request as its default login, with the profile's own token. The other agents'
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
   and the agent's row in the chooser while none of its logins has any.

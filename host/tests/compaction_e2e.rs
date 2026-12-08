@@ -237,6 +237,29 @@ async fn turning_summaries_off_withdraws_a_fresh_conversation_already_drafted() 
     assert!(!host.prompts(&bot).last().unwrap().contains("<handoff>"));
 }
 
+/// A usage report can arrive just after the prompt's completion. It is still durable, and a rollover-only agent's
+/// automatic handoff survives a host restart but is carried into only one fresh prompt.
+#[tokio::test]
+async fn late_usage_rolls_over_once_after_a_restart() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Late", "instructions_agent.py", "silent").await;
+    host.reply(&bot, "LATE_USAGE 810000 SIZE 1000000").await;
+    let card = notice(&host, &bot, "handoff").await;
+    assert_eq!(card["data"]["handoff"]["status"], "sent");
+    assert_eq!(host.requests(&bot, "session/new").len(), 1, "the rollover waits for the next turn");
+
+    host.restart(|_| {}).await;
+    host.reply(&bot, "after the restart").await;
+    assert_eq!(host.requests(&bot, "session/new").len(), 2, "the old conversation did not resume");
+    let handoffs = host.prompts(&bot).iter().filter(|p| p.contains("<handoff>")).count();
+    assert_eq!(handoffs, 1, "the durable handoff was accepted exactly once");
+    let last = host.prompts(&bot).last().unwrap().clone();
+    assert!(last.contains("<handoff>") && last.contains("after the restart"), "{last}");
+
+    host.reply(&bot, "and again").await;
+    assert_eq!(host.prompts(&bot).iter().filter(|p| p.contains("<handoff>")).count(), 1, "not carried twice");
+}
+
 #[tokio::test]
 async fn a_new_session_carries_no_fresh_conversation_already_drafted() {
     let host = Host::start().await;

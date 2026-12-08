@@ -27,6 +27,18 @@ def update(session, value):
     send({"method": "session/update", "params": {"sessionId": session, "update": value}})
 
 
+def new_session_id():
+    try:
+        with open("session_counter", "r", encoding="utf-8") as saved:
+            count = int(saved.read() or "0")
+    except FileNotFoundError:
+        count = 0
+    count += 1
+    with open("session_counter", "w", encoding="utf-8") as saved:
+        saved.write(str(count))
+    return f"s{count}"
+
+
 def compact(session):
     global compactions
     compactions += 1
@@ -56,7 +68,7 @@ for line in sys.stdin:
             result["agentInfo"] = {"name": "codync-codex", "version": "0"}
     elif method == "session/new":
         sessions += 1
-        result = {"sessionId": f"s{sessions}"}
+        result = {"sessionId": new_session_id()}
     elif method == "session/load":
         result = {}
     elif method == "session/prompt":
@@ -71,6 +83,16 @@ for line in sys.stdin:
             if text.startswith("/compact"):
                 send({"id": request["id"], "result": {"stopReason": "end_turn"}})
                 continue
+        late_usage = re.search(r"LATE_USAGE (\d+)", text)
+        if late_usage:
+            update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}})
+            send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+            if not os.path.exists("late_usage_done"):
+                open("late_usage_done", "w").close()
+                size = re.search(r"SIZE (\d+)", text)
+                update(session, {"sessionUpdate": "usage_update", "used": int(late_usage.group(1)),
+                                 "size": int(size.group(1)) if size else 200000})
+            continue
         usage = re.search(r"USAGE (\d+)", text)
         if usage:
             size = re.search(r"SIZE (\d+)", text)

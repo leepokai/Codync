@@ -481,10 +481,12 @@ to true "does not turn idle compaction on".
   "conversations being compacted over and over" in 2.1.301.
 - One issue reported 211 compactions in a single session.
 
-Group rooms and routine runs are never compacted early. Most are not revisited, so the cost isn't spent ahead
-of time. Work threads follow their bot's setting at end-of-turn boundaries; when rollover is due there, it is
-automatic because nobody is watching the thread's chat to edit a draft. Agents with reliable usage but no compact
-command receive the same preventive rollover with a handoff instead of a fake compaction.
+Routine runs and workflow-step sessions are never compacted: they are per-run and disappear when the run drops, so
+the cost isn't spent ahead of time. Work threads and a bot's long-lived group chat follow their bot's setting at
+safe end-of-turn boundaries; a group chat compacts only after a member's whole turn, so attribution in the room is
+never cut mid-speaker. When rollover is due in a thread it is automatic because nobody is watching the thread's
+chat to edit a draft. Agents with reliable usage but no compact command receive the same preventive rollover with a
+handoff instead of a fake compaction; a group chat instead starts fresh from the room's speaker-attributed lines.
 
 **Before a host-initiated compaction:**
 

@@ -200,6 +200,27 @@ impl Actor {
         if self.cfg.is_thread() { ConversationKind::WorkThread } else { ConversationKind::MainChat }
     }
 
+    /// The conversation a usage report belongs to, independent of the lane the actor happens to hold now.
+    fn usage_session_kind(&self, sid: &str) -> ConversationKind {
+        if self.session_id.as_deref() == Some(sid) {
+            if self.cfg.is_group_chat() {
+                return ConversationKind::GroupReplyThread;
+            }
+            return if self.cfg.is_thread() { ConversationKind::WorkThread } else { ConversationKind::MainChat };
+        }
+        if self.run_sessions.values().any(|run| run == sid) {
+            return ConversationKind::EphemeralSlot;
+        }
+        let prefix = crate::store::run_session_key(&self.cfg.id, "");
+        let stored_run = self
+            .hub
+            .store
+            .kv_prefix(&prefix)
+            .into_iter()
+            .any(|key| self.hub.store.kv_get(&key).as_deref() == Some(sid));
+        if stored_run { ConversationKind::EphemeralSlot } else { ConversationKind::Other }
+    }
+
     /// The adapter the bot's agent runs; before it runs, its harness's.
     pub(super) fn adapter(&self) -> Adapter {
         self.conn.as_ref().map_or_else(|| harness_adapter(&self.cfg.backend), Conn::adapter)
@@ -217,9 +238,11 @@ impl Actor {
 
     /// The context window the session answer's model metadata reports, kept per session until usage carries one.
     pub(super) fn note_context_window(&mut self, sid: &str, session: &Value) {
-        let Some(size) = super::context_usage::window_from_session(session) else { return };
         if let Some(conn) = self.conn.as_mut() {
-            conn.context_windows.insert(sid.to_owned(), size);
+            match super::context_usage::window_from_session(session) {
+                Some(size) => conn.context_windows.insert(sid.to_owned(), size),
+                None => conn.context_windows.remove(sid),
+            };
         }
     }
 
@@ -308,10 +331,31 @@ impl Actor {
         if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
-        let Some(conn) = self.conn.as_mut() else { return };
-        let inferred = record_usage(&mut conn.usage, sid, used, size);
-        if !conn.reports_compaction && inferred {
+        let inferred = if let Some(conn) = self.conn.as_mut() {
+            record_usage(&mut conn.usage, sid, used, size) && !conn.reports_compaction
+        } else {
+            false
+        };
+        if inferred {
             self.compacted_for(sid, &format!("usage-{}", now_ms()), None);
+        }
+        if used > 0 {
+            let mut c = self.conversation(sid);
+            c.usage(used, size);
+            self.save_conversation(sid, &c);
+            if matches!(self.usage_session_kind(sid), ConversationKind::MainChat | ConversationKind::WorkThread)
+                && self.session_id.as_deref() == Some(sid)
+            {
+                self.note_window(size);
+                self.note_agent_window(size);
+                self.hub.emit_bot(&self.cfg.id);
+            }
+        }
+        // During any turn the end-of-turn path decides. A report that arrives after it is already at a safe boundary:
+        // acting now keeps the safety net from lagging a whole turn behind.
+        if used > 0 && self.turn.is_none() {
+            let kind = self.usage_session_kind(sid);
+            self.protect_conversation(sid, kind);
         }
     }
 
@@ -348,12 +392,18 @@ impl Actor {
         c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());
         self.save_conversation(sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
-        let data = json!({
+        let mut data = json!({
             "text": "Earlier context was summarized to make room.",
             "style": "info",
             "compaction": {"summary": Value::Null, "byHost": self.compacting.is_some()},
         });
-        self.compaction_notice = self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id);
+        let in_own_turn = self.turn.is_some() && self.turn_session.as_deref() == Some(sid);
+        self.compaction_notice = if in_own_turn {
+            self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id)
+        } else {
+            data["author"] = self.author().into();
+            self.add_between_turns(EntryKind::Notice, &data).map(|e| e.id)
+        };
         if let Some(summary) = summary {
             self.keep_summary(sid, &summary);
         }
@@ -369,6 +419,42 @@ impl Actor {
         {
             entry.data["compaction"]["summary"] = summary.into();
             self.hub.set_entry(id, &entry.data);
+        }
+    }
+
+    /// Acts on a conversation's durable usage at a boundary where no turn of it is running. Queued compactions carry
+    /// their session and revalidate before they run; rollovers replace only the session the decision was about.
+    fn protect_conversation(&mut self, sid: &str, kind: ConversationKind) {
+        let c = self.conversation(sid);
+        let capabilities = capabilities_of(&self.hub.store, &self.cfg, self.adapter());
+        let decision = rules::at_turn_end(&c, self.decision_threshold(), now_ms());
+        match kind {
+            ConversationKind::MainChat | ConversationKind::WorkThread => match decision {
+                Decision::Compact if self.compact_command().is_some() => {
+                    if !self.queue.iter().any(|q| matches!(q, Queued::Compact { session: queued, .. } if queued == sid))
+                    {
+                        self.queue.push_back(Queued::Compact { idle: false, session: sid.to_owned() });
+                    }
+                }
+                Decision::Compact if capabilities.rollover_only() => self.rollover(sid, handoff::Reason::Full),
+                Decision::Rollover => self.rollover(sid, handoff::Reason::Full),
+                _ => {}
+            },
+            ConversationKind::GroupReplyThread => match decision {
+                // A group chat compacts only after a member's whole turn. Its next room prompt is already
+                // speaker-attributed; when the loop guard says a summary would no longer help, the fresh-session
+                // path carries those recent room lines rather than a host-written summary.
+                Decision::Compact if self.compact_command().is_some() => {
+                    if !self.queue.iter().any(|q| matches!(q, Queued::Compact { session: queued, .. } if queued == sid))
+                    {
+                        self.queue.push_back(Queued::Compact { idle: false, session: sid.to_owned() });
+                    }
+                }
+                Decision::Compact if capabilities.rollover_only() => self.forget_session(),
+                Decision::Rollover => self.forget_session(),
+                _ => {}
+            },
+            ConversationKind::EphemeralSlot | ConversationKind::Other => {}
         }
     }
 
@@ -416,30 +502,7 @@ impl Actor {
         }
         c.turn_ended(now);
         self.save_conversation(&sid, &c);
-        let capabilities = capabilities_of(&self.hub.store, &self.cfg, self.adapter());
-        let decision = rules::at_turn_end(&c, self.decision_threshold(), now);
-        match kind {
-            ConversationKind::MainChat | ConversationKind::WorkThread => match decision {
-                Decision::Compact if self.compact_command().is_some() => {
-                    self.queue.push_back(Queued::Compact { idle: false, session: sid.clone() });
-                }
-                Decision::Compact if capabilities.rollover_only() => self.rollover(&sid, handoff::Reason::Full),
-                Decision::Rollover => self.rollover(&sid, handoff::Reason::Full),
-                _ => {}
-            },
-            ConversationKind::GroupReplyThread => match decision {
-                // A group chat compacts only after a member's whole turn. Its next room prompt is already
-                // speaker-attributed; when the loop guard says a summary would no longer help, the fresh-session
-                // path carries those recent room lines rather than a host-written summary.
-                Decision::Compact if self.compact_command().is_some() => {
-                    self.queue.push_back(Queued::Compact { idle: false, session: sid.clone() });
-                }
-                Decision::Compact if capabilities.rollover_only() => self.forget_session(),
-                Decision::Rollover => self.forget_session(),
-                _ => {}
-            },
-            ConversationKind::EphemeralSlot | ConversationKind::Other => {}
-        }
+        self.protect_conversation(&sid, kind);
     }
 
     /// While the bot is at rest: compact before an hour-long cache expires, in the agent still running (never by starting
@@ -488,6 +551,7 @@ impl Actor {
     /// card waiting in the chat nor a handoff taken for a turn that couldn't start.
     pub(super) fn drop_handoff(&mut self) {
         self.handoff = None;
+        handoff::clear_automatic(&self.hub.store, &self.cfg.id);
         if let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
         }
@@ -512,14 +576,16 @@ impl Actor {
             self.draft_handoff(session, reason);
             return;
         }
-        if self.session_id.as_deref() != Some(session) || self.handoff.is_some() {
+        if self.session_id.as_deref() != Some(session) {
+            return;
+        }
+        if handoff::automatic_pending(&self.hub.store, &self.cfg.id).is_some() {
+            // A restart may have happened after the handoff was recorded but before the old session was forgotten.
+            self.forget_session();
             return;
         }
         match handoff::automatic(&self.hub, &self.cfg, session, reason) {
-            Ok(text) => {
-                self.handoff = Some(text);
-                self.forget_session();
-            }
+            Ok(_) => self.forget_session(),
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't roll the conversation over");
             }

@@ -76,6 +76,10 @@ fn key(bot: &str) -> String {
     format!("handoff.{bot}")
 }
 
+fn automatic_key(bot: &str) -> String {
+    format!("handoff.automatic.{bot}")
+}
+
 /// Where the harness's last summary of a session is kept.
 pub fn summary_key(bot: &str, session: &str) -> String {
     format!("compaction.summary.{bot}.{session}")
@@ -98,10 +102,12 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
     Ok(entry)
 }
 
-/// Builds `session`'s handoff for an automatic rollover and posts it as a settled card. The text is what the next
-/// turn's fresh session carries.
+/// Builds `session`'s handoff for an automatic rollover, keeps it until a fresh session accepts it, and posts it as
+/// a settled card. The text is what the next turn's fresh session carries.
 pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Result<String> {
     let text = build(&hub.store, &cfg.id, session)?;
+    // The durable record comes first: a restart after the visible card must still carry the handoff exactly once.
+    hub.store.kv_set(&automatic_key(&cfg.id), &text)?;
     let lane = Lane::main(&cfg.id);
     let data = json!({
         "text": reason.automatic_line(),
@@ -109,9 +115,27 @@ pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> R
         "author": cfg.id,
         "handoff": {"status": Status::Sent, "reason": reason, "text": text},
     });
-    hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(&cfg.id), &data)
-        .ok_or_else(|| anyhow!("couldn't post the rollover handoff"))?;
+    if hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(&cfg.id), &data).is_none() {
+        tracing::warn!(bot = %cfg.id, "couldn't post the rollover handoff; keeping it for the next turn");
+    }
     Ok(text)
+}
+
+/// An automatic rollover handoff not yet accepted into a fresh session's prompt.
+pub fn automatic_pending(store: &Store, bot: &str) -> Option<String> {
+    store.kv_get(&automatic_key(bot)).filter(|text| !text.is_empty())
+}
+
+/// The fresh session accepted the automatic handoff's prompt: it must not be carried a second time.
+pub fn automatic_sent(store: &Store, bot: &str) {
+    if let Err(error) = store.kv_delete(&automatic_key(bot)) {
+        tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't settle the automatic handoff");
+    }
+}
+
+/// The user started over themselves, so no automatic rollover handoff belongs in their new conversation.
+pub fn clear_automatic(store: &Store, bot: &str) {
+    let _ = store.kv_delete(&automatic_key(bot));
 }
 
 fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
@@ -240,6 +264,25 @@ mod tests {
         let card = draft(&hub, &cfg, "s1", Reason::Cold).unwrap();
         call(&hub, "keepConversation", &json!({"entryId": card.id})).unwrap();
         assert!(kept(&hub.store, "b"));
+        drop(hub);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_automatic_handoff_waits_in_the_store_until_the_prompt_takes_it() {
+        let dir = std::env::temp_dir().join(format!("codync-handoff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "codex"})).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        store.save_bot(&cfg).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        let lane = Lane::main("b");
+        hub.store.insert_entry(&lane, EntryKind::User, 1, &json!({"text": "finish the migration"})).unwrap();
+
+        let text = automatic(&hub, &cfg, "s1", Reason::Full).unwrap();
+        assert_eq!(automatic_pending(&hub.store, "b"), Some(text), "a restart reads the same handoff");
+        automatic_sent(&hub.store, "b");
+        assert_eq!(automatic_pending(&hub.store, "b"), None, "accepted once, it is not carried again");
         drop(hub);
         std::fs::remove_dir_all(dir).ok();
     }

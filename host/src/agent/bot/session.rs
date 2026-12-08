@@ -342,6 +342,7 @@ impl Actor {
                     // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
                     // another model, that one, even when the answer lists none.
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
+                        conn.context_windows.remove(&sid);
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,
                             Err(error) => {
@@ -430,8 +431,9 @@ impl Actor {
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
         let acp = conn.acp.clone();
-        self.note_context_window(&sid, res);
+        conn.context_windows.remove(&sid);
         let options = select_model(&acp, res, &sid, &self.cfg).await?;
+        self.note_context_window(&sid, &options);
         self.note_options(&sid, &options, Listing::Session);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;

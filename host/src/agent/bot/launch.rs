@@ -96,11 +96,21 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
             current = answer;
         }
     }
-    // The older `modes` field comes only with the session (`codync_agent::modes`).
+    // The older `modes` field comes only with the session (`codync_agent::modes`). So can the model catalog; when
+    // the selection answer omits it, keep the session's catalog but move its current id to the model whose selection
+    // just succeeded. Metadata such as Grok's per-model context window then describes the model actually in use.
     if current.get("modes").is_none()
         && let Some(modes) = res.get("modes")
     {
         current["modes"] = modes.clone();
+    }
+    if current.get("models").is_none()
+        && let Some(models) = res.get("models")
+    {
+        current["models"] = models.clone();
+    }
+    if selected.is_some() && current["models"].is_object() {
+        current["models"]["currentModelId"] = model.into();
     }
     Ok(current)
 }

@@ -25,12 +25,11 @@ pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
 }
 
 /// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a
-/// browser, so its reading needs a saved login (off macOS the adapter keeps it only in these files).
+/// browser, so its reading needs a login the registry build reads (off macOS kept only in files).
 #[cfg(windows)]
 fn signed_in_or_unknown() -> bool {
-    crate::backends::antigravity::gemini_dir(&[]).is_some_and(|home| {
-        crate::accounts::antigravity_cli_signed_in(&home) || crate::accounts::antigravity_registry_signed_in(&home)
-    })
+    crate::backends::antigravity::gemini_dir(&[])
+        .is_some_and(|home| crate::accounts::antigravity_registry_signed_in(&home))
 }
 
 #[cfg(not(windows))]

@@ -249,12 +249,13 @@ async fn antigravity_launch_candidates_plus_command_for_env_has_no_duplicate_acp
     let resolved = candidate.resolve(|_| {}).await.expect("resolve Ready candidate");
 
     let agy_str = agy.to_string_lossy();
-    let without_slot = prepare_launch("antigravity", Server::Cli, resolved.clone(), &[]).expect("agy");
+    let without_slot = prepare_launch("antigravity", Server::Cli, resolved.clone(), &[]).await.expect("agy");
     assert_eq!(without_slot.acp(), format!("{agy_str} acp --app-data-dir antigravity-acp"));
     assert_eq!(without_slot.program.matches(" acp").count(), 1);
     assert_eq!(without_slot.program.matches("--app-data-dir antigravity-acp").count(), 1);
 
     let with_slot = prepare_launch("antigravity", Server::Cli, resolved, &[("GEMINI_HOME".into(), "/tmp/slot".into())])
+        .await
         .expect("agy");
     assert_eq!(with_slot.acp(), format!("{agy_str} acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"));
     assert_eq!(with_slot.program.matches(" acp").count(), 1);

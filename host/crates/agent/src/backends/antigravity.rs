@@ -317,8 +317,21 @@ pub fn registry_build_available() -> bool {
 fn clear_stale_auth_state(home: &Path) {
     for rel in ["antigravity-acp/cache/acp-auth-state.json", "antigravity-acp/acp-auth-state.json"] {
         let path = home.join(rel);
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "couldn't read Antigravity's sign-in state");
+                continue;
+            }
+        };
+        let value: Value = match serde_json::from_str(&text) {
+            Ok(value) => value,
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "Antigravity's sign-in state isn't JSON; left as it is");
+                continue;
+            }
+        };
         let stale = ["methodId", "authType", "type", "provider"]
             .iter()
             .any(|key| value.get(key).and_then(Value::as_str) == Some("gemini-api-key"));

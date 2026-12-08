@@ -73,8 +73,10 @@ async fn start_candidates(
             trail.failed(server, &e);
             Some(e)
         };
-        let prepared =
-            candidate.resolve(|_| {}).await.and_then(|cmd| backends::prepare_launch(backend, server, cmd, env));
+        let prepared = match candidate.resolve(|_| {}).await {
+            Ok(cmd) => backends::prepare_launch(backend, server, cmd, env).await,
+            Err(e) => Err(e),
+        };
         let cmd = match prepared {
             Ok(cmd) => cmd,
             Err(e) => {

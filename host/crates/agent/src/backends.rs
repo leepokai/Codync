@@ -69,15 +69,19 @@ impl Server {
 }
 
 /// `cmd` made ready to run `id` on `server` with the launch environment `env`. An error means this
-/// candidate can't serve that login: the next one is tried.
-pub fn prepare_launch(
+/// candidate can't serve that login: the next one is tried. Its file work runs off the async workers.
+pub async fn prepare_launch(
     id: &str,
     server: Server,
     cmd: registry::Cmd,
     env: &[(String, String)],
 ) -> anyhow::Result<registry::Cmd> {
     // `antigravity-acp` too: the registry build alone, which usage readings run on.
-    if agent_id(id) == "antigravity" { antigravity::prepare(server, cmd, env) } else { Ok(cmd) }
+    if agent_id(id) != "antigravity" {
+        return Ok(cmd);
+    }
+    let env = env.to_vec();
+    tokio::task::spawn_blocking(move || antigravity::prepare(server, cmd, &env)).await?
 }
 
 /// Checks `acp`, `id` started on `server` in `env`, from its `initialize` answer `init`: an `agy` that isn't the

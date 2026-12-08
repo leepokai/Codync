@@ -78,7 +78,7 @@ pub(crate) async fn resolve_candidate(
 ) -> Result<(Cmd, Server)> {
     let server = Server::of(&candidate, has_own_command(cfg));
     let cmd = candidate.resolve(progress).await?;
-    Ok((backends::prepare_launch(&cfg.backend, server, cmd, env)?, server))
+    Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
 }
 
 fn has_own_command(cfg: &BotConfig) -> bool {

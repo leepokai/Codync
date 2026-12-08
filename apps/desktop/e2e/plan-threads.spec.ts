@@ -123,6 +123,17 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
       const above = await plans.evaluate((p, row) => (p.compareDocumentPosition(row as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, await fix.elementHandle())
       expect(above, 'the Plans section comes before the bot\'s other threads').toBe(true)
       await expect(page.locator('section[aria-label="Recent"] .thread-row', { hasText: 'Second PLAN:save' })).toHaveCount(0)
+      // Its Plans label folds the plans (the bot's other threads stay) and unfolds them again.
+      // Folded, it also names the mark of what its plans hold (a working plan), so its name only starts with Plans.
+      const toggle = plans.getByRole('button', { name: /^Plans/ })
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await expect(plans.locator('.computer-roster-content')).toHaveAttribute('aria-hidden', 'true')
+      await expect(fix).toBeVisible()
+      await toggle.click()
+      await expect(plans.locator('.computer-roster-content')).toHaveAttribute('aria-hidden', 'false')
+      await expect(second).toBeVisible()
     } finally {
       await restore()
     }

@@ -64,7 +64,13 @@ public struct ThreadSections<Row> {
         /// highest dot of the threads the user started, else the highest status mark its rows show (failed or
         /// stopped, then working; a bot-started thread's only while shown). Never a failed thread's mark as a fallback:
         /// one nobody can clear would stay for good.
-        public var folded: (mark: ThreadMark, from: Item)? {
+        public var folded: (mark: ThreadMark, from: Item)? { Self.foldedMark(of: rows) }
+        /// What its Plans heading shows while folded: `folded` over its plans.
+        public var foldedPlans: (mark: ThreadMark, from: Item)? { Self.foldedMark(of: plans) }
+        /// The key its Plans heading folds under, in the same set as its own.
+        public var plansKey: String { "plans/\(key)" }
+
+        private static func foldedMark(of rows: [Item]) -> (mark: ThreadMark, from: Item)? {
             for dot in [NotificationDot.needsYou, .failed, .unread] {
                 if let from = rows.first(where: { $0.task.dot == dot }) { return (.dot(dot), from) }
             }

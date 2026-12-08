@@ -1578,6 +1578,94 @@ class HistoryPagingTest {
         assertEquals(kept.cost, retainedStubChars(kept.entry))
     }
 
+    @Test fun `an oversized compaction notice keeps a marker and does not take a chat row`() {
+        val summary = "S".repeat(PER_MESSAGE_CHARS)
+        val payload = WireJson.encodeToString(row(2, "notice").copy(data = buildJsonObject {
+            put("text", "Earlier context was summarized to make room.")
+            put("compaction", buildJsonObject {
+                put("summary", summary)
+                put("byHost", true)
+            })
+        }))
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertEquals(STORED_STUB_ID, stub.text)
+        assertFalse("a compaction stub is not a chat row", stub.isChat)
+        val marker = stub.data["compaction"] as? JsonObject
+        assertNotNull(marker)
+        assertFalse("summary" in marker!!)
+        assertFalse(summary.take(32) in WireJson.encodeToString(stub.data))
+        assertTrue(retainedStubChars(stub) < 500)
+
+        val user = WireJson.encodeToString(row(1, "user").copy(data = buildJsonObject { put("text", "hi") }))
+        val both = windowRows(sequenceOf(storedRow(payload), storedRow(user)), 1, 4_000)
+        assertEquals(listOf(1L, 2L), both.map { it.entry.seq })
+    }
+
+    @Test fun `a compaction notice of exactly 32000 characters stays whole`() {
+        val summary = "S".repeat(64)
+        val payload = compactionPayloadOfLength(PER_MESSAGE_CHARS, summary)
+        val entry = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS + 1_000L).single().entry
+        assertFalse(entry.isStoredStub)
+        assertFalse(entry.isChat)
+        val compaction = entry.data["compaction"] as JsonObject
+        assertEquals(summary, compaction["summary"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `a compaction notice one character over 32000 keeps a marker`() {
+        val summary = "S".repeat(64)
+        val payload = compactionPayloadOfLength(PER_MESSAGE_CHARS + 1, summary)
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertFalse("a compaction stub is not a chat row", stub.isChat)
+        val marker = stub.data["compaction"] as? JsonObject
+        assertNotNull(marker)
+        assertFalse("summary" in marker!!)
+        assertTrue(retainedStubChars(stub) < 500)
+    }
+
+    @Test fun `an oversized notice that is not a compaction stays in the chat`() {
+        val payload = WireJson.encodeToString(row(4, "notice").copy(data = buildJsonObject {
+            put("text", "N".repeat(PER_MESSAGE_CHARS))
+        }))
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertTrue(stub.isChat)
+        assertNull(stub.data["compaction"])
+    }
+
+    @Test fun `the word compaction inside a notice is not a marker`() {
+        val payload = WireJson.encodeToString(row(5, "notice").copy(data = buildJsonObject {
+            put("text", "He wrote \"compaction\": no " + "N".repeat(PER_MESSAGE_CHARS))
+        }))
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertTrue(stub.isChat)
+        assertNull(stub.data["compaction"])
+    }
+
+    private fun compactionPayload(summary: String, pad: String): String =
+        WireJson.encodeToString(row(4, "notice").copy(data = buildJsonObject {
+            put("text", "Earlier context was summarized to make room.")
+            put("compaction", buildJsonObject {
+                put("summary", summary)
+                put("byHost", true)
+            })
+            if (pad.isNotEmpty()) put("pad", pad)
+        }))
+
+    /** A compaction notice whose encoded payload is [length] characters. [summary] stays short so the pad, not the summary, hits the bound. */
+    private fun compactionPayloadOfLength(length: Int, summary: String): String {
+        val bare = compactionPayload(summary, "")
+        val overhead = compactionPayload(summary, "x").length - bare.length - 1
+        val pad = length - bare.length - overhead
+        val payload = compactionPayload(summary, "x".repeat(pad))
+        assertEquals(length, payload.length)
+        return payload
+    }
+
     private fun row(seq: Long, kind: String) = Entry("e-$seq", seq, "a", rev = seq, kind = kind)
 
     /** `data` of one voice note, in the host's order: caption, final, files, then the flag. */

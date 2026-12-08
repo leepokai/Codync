@@ -864,6 +864,10 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
     // The quote is written after the body too, so it comes from its own projection wherever the row keeps it. It is
     // rebuilt bounded: the quote line and its tap open the original, and neither is reachable once the stub drops it.
     replyTo?.let { kept["replyTo"] = it }
+    // A compaction notice stays out of the chat while `compaction` is present (Entry.isChat). The summary is what
+    // pushed the row past [PER_MESSAGE_CHARS], and [completeDataFields] drops that unfinished value, so the stub keeps
+    // an empty object. The summary text is not copied, and an empty object adds nothing to [retainedStubChars].
+    if (sliceHasCompactionKey(head) || sliceHasCompactionKey(tail)) kept["compaction"] = buildJsonObject { }
     return buildJsonObject {
         for ((key, value) in kept) put(key, value)
         put("text", storedStubText(fullLength))
@@ -873,6 +877,21 @@ private fun stubData(head: String, tail: String, fullLength: Long, thread: Strin
         // belongs in the affected thread, not only in the owner's main chat.
         thread?.let { put("thread", buildJsonObject { put("id", it) }) }
     }
+}
+
+/** Whether [slice] holds a `compaction` key (`"compaction":`), not the letters inside a string or `compactionTokens`. */
+private fun sliceHasCompactionKey(slice: String): Boolean {
+    var from = 0
+    val name = "\"compaction\""
+    while (from < slice.length) {
+        val at = slice.indexOf(name, from)
+        if (at < 0) return false
+        var i = at + name.length
+        while (i < slice.length && slice[i].isWhitespace()) i++
+        if (i < slice.length && slice[i] == ':') return true
+        from = at + 1
+    }
+    return false
 }
 
 /**

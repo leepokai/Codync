@@ -74,7 +74,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             }
             for (task, worktree) in kept {
                 let owner = bot.to_owned();
-                worktree::settle_then(hub, bot, &task, worktree, move |hub| dispatch::dispatch(hub, &owner));
+                worktree::settle_then(hub, bot, &task, worktree, None, move |hub| dispatch::dispatch(hub, &owner));
             }
         }
         Err(error) => host_error!(hub, "couldn't look a bot's work over", bot, error = format!("{error:#}")),

@@ -401,9 +401,9 @@ internal fun AppState.heardThreadKeepDays(days: Int): AppState = withThreadKeepD
 internal fun AppStore.setHarnessMemory(bot: Bot, on: Boolean) =
     command("updateBot", buildJsonObject { put("id", bot.id); put("harnessMemory", on) }, "memory:" + bot.id)
 
-/** One of the bot's memory settings (iOS `setMemorySetting`): `codyncMemory`, `rememberPerson`, `dreamModel` (`""` is Auto),
- * `dreamIdleMinutes` or `dreamBatch`. */
-internal fun AppStore.setMemorySetting(bot: Bot, key: String, value: JsonPrimitive) =
+/** One of the bot's memory settings (iOS `setMemorySetting`): `codyncMemory`, `rememberPerson`, `dreamAgent` (null: the
+ * bot's own), `dreamModelRule`, `dreamModels` (the whole map), `dreamIdleMinutes` or `dreamBatch`. */
+internal fun AppStore.setMemorySetting(bot: Bot, key: String, value: JsonElement) =
     command("updateBot", buildJsonObject { put("id", bot.id); put(key, value) }, "memory:" + bot.id)
 
 /** Whether the bot uses what all the user's bots share (iOS `setSharedMemory`). */

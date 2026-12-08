@@ -7,17 +7,25 @@ python3 tools/cleanup-dev-leftovers.py --apply   does it
 Each step is safe to run again, and daily as a routine:
 
 1. Worktrees of this repository (Codync's task worktrees under ~/.codync*/worktrees, agents' under .claude/worktrees)
-   whose commits are all in origin/dev (merged, or applied as the same patches), with nothing uncommitted or untracked,
-   no git activity for --idle-hours, no agent process working in them, and no task of a Codync host still running in
-   them. Their processes stop first; the shared folders linked into them are unlinked (never what they point to); git
-   removes them without --force, then their branch.
-2. Processes still running out of a worktree folder that is gone (a sandbox's host and app, a watch build).
+   whose commits are all in origin/dev (merged, or applied as the same patches), with nothing uncommitted or untracked
+   (tracked files deleted don't count: the rest of a removal that stopped halfway), no git activity for --idle-hours,
+   no agent process working in them, and no task of a Codync host still running in them. What runs in them stops
+   first; the shared folders linked into them are unlinked (never what they point to); git removes them, then their
+   branch. A folder in those places that is no checkout any more (its `.git` went: a removal cut short) is deleted,
+   and so is what a Codync host left in its worktrees-trash.
+2. Processes still running out of a worktree folder that is gone, or working there (a sandbox's `npm run dev`, host
+   and app, a watch build). Never an agent, what an agent runs itself, a shell, or a device every session shares.
 3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account
    and iPhone simulator.
 4. iPhone simulators named `Codync <task id>` with no sandbox folder (a sandbox that still has one is step 3's).
-   No other simulator, and never an Android emulator.
-5. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
+5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the shared Android emulator
+   `codync_worktree` and the Lima VM `codync-linux` stop once their lock is free or stale (the lock is taken while
+   stopping them); a `Codync <name>` simulator that is booted while its sandbox's host isn't running shuts down.
+   Gradle and Kotlin daemons are only listed: they end by themselves when idle.
+6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
    runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
+
+--worktree <path> limits step 1 to that worktree (repeatable). --only <step>,<step> runs only those steps (`npm run dev -- --prune` runs worktrees,processes,simulators,devices first).
 
 It never touches the main checkout, /Applications, a worktree outside those folders, or anything it can't read: what
 it can't decide on is left and said. Exits 1 when a step failed.
@@ -29,6 +37,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -45,12 +54,20 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 # Task statuses whose thread may still work in its worktree (host/src/chat/work/tasks.rs `Status`).
 LIVE = {"waiting", "working", "needsYou"}
 # Programs that are an agent at work, or its ACP adapter (`claude-agent-acp`): a worktree one runs in is in use,
-# whatever git says.
+# whatever git says. The host's copy is host/src/chat/work/leftovers.rs `AGENTS`.
 AGENTS = {"claude", "codex", "gemini", "cursor", "opencode", "goose", "amp", "qwen", "droid", "copilot", "kiro"}
 # Untracked files Codync writes into a task's worktree itself (the skill it gives the agent): no one's work.
 CODYNC_FILES = {"skills/system/run-workflow/SKILL.md"}
 # Programs that run a script named next on their command line.
 INTERPRETERS = {"node", "python3", "python", "bun", "deno"}
+SHELLS = {"sh", "bash", "zsh", "fish", "dash"}
+# What every session on this computer shares, whoever started it: never a leftover of one worktree.
+SHARED = ("emulator", "qemu-system", "adb", "limactl", "sccache", "ssh")
+# Test devices sessions take turns on, each with its lock folder (docs/guides/dev-app.md#worktree-sandboxes).
+LOCKS = Path(f"/private/tmp/claude-{os.getuid()}") if sys.platform == "darwin" else Path(f"/tmp/claude-{os.getuid()}")
+EMULATOR_AVD = "codync_worktree"
+LIMA_VM = "codync-linux"
+LOCK_STALE_HOURS = 1
 TEMP_PATTERNS = ("playwright-artifacts-", "playwright-tracing-", "playwright_chromiumdev_profile-", "codync-e2e-")
 
 
@@ -58,8 +75,8 @@ TEMP_PATTERNS = ("playwright-artifacts-", "playwright-tracing-", "playwright_chr
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
-def run(args, cwd=None, check=True):
-    done = subprocess.run(args, cwd=cwd, env=ENV, capture_output=True, text=True, check=False)
+def run(args, cwd=None, check=True, env=None):
+    done = subprocess.run(args, cwd=cwd, env=env or ENV, capture_output=True, text=True, check=False)
     if check and done.returncode != 0:
         raise RuntimeError(f"{' '.join(map(str, args))}: {(done.stderr or done.stdout).strip()}")
     return done
@@ -126,16 +143,17 @@ def live_task_paths():
 
 
 def processes():
-    """Every process of this user: pid, program name, command line and working folder. The name is the command line's
+    """Every process of this user: pid, parent, program name, command line and working folder. The name is the command line's
     first word's: macOS cuts `comm` to 16 characters when it isn't the last column."""
     me = os.getuid()
-    listed = run(["ps", "-U", str(me), "-o", "pid=,command="]).stdout
+    listed = run(["ps", "-U", str(me), "-o", "pid=,ppid=,command="]).stdout
     found = {}
     for line in listed.splitlines():
-        parts = line.split(None, 1)
-        if len(parts) == 2 and int(parts[0]) != os.getpid():
-            pid, command = int(parts[0]), parts[1]
-            found[pid] = {"pid": pid, "name": Path(command.split(" ")[0]).name, "command": command, "cwd": ""}
+        parts = line.split(None, 2)
+        if len(parts) == 3 and int(parts[0]) != os.getpid():
+            pid, ppid, command = int(parts[0]), int(parts[1]), parts[2]
+            name = Path(command.split(" ")[0]).name
+            found[pid] = {"pid": pid, "ppid": ppid, "name": name, "command": command, "cwd": ""}
     # One lsof for every process's working folder (-F: one field per line, p<pid> then n<path>).
     pid = None
     for line in run(["lsof", "-a", "-d", "cwd", "-u", str(me), "-Fpn"], check=False).stdout.splitlines():
@@ -147,7 +165,11 @@ def processes():
 
 
 def is_agent(proc):
-    return proc["name"].split("-")[0].lower() in AGENTS
+    """Whether any folder of `proc`'s program, or of the script an interpreter runs, names an agent: one run by the
+    node it ships with (`…/cursor-agent/versions/<v>/node …/index.js`) is one too."""
+    first = proc["command"].split(" ")[0]
+    script = program(proc["command"], proc["cwd"]).split(" ")[0]
+    return any(n.split("-")[0].lower() in AGENTS for n in {proc["name"], *Path(first).parts, *Path(script).parts})
 
 
 def works_in(proc, folder):
@@ -157,7 +179,7 @@ def works_in(proc, folder):
 
 def runs_from(proc, folder):
     """Whether `proc`'s program is in `folder` ([`program`]): what goes with it, unlike what was only started there."""
-    return program(proc["command"]).startswith(str(folder).rstrip("/") + "/")
+    return program(proc["command"], proc["cwd"]).startswith(str(folder).rstrip("/") + "/")
 
 
 def idle_hours(path):
@@ -167,9 +189,17 @@ def idle_hours(path):
     return (time.time() - max(times, default=0)) / 3600
 
 
+def deleted(line):
+    """Whether a `git status --porcelain` line is a tracked file deleted and not staged (` D`), as a removal cut short
+    leaves them. A deletion staged (`git rm`) is someone's work."""
+    return line[:2] == " D"
+
+
 def dirty(status):
-    """Whether `git status --porcelain` shows work of someone's: files Codync itself writes into a worktree don't count."""
-    return any(line[3:] not in CODYNC_FILES for line in status.splitlines() if line.strip())
+    """Whether `git status --porcelain` shows work of someone's: files Codync itself writes into a worktree don't count,
+    nor tracked files deleted and not staged (their content is in the commit; a removal that stopped halfway left them
+    so, and one that only deleted files still waits out the idle hours)."""
+    return any(line[3:] not in CODYNC_FILES and not deleted(line) for line in status.splitlines() if line.strip())
 
 
 def merged(path, base):
@@ -200,30 +230,73 @@ def worktree_verdict(facts, idle_limit):
     return None
 
 
-def program(command):
-    """The program a command line runs: its first word, or the script an interpreter runs (`node <script>`)."""
+def program(command, cwd=""):
+    """The program a command line runs: its first word, or the script an interpreter runs (`node --flag <script>`),
+    a relative script taken from the working folder `cwd`."""
     words = command.split(" ")
-    if Path(words[0]).name in INTERPRETERS and len(words) > 1:
-        return words[1]
+    if Path(words[0]).name in INTERPRETERS:
+        script = next((w for w in words[1:] if w and not w.startswith("-")), None)
+        if script:
+            return os.path.join(cwd, script) if cwd and "/" in script and not script.startswith("/") else script
     return command
 
 
-def stray_processes(procs, roots, exists=os.path.exists):
-    """Processes whose program is in a worktree folder that is gone: a sandbox's host and app, its esbuild, a watch
-    build. Only the program counts: a process merely started in a folder that went (the shared Android emulator, adb,
-    an agent's shell) isn't one of them."""
-    stray = []
+def names(proc):
+    return {proc["name"], Path(program(proc["command"]).split(" ")[0]).name}
+
+
+def is_shell(proc):
+    return proc["name"].lstrip("-") in SHELLS
+
+
+def is_shared(proc):
+    return any(n == s or n.startswith(s + "-") for n in names(proc) for s in SHARED)
+
+
+def spared(procs):
+    """The pids no cleanup stops: agents, what leads to one (its launcher), what an agent runs itself (its MCP
+    servers: an agent above it before any shell), shells, devices every session shares, this script and its parents."""
+    by_pid = {p["pid"]: p for p in procs}
+
+    def above(proc):
+        seen, parent = set(), by_pid.get(proc.get("ppid"))
+        while parent and parent["pid"] not in seen:
+            seen.add(parent["pid"])
+            yield parent
+            parent = by_pid.get(parent.get("ppid"))
+
+    keep = {os.getpid(), os.getppid()}
     for proc in procs:
-        runs = program(proc["command"])
-        for root, depth in roots:
-            prefix = str(root) + "/"
-            if not runs.startswith(prefix):
-                continue
-            parts = runs[len(prefix):].split("/")
-            if len(parts) > depth and not exists(root.joinpath(*parts[:depth])):
-                stray.append(proc)
-                break
-    return stray
+        first = next((a for a in above(proc) if is_shell(a) or is_agent(a)), None)
+        if is_agent(proc) or is_shell(proc) or is_shared(proc) or (first and is_agent(first)):
+            keep.add(proc["pid"])
+        if is_agent(proc):
+            keep.update(a["pid"] for a in above(proc))
+    return keep
+
+
+def gone_worktree(path, roots, exists=os.path.exists):
+    """Whether `path` is in a worktree folder (of `roots`) that is gone or no checkout any more (its `.git` went: a
+    removal cut short), or in a Codync host's worktrees-trash."""
+    for root, depth in roots:
+        prefix = str(root) + "/"
+        if path.startswith(prefix):
+            parts = path[len(prefix):].split("/")
+            return len(parts) >= depth and not exists(root.joinpath(*parts[:depth], ".git"))
+    return any(path.startswith(str(trash) + "/") for trash in trash_roots())
+
+
+def stray_processes(procs, roots, exists=os.path.exists):
+    """Processes left by a worktree folder that is gone: its program is there (a sandbox's host and app, its esbuild,
+    a watch build), or it works there (`npm run dev`, Electron run from the main checkout's node_modules). Never one
+    [`spared`] keeps: the shared Android emulator, adb or an agent's shell, started in a folder that went since."""
+    keep = spared(procs)
+    return [
+        proc
+        for proc in procs
+        if proc["pid"] not in keep
+        and (gone_worktree(program(proc["command"], proc["cwd"]), roots, exists) or gone_worktree(proc["cwd"], roots, exists))
+    ]
 
 
 def orphan_simulators(devices, has_sandbox):
@@ -315,12 +388,20 @@ def remove_codync_files(path):
             folder.rmdir()
 
 
+def leftovers_in(procs, path):
+    """What runs in the worktree `path` and stops with it: its program is there or it works there, not [`spared`]."""
+    keep = spared(procs)
+    return [p for p in procs if p["pid"] not in keep and (runs_from(p, path) or works_in(p, path))]
+
+
 def remove_worktree(wt, main, procs):
     path = wt["path"]
-    stop([p for p in procs if runs_from(p, path)])
+    stop(leftovers_in(procs, path))
     unlink_shared(path, main)
     remove_codync_files(path)
-    git(main, "worktree", "remove", str(path))
+    # Forced only for files deleted, all that `dirty` passed over: what a removal cut short left.
+    force = ["--force"] if git(path, "status", "--porcelain").stdout.strip() else []
+    git(main, "worktree", "remove", *force, str(path))
     branch = wt["branch"]
     if branch and git(main, "branch", "-d", branch, check=False).returncode != 0:
         # Merged as other commits (rebased): its patches are in origin/dev, so -d can't tell.
@@ -334,10 +415,12 @@ def clean_worktrees(r, main, args, procs):
     live = live_task_paths()
     for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout):
         path = wt["path"]
-        if path == main or not under(path, roots):
+        if path == main or not under(path, roots) or not picked(path, args):
             continue
-        if wt["prunable"] or not path.exists():
+        if not path.exists():
             continue  # git's record of a folder that is gone: `git worktree prune` below
+        if wt["prunable"] or not (path / ".git").exists():
+            continue  # no checkout any more: `half_removed` below
         try:
             working = [p for p in procs if is_agent(p) and (works_in(p, path) or runs_from(p, path))]
             facts = {
@@ -356,7 +439,53 @@ def clean_worktrees(r, main, args, procs):
             print(f"keep {path} ({wt['branch'] or 'detached'}): {reason}")
             continue
         r.do(f"remove worktree {path} and its branch {wt['branch']}", lambda wt=wt: remove_worktree(wt, main, procs))
+    for folder in [f for f in half_removed(roots, live, main / ".git") if picked(f, args)]:
+        r.do(f"delete {folder}: no checkout any more (a removal cut short)", lambda f=folder: delete_folder(f, procs))
+    for trash in trash_roots():
+        for entry in trash.iterdir() if trash.is_dir() else []:
+            r.do(f"delete {entry} (a removed worktree a Codync host didn't finish deleting)", lambda e=entry: delete_folder(e, procs))
     r.do("git worktree prune", lambda: git(main, "worktree", "prune"))
+
+
+def picked(path, args):
+    """Whether the worktree step looks at `path`: every worktree, or only those `--worktree` names."""
+    return not args.worktree or any(Path(path).resolve() == Path(w).resolve() for w in args.worktree)
+
+
+def trash_roots():
+    """Where Codync hosts move a worktree they remove before deleting it (host/src/chat/work/worktree.rs `trash`)."""
+    return [home / "worktrees-trash" for home in HOST_HOMES]
+
+
+def half_removed(roots, live, common):
+    """Worktree folders that are no checkout any more: their `.git` file is gone, or points to a record this repository
+    (its git dir `common`) no longer has. What a removal cut short leaves (git deletes a folder entry by entry). A
+    folder a running task uses stays, and so does one whose record is another repository's: that one moved or sits on
+    a volume that isn't there (`git worktree repair` brings it back)."""
+    found = []
+    for root, depth in roots:
+        folders = [root]
+        for _ in range(depth):
+            folders = [f for parent in folders if parent.is_dir() for f in parent.iterdir() if f.is_dir() and not f.is_symlink()]
+        for folder in folders:
+            if str(folder) in live or folder.name in live:
+                continue
+            dotgit = folder / ".git"
+            record = checkout_record(dotgit) if dotgit.is_file() else None
+            if not dotgit.exists() or (record and record.is_relative_to(common) and not record.exists()):
+                found.append(folder)
+    return found
+
+
+def checkout_record(dotgit):
+    """The record a linked worktree's `.git` file points to (`gitdir: <path>`)."""
+    text = dotgit.read_text(errors="replace").strip()
+    return Path(text.removeprefix("gitdir:").strip()) if text.startswith("gitdir:") else dotgit
+
+
+def delete_folder(folder, procs):
+    stop(leftovers_in(procs, folder))
+    shutil.rmtree(folder)
 
 
 def clean_processes(r, main):
@@ -371,7 +500,8 @@ def prune_sandboxes(r, main):
     desktop = main / "apps" / "desktop"
     flag = "--prune" if r.apply else "--list"
     print(("" if r.apply else "would run --prune; now: ") + f"npm run dev -- {flag}")
-    done = run(["npm", "run", "--silent", "dev", "--", flag], cwd=desktop, check=False)
+    # This run already did what --prune starts with (dev.mjs `leftovers`).
+    done = run(["npm", "run", "--silent", "dev", "--", flag], cwd=desktop, check=False, env={**ENV, "CODYNC_CLEANUP_RUNNING": "1"})
     print(done.stdout.rstrip())
     if done.returncode != 0:
         r.fail("npm run dev -- --prune", (done.stderr or "exit " + str(done.returncode)).strip())
@@ -391,6 +521,140 @@ def clean_simulators(r):
             run(["xcrun", "simctl", "delete", device["udid"]])
 
         r.do(f"delete simulator {device['name']} ({device['udid']}, {device['state']})", delete)
+
+
+def lock_free(name, now=None, busy=lambda owner: False):
+    """Whether the lock folder `name` in [`LOCKS`] is free: missing, or stale (its owner worktree gone, or older than
+    an hour while nothing runs in its owner, `busy(owner)`: a long e2e run holds it longer). The reason it isn't,
+    otherwise."""
+    lock = LOCKS / name
+    if not lock.exists():
+        return True, ""
+    owner = (lock / "owner").read_text().strip() if (lock / "owner").is_file() else ""
+    age = ((now or time.time()) - lock.stat().st_mtime) / 3600
+    if (owner and not Path(owner).exists()) or (age > LOCK_STALE_HOURS and not (owner and busy(owner))):
+        return True, ""
+    return False, f"held by {owner or 'a session'} for {age * 60:.0f} min"
+
+
+def with_lock(name, action):
+    """Takes the lock `name` (a stale one is taken over), does `action`, gives it back."""
+    lock = LOCKS / name
+    LOCKS.mkdir(parents=True, exist_ok=True)
+    if lock.exists():
+        shutil.rmtree(lock)  # stale: lock_free said so
+    lock.mkdir()
+    (lock / "owner").write_text(str(HERE))
+    try:
+        action()
+    finally:
+        shutil.rmtree(lock, ignore_errors=True)
+
+
+def adb():
+    sdk = os.environ.get("ANDROID_HOME") or str(HOME / "Library/Android/sdk")
+    found = Path(sdk) / "platform-tools" / "adb"
+    return str(found) if found.exists() else shutil.which("adb")
+
+
+def shared_emulators(avds):
+    """The serials of `avds` (serial: AVD name) running the shared worktree AVD: your own (codync_api36) or another
+    isn't this step's."""
+    return [serial for serial, avd in avds.items() if avd == EMULATOR_AVD]
+
+
+def clean_emulator(r, busy):
+    tool = adb()
+    if not tool:
+        return
+    listed = run([tool, "devices"], check=False).stdout.splitlines()[1:]
+    avds = {
+        serial: run([tool, "-s", serial, "emu", "avd", "name"], check=False).stdout.split("\n")[0].strip()
+        for serial in [line.split()[0] for line in listed if line.startswith("emulator-")]
+    }
+    for serial in shared_emulators(avds):
+        avd = avds[serial]
+        free, why = lock_free("android-emulator.lock", busy=busy)
+        if not free:
+            print(f"keep the emulator {avd} ({serial}): its lock is {why}")
+            continue
+        r.do(f"stop the emulator {avd} ({serial}): no session holds its lock",
+             lambda s=serial: with_lock("android-emulator.lock", lambda: run([tool, "-s", s, "emu", "kill"])))
+
+
+def clean_lima(r, busy):
+    if not shutil.which("limactl"):
+        return
+    listed = run(["limactl", "list", "--json"], check=False).stdout.splitlines()
+    vms = [json.loads(line) for line in listed if line.startswith("{")]
+    if not any(vm.get("name") == LIMA_VM and vm.get("status") == "Running" for vm in vms):
+        return
+    free, why = lock_free("lima-codync-linux.lock", busy=busy)
+    if not free:
+        print(f"keep the Lima VM {LIMA_VM}: its lock is {why}")
+        return
+    # Its CPU and memory stay as they were set.
+    r.do(f"stop the Lima VM {LIMA_VM}: no session holds its lock",
+         lambda: with_lock("lima-codync-linux.lock", lambda: run(["limactl", "stop", LIMA_VM])))
+
+
+def answers(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def idle_simulators(devices, sandbox_port, answers):
+    """Booted `Codync <name>` simulators of `devices` whose sandbox (`sandbox_port(name)`: its port, None without a
+    record) isn't running (`answers(port)`): their test is over."""
+    found = []
+    for device in [d for d in devices if d["state"] == "Booted" and d["name"].startswith(SIMULATOR_PREFIX)]:
+        port = sandbox_port(device["name"][len(SIMULATOR_PREFIX):])
+        if port is not None and not answers(port):
+            found.append(device)
+    return found
+
+
+def sandbox_port(name):
+    record = HOME / (SANDBOX_PREFIX + name) / "sandbox.json"
+    return json.loads(record.read_text()).get("port", 0) if record.exists() else None
+
+
+def clean_booted_simulators(r, _busy):
+    """Shuts down a booted `Codync <name>` simulator whose sandbox's host isn't running: its test is over."""
+    if sys.platform != "darwin" or run(["xcrun", "--find", "simctl"], check=False).returncode != 0:
+        return
+    listed = json.loads(run(["xcrun", "simctl", "list", "devices", "--json"]).stdout)["devices"]
+    for device in idle_simulators([d for ds in listed.values() for d in ds], sandbox_port, answers):
+        r.do(f"shut down simulator {device['name']} ({device['udid']}): its sandbox isn't running",
+             lambda d=device: run(["xcrun", "simctl", "shutdown", d["udid"]]))
+
+
+def list_daemons():
+    """Gradle and Kotlin daemons: listed only, they end by themselves after a while idle (Gradle: 3 hours)."""
+    daemons = [p for p in processes() if re.search(r"GradleDaemon|KotlinCompileDaemon", p["command"])]
+    for proc in daemons:
+        elapsed = run(["ps", "-o", "etime=", "-p", str(proc["pid"])], check=False).stdout.strip()
+        kind = "Gradle" if "GradleDaemon" in proc["command"] else "Kotlin"
+        print(f"  {kind} daemon {proc['pid']}, running {elapsed} (left: it ends by itself when idle)")
+    if daemons:
+        print("  to stop them now: (cd apps/android && ./gradlew --stop)")
+
+
+def clean_devices(r):
+    procs = processes()
+
+    def busy(owner):
+        return any(works_in(p, owner) or runs_from(p, owner) for p in procs)
+
+    for step in (clean_emulator, clean_lima, clean_booted_simulators):
+        try:
+            step(r, busy)
+        except Exception as error:  # noqa: BLE001 — one device's failure doesn't stop the others
+            r.fail(step.__name__, error)
+    list_daemons()
 
 
 def temp_dir():
@@ -440,6 +704,8 @@ def main():
     parser.add_argument("--apply", action="store_true", help="do it (default: only list what it would do)")
     parser.add_argument("--idle-hours", type=float, default=6, help="a worktree git used more recently stays")
     parser.add_argument("--stale-hours", type=float, default=24, help="temporary e2e output newer than this stays")
+    parser.add_argument("--only", help="comma-separated steps to run (default: all)")
+    parser.add_argument("--worktree", action="append", help="look only at this worktree (repeatable; default: all)")
     args = parser.parse_args()
     r = Run(args.apply)
     main_dir = main_checkout()
@@ -448,9 +714,16 @@ def main():
         ("processes", lambda: clean_processes(r, main_dir)),
         ("sandboxes", lambda: prune_sandboxes(r, main_dir)),
         ("simulators", lambda: clean_simulators(r)),
+        ("devices", lambda: clean_devices(r)),
         ("temporary files", lambda: clean_temp(r, args.stale_hours)),
     ]
+    only = set(args.only.split(",")) if args.only else None
+    unknown = (only or set()) - {name for name, _ in steps}
+    if unknown:
+        parser.error(f"unknown steps: {', '.join(sorted(unknown))}")
     for name, step in steps:
+        if only and name not in only:
+            continue
         print(f"== {name}")
         try:
             step()

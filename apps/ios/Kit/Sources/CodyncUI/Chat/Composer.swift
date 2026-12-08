@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 
 /// The message box under a chat: send, or stop while the bot (or the group) is working
 /// there. A leading `/` lists commands (a group's: its bots' skills), a `/` after a space mid-text the skills, each command
-/// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, and
-/// files where the computer takes them: no dictation, commands or call. A new thread's (`start`) takes text only, with
+/// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, its
+/// skills and agent commands (not `/side`, `/new` or `/plan`), and files where the computer takes them: no dictation or call. A new thread's (`start`) takes text only, with
 /// what the thread runs on in its row.
 struct Composer: View {
     let botId: String
@@ -102,23 +102,23 @@ struct Composer: View {
     /// A group's bots, which its commands act on.
     private var members: [Bot] { bot.map(model.members(of:)) ?? [] }
 
-    /// The commands a capsule may stand for: the bot's chat's whole `/` list.
+    /// The commands a capsule may stand for: the bot's chat's whole `/` list, or in a thread its skills and agent commands.
     private var capsuleCommands: [SlashCommand] {
-        guard thread == nil, start == nil else { return [] }
-        return SlashCommands.all(for: botId, in: model)
+        guard start == nil else { return [] }
+        return SlashCommands.all(for: botId, in: model, inThread: thread != nil)
     }
 
     /// Whether the computer's host reads a skill later in a message: else only a leading command is a capsule.
     private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
 
-    /// The `/partial` at the caret, in a bot's or group's own box.
-    private var slash: SlashTrigger? { thread == nil && start == nil ? input.slashTrigger : nil }
+    /// The `/partial` at the caret, in a bot's or group's own box or a thread's.
+    private var slash: SlashTrigger? { start == nil ? input.slashTrigger : nil }
 
     /// The bot's `/` commands while the draft is `/partial`; mid-text, its skills.
     private var commands: [SlashCommand] {
         guard let slash else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
-                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans)
+                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: thread != nil)
     }
 
     var body: some View {

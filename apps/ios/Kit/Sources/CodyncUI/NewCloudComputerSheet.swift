@@ -90,9 +90,41 @@ public struct NewCloudComputerSheet: View {
                         .onSubmit { create(on: provider) }
                         .accessibilityIdentifier("cloudComputerName")
                 }
+                existing(provider)
                 if let error = store.error(at: .newComputer) ?? store.limitNote { ErrorText(error) }
             }
             .textFieldStyle(.plain)
+            .task(id: provider.provider) { await store.loadImportable(provider.provider) }
+        }
+    }
+
+    /// The machines already in the user's account with the provider that Codync doesn't run yet, each added with one
+    /// tap under its own name; none for a provider whose machines can't be listed.
+    @ViewBuilder
+    private func existing(_ provider: CloudProvider) -> some View {
+        let machines = store.importable[provider.provider] ?? []
+        if !machines.isEmpty {
+            CardSection(
+                L10n.fill(L10n.tr("Existing on {provider}"), ["provider": provider.name]),
+                footer: "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward."
+            ) {
+                ForEach(machines) { machine in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: machine.name).foregroundStyle(Palette.text).lineLimit(1)
+                            Text(L10n.tr(machine.state.label)).font(.caption).foregroundStyle(Palette.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        if store.working == .importing(machine.providerId) {
+                            Spinner()
+                        } else {
+                            IconButton("Add to Codync", systemImage: "plus") { add(machine, on: provider) }
+                                .disabled(store.working != nil || store.atLimit)
+                                .accessibilityIdentifier("importCloudMachine.\(machine.providerId)")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -179,6 +211,14 @@ public struct NewCloudComputerSheet: View {
     private func go(_ next: Step) {
         store.clearError(at: .newComputer)
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { step = next }
+    }
+
+    private func add(_ machine: ImportableMachine, on provider: CloudProvider) {
+        Task {
+            guard await store.importMachine(machine, on: provider.provider) else { return }
+            created()
+            dismiss()
+        }
     }
 
     private func create(on provider: CloudProvider) {

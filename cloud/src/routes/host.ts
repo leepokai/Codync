@@ -5,6 +5,7 @@ import { b64url, computerIdFor, fromB64url, randomId, sha256 } from "../auth";
 import * as assistants from "../assistant-clients";
 import { machineFor, nameComputer } from "../cloud-machines";
 import { finishClaim } from "./account";
+import { networkInvitesFor } from "./network-invites";
 import {
   ApiError,
   audit,
@@ -231,11 +232,13 @@ async function ownerOf(c: Ctx): Promise<string> {
   return comp.owner_user_id;
 }
 
+/** A cloud computer's name, its urgent update and its sealed invites into the owner's networks (`network-invites.ts`). */
 async function cloudFor(c: Ctx, comp: Awaited<ReturnType<typeof host>>) {
   const machine = await machineFor(c.env, comp.id);
   if (!machine) return {};
   const update = await urgentUpdate(c.env, comp, c.now);
-  return { name: machine.name, ...(update ? { update } : {}) };
+  const invites = await networkInvitesFor(c.env, comp.id, c.now);
+  return { name: machine.name, ...(update ? { update } : {}), ...(invites.length ? { networkInvites: invites } : {}) };
 }
 
 async function hostRequest(c: Ctx, computerId: string, id: string): Promise<RequestRow> {

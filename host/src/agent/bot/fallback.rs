@@ -77,6 +77,10 @@ pub(super) struct Relay {
     /// The main session moved off this agent (and its session): its next turn there starts with a recap or a
     /// catch-up. Kept until the main session comes up on an agent.
     recap: Option<(String, Option<String>)>,
+    /// The turn's move down the chain, told in the chat once the agent it moved to is up (`tell_moved`): a start that
+    /// fails moves on again or reports the failure, and no line says an agent carried on that never started (#783). A
+    /// move a failed start left untold goes on to the next turn.
+    moved: Option<Moved>,
     /// This attempt's move in the chat, which shows what the agent was told once its session is up.
     line: Option<String>,
     /// This attempt carries in the user's switch (`handoff`): its line stops being pending once the prompt is out.
@@ -85,6 +89,13 @@ pub(super) struct Relay {
     pub(super) carried: Option<String>,
     /// The turn's messages, held for a sign-in or sent again: a thread's task goes on past the turn (`task_goes_on`).
     pub(super) held: Option<Held>,
+}
+
+/// A move of the turn not yet in the chat: the agent it left, why that one stopped, and the step it is on now.
+struct Moved {
+    from: BotConfig,
+    stopped: Option<(Reason, Option<i64>)>,
+    target: usize,
 }
 
 impl Relay {
@@ -169,9 +180,16 @@ impl Actor {
         self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
         let was = self.step();
-        if fallback::login(&self.base, target) != fallback::login::of(&from) {
+        let switched = fallback::login(&self.base, target) != fallback::login::of(&from);
+        if switched {
             self.switch_to(target).await;
-            self.relay.line = self.tell_switch(&from, target);
+        }
+        // A move after an agent that never started (a retry, or the next turn) tells the whole move, from the agent
+        // the turn first left.
+        if let Some(moved) = &mut self.relay.moved {
+            moved.target = target;
+        } else if switched {
+            self.relay.moved = Some(Moved { from, stopped: self.relay.stopped, target });
         }
         // Another step on the same login is another model in the same session.
         self.settle_model(target, now).await;
@@ -236,6 +254,15 @@ impl Actor {
         }
     }
 
+    /// `start_turn`, once the agent the turn moved to has its session: the move goes in the chat.
+    pub(super) fn tell_moved(&mut self) {
+        let Some(moved) = self.relay.moved.take() else { return };
+        // The chain came back round to the agent the turn first left.
+        if fallback::login::of(&moved.from) != fallback::login::of(&self.cfg) {
+            self.relay.line = self.tell_switch(&moved.from, moved.target, moved.stopped);
+        }
+    }
+
     /// `start_turn`, once the session is up (a new one, or the agent's own resumed): sets what the agent should hear
     /// first, and puts it on the chat line of the move. The main session gets a recap of the chat in a new session or
     /// a catch-up in its own; a retried turn gets what the agents before did. Not for hidden turns.
@@ -297,18 +324,16 @@ impl Actor {
         fallback::named(&self.hub.store, backend, login_profile)
     }
 
-    /// The chat line for a move from the agent `from` ran on to step `target`'s (`carry_in` adds what the new agent
-    /// was told).
-    fn tell_switch(&self, from: &BotConfig, target: usize) -> Option<String> {
+    /// The chat line for a move from the agent `from` ran on to step `target`'s, `from` having stopped for `stopped`
+    /// (`carry_in` adds what the new agent was told).
+    fn tell_switch(&self, from: &BotConfig, target: usize, stopped: Option<(Reason, Option<i64>)>) -> Option<String> {
         let to = self.cfg.backend.clone();
         let from_login = fallback::login::of(from);
         let (from_name, to_name) = (self.called(from), self.called(&self.cfg));
         // Toward the bot's own agent, or away from one it no longer uses.
         let back = fallback::step_of(&self.base, &fallback::key_of(from)).is_none_or(|s| target < s);
         let from = from.backend.as_str();
-        let (reason, until) = self
-            .relay
-            .stopped
+        let (reason, until) = stopped
             .or_else(|| rest::get(&self.hub.store, &from_login, now_ms()).map(|r| (r.reason, Some(r.until))))
             .unzip();
         let until = until.flatten();
@@ -628,6 +653,7 @@ impl Actor {
     /// A hidden turn (a compaction, a resume) stays on its agent and isn't started again elsewhere.
     pub(super) fn hidden_turn(&mut self) {
         self.relay.attempt = None;
+        self.relay.moved = None;
         self.relay.retrying = false;
         self.relay.new_attempt();
         self.relay.held = None;
@@ -720,7 +746,7 @@ impl Actor {
             let from = self.cfg.clone();
             self.idle_relay();
             self.switch_to(0).await;
-            self.tell_switch(&from, 0);
+            self.tell_switch(&from, 0, None);
         }
         // Another model on its own login, a step of the chain or the one its own model's limit put it on.
         self.settle_model(0, now_ms()).await;
@@ -740,7 +766,7 @@ impl Actor {
             self.idle_relay();
             let target = self.next_step(now_ms()).unwrap_or(0);
             self.switch_to(target).await;
-            self.tell_switch(&from, target);
+            self.tell_switch(&from, target, None);
         } else {
             self.mark_step();
         }

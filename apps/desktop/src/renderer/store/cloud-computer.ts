@@ -1,6 +1,6 @@
 import {
   actionMachine, canCreate, canRemoveKey, cloudCreateOutcome, cloudDeleteOutcome, cloudKeyOutcome, errorPlace, isPreparing, justClaimed,
-  type CloudComputerAction, type CloudCredential, type CloudMachine, type CloudProvider,
+  type CloudComputerAction, type CloudCredential, type CloudMachine, type CloudProvider, type ImportableMachine,
 } from '../lib/cloud-computer'
 import type { AnalyticsEvent } from '@shared/analytics'
 import { Observable } from '../lib/observable'
@@ -40,6 +40,8 @@ export class CloudComputerModel extends Observable {
   loaded = false
   /** This account may create them (the cloud can seal keys: CLOUD_SECRET_KEYS). */
   available = false
+  /** The machines already in each provider account that aren't cloud computers yet (`loadImportable`). */
+  importable: Record<string, ImportableMachine[]> = {}
   busy: CloudComputerAction | null = null
   error: string | null = null
   /** The action `error` came from (null: the lookup). */
@@ -62,6 +64,7 @@ export class CloudComputerModel extends Observable {
     this.machines = []
     this.limit = 0
     this.providers = []
+    this.importable = {}
     this.loaded = false
     this.available = false
     this.busy = null
@@ -168,6 +171,40 @@ export class CloudComputerModel extends Observable {
       created = true
     })
     return created
+  }
+
+  /** Lists the machines in the user's `provider` account Codync doesn't run yet. A listing that fails keeps the list as
+   * it was and shows nothing: it is extra to the sheet, as on the phones. */
+  async loadImportable(provider: string) {
+    const user = this.user
+    if (!user) return
+    try {
+      const res = await request<{ machines: ImportableMachine[] }>('GET', `v1/cloud-computers/importable?provider=${encodeURIComponent(provider)}`)
+      if (this.user !== user) return
+      this.importable = { ...this.importable, [provider]: res.machines }
+      this.changed()
+    } catch (error) {
+      console.warn(`Could not list the machines on ${provider}`, error)
+    }
+  }
+
+  /** Adds `machine`, already in the user's `provider` account, as a cloud computer under its own name: Codync sets it
+   * up there, moving the bots of a host it ran before. True once added. */
+  async importMachine(provider: string, machine: ImportableMachine): Promise<boolean> {
+    let added = false
+    await this.run(`import:${machine.providerId}`, async (current) => {
+      const res = await tracked(
+        request<{ cloudComputer: CloudMachine }>('POST', 'v1/cloud-computers', { provider, providerId: machine.providerId, name: machine.name }),
+        { event: 'cloud_computer_imported', outcome: 'imported', provider },
+        (error) => ({ event: 'cloud_computer_imported', outcome: cloudCreateOutcome(error), provider }),
+      )
+      if (!current()) return
+      this.generation++
+      this.importable = { ...this.importable, [provider]: (this.importable[provider] ?? []).filter((m) => m.providerId !== machine.providerId) }
+      this.show([...this.machines, res.cloudComputer])
+      added = true
+    })
+    return added
   }
 
   /** Its account computer and its host take the name too; shown here at once (the host, asleep perhaps, says so later). */

@@ -6,9 +6,11 @@
 //! what a change may be ([`check_change`], [`admit`]), and renders the index an opening carries ([`index`]). The
 //! caller lists, reads and writes the files.
 
+mod edit;
 mod facts;
 mod index;
 
+pub use edit::{check_users, compose_note, edit_line, split_note};
 pub use facts::{Fact, admit, fact_id, facts, facts_of, set_origin, settle};
 pub use index::{INDEX_BUDGET, Index, KINDS, index, listing};
 
@@ -39,8 +41,11 @@ pub enum Author {
     Dream,
     /// Changed outside Codync, or by no bot's tool call.
     Computer,
-    /// Brought over from an earlier memory.
+    /// Brought over from an earlier memory, or from another app's (Claude Code's).
     Imported,
+    /// The user, in a Codync app's memory screen. Theirs, but not fixed: dreaming may change it later on newer words
+    /// of theirs.
+    App,
 }
 
 impl Author {
@@ -48,6 +53,11 @@ impl Author {
     /// tidying may move it word for word into a note.
     pub fn is_users(self) -> bool {
         matches!(self, Self::User | Self::Computer)
+    }
+
+    /// Only the user's own words change it: theirs, or edited in an app (then words newer than the edit).
+    pub fn wants_quote(self) -> bool {
+        self.is_users() || self == Self::App
     }
 }
 
@@ -128,6 +138,22 @@ pub fn valid_name(name: &str) -> bool {
             })
 }
 
+/// What a note about the user as a person is named after, its top folder or its name: such notes sit only in the
+/// shared layer, as a bot's own keeps the work.
+const ABOUT_YOU: [&str; 3] = ["about-you", "people", "health"];
+
+/// Whether a note is about the user as a person (`people/family.md`, `health.md`).
+pub fn about_you(name: &str) -> bool {
+    let top = name.split('/').next().unwrap_or(name);
+    ABOUT_YOU.contains(&top.trim_end_matches(".md"))
+}
+
+/// Whether a bot may add to a layer: the shared one, the only place for the user as a person, takes nothing from a
+/// bot that keeps only the work (`person` false).
+pub fn person_allows(person: bool, shared: bool) -> std::result::Result<(), Refusal> {
+    if shared && !person { Err(Refusal::WorkOnly) } else { Ok(()) }
+}
+
 /// A topic folder a note may sit in (`health`, `health/food`): up to [`DEPTH_MAX`] slugs, one inside the other.
 pub fn valid_folder(path: &str) -> bool {
     path.split('/').count() <= DEPTH_MAX && path.split('/').all(slug)
@@ -152,13 +178,18 @@ pub fn hash(content: &str) -> String {
 
 /// The `description:` line of the frontmatter, which says when to read the file.
 pub fn description(content: &str) -> Option<String> {
+    field(content, "description")
+}
+
+/// The value of `key` in the content's frontmatter, unquoted (`None`: none, or empty).
+pub fn field(content: &str, key: &str) -> Option<String> {
     let rest = frontmatter(content)?;
     for line in rest.lines() {
         let line = line.trim();
         if line == "---" {
             return None;
         }
-        if let Some(value) = line.strip_prefix("description:") {
+        if let Some(value) = line.strip_prefix(key).and_then(|v| v.strip_prefix(':')) {
             let value = value.trim().trim_matches(['"', '\'']).trim();
             return (!value.is_empty()).then(|| value.to_owned());
         }
@@ -179,18 +210,28 @@ fn frontmatter(content: &str) -> Option<&str> {
 /// note needs the description its index line comes from.
 /// In a turn the user started in the bot's own chat (`asked`), `MEMORY.md` may grow to twice its cap, so what the
 /// user asks to remember is never turned away for space: dreaming then moves its detail out into notes.
+/// A bot that keeps only the work (`person` false) adds nothing to the shared layer ([`person_allows`]); dreaming
+/// holds its plan to that in its audit and passes `true`.
 pub fn check_change(
     bot: Option<&str>,
     name: &str,
     before: Option<&str>,
     after: &str,
     asked: bool,
+    person: bool,
 ) -> std::result::Result<(), Refusal> {
     let new = facts::gained(before, Some(after));
     // A note's description reaches every session through the index, which checks it fully (`Index::render`).
     let line_check = if name == MAIN { check::content } else { check::note_line };
     for line in &new {
         line_check(line)?;
+    }
+    // What a bot's own memory already holds there may still be edited away; it gains nothing more.
+    if !new.is_empty() {
+        if bot.is_some() && about_you(name) {
+            return Err(Refusal::AboutYou);
+        }
+        person_allows(person, bot.is_none())?;
     }
     let size = tokens::estimate(after);
     let grows = size > before.map_or(0, tokens::estimate);
@@ -428,6 +469,7 @@ fn author_name(author: Author) -> &'static str {
         Author::Dream => "dream",
         Author::Computer => "computer",
         Author::Imported => "imported",
+        Author::App => "app",
     }
 }
 
@@ -437,6 +479,7 @@ pub(crate) fn parse_author(name: &str) -> Author {
         "dream" => Author::Dream,
         "computer" => Author::Computer,
         "imported" => Author::Imported,
+        "app" => Author::App,
         _ => Author::User,
     }
 }

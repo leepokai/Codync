@@ -86,6 +86,13 @@ pub fn model_limited(family: Family, windows: &[crate::usage::Window]) -> bool {
     windows.iter().filter(used_up).any(|w| w.id == own) && !windows.iter().filter(used_up).any(|w| !is_scoped(&w.id))
 }
 
+/// The cheapest model of agent `agent_id` (`backends::agent_id`), as an alias the agent itself moves to its newest
+/// release, so background jobs that only need a small model run on it. `None` where the agent has no such alias:
+/// Codex, Gemini and the others list only versioned ids, which a new release would leave behind.
+pub fn cheapest_model(agent_id: &str) -> Option<&'static str> {
+    (agent_id == "claude").then_some(Family::Haiku.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +117,13 @@ mod tests {
         assert!(is_scoped("seven_day_fable") && !is_scoped("seven_day"));
         assert_eq!(Family::Sonnet.name(), "Sonnet");
         assert_eq!(serde_json::to_value(Family::Fable).expect("json"), "fable");
+    }
+
+    #[test]
+    fn only_an_agent_with_a_rolling_cheap_alias_has_a_cheapest_model() {
+        assert_eq!(cheapest_model("claude"), Some("haiku"));
+        assert_eq!(cheapest_model("codex"), None, "versioned ids only");
+        assert_eq!(cheapest_model("gemini"), None);
     }
 
     #[cfg(feature = "usage")]

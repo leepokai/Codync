@@ -1,11 +1,13 @@
 //! Bot memory ([design](../../../../docs/design/bot-memory.md)): it records what makes the bot better next time (how
 //! the user wants work done, decisions, fixes, the person), in Markdown files the bot keeps itself. The rules (checks, who wrote what, the opening, dreaming) live in the `codync_mem`
 //! crate; this module runs them in the host: the files on disk, the session opening, the bot's memory tools, the
-//! apps' read-only view, dreaming, and the one-time moves from the memory Codync kept before.
+//! apps' view and the user's own edits there, dreaming, and the one-time moves from the memory Codync kept before.
 
 mod api;
+mod claude_import;
 mod dates;
 mod dream;
+mod edit_api;
 mod file_api;
 mod file_tools;
 pub mod files;
@@ -41,15 +43,22 @@ pub fn on_as_saved(store: &Store, cfg: &BotConfig) -> bool {
     store.bot(&cfg.id).ok().flatten().map_or_else(|| on(cfg), |row| on(&row.config))
 }
 
-/// Whether memory keeps what the user says about themselves, beside the work (`BotConfig::remember_person`).
+/// Whether memory keeps what the user says about themselves, beside the work (`BotConfig::remember_person`). In
+/// Codync's memory that lives only in the memory every bot shares, so a bot that doesn't use it keeps only the work.
 pub fn person(cfg: &BotConfig) -> bool {
-    cfg.remember_person
+    cfg.remember_person && (shared(cfg) || !on(cfg))
 }
 
-/// What the instructions add when the user turned remembering things about them off.
-const WORK_ONLY: &str = "The user turned off remembering things about them for this bot: keep only the work (how \
-they want it done, decisions and fixes, where things are), and save nothing about them as a person (who they are, \
-their people, health, preferences outside the work).";
+/// What the instructions add when the bot keeps nothing about the user as a person.
+const WORK_ONLY: &str = "Remembering things about the user is off for this bot: keep only the work (how they want it \
+done, decisions and fixes, where things are), and save nothing about them as a person (who they are, their people, \
+health, preferences outside the work).";
+
+/// What the instructions say when the user turned remembering things about them off, for whichever memory the bot
+/// keeps (Codync's or its harness's own); none while it's on.
+pub fn work_only(cfg: &BotConfig) -> Option<&'static str> {
+    (!person(cfg)).then_some(WORK_ONLY)
+}
 
 /// The memory section of a bot's instructions: each `MEMORY.md` it sees, then the index of its notes.
 pub fn opening(store: &Store, cfg: &BotConfig) -> String {
@@ -60,7 +69,7 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    let work_only = if person(cfg) { String::new() } else { format!("\n{WORK_ONLY}") };
+    let work_only = work_only(cfg).map(|line| format!("\n{line}")).unwrap_or_default();
     format!("{memory}{work_only}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
 }
 
@@ -138,7 +147,7 @@ fn tell_sessions(hub: &Hub, cfg: &BotConfig, note: &str) {
 }
 
 const PERSON_ON: &str = "Remembering things about the user is on again for you: what they tell you about themselves \
-goes in memory too, beside the work.";
+goes in memory too (in Codync's, only the memory all their bots share), beside the work.";
 const CODYNC_ON: &str = "Codync's memory is on again for you: its MEMORY.md, notes and memory tools are yours to use. \
 Read MEMORY.md if it matters now.";
 const CODYNC_OFF: &str = "Codync's memory is now off for you: your engine's own memory is your memory. The Codync \

@@ -14,6 +14,8 @@ impl Hub {
     fn settle_config(&self, cfg: &mut BotConfig, before: Option<&BotConfig>) -> Result<()> {
         crate::agent::login_profiles::settle(&self.store, cfg)?;
         crate::agent::fallback::tidy(cfg);
+        // A model picked for an agent the computer no longer has: nothing in the apps could clear it.
+        cfg.dream_models.retain(|agent, _| codync_agent::backends::is_known(agent));
         cfg.section = sections::normalize_section(cfg.section.as_deref())?;
         projects::settle(cfg, before)?;
         // ponytail: validated under the lock, so a workspace folder on a hung network share (its `is_dir`)

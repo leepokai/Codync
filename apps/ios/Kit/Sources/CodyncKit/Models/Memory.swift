@@ -13,6 +13,16 @@ public struct MemoryEntry: Decodable, Identifiable, Hashable, Sendable {
     public var authorBot: String?
     public var pinned: Bool
     public var updatedAt: Int64
+    /// The message it was learned from, while the chat still has it; an older host never sends it.
+    public var source: Source?
+
+    /// A message a memory was learned from.
+    public struct Source: Decodable, Hashable, Sendable {
+        public var text: String
+        public var at: Int64
+        public var botId: String?
+        public var entryId: String?
+    }
 
     public var archived: Bool { state == "archived" }
 }
@@ -63,7 +73,7 @@ public struct MemoryView: Decodable, Hashable, Sendable {
     public var dreams: [DreamRun]
     /// Set while dreaming keeps failing; an older host never sends it.
     public var dreamFailure: DreamFailure?
-    /// Claude Code's own notes for the bot's project folder, read-only.
+    /// Claude Code's own notes for the bot's project folder, read-only (its notes can be imported instead).
     public var projectMemory: Project?
     /// The long-form files of both layers.
     public var files: MemoryFiles?

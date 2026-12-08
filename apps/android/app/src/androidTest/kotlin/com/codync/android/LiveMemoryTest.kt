@@ -31,7 +31,7 @@ class LiveMemoryTest {
             // The chat's title opens its details; Memory is one of their pages.
             compose.onNodeWithContentDescription("$name, view details").performClick()
             compose.onNodeWithText("Memory").performClick()
-            compose.waitUntil(30_000) { compose.onAllNodesWithText("What this bot learned about you", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("What this bot learned about the work", substring = true).fetchSemanticsNodes().isNotEmpty() }
             for (entry in memory.bot.entries) compose.onNodeWithText(entry.text, substring = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("About you").performClick()
             compose.waitUntil(30_000) { compose.onAllNodesWithText("Use what your bots share").fetchSemanticsNodes().isNotEmpty() }

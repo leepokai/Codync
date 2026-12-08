@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, openDetails, openPage, sandbox, typeMessage, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -147,6 +147,38 @@ async function hoverAction(taskRow: Locator, name: string) {
   await taskRow.getByRole('button', { name, exact: true }).click()
 }
 
+test("a thread in a Details tab ends its status with the usage ring, which opens Usage", async () => {
+  const { browser, page } = await attach()
+  const name = `Ring tab e2e ${Date.now()}`
+  // The ring reads Claude Code's plan only while the Usage page shows it.
+  const restoreUsage = await withUsageShown(page, 'claude', true)
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name, undefined, 'claude')
+    await claudeStatusline(12, 42)
+    await addWork(page, botId, 'Audit the repo', HOLD)
+    const details = await openDetailsFromCapsule(page)
+    await openThread(details, row(details, 'Threads', 'Audit the repo'))
+    const header = threadStatus(details)
+    const ring = header.getByTestId('thread-usage')
+    await expect(ring).toHaveText('42')
+    // The status row's own pointer rule lets the ring take clicks in the panel's top chrome, at the row's right end.
+    const [headerBox, ringBox] = [await header.boundingBox(), await ring.boundingBox()]
+    expect(Math.abs(headerBox!.x + headerBox!.width - (ringBox!.x + ringBox!.width))).toBeLessThanOrEqual(40)
+    await ring.click()
+    const usage = page.getByRole('dialog', { name: 'Usage' })
+    await expect(usage.getByTestId('thread-usage-plan')).toContainText('Weekly')
+    await page.keyboard.press('Escape')
+    await expect(usage).toHaveCount(0)
+  } finally {
+    // A low reading keeps later specs' Claude Code bots off the usage guard.
+    await claudeStatusline(5, 5).catch(() => {})
+    await restoreUsage().catch(() => {})
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
 test('a working task shows in the capsule and on Details, opens its thread in the panel, and stops once asked', async () => {
   const { browser, page } = await attach()
   const name = `Work e2e ${Date.now()}`
@@ -190,6 +222,9 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     const header = threadStatus(details)
     await expect(header).toContainText('Working')
     await expect(header).toContainText(/\d+:\d\d/)
+    // The status runs across the top, so what a click reaches (pull request, usage ring, plan) ends at its right.
+    const [headerBox, threadBox] = [await header.boundingBox(), await thread.boundingBox()]
+    expect(headerBox!.width).toBeGreaterThan(threadBox!.width * 0.8)
     await expect(thread.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
     // The model chip switches this thread's model only, and the bot keeps its own. Its rail starts with the agent it
     // runs on (a custom command here), then the installed agents' logins it can move to.

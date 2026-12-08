@@ -46,19 +46,22 @@ pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str)
 /// [`one_shot`], with `tools` saying whether the agent may use any: [`Tools::Off`] fails on a harness that can't
 /// open a session without them, before that session is created.
 pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, tools: Tools) -> Result<String> {
-    job(hub, cfg, system, user, tools, None).await
+    job(hub, cfg, system, user, tools, JobModel::Cheapest).await
 }
 
-/// [`one_shot`] on `model` of the bot's agent, the one the user picked for the job (dreaming's `dreamModel`), in
-/// place of the job's own (Claude's `haiku`); `None`: as [`one_shot`].
-pub async fn one_shot_on(
-    hub: &Arc<Hub>,
-    cfg: &BotConfig,
-    system: &str,
-    user: &str,
-    model: Option<&str>,
-) -> Result<String> {
-    job(hub, cfg, system, user, Tools::On, model.filter(|m| !m.is_empty())).await
+/// Which model a background job runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobModel {
+    /// The agent's cheapest (`codync_agent::models_chain::cheapest_model`): Claude's `haiku`, or behind a gateway,
+    /// which may serve none (#772), the bot's. The other agents have none and run the bot's.
+    Cheapest,
+    /// The model and options the config names, as the bot's own runs (dreaming's picked one).
+    AsSet,
+}
+
+/// [`one_shot`] on the model `model` says (dreaming's, `agent::fallback::dreaming`).
+pub async fn one_shot_on(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, model: JobModel) -> Result<String> {
+    job(hub, cfg, system, user, Tools::On, model).await
 }
 
 async fn job(
@@ -67,21 +70,8 @@ async fn job(
     system: &str,
     user: &str,
     tools: Tools,
-    model: Option<&str>,
+    model: JobModel,
 ) -> Result<String> {
-    // A picked model runs as the bot's own would, through `select_model` on any harness.
-    let picked;
-    let cfg = match model {
-        Some(model) => {
-            picked = BotConfig {
-                model: Some(model.to_owned()),
-                model_options: std::collections::BTreeMap::default(),
-                ..cfg.clone()
-            };
-            &picked
-        }
-        None => cfg,
-    };
     let cwd = crate::service::data_dir().join("background");
     tokio::fs::create_dir_all(&cwd).await?;
     let cwd = cwd.to_string_lossy().into_owned();
@@ -118,7 +108,7 @@ async fn job(
         let mut params = json!({"cwd": cwd, "mcpServers": []});
         let (text, gateway) = match conn.instructions() {
             Instructions::ClaudeMeta => {
-                let (meta, gateway) = claude_job(hub, cfg, system, &env, model.is_some()).await?;
+                let (meta, gateway) = claude_job(hub, cfg, system, &env, model).await?;
                 params["_meta"] = meta;
                 (user.to_owned(), gateway)
             }
@@ -133,8 +123,8 @@ async fn job(
         opened = Some(sid.clone());
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;
-        // also Claude's behind a gateway, which may serve no `haiku` (#772).
-        if conn.adapter() != Adapter::Claude || gateway || model.is_some() {
+        // also Claude's behind a gateway, which may serve no cheapest model (#772), and one the config names.
+        if conn.adapter() != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
             crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
         }
         let prompt =
@@ -172,13 +162,13 @@ async fn job(
 const BASE_URL: &str = "ANTHROPIC_BASE_URL";
 
 /// Claude's job: its `_meta`, with the env of the login's `settings.json` (#772), and whether its requests go to a
-/// gateway, where the job runs on the bot's model rather than `haiku`.
+/// gateway, where the job runs on the bot's model rather than the cheapest.
 async fn claude_job(
     hub: &Arc<Hub>,
     cfg: &BotConfig,
     system: &str,
     launch_env: &[(String, String)],
-    picked: bool,
+    job: JobModel,
 ) -> Result<(serde_json::Value, bool)> {
     let (hub, bot) = (hub.clone(), cfg.clone());
     let settings = tokio::task::spawn_blocking(move || {
@@ -187,12 +177,11 @@ async fn claude_job(
     })
     .await?;
     let gateway = behind_gateway(&settings.env, launch_env);
-    // A model the user picked for the job is set on the session (`select_model`), as behind a gateway.
-    let model = if picked { None } else { job_model(gateway, settings.model, cfg.model.as_deref()) };
+    let model = job_model(job, gateway, settings.model, cfg.model.as_deref());
     Ok((acp::claude::job_meta(system, settings.env, model), gateway))
 }
 
-/// Whether Claude's requests go to a gateway, which may serve no `haiku` (#772): the login's settings or the launch
+/// Whether Claude's requests go to a gateway, which may serve no cheapest model (#772): the login's settings or the launch
 /// environment set [`BASE_URL`]. Codync's own keeper doesn't count: its upstream is Anthropic.
 fn behind_gateway(settings_env: &serde_json::Map<String, serde_json::Value>, launch_env: &[(String, String)]) -> bool {
     settings_env.contains_key(BASE_URL)
@@ -200,13 +189,14 @@ fn behind_gateway(settings_env: &serde_json::Map<String, serde_json::Value>, lau
             && !crate::agent::auth::through_keeper(launch_env, BASE_URL))
 }
 
-/// The model Claude's job runs on: `haiku`, or behind a gateway the bot's (`None`: `select_model` picks it), else
-/// the one the login's settings name (an empty `bot_model` names none, as for `select_model`).
-fn job_model(gateway: bool, settings_model: Option<String>, bot_model: Option<&str>) -> Option<String> {
-    if !gateway {
-        return Some("haiku".into());
+/// The model Claude's job opens on: for [`JobModel::Cheapest`] its cheapest (`haiku`), or behind a gateway the bot's;
+/// for [`JobModel::AsSet`] the config's. A model the config names is `None` here (`select_model` sets it on the session);
+/// none named (also an empty `bot_model`, as for `select_model`) is, behind a gateway, the one the login's settings name.
+fn job_model(job: JobModel, gateway: bool, settings_model: Option<String>, bot_model: Option<&str>) -> Option<String> {
+    if job == JobModel::Cheapest && !gateway {
+        return codync_agent::models_chain::cheapest_model("claude").map(str::to_owned);
     }
-    settings_model.filter(|_| bot_model.is_none_or(str::is_empty))
+    settings_model.filter(|_| gateway && bot_model.is_none_or(str::is_empty))
 }
 
 /// Deletes the job's session from the agent's saved history; the job's result stands either way.
@@ -261,11 +251,30 @@ mod tests {
         std::fs::remove_dir_all(dir).expect("cleanup");
         let gateway = behind_gateway(&job.env, &[]);
         assert!(gateway);
-        assert_eq!(job_model(gateway, job.model.clone(), None).as_deref(), Some("gw-model"), "the settings' model");
-        assert_eq!(job_model(gateway, job.model, Some("opus")), None, "the bot's, through select_model");
-        assert_eq!(job_model(gateway, Some("gw-model".into()), Some("")).as_deref(), Some("gw-model"), "none named");
+        assert_eq!(
+            job_model(JobModel::Cheapest, gateway, job.model.clone(), None).as_deref(),
+            Some("gw-model"),
+            "the settings' model"
+        );
+        assert_eq!(
+            job_model(JobModel::Cheapest, gateway, job.model, Some("opus")),
+            None,
+            "the bot's, through select_model"
+        );
+        assert_eq!(
+            job_model(JobModel::Cheapest, gateway, Some("gw-model".into()), Some("")).as_deref(),
+            Some("gw-model"),
+            "none named"
+        );
         assert!(!behind_gateway(&serde_json::Map::new(), &[]));
-        assert_eq!(job_model(false, Some("gw-model".into()), Some("opus")).as_deref(), Some("haiku"));
+        assert_eq!(
+            job_model(JobModel::Cheapest, false, Some("gw-model".into()), Some("opus")).as_deref(),
+            Some("haiku")
+        );
+        // As set: the config's model through select_model, or with none named the settings' behind a gateway (#772).
+        assert_eq!(job_model(JobModel::AsSet, false, Some("gw-model".into()), None), None);
+        assert_eq!(job_model(JobModel::AsSet, true, Some("gw-model".into()), Some("opus")), None);
+        assert_eq!(job_model(JobModel::AsSet, true, Some("gw-model".into()), None).as_deref(), Some("gw-model"));
     }
 
     #[test]

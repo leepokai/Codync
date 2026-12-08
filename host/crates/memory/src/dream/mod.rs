@@ -17,7 +17,7 @@ pub use notes::{Append, MoveOut, NOTE_CAP};
 
 use crate::check;
 use crate::evidence;
-use crate::files::{self, FILE_CAP, Fact, KINDS, MAIN};
+use crate::files::{self, Author, FILE_CAP, Fact, KINDS, MAIN};
 use crate::store::{self, fingerprint};
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -35,6 +35,8 @@ pub struct Message {
     pub text: Vec<String>,
     /// `YYYY-MM-DD`.
     pub date: String,
+    /// When it was sent, Unix milliseconds.
+    pub at: i64,
 }
 
 /// One layer's `MEMORY.md` as a run saw it.
@@ -129,22 +131,23 @@ topic and points into its docs: \"moveOut\" moves a topic's detail lines word fo
 is the one short line MEMORY.md keeps for the topic instead, saying what every reply still needs, in the user's \
 language. The host adds \" → \" and the note's path. A line already ending in \"→ path\" points to a note: don't \
 move it; give a new summary for its note when the moved lines change what it should say.",
-    ", \"moveOut\": [{\"line\": \"...\", \"shared\": false, \"file\": \"health/allergies.md\", \"description\": \"...\", \"summary\": \"...\"}]",
+    ", \"moveOut\": [{\"line\": \"...\", \"shared\": false, \"file\": \"my-app/decisions.md\", \"description\": \"...\", \"summary\": \"...\"}]",
 ];
 
 /// What the prompt says of the user as a person, by [`Snapshot::person`]: left out, or kept beside the work.
 const PERSON: [&str; 2] = [
-    "nothing about the user as a person: the user turned that off, so leave out who they are, their people, health \
+    "nothing about the user as a person: this bot keeps only the work, so leave out who they are, their people, health \
 and preferences outside the work.",
-    "the person: who they are, their people, preferences, standing requests, plans and commitments.",
+    "the person (who they are, their people, preferences, standing requests, plans and commitments), in the shared \
+memory only.",
 ];
 
 /// The model's job: a system prompt and the material.
 pub fn prompt(snapshot: &Snapshot, messages: &[Message]) -> (String, String) {
     let shared = if snapshot.shared {
-        "\"shared\": true is the memory all the user's bots share (name, time zone, language, important people, \
-         lasting preferences); false is this bot's own (how to work with the user here, commitments made to this \
-         bot)."
+        "\"shared\": true is the memory all the user's bots share, the only place for the user as a person (name, \
+         time zone, language, people, health, lasting preferences); false is this bot's own, which keeps only the \
+         work (how the user wants work done here, decisions, projects, commitments made to this bot)."
     } else {
         "Always set \"shared\": false."
     };
@@ -173,7 +176,8 @@ relative dates into absolute ones.
 - If a line describes something in the future whose date has passed, put it in \"review\" with the line rewritten \
 in the past tense.
 - {shared}
-- MEMORY.md takes only what every reply may need: a standing rule (\"always…\", \"never…\"), a fact about the user. \
+- MEMORY.md takes only what every reply may need: a standing rule (\"always…\", \"never…\"), a fact about the user \
+(shared only). \
 Detail that matters only when its topic comes up (how a project decided something, a correction's reason, a person's \
 story) goes in \"append\": one line for a note, cited like an add; a feedback/ line is the rule and its why. Prefer \
 a note that exists on the topic over a new one; a new one needs a \"description\" saying when to read it. Name \
@@ -185,7 +189,7 @@ Output only one JSON object:
 {{\"add\": [{{\"text\": \"...\", \"shared\": false, \"quote\": \"...\", \"message\": \"m3\"}}], \
 \"remove\": [{{\"line\": \"...\", \"shared\": false, \"quote\": \"...\", \"message\": \"m4\"}}], \
 \"review\": [{{\"line\": \"...\", \"shared\": false, \"text\": \"...\"}}], \
-\"append\": [{{\"file\": \"people.md\", \"shared\": false, \"text\": \"...\", \"quote\": \"...\", \"message\": \"m5\", \"description\": \"...\"}}]{move_shape}}}",
+\"append\": [{{\"file\": \"my-app/feedback/testing.md\", \"shared\": false, \"text\": \"...\", \"quote\": \"...\", \"message\": \"m5\", \"description\": \"...\"}}]{move_shape}}}",
         today = snapshot.today,
         PERSON = PERSON[usize::from(snapshot.person)],
     );
@@ -323,18 +327,22 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
 
     let mut kept = Plan::default();
     for mut add in plan.add {
-        let verdict =
-            check::text(&add.text).map_err(check::Refusal::message).and_then(|()| cited(&add.quote, &add.message));
+        add.shared &= snapshot.shared;
+        let verdict = check::text(&add.text)
+            .and_then(|()| files::person_allows(snapshot.person, add.shared))
+            .map_err(check::Refusal::message)
+            .and_then(|()| cited(&add.quote, &add.message));
         match verdict {
             Ok(_) => {
-                add.shared &= snapshot.shared;
                 kept.add.push(add);
             }
             Err(why) => rejected.push(format!("add \"{}\": {why}", add.text)),
         }
     }
     for mut remove in plan.remove {
-        match changeable(remove.shared, &remove.line).and_then(|_| cited(&remove.quote, &remove.message)) {
+        match changeable(remove.shared, &remove.line)
+            .and_then(|fact| newer(fact, cited(&remove.quote, &remove.message)?))
+        {
             Ok(_) => {
                 remove.shared &= snapshot.shared;
                 kept.remove.push(remove);
@@ -344,6 +352,9 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
     }
     for mut review in plan.review {
         let verdict = changeable(review.shared, &review.line).and_then(|fact| {
+            if fact.author == Author::App {
+                return Err("the user edited the line in an app");
+            }
             if !fact.text.chars().any(|c| c.is_ascii_digit() || "年月日號号週周".contains(c)) {
                 return Err("the line holds no date");
             }
@@ -379,6 +390,14 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
         return (Plan::default(), rejected);
     }
     (kept, rejected)
+}
+
+/// A line the user edited in an app changes only on words of theirs that came after the edit.
+fn newer<'a>(fact: &Fact, message: &'a Message) -> Result<&'a Message, &'static str> {
+    if fact.author == Author::App && message.at <= fact.at {
+        return Err("the user edited the line after saying it");
+    }
+    Ok(message)
 }
 
 /// The user's message a change cites, when the quote is in their own words.

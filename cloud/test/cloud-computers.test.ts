@@ -27,6 +27,7 @@ describe("cloud computers", () => {
       providers: [
         { provider: "boat", name: "Boat", region: "EU", plan: "From $20 a month", keyPrompt: "boat_…", setup: { page: "https://boat.dev/dashboard" }, credential: null },
         { provider: "instabox", name: "InstaBox", region: "US", plan: "Free plan available", keyPrompt: "ibk_…", setup: { page: "https://dashboard.instabox.sh/dashboard/api-keys" }, credential: null },
+        { provider: "e2b", name: "E2B", region: "US", plan: "Free plan available", keyPrompt: "e2b_…", setup: { page: "https://e2b.dev/dashboard" }, credential: null },
       ],
     });
     // Steps on the provider's site, ending at the key the app asks for.

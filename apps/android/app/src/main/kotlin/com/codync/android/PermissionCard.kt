@@ -87,6 +87,10 @@ internal val Entry.takesOwnWords: Boolean
         else -> "Wants to use a tool"
     }
     val diffs = (d["diffs"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    // An MCP tool's call reads as the host's sentence with its symbol, its arguments as rows instead of the raw detail.
+    val tool = d.toolLabel
+    // A labeled tool's arguments, drawn in place of the request's raw detail.
+    val params = d.toolParams.takeIf { tool != null }
     val hasDetail = !d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty()
     Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(vertical = 16.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -107,7 +111,13 @@ internal val Entry.takesOwnWords: Boolean
                     }
                 }
             }
-            Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
+            if (tool != null) {
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToolMark(d, 15.dp, "terminal")
+                    Text(tr(tool.title), Modifier.weight(1f), style = Type.body.medium, color = Palette.text)
+                }
+                params?.let { ParamRows(if (expanded) it else it.take(4)) }
+            } else Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
                 .background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
                 style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = if (expanded) Int.MAX_VALUE else 3)
         }
@@ -116,7 +126,7 @@ internal val Entry.takesOwnWords: Boolean
             exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
-                d.text("detail")?.takeIf(String::isNotEmpty)?.let { CodeBox(it.take(2000)) }
+                if (params == null) d.text("detail")?.takeIf(String::isNotEmpty)?.let { CodeBox(it.take(2000)) }
                 for (diff in diffs) DiffView(diff)
             }
         }

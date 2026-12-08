@@ -828,7 +828,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession(crate::agent::bot::StartedBy::User))?;
             json!({})
         }
-        "memory" | "memoryFile" => crate::chat::memory::call(hub, method, &b).await?,
+        "memory"
+        | "memoryFile"
+        | "editMemoryLine"
+        | "saveMemoryFile"
+        | "renameMemoryFile"
+        | "deleteMemoryFile"
+        | "restoreMemoryFile"
+        | "memoryImportSources"
+        | "importMemory" => crate::chat::memory::call(hub, method, &b).await?,
         "library" => crate::chat::library::list(hub, str_arg(&b, "botId")?)?,
         "readArtifact" | "renameArtifact" => crate::chat::artifacts::api(hub, method, &b).await?,
         "editHandoff" | "keepConversation" => crate::chat::handoff::call(hub, method, &b)?,

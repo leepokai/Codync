@@ -34,16 +34,28 @@ Only exact double-asterisk runs in unchanged text nodes qualify; code spans, esc
 markers, entities, link destinations and existing emphasis remain owned by the parser.
 Nested inline styles and links keep their attributes, and whitespace stays in place.
 Unclosed pairs, pairs across lines and pairs split by a link's edge remain literal. Fenced
-code bypasses inline parsing. The desktop and terminal renderers already accept these
-boundaries.
+code bypasses inline parsing. The desktop (`markdown-inline.ts`) reads code spans first and
+holds each as one placeholder while it pairs emphasis, so a bold that opens or closes on a
+code span (`**`.env` keys**`) renders bold with its code inside; a `**` still shown right
+beside a code span sends `markdown_marker_shown` (once per app session). On the desktop and
+in the terminal (`host/src/tui/md.rs`) a single `*` opens or closes italics only with no
+whitespace just inside it, so `*.js and *.ts` keeps its stars.
 
 ## Markdown links
 
-Markdown links in bot replies are underlined on desktop and iPhone so they remain
-recognizable in both light and dark themes. Hovering a desktop link shows its
-destination URL; clicking opens it in the default browser. iPhone links keep the
-system link interaction. The terminal already underlines Markdown link labels;
-it has no pointer tooltip or link-opening action.
+Only a Markdown link to the web or to mail (`http:`, `https:`, `mailto:`, in any case) is a link
+in a bot reply; any other destination (a path on the computer, `file:`, `~`, `javascript:`) shows its
+label as plain text, since no client can open it and a link that does nothing reads as broken (#779).
+Codync never opens or previews a host file from a link: files reach a chat through `send_file`.
+The check is `isWebLink` in `apps/desktop/src/shared/links.ts` (also the main process's
+`app:openExternal` filter), the scheme check in iOS `MarkdownText.inline`, `isWebLink` in
+Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md.rs`.
+
+Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
+and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
+default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
+reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
+mail link labels only; it has no pointer tooltip or link-opening action.
 
 ## Messages are sent, not streamed
 
@@ -197,6 +209,36 @@ the subagent's calls, and `subagent` (`kind`, `model`, `background`, `tokens`, `
 until an update sends it again) on the launch; other calls carry neither. A step whose launch isn't among the steps
 shown stays where it is. The facts come from Claude's adapter only
 ([Claude Code](../upstream-agents/claude-code.md#subagents)); other agents' steps stay one flat list.
+
+### Tool calls
+
+An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
+`chat-add_task: add_task`). The host reads all three (and a server an agent knows by another name, `codync-chat`)
+in `agent/bot/tool_label.rs` and writes the call's `tool` on its tool and approval entries: `server` (Codync's
+name for it), `name`, `title` and `icon`, plus `site` for an outside service it knows. Clients only map `icon`
+to a symbol; a call without `tool` (a command, a file, an older host) keeps its own `title`.
+
+- **Title:** one English sentence, which every client translates through its `{token}` phrases. Codync's own tools
+  read as what they do, with the argument that names their subject: **Add task: Fix login**, **Message thread:
+  Fix login** (the task's title for its id), **Ask Scout for help** (the bot's name), **Run workflow**; a few read
+  as their name in words (**List dev servers**). A Codync tool the host has no entry for reads the same way, with
+  its server's symbol, and reports `tool_title_fallback`. An outside server's tool reads **GitHub · Create pull
+  request**: the connector's name, or the server's, then the tool's name with its underscores as spaces,
+  untranslated.
+- **Icon:** a Codync tool draws the symbol the app already uses for the feature it acts on: `task` checklist
+  (Threads), `thread` branch, `bot` and `workflow` the custom Bots and Workflows marks, `network` the custom
+  codync-network mark, `memory` brain, `routine` clock, `connector` the MCP mark, `login` key, `extensions` grid,
+  `computer` the "Using the computer" cursor, and so on (desktop `views/chat/tool-labels.ts`, iOS
+  `Chat/ToolLabel.swift`, Android `ToolLabels.kt`). An outside tool draws its service's logo when `site` is known,
+  else the MCP mark (`point.3.connected.trianglepath.dotted`). The terminal names the source in the label column
+  instead.
+- **Arguments:** the host keeps a call's arguments as `input` (ACP's `rawInput`), with every value under a key
+  that names a credential (`token`, `secret`, `password`, `apiKey`, `authorization`, `cookie` …) replaced by
+  `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
+  the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
+  output; an approval card shows them instead of the raw request.
+- The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
+  clients translate too) and the push.
 
 Full conversation remains available through a message's Show what it did (its touch-and-hold
 menu on the iPhone and Android, its actions on the desktop). It contains narration, all

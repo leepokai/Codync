@@ -82,6 +82,8 @@ extension BotStore {
 
     /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
     public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+    /// Whether the computer's host takes memory edits (`memoryEditHost`); false before hello.
+    public var editsMemory: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, memoryEditHost) } ?? false }
 
     /// Whether a rewind to `entry` (in `thread`, else the bot's chat) can take the bot's folder back too.
     public func rewindPoint(_ entry: Entry, in thread: WorkThread?) async -> Bool {

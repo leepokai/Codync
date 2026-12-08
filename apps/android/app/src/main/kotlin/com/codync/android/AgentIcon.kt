@@ -21,13 +21,15 @@ import com.codync.android.design.Palette
 import com.codync.android.design.Symbol
 
 /** A coding agent's logo by ACP registry id in its official colors ([AgentBrand]): a brand color or gradient, ink for
- * a black mark (white in dark mode); a terminal glyph otherwise. */
+ * a black mark (white in dark mode), or the logo's own colors for a picture ([agentIconIsColor]); a terminal glyph
+ * otherwise. */
 @Composable internal fun AgentIcon(registry: String?, size: Dp) {
     val brand = agentBrand(registry)
     val res = agentIconRes(registry)
     val modifier = Modifier.size(size).clearAndSetSemantics {}
     when {
         res == null -> Symbol("terminal", Modifier.padding(size * 0.1f), size = size * 0.8f, tint = Palette.text)
+        agentIconIsColor(registry) -> Image(painterResource(res), null, modifier)
         brand == null || brand.gradient.isEmpty() ->
             Image(painterResource(res), null, modifier, colorFilter = ColorFilter.tint(brand?.color ?: Palette.text))
         else -> Image(painterResource(res), null, modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

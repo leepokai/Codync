@@ -115,7 +115,7 @@ pub fn list() -> Vec<Value> {
     let registry = registry::agents();
     let mut out: Vec<Value> = HARNESSES
         .iter()
-        .filter(|h| workbuddy::offered(h.id))
+        .filter(|h| catalog::offered(h.id))
         .map(|h| {
             let path = installed_cli(h);
             let reg = h.registry.and_then(|id| registry.iter().find(|a| a["id"] == id));
@@ -136,6 +136,7 @@ pub fn list() -> Vec<Value> {
                 "node": node.map(node::State::name),
                 "command": h.local.unwrap_or_default(),
                 "registry": h.registry,
+                "cheapest": crate::models_chain::cheapest_model(h.id),
                 "curated": true,
             })
         })

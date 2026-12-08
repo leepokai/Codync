@@ -138,8 +138,8 @@ public struct ThreadList: View {
         let of = group.rows[0].of
         let plain = group.key == ThreadGrouping.noBotGroup
         // Folded, its heading still says what is new in it, else the highest status its rows show.
-        let folded = isFolded ? group.folded : nil
-        let mark = folded?.mark
+        let heading = isFolded ? group.folded : nil
+        let mark = heading?.mark
         Button { toggle(group.key) } label: {
             HStack(spacing: 8) {
                 switch group.kind {
@@ -165,26 +165,38 @@ public struct ThreadList: View {
         .buttonStyle(.plain)
         .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
         .accessibilityIdentifier(mark.map { "heading-\($0.accessibilityID)" } ?? "heading")
-        .onChange(of: mark, initial: true) { if let folded { HeadingMarkReport.report(folded.mark, from: folded.from, store: store) } }
+        .onChange(of: mark, initial: true) { if let heading { HeadingMarkReport.report(heading.mark, from: heading.from, store: store) } }
         if !isFolded {
             // A routine's runs are told apart by when they started.
             let named = { (item: ThreadSections<RosterItem>.Item) in
                 group.kind == .routine ? RelativeTime.separator(Date(milliseconds: item.task.createdAt)) : item.task.title
             }
-            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
-            // Its plans, apart below its other threads under a small Plans heading.
+            // Its plans first, apart above its other threads under a small Plans heading.
             let plans = group.plans
             if !plans.isEmpty {
-                Text(L10n.tr("Plans"))
-                    .font(.footnote)
+                let plansFolded = folded.contains(group.plansKey)
+                Button { toggle(group.plansKey) } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.tr("Plans")).font(.footnote)
+                        // Folded, it still says what is new in its plans, as a folded group's heading does.
+                        if plansFolded, let mark = group.foldedPlans?.mark { ThreadMarkView(mark: mark) }
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(plansFolded ? -90 : 0))
+                    }
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 26)
-                    .padding(.top, 8)
-                    .padding(.bottom, 2)
-                    .accessibilityAddTraits(.isHeader)
-                rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named)
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(plansFolded ? "Collapsed" : "Expanded")
+                if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: 26, planMark: false, label: named) }
+                // A small gap sets its other threads apart below.
+                if !group.threads.isEmpty { Color.clear.frame(height: 8) }
             }
+            rows(group.threads, in: "group/\(group.key)", indent: 26, label: named)
         }
     }
 

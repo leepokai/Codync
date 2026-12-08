@@ -207,7 +207,7 @@ fn status_line(buf: &mut Buffer, r: Rect, app: &mut App) {
 }
 
 /// The status line's keys outside typing: `E` for the page of every bot's work, with how many tasks are worked on,
-/// only while some bot has a live or waiting task.
+/// only while some bot has work (`App::any_work`: a live or waiting task, or an open plan).
 fn nav_hint(app: &App) -> String {
     if !app.any_work() {
         return "? keys".into();

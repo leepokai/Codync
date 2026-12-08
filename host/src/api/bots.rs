@@ -548,6 +548,39 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.send_cmd(bot, cmd)?;
             json!({})
         }
+        // Edit on a queued message: it comes back for the message box, unless the agent has it (`refused`). The bot's
+        // actor decides, so a message its turn takes meanwhile is never both sent and recalled.
+        "recallQueued" => {
+            let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
+            let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
+            if thread.is_none() && crate::store::is_side_id(bot) {
+                bail!("unknown bot");
+            }
+            let ask = crate::agent::bot::RecallAsk {
+                via: serde_json::from_value(b["via"].clone()).unwrap_or_default(),
+                draft_merged: b["draftMerged"] == true,
+            };
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let sent = hub.send_cmd(thread.as_deref().unwrap_or(bot), Cmd::Recall { entry_id, ask, reply });
+            let answer = match sent {
+                Ok(()) => answer.await.map_err(|_| anyhow!("the bot stopped before it answered")),
+                Err(error) => Err(error),
+            };
+            match answer {
+                Ok(Ok(recalled)) => serde_json::to_value(recalled)?,
+                Ok(Err(refused)) => json!({"refused": refused}),
+                Err(error) => {
+                    crate::analytics::queued_message_recalled(
+                        hub,
+                        crate::analytics::Recall::Failed,
+                        0,
+                        thread.is_some(),
+                        ask,
+                    );
+                    return Err(error);
+                }
+            }
+        }
         // Back to the agent heading the chain: the bot's chat's own agent, or with `taskId` that task's thread's head.
         "switchBack" => {
             match b["taskId"].as_str() {

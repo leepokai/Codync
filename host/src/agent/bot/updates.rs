@@ -79,6 +79,7 @@ impl Actor {
     }
 
     pub(super) fn on_update(&mut self, event: Event) {
+        self.heard = Instant::now();
         let turn = self.turn.unwrap_or(0);
         match event {
             Event::Text { text, notice } => {

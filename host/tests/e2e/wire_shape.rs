@@ -143,6 +143,9 @@ async fn wire_shape_matches_the_snapshot() {
     // A queued message taken back: its `removed`.
     let waiting = host.call("send", json!({"botId": bot, "text": "never mind", "clientNonce": "n3"})).await;
     host.call("unqueue", json!({"botId": bot, "entryId": waiting["entry"]["id"]})).await;
+    // One brought back to the message box: its `recalled`.
+    let edited = host.call("send", json!({"botId": bot, "text": "edit me", "clientNonce": "n4"})).await;
+    host.call("recallQueued", json!({"botId": bot, "entryId": edited["entry"]["id"]})).await;
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     // A bot another bot created: its `createdBy`.

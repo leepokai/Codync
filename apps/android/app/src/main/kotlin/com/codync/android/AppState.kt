@@ -127,6 +127,8 @@ data class AppState(
     /** Bumps when a workflow event should reload an open detail or run, without touching a dirty graph. */
     val workflowTick: Int = 0,
     val trace: Boolean = false,
+    /** The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote. */
+    val lastRecall: Recall? = null,
     val busy: Set<String> = emptySet(),
     /** Chats that page back no further, and why: their earlier row is dropped. */
     val historyEnd: Map<String, HistoryEnd> = emptyMap(),

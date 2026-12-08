@@ -1975,7 +1975,7 @@
   "Sizes show after the bot's next reply": "Größen erscheinen nach der nächsten Antwort des Bots",
   "Auto (default)": "Automatisch (Standard)",
   "Summarize": "Verdichten",
-  "Claude Code and Codex bots only": "Nur für Claude-Code- und Codex-Bots",
+  "Shows once the agent reports how full the chat is": "Erscheint, sobald der Agent meldet, wie voll der Chat ist",
   "Custom size…": "Eigene Größe…",
   "Custom size": "Eigene Größe",
   "Thousands of tokens, rounded to 10K, up to what the model holds.": "In Tausend Tokens, auf 10K gerundet, bis zu dem, was das Modell fasst.",
@@ -2943,5 +2943,13 @@
   "Existing on {provider}": "Bereits bei {provider}",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Fügt ihn so hinzu, wie er ist: Ein dort vorhandenes Codync zieht seine Bots um. War es in deinem Konto, entferne danach seinen alten Computer.",
   "Add to Codync": "Zu Codync hinzufügen",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Nimmt ihn aus Codync heraus. Die Maschine und ihr Inhalt bleiben in deinem Anbieterkonto."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Nimmt ihn aus Codync heraus. Die Maschine und ihr Inhalt bleiben in deinem Anbieterkonto.",
+  "Already handed to the bot, too late to edit.": "Schon beim Bot, zu spät zum Bearbeiten.",
+  "Handing it to the bot. Try again in a moment.": "Wird an den Bot übergeben. Versuch es gleich noch einmal.",
+  "That message isn't waiting anymore.": "Diese Nachricht wartet nicht mehr.",
+  "Back in the message box to edit": "Zum Bearbeiten zurück im Eingabefeld",
+  "Y edits": "Y bearbeitet",
+  "E edits": "E bearbeitet",
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Aktualisiere Codync auf {host}: Zum Bearbeiten einer wartenden Nachricht ist {version} oder neuer nötig.",
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Die eigenen Einstellungen des Bots, denen auch seine Ausweich-Agenten folgen. Ändern Sie sie in den Einstellungen."
 }

@@ -36,9 +36,15 @@
 .thread-plans {
   margin-bottom: 6px;
 }
-.thread-plans-label {
-  display: block;
+.thread-plans-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
   padding: 2px 10px 2px 30px;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 /* A bot's group: a `+` beside its heading shows while the heading is hovered or has the keyboard. */
 .thread-section-heading {

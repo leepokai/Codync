@@ -213,7 +213,6 @@ test('an apply with the agent default writes the patch without asking a computer
     expectedLoginProfile: null,
     model: null,
     modelOptions: {},
-    command: null,
   })
   assert.deepEqual(reported, { 'mac/b1': { ok: true, text: 'Applied' } })
 })

@@ -218,6 +218,7 @@ test('loginProfileFor keeps a bot\'s login only while its agent stays the same',
 test('applyPatch separately pins the agent and login snapshots the host must not replace', () => {
   const original = item('mac', 'Mac', 'b1', 'Alpha', '', 'work')
   original.bot.backend = 'claude'
+  original.bot.command = 'claude-agent-acp --foo'
   const plan: ApplyPlan = { items: [original], backend: 'codex', model: 'gpt', options: { effort: 'high' } }
   assert.equal(applyPatch(original, plan).expectedLoginProfile, 'work', 'the catalog-checked snapshot is the expectation')
   assert.equal(applyPatch(original, plan).expectedBackend, 'claude', 'the catalog was read for that agent')
@@ -225,7 +226,15 @@ test('applyPatch separately pins the agent and login snapshots the host must not
   assert.equal(applyPatch(original, { ...plan, backend: 'claude' }).loginProfile, 'work', 'staying uses the same login')
   assert.equal(applyPatch(original, plan).model, 'gpt')
   assert.deepEqual(applyPatch(original, plan).modelOptions, { effort: 'high' })
-  assert.equal(applyPatch(original, plan).command, null)
+  assert.equal(applyPatch(original, plan).command, null, 'switching agents clears the saved launch command')
+})
+
+test('a model-only apply keeps the saved launch command when the agent stays', () => {
+  const original = item('mac', 'Mac', 'b1', 'Alpha', '', 'work')
+  original.bot.backend = 'claude'
+  original.bot.command = 'claude-agent-acp --foo'
+  const plan: ApplyPlan = { items: [original], backend: 'claude', model: 'opus', options: { effort: 'high' } }
+  assert.equal('command' in applyPatch(original, plan), false)
 })
 
 test('the palette search narrows the list, so only matching bots can be checked', () => {

@@ -83,7 +83,8 @@ export const applyPatch = (item: RosterItem, plan: ApplyPlan): Record<string, un
   expectedLoginProfile: item.bot.loginProfile ?? null,
   model: plan.model,
   modelOptions: { ...plan.options },
-  ...(plan.backend !== 'custom' ? { command: null } : {}),
+  // Left out, the host keeps the saved launch command. Null clears it, and only a different built-in agent does that.
+  ...(plan.backend !== 'custom' && plan.backend !== item.bot.backend ? { command: null } : {}),
 })
 
 /**

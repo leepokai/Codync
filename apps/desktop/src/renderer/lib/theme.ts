@@ -100,7 +100,10 @@ export const AVATAR_COLORS: Swatch[] = [
   { id: 'gray', label: 'Gray', hex: '#777777' },
 ]
 
-export const AVATAR_SHAPES = ['blob', 'pebble', 'squircle', 'tablet', 'wedge', 'hex', 'cloud', 'teardrop']
+export const AVATAR_SHAPES = [
+  'blob', 'pebble', 'squircle', 'tablet', 'wedge', 'hex', 'cloud', 'teardrop',
+  'diamond', 'shield', 'arch', 'bell', 'crown', 'kite', 'heart', 'star',
+]
 
 export function avatarColor(id: string) {
   return (AVATAR_COLORS.find((c) => c.id === id) ?? AVATAR_COLORS[7]!).hex

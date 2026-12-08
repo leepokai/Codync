@@ -81,7 +81,10 @@ public enum AvatarPalette {
         .init(id: "gray", label: "Gray", hex: 0x777777),
     ]
 
-    public static let shapes = ["blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop"]
+    public static let shapes = [
+        "blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop",
+        "diamond", "shield", "arch", "bell", "crown", "kite", "heart", "star",
+    ]
 
     public static func color(_ id: String) -> Color {
         (colors.first { $0.id == id } ?? colors[7]).color

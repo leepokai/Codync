@@ -81,7 +81,9 @@ import Testing
         list.map { ["x": $0.x, "y": $0.y, "r": $0.r] }
     }
     var fonts: [String: [[[String: Double]]]] = [:]
-    for shape in ["blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop"] {
+    // Every catalog shape: the timer fonts can be regenerated for all of them. Until the fonts of
+    // a shape ship in the widget's resources, WorkingBotFace keeps falling back to blob for it.
+    for shape in AvatarPalette.shapes {
         let loop = DottedBody.workingLoop(shape: shape, size: 20)
         fonts["CodyncBot-\(shape)-Ink"] = loop.map { f in dots(f.filter { !$0.eye }.map { ($0.dot.center.x, $0.dot.center.y, $0.radius) }) }
         fonts["CodyncBot-\(shape)-Tint"] = loop.map { f in

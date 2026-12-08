@@ -181,6 +181,79 @@ fn silhouette(shape: &str) -> Box<dyn Fn(f64, f64) -> bool> {
             cubic(&mut p, (0.06, 0.38), (0.38, 0.2), (0.5, 0.0));
             Box::new(move |x, y| in_polygon(&p, x, y))
         }
+        "diamond" => {
+            let p = vec![(0.5, 0.02), (0.98, 0.5), (0.5, 0.98), (0.02, 0.5)];
+            Box::new(move |x, y| {
+                in_polygon(&p, x, y)
+                    || (0..p.len()).any(|i| segment_distance(p[i], p[(i + 1) % p.len()], x, y) <= 0.035)
+            })
+        }
+        "shield" => {
+            let mut p = vec![(0.5, 0.02)];
+            cubic(&mut p, (0.73, 0.02), (0.92, 0.08), (0.95, 0.22));
+            cubic(&mut p, (0.97, 0.5), (0.83, 0.78), (0.5, 0.98));
+            cubic(&mut p, (0.17, 0.78), (0.03, 0.5), (0.05, 0.22));
+            cubic(&mut p, (0.08, 0.08), (0.27, 0.02), (0.5, 0.02));
+            Box::new(move |x, y| in_polygon(&p, x, y))
+        }
+        "arch" => {
+            let mut p = vec![(0.08, 0.98), (0.08, 0.48)];
+            cubic(&mut p, (0.08, 0.18), (0.28, 0.04), (0.5, 0.04));
+            cubic(&mut p, (0.72, 0.04), (0.92, 0.18), (0.92, 0.48));
+            p.push((0.92, 0.98));
+            Box::new(move |x, y| in_polygon(&p, x, y))
+        }
+        "bell" => {
+            let mut p = vec![(0.5, 0.04)];
+            cubic(&mut p, (0.8, 0.04), (0.88, 0.28), (0.88, 0.55));
+            cubic(&mut p, (0.88, 0.7), (0.94, 0.8), (0.98, 0.92));
+            quad(&mut p, (0.5, 1.02), (0.02, 0.92));
+            cubic(&mut p, (0.06, 0.8), (0.12, 0.7), (0.12, 0.55));
+            cubic(&mut p, (0.12, 0.28), (0.2, 0.04), (0.5, 0.04));
+            Box::new(move |x, y| in_polygon(&p, x, y))
+        }
+        "crown" => {
+            let p = vec![
+                (0.08, 0.88),
+                (0.08, 0.3),
+                (0.22, 0.12),
+                (0.36, 0.3),
+                (0.5, 0.06),
+                (0.64, 0.3),
+                (0.78, 0.12),
+                (0.92, 0.3),
+                (0.92, 0.88),
+            ];
+            Box::new(move |x, y| {
+                in_polygon(&p, x, y) || (0..p.len()).any(|i| segment_distance(p[i], p[(i + 1) % p.len()], x, y) <= 0.03)
+            })
+        }
+        "kite" => {
+            let p = vec![(0.5, 0.02), (0.94, 0.34), (0.5, 0.98), (0.06, 0.34)];
+            Box::new(move |x, y| {
+                in_polygon(&p, x, y) || (0..p.len()).any(|i| segment_distance(p[i], p[(i + 1) % p.len()], x, y) <= 0.03)
+            })
+        }
+        "heart" => {
+            let mut p = vec![(0.5, 0.32)];
+            cubic(&mut p, (0.42, 0.12), (0.2, 0.08), (0.1, 0.24));
+            cubic(&mut p, (0.0, 0.4), (0.08, 0.66), (0.5, 0.96));
+            cubic(&mut p, (0.92, 0.66), (1.0, 0.4), (0.9, 0.24));
+            cubic(&mut p, (0.8, 0.08), (0.58, 0.12), (0.5, 0.32));
+            Box::new(move |x, y| in_polygon(&p, x, y))
+        }
+        "star" => {
+            let p: Vec<(f64, f64)> = (0..10)
+                .map(|i| {
+                    let a = -PI / 2.0 + f64::from(i) * PI / 5.0;
+                    let rr = if i % 2 == 0 { 0.49 } else { 0.25 };
+                    (0.5 + a.cos() * rr, 0.5 + a.sin() * rr)
+                })
+                .collect();
+            Box::new(move |x, y| {
+                in_polygon(&p, x, y) || (0..p.len()).any(|i| segment_distance(p[i], p[(i + 1) % p.len()], x, y) <= 0.03)
+            })
+        }
         // blob
         _ => Box::new(|x, y| {
             let (dx, dy) = (x - 0.5, y - 0.5);
@@ -477,6 +550,55 @@ mod tests {
             bots.pop();
             let lines = avatar_large(&app, &app.bots["g"]);
             assert_eq!([text(&lines[0]), text(&lines[1])], [top, bottom], "{n} members");
+        }
+    }
+
+    #[test]
+    fn every_catalog_shape_has_a_face_around_its_hollow_eyes() {
+        for shape in crate::store::AVATAR_SHAPES {
+            let dots = inks(shape, 9, &Pose::at(Mood::Idle, 0.0));
+            assert!(dots.len() >= 20, "{shape}: enough dots to read as a character");
+            for row in [3, 4] {
+                assert!(
+                    dots.iter().any(|d| d.row == row && ![3, 6].contains(&d.col)),
+                    "{shape}: face beside the eyes on row {row}"
+                );
+                assert!(
+                    !dots.iter().any(|d| d.row == row && [3, 6].contains(&d.col)),
+                    "{shape}: hollow eyes on row {row}"
+                );
+            }
+            assert!(!inks(shape, 4, &Pose::at(Mood::Idle, 0.0)).is_empty(), "{shape}: terminal braille coverage");
+        }
+    }
+
+    #[test]
+    fn every_catalog_shape_covers_its_eye_cells_before_they_are_hollowed() {
+        for cells in [9, 7] {
+            let (rows, cols) = eyes(cells);
+            for shape in crate::store::AVATAR_SHAPES {
+                let covered = coverage(shape, cells);
+                let at = |row: u8, col: u8| covered[usize::from(row) * usize::from(cells) + usize::from(col)];
+                for &row in rows {
+                    for &col in cols {
+                        assert!(at(row, col), "{shape} {cells}x{cells}: no face behind the eye at {row},{col}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_catalog_shape_has_a_distinct_mask() {
+        for cells in [9, 7] {
+            let masks: Vec<Vec<bool>> =
+                crate::store::AVATAR_SHAPES.iter().map(|shape| coverage(shape, cells)).collect();
+            for (i, shape) in crate::store::AVATAR_SHAPES.iter().enumerate() {
+                assert!(
+                    !masks.iter().skip(i + 1).any(|other| *other == masks[i]),
+                    "{shape} {cells}x{cells}: same mask as a later shape"
+                );
+            }
         }
     }
 

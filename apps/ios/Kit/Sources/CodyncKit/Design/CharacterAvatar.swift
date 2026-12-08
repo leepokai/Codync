@@ -206,7 +206,7 @@ struct DottedBody: View {
     }
 }
 
-/// The eight Grok Bot character silhouettes.
+/// The sixteen Grok Bot character silhouettes.
 public struct CharacterShape: Shape {
     let kind: String
 
@@ -251,6 +251,79 @@ public struct CharacterShape: Shape {
             p.addArc(center: CGPoint(x: w * 0.5, y: h * 0.62), radius: w * 0.44, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
             p.addCurve(to: CGPoint(x: w * 0.5, y: 0), control1: CGPoint(x: w * 0.06, y: h * 0.38), control2: CGPoint(x: w * 0.38, y: h * 0.2))
             return p
+        case "diamond":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.5, y: h * 0.02))
+            p.addLine(to: CGPoint(x: w * 0.98, y: h * 0.5))
+            p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.98))
+            p.addLine(to: CGPoint(x: w * 0.02, y: h * 0.5))
+            p.closeSubpath()
+            return p.strokedPath(.init(lineWidth: w * 0.07, lineJoin: .round)).union(p)
+        case "shield":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.5, y: h * 0.02))
+            p.addCurve(to: CGPoint(x: w * 0.95, y: h * 0.22), control1: CGPoint(x: w * 0.73, y: h * 0.02), control2: CGPoint(x: w * 0.92, y: h * 0.08))
+            p.addCurve(to: CGPoint(x: w * 0.5, y: h * 0.98), control1: CGPoint(x: w * 0.97, y: h * 0.5), control2: CGPoint(x: w * 0.83, y: h * 0.78))
+            p.addCurve(to: CGPoint(x: w * 0.05, y: h * 0.22), control1: CGPoint(x: w * 0.17, y: h * 0.78), control2: CGPoint(x: w * 0.03, y: h * 0.5))
+            p.addCurve(to: CGPoint(x: w * 0.5, y: h * 0.02), control1: CGPoint(x: w * 0.08, y: h * 0.08), control2: CGPoint(x: w * 0.27, y: h * 0.02))
+            return p
+        case "arch":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.08, y: h * 0.98))
+            p.addLine(to: CGPoint(x: w * 0.08, y: h * 0.48))
+            p.addCurve(to: CGPoint(x: w * 0.5, y: h * 0.04), control1: CGPoint(x: w * 0.08, y: h * 0.18), control2: CGPoint(x: w * 0.28, y: h * 0.04))
+            p.addCurve(to: CGPoint(x: w * 0.92, y: h * 0.48), control1: CGPoint(x: w * 0.72, y: h * 0.04), control2: CGPoint(x: w * 0.92, y: h * 0.18))
+            p.addLine(to: CGPoint(x: w * 0.92, y: h * 0.98))
+            p.closeSubpath()
+            return p
+        case "bell":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.5, y: h * 0.04))
+            p.addCurve(to: CGPoint(x: w * 0.88, y: h * 0.55), control1: CGPoint(x: w * 0.8, y: h * 0.04), control2: CGPoint(x: w * 0.88, y: h * 0.28))
+            p.addCurve(to: CGPoint(x: w * 0.98, y: h * 0.92), control1: CGPoint(x: w * 0.88, y: h * 0.7), control2: CGPoint(x: w * 0.94, y: h * 0.8))
+            p.addQuadCurve(to: CGPoint(x: w * 0.02, y: h * 0.92), control: CGPoint(x: w * 0.5, y: h * 1.02))
+            p.addCurve(to: CGPoint(x: w * 0.12, y: h * 0.55), control1: CGPoint(x: w * 0.06, y: h * 0.8), control2: CGPoint(x: w * 0.12, y: h * 0.7))
+            p.addCurve(to: CGPoint(x: w * 0.5, y: h * 0.04), control1: CGPoint(x: w * 0.12, y: h * 0.28), control2: CGPoint(x: w * 0.2, y: h * 0.04))
+            return p
+        case "crown":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.08, y: h * 0.88))
+            p.addLine(to: CGPoint(x: w * 0.08, y: h * 0.3))
+            p.addLine(to: CGPoint(x: w * 0.22, y: h * 0.12))
+            p.addLine(to: CGPoint(x: w * 0.36, y: h * 0.3))
+            p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.06))
+            p.addLine(to: CGPoint(x: w * 0.64, y: h * 0.3))
+            p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.12))
+            p.addLine(to: CGPoint(x: w * 0.92, y: h * 0.3))
+            p.addLine(to: CGPoint(x: w * 0.92, y: h * 0.88))
+            p.closeSubpath()
+            return p.strokedPath(.init(lineWidth: w * 0.06, lineJoin: .round)).union(p)
+        case "kite":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.5, y: h * 0.02))
+            p.addLine(to: CGPoint(x: w * 0.94, y: h * 0.34))
+            p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.98))
+            p.addLine(to: CGPoint(x: w * 0.06, y: h * 0.34))
+            p.closeSubpath()
+            return p.strokedPath(.init(lineWidth: w * 0.06, lineJoin: .round)).union(p)
+        case "heart":
+            var p = Path()
+            p.move(to: CGPoint(x: w * 0.5, y: h * 0.32))
+            p.addCurve(to: CGPoint(x: w * 0.1, y: h * 0.24), control1: CGPoint(x: w * 0.42, y: h * 0.12), control2: CGPoint(x: w * 0.2, y: h * 0.08))
+            p.addCurve(to: CGPoint(x: w * 0.5, y: h * 0.96), control1: CGPoint(x: 0, y: h * 0.4), control2: CGPoint(x: w * 0.08, y: h * 0.66))
+            p.addCurve(to: CGPoint(x: w * 0.9, y: h * 0.24), control1: CGPoint(x: w * 0.92, y: h * 0.66), control2: CGPoint(x: w, y: h * 0.4))
+            p.addCurve(to: CGPoint(x: w * 0.5, y: h * 0.32), control1: CGPoint(x: w * 0.8, y: h * 0.08), control2: CGPoint(x: w * 0.58, y: h * 0.12))
+            return p
+        case "star":
+            var p = Path()
+            for i in 0..<10 {
+                let a = -.pi / 2 + Double(i) * .pi / 5
+                let rr = i % 2 == 0 ? 0.49 : 0.25
+                let pt = CGPoint(x: w / 2 + cos(a) * w * rr, y: h / 2 + sin(a) * h * rr)
+                i == 0 ? p.move(to: pt) : p.addLine(to: pt)
+            }
+            p.closeSubpath()
+            return p.strokedPath(.init(lineWidth: w * 0.06, lineJoin: .round)).union(p)
         default: // blob
             var p = Path()
             let c = CGPoint(x: w / 2, y: h / 2)

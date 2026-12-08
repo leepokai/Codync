@@ -68,7 +68,7 @@ function nearEdge(poly: Pt[], [x, y]: Pt, d: number) {
   return false;
 }
 
-/** CharacterShape: the eight silhouettes, as a point-in-shape test. */
+/** CharacterShape: the sixteen silhouettes, as a point-in-shape test. */
 function contains(kind: string, s: number): (p: Pt) => boolean {
   const w = s, h = s;
   switch (kind) {
@@ -114,6 +114,50 @@ function contains(kind: string, s: number): (p: Pt) => boolean {
       });
       const p = [top, ...cubic(top, [w * 0.62, h * 0.2], [w * 0.94, h * 0.38], right), ...arc, ...cubic(left, [w * 0.06, h * 0.38], [w * 0.38, h * 0.2], top)];
       return (pt) => inside(p, pt);
+    }
+    case "diamond": {
+      const p: Pt[] = [[w * 0.5, h * 0.02], [w * 0.98, h * 0.5], [w * 0.5, h * 0.98], [w * 0.02, h * 0.5]];
+      return (pt) => inside(p, pt) || nearEdge(p, pt, w * 0.035);
+    }
+    case "shield": {
+      const a: Pt = [w * 0.5, h * 0.02], b: Pt = [w * 0.95, h * 0.22], c: Pt = [w * 0.5, h * 0.98], d: Pt = [w * 0.05, h * 0.22];
+      const p = [a, ...cubic(a, [w * 0.73, h * 0.02], [w * 0.92, h * 0.08], b), ...cubic(b, [w * 0.97, h * 0.5], [w * 0.83, h * 0.78], c),
+        ...cubic(c, [w * 0.17, h * 0.78], [w * 0.03, h * 0.5], d), ...cubic(d, [w * 0.08, h * 0.08], [w * 0.27, h * 0.02], a)];
+      return (pt) => inside(p, pt);
+    }
+    case "arch": {
+      const a: Pt = [w * 0.08, h * 0.98], b: Pt = [w * 0.08, h * 0.48], c: Pt = [w * 0.5, h * 0.04], d: Pt = [w * 0.92, h * 0.48], e: Pt = [w * 0.92, h * 0.98];
+      const p = [a, b, ...cubic(b, [w * 0.08, h * 0.18], [w * 0.28, h * 0.04], c), ...cubic(c, [w * 0.72, h * 0.04], [w * 0.92, h * 0.18], d), e];
+      return (pt) => inside(p, pt);
+    }
+    case "bell": {
+      const a: Pt = [w * 0.5, h * 0.04], b: Pt = [w * 0.88, h * 0.55], c: Pt = [w * 0.98, h * 0.92], d: Pt = [w * 0.02, h * 0.92], e: Pt = [w * 0.12, h * 0.55];
+      const p = [a, ...cubic(a, [w * 0.8, h * 0.04], [w * 0.88, h * 0.28], b), ...cubic(b, [w * 0.88, h * 0.7], [w * 0.94, h * 0.8], c),
+        ...quad(c, [w * 0.5, h * 1.02], d), ...cubic(d, [w * 0.06, h * 0.8], [w * 0.12, h * 0.7], e), ...cubic(e, [w * 0.12, h * 0.28], [w * 0.2, h * 0.04], a)];
+      return (pt) => inside(p, pt);
+    }
+    case "crown": {
+      const p: Pt[] = [[w * 0.08, h * 0.88], [w * 0.08, h * 0.3], [w * 0.22, h * 0.12], [w * 0.36, h * 0.3],
+        [w * 0.5, h * 0.06], [w * 0.64, h * 0.3], [w * 0.78, h * 0.12], [w * 0.92, h * 0.3], [w * 0.92, h * 0.88]];
+      return (pt) => inside(p, pt) || nearEdge(p, pt, w * 0.03);
+    }
+    case "kite": {
+      const p: Pt[] = [[w * 0.5, h * 0.02], [w * 0.94, h * 0.34], [w * 0.5, h * 0.98], [w * 0.06, h * 0.34]];
+      return (pt) => inside(p, pt) || nearEdge(p, pt, w * 0.03);
+    }
+    case "heart": {
+      const a: Pt = [w * 0.5, h * 0.32], b: Pt = [w * 0.1, h * 0.24], c: Pt = [w * 0.5, h * 0.96], d: Pt = [w * 0.9, h * 0.24];
+      const p = [a, ...cubic(a, [w * 0.42, h * 0.12], [w * 0.2, h * 0.08], b), ...cubic(b, [0, h * 0.4], [w * 0.08, h * 0.66], c),
+        ...cubic(c, [w * 0.92, h * 0.66], [w, h * 0.4], d), ...cubic(d, [w * 0.8, h * 0.08], [w * 0.58, h * 0.12], a)];
+      return (pt) => inside(p, pt);
+    }
+    case "star": {
+      const p = Array.from({ length: 10 }, (_, i): Pt => {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rr = i % 2 === 0 ? 0.49 : 0.25;
+        return [w / 2 + Math.cos(a) * w * rr, h / 2 + Math.sin(a) * h * rr];
+      });
+      return (pt) => inside(p, pt) || nearEdge(p, pt, w * 0.03);
     }
     default: {
       const p = Array.from({ length: 64 }, (_, i): Pt => {

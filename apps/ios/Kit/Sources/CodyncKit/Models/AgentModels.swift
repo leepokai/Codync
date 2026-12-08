@@ -84,13 +84,14 @@ public extension AgentModels {
     }
 
     /// What a compact model control names for `model` and `options`: the catalog's display name and the reasoning level in use.
-    static func runLabel(_ catalog: AgentModels?, model: String?, options: [String: String], defaultName: String) -> String {
+    static func runLabel(_ catalog: AgentModels?, model: String?, options: [String: String], defaultName: String,
+                         defaultModelName: String = "Default · {name}") -> String {
         let value = listValue(catalog, model: model)
         let rows = Self.choices(catalog, selection: model)
+        let current = catalog?.models.first { $0.id == catalog?.currentModelId }?.name
         let modelName: String
         if value.isEmpty {
-            let listed = rows.first?.name
-            modelName = listed == "Default" ? defaultName : listed ?? defaultName
+            modelName = catalog?.agentDefault?.name ?? current.map { defaultModelName.replacingOccurrences(of: "{name}", with: $0) } ?? defaultName
         } else {
             modelName = rows.first { $0.id == value }?.name ?? value
         }

@@ -32,10 +32,11 @@ struct ModelChip: View {
 
     var body: some View {
         let shown = bot.chatPick
-        let label = AgentModels.runLabel(model.models(for: shown.login), model: shown.model.id, options: shown.model.options, defaultName: L10n.tr("Default"))
         Button { open = true } label: {
-            RunChipLabel(registry: model.agentRegistry(shown.login.backend), account: model.accountName(shown.login),
-                         model: label, run: bot.fallbackRun)
+            RunModelLabel(login: shown.login, model: shown.model.id, options: shown.model.options) { label in
+                RunChipLabel(registry: model.agentRegistry(shown.login.backend), account: model.accountName(shown.login),
+                             model: label, run: bot.fallbackRun)
+            }
         }
         .buttonStyle(PressScale())
         // Saving needs the computer, as the settings' Save does.

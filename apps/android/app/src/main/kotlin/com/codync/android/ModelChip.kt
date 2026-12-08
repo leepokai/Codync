@@ -70,8 +70,8 @@ import java.io.IOException
         if (!started && sent == next) sent = null
     }
     val step = bot.agentStep
-    val catalog = state.modelLists[modelListKey(running.login.backend, running.login.loginProfile)]
-    val label = catalog.runLabel(running.model.id, running.model.options, tr("Default"))
+    val label = rememberRunModelLabel(state, store::agentModels, running.login.backend, running.login.loginProfile,
+        running.model.id, running.model.options)
     ModelChipLabel(agentRegistry(state, running.login.backend), label, enabled = online, fallback = step != null,
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {

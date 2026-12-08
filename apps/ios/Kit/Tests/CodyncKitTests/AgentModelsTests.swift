@@ -187,6 +187,7 @@ import Testing
     #expect(AgentModels.runLabel(catalog, model: "swe-2-1-medium", options: ["thought_level": "high"], defaultName: "Default") == "SWE-2.1 · High")
     #expect(AgentModels.runLabel(catalog, model: "swe-2-1-medium", options: [:], defaultName: "Default") == "SWE-2.1 · Medium")
     #expect(AgentModels.runLabel(catalog, model: nil, options: ["thought_level": "high"], defaultName: "Default") == "Default · SWE-2.1 · High")
+    #expect(AgentModels.runLabel(catalog, model: nil, options: ["thought_level": "high"], defaultName: "Predefinito", defaultModelName: "Predefinito · {name}") == "Predefinito · SWE-2.1 · High")
     // Before the computer's list arrives, the id is all there is to show.
     #expect(AgentModels.runLabel(nil, model: "swe-2-1-medium", options: ["thought_level": "high"], defaultName: "Default") == "swe-2-1-medium")
     #expect(AgentModels.runLabel(nil, model: nil, options: [:], defaultName: "Default") == "Default")

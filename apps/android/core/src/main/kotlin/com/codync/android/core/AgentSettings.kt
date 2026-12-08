@@ -47,11 +47,12 @@ fun AgentModels?.settings(model: String?): List<ModelOption> =
     if (listValue(model).isNotEmpty() || this?.defaultModelOptions == true) selected(model)?.options.orEmpty() else emptyList()
 
 /** What a compact model control names for [model] and [options]: the catalog's display name and the reasoning level in use. */
-fun AgentModels?.runLabel(model: String?, options: Map<String, String>, defaultName: String): String {
+fun AgentModels?.runLabel(model: String?, options: Map<String, String>, defaultName: String,
+    defaultModelName: String = "Default · {name}"): String {
     val value = listValue(model)
     val choices = this?.options(model) ?: listOf(ModelChoice(null, defaultName))
-    val listed = choices.firstOrNull()?.name
-    val modelName = if (value.isEmpty()) (if (listed == "Default") defaultName else listed ?: defaultName)
+    val current = this?.let { catalog -> catalog.models.firstOrNull { it.id == catalog.currentModelId }?.name }
+    val modelName = if (value.isEmpty()) this?.agentDefault?.name ?: current?.let { defaultModelName.replace("{name}", it) } ?: defaultName
         else choices.firstOrNull { it.id == value }?.name ?: value
     val effort = settings(model).firstOrNull { it.isReasoning } ?: return modelName
     val level = effort.values.getOrNull(effort.restingLevel(options[effort.id]))?.name ?: return modelName

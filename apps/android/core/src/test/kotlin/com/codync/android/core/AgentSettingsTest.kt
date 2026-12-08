@@ -55,6 +55,7 @@ class AgentSettingsTest {
         assertEquals("SWE-2.1 · High", catalog.runLabel("swe-2-1-medium", mapOf("thought_level" to "high"), "Default"))
         assertEquals("SWE-2.1 · Medium", catalog.runLabel("swe-2-1-medium", emptyMap(), "Default"))
         assertEquals("Default · SWE-2.1 · High", catalog.runLabel(null, mapOf("thought_level" to "high"), "Default"))
+        assertEquals("Predefinito · SWE-2.1 · High", catalog.runLabel(null, mapOf("thought_level" to "high"), "Predefinito", "Predefinito · {name}"))
         assertEquals("swe-2-1-medium", (null as AgentModels?).runLabel("swe-2-1-medium", mapOf("thought_level" to "high"), "Default"))
         assertEquals("Default", (null as AgentModels?).runLabel(null, emptyMap(), "Default"))
     }

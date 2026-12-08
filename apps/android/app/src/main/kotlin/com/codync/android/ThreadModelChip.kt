@@ -13,7 +13,6 @@ import com.codync.android.core.Login
 import com.codync.android.core.ThreadPick
 import com.codync.android.core.ThreadSetup
 import com.codync.android.core.WorkTask
-import com.codync.android.core.runLabel
 import com.codync.android.design.CodyncSheet
 import com.codync.android.design.Palette
 import com.codync.android.design.tr
@@ -70,8 +69,8 @@ import java.io.IOException
     val ready = readySeats(state, draft.login)
     val seats = if (state.switchesThreadAgents) ready else ready.filter { it.login == draft.login }
     // Switching needs the computer, as a bot's model chip does.
-    val catalog = state.modelLists[modelListKey(saved.login.backend, saved.login.loginProfile)]
-    val label = catalog.runLabel(saved.model.id, saved.model.options, tr("Default"))
+    val label = rememberRunModelLabel(state, store::agentModels, saved.login.backend, saved.login.loginProfile,
+        saved.model.id, saved.model.options)
     ModelChipLabel(agentRegistry(state, agent), label, Modifier.testTag("thread-model"), enabled = online, fallback = task.fallback != null,
         back = task.fallback?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {

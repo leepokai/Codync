@@ -124,9 +124,14 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     val botAgent = bot?.bot?.threadsAgent
     val botDefault = botAgent?.let { ThreadSetup.Model.of(it) }
     val shownBotModel = botModel ?: botDefault
-    val plainModelLabel = plain?.modelLists?.get(modelListKey(login.backend, login.loginProfile)).runLabel(model, options, tr("Default"))
-    val botModelLabel = bot?.state?.modelLists?.get(modelListKey(botAgent?.backend.orEmpty(), botAgent?.loginProfile))
-        .runLabel(shownBotModel?.id, shownBotModel?.options.orEmpty(), tr("Default"))
+    val plainModelLabel = if (pick == null && plain != null && store != null)
+        rememberRunModelLabel(plain, store::agentModels, login.backend, login.loginProfile, model, options)
+    else plain?.modelLists?.get(modelListKey(login.backend, login.loginProfile)).runLabel(model, options, tr("Default"), tr("Default · {name}"))
+    val botModelLabel = if (bot != null && botAgent != null && store != null)
+        rememberRunModelLabel(bot.state, store::agentModels, botAgent.backend, botAgent.loginProfile,
+            shownBotModel?.id, shownBotModel?.options.orEmpty())
+    else bot?.state?.modelLists?.get(modelListKey(botAgent?.backend.orEmpty(), botAgent?.loginProfile))
+        .runLabel(shownBotModel?.id, shownBotModel?.options.orEmpty(), tr("Default"), tr("Default · {name}"))
     // Nothing left to start a thread with.
     LaunchedEffect(shownStore == null) { if (shownStore == null) back() }
     if (shown == null || shownStore == null) return

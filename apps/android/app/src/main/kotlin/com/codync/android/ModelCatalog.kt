@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.codync.android.core.AgentModels
+import com.codync.android.core.runLabel
+import com.codync.android.design.tr
 import com.codync.android.core.LinkState
 import kotlinx.coroutines.CancellationException
 
@@ -76,3 +78,8 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
     LaunchedEffect(state.computer.id, backend, loginProfile, online, models.retry) { models.load(load, backend, loginProfile, online, models.retry) }
     return models
 }
+
+/** What a compact run chip names for [model] and [options], with its catalog loading while the chip shows. */
+@Composable internal fun rememberRunModelLabel(state: AppState, load: ModelLoad, backend: String, loginProfile: String?, model: String?,
+    options: Map<String, String>): String =
+    rememberModelCatalog(state, load, backend, loginProfile).catalog.runLabel(model, options, tr("Default"), tr("Default · {name}"))

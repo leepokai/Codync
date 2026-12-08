@@ -167,12 +167,13 @@ Two limits belong to no single bot, so they sit with what they hold: a [group](/
 
 ## Summarize long chats
 
-For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the middle of the model panel's bottom bar, between **Standard | Fast** and the permissions, as its size (or **Auto**) with a menu: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel). Its menu on the phones, and hovering it on the desktop, says what the choices do. A thread follows the bot's choice; its own model panel doesn't have it.
+For a bot whose agent can summarize its chat (Claude Code or Codex, and Grok once its compact command is visible), **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the middle of the model panel's bottom bar, between **Standard | Fast** and the permissions, as its size (or **Auto**) with a menu: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel). Its menu on the phones, and hovering it on the desktop, says what the choices do. When the agent reliably reports both the context in use and the window's size, a small percentage beside it shows how full the conversation is; Codync never estimates one without both. A thread follows the bot's choice; its own model panel doesn't have it.
 
 | Setting | When Codync summarizes |
 | --- | --- |
 | **Auto** (default) | The agent summarizes on its own when a chat fills its window. Codync doesn't summarize ahead of time or start fresh conversations. |
 | **Early** | Once the chat uses three quarters of the model's window or 200K tokens, whichever is less. It may also summarize a chat over 100K while you're away, before its cache expires, or start a [fresh conversation](/docs/conversations#fresh-conversations) when you come back after the cache went cold. |
+| **Proactive** | At 80% of the model's window, but always leaving 40K room for the summary itself (800K on a 1M window, 88K on a 128K window). |
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 

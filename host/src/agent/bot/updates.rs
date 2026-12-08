@@ -36,11 +36,35 @@ impl Actor {
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update)
-                    && update.session.as_deref() == self.turn_session.as_deref()
-                    && self.turn.is_some()
-                {
-                    self.on_update(update.event);
+                if self.on_session_wide(&update) {
+                    return;
+                }
+                // Usage and compaction are session facts, not reply text: accept them for the session they name even
+                // when the agent reports outside the currently running turn. An update without a session id keeps the
+                // old turn-scoped path below.
+                match (&update.event, update.session.as_deref()) {
+                    (Event::Usage(usage), Some(sid)) => {
+                        if let Some(info) = &usage.claude_rate_limit {
+                            let profile =
+                                crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
+                            crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                        }
+                        if let Some(used) = usage.used {
+                            self.track_usage_for(sid, used, usage.size.unwrap_or(0));
+                        }
+                    }
+                    (Event::Compaction(compaction), Some(sid)) => {
+                        if let Some(conn) = self.conn.as_mut() {
+                            conn.reports_compaction = true;
+                        }
+                        if compaction.done {
+                            self.compacted_for(sid, &compaction.id, compaction.summary.clone());
+                        }
+                    }
+                    _ if update.session.as_deref() == self.turn_session.as_deref() && self.turn.is_some() => {
+                        self.on_update(update.event);
+                    }
+                    _ => {}
                 }
             }
             Some(Incoming::Notification { method, params }) => {
@@ -48,9 +72,7 @@ impl Actor {
                     && let Some((sid, used)) = super::context_usage::grok_response_usage(&method, &params)
                 {
                     let size = self.conn.as_ref().and_then(|c| c.context_windows.get(&sid)).copied().unwrap_or(0);
-                    if self.turn_session.as_deref() == Some(sid.as_str()) {
-                        self.track_usage(used, size);
-                    }
+                    self.track_usage_for(&sid, used, size);
                 }
             }
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {

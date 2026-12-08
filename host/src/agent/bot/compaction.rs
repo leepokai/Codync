@@ -246,25 +246,35 @@ impl Actor {
         self.record(&own_size_key(&self.cfg.id), was, own, "couldn't record Claude Code's own size");
     }
 
-    /// The agent reported its context use.
+    /// The agent reported its context use in the running turn's session.
     pub(super) fn track_usage(&mut self, used: u64, size: u64) {
         let Some(sid) = self.turn_session.clone() else { return };
+        self.track_usage_for(&sid, used, size);
+    }
+
+    /// The agent reported `sid`'s context use, whether or not that session owns the running turn.
+    pub(super) fn track_usage_for(&mut self, sid: &str, used: u64, size: u64) {
         // A thread's header shows how full its conversation is.
-        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
+        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
         let Some(conn) = self.conn.as_mut() else { return };
-        let inferred = record_usage(&mut conn.usage, &sid, used, size);
+        let inferred = record_usage(&mut conn.usage, sid, used, size);
         if !conn.reports_compaction && inferred {
-            self.compacted(&format!("usage-{}", now_ms()), None);
+            self.compacted_for(sid, &format!("usage-{}", now_ms()), None);
         }
     }
 
-    /// The agent summarized its context: the next turn gets freshly rendered instructions and memory (see
-    /// `context`), a harness that got them in its first message gets them again, and the chat shows the summary.
+    /// The running turn's session was summarized.
     pub(super) fn compacted(&mut self, id: &str, summary: Option<String>) {
         let Some(sid) = self.turn_session.clone() else { return };
-        match context::bump_epoch(&self.hub.store, self.cfg.owner(), &sid, id) {
+        self.compacted_for(&sid, id, summary);
+    }
+
+    /// The agent summarized `sid`'s context: the next turn gets freshly rendered instructions and memory (see
+    /// `context`), a harness that got them in its first message gets them again, and the chat shows the summary.
+    pub(super) fn compacted_for(&mut self, sid: &str, id: &str, summary: Option<String>) {
+        match context::bump_epoch(&self.hub.store, self.cfg.owner(), sid, id) {
             Ok(true) => {}
             // The same compaction reported again; Claude's adapter carries the summary on one of its reports.
             Ok(false) => {
@@ -282,7 +292,7 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
         if self.conn.as_ref().is_some_and(|c| c.instructions() == Instructions::FirstMessage) {
-            self.profile_resend.insert(sid.clone());
+            self.profile_resend.insert(sid.to_owned());
         }
         let mut c = self.conversation(&sid);
         c.compacted(self.compacting.is_some(), self.compacting == Some(true), now_ms());

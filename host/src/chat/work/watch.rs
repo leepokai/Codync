@@ -186,7 +186,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);
-            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.source.is_bot() {
+            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) {
                 continue;
             }
             let open = hub.store.open_cards(&bot, &thread).unwrap_or_else(|error| {
@@ -253,7 +253,9 @@ fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Op
 /// report included.
 fn see(hub: &Hub, thread: &str, phase: Option<Phase>, awake: i64, now: i64) -> Option<Signal> {
     let rt = hub.runtime(thread);
-    let running = matches!(phase, Some(Phase::Turn | Phase::Settling)) && rt.status == BotStatus::Working;
+    let running = matches!(phase, Some(Phase::Turn | Phase::Settling))
+        && matches!(rt.status, BotStatus::Working | BotStatus::NeedsYou)
+        && rt.started_at.is_some();
     let turn = rt.started_at.filter(|_| running);
     let entries = hub
         .store
@@ -514,10 +516,16 @@ mod tests {
         look(&own, 0);
         assert_eq!(own.work.watch.locked().skipped.get("thread-1"), Some(&Skip::Rests));
 
-        let routine = looping(Some(json!({"kind": "routine", "id": "r", "run": "u"})));
-        rests(&routine);
-        look(&routine, 0);
-        assert!(routine.work.watch.locked().skipped.is_empty(), "a routine's run has its owner");
+        for source in [json!({"kind": "routine", "id": "r", "run": "u"}), json!({"kind": "request"})] {
+            let hub = looping(Some(source.clone()));
+            rests(&hub);
+            look(&hub, 0);
+            assert_eq!(
+                hub.work.watch.locked().skipped.get("thread-1"),
+                Some(&Skip::Rests),
+                "{source} is checked too; its watchdog result goes back to its owner"
+            );
+        }
     }
 
     /// The chat's agent rests, so a flag on `hub`'s `thread-1` would be held back and remembered.

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { chatWindowMinWidth } from '../src/shared/chat-layout.ts'
 import { attach, openGeneralSettings, openPage, setPref, useEnglish, withPrefs } from './sandbox.ts'
 
 useEnglish()
@@ -17,9 +18,37 @@ const sizes = (page: Page) => page.evaluate(() => {
 
 const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
+/** The stepper's buttons and value are inside the visible row, not merely inside the document. */
+const expectStepperVisible = async (page: Page, row: Locator) => {
+  await row.scrollIntoViewIfNeeded()
+  const rowBox = await row.boundingBox()
+  expect(rowBox).not.toBeNull()
+  if (!rowBox) return
+  const windowWidth = await page.evaluate(() => innerWidth)
+  for (const part of [
+    row.getByRole('button', { name: 'Decrease', exact: true }),
+    row.locator('.stepper-value'),
+    row.getByRole('button', { name: 'Increase', exact: true }),
+  ]) {
+    const box = await part.boundingBox()
+    expect(box).not.toBeNull()
+    if (!box) continue
+    expect(box.x).toBeGreaterThanOrEqual(rowBox.x - 1)
+    expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1)
+    expect(box.x + box.width).toBeLessThanOrEqual(windowWidth + 1)
+    await expect(part).toBeVisible()
+    expect(await part.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return hit === element || element.contains(hit)
+    })).toBe(true)
+  }
+}
+
 test('text size steps live, persists, and stays bounded without horizontal overflow', async () => {
   const { browser, page } = await attach()
   const restore = await withPrefs(page, { conversationFontSize: 12 })
+  const [width, height] = await page.evaluate(() => [outerWidth, outerHeight])
   try {
     await openGeneralSettings(page)
     const row = page.locator('.value-row').filter({ hasText: 'Text size' })
@@ -47,10 +76,16 @@ test('text size steps live, persists, and stays bounded without horizontal overf
     expect(reset.scale).toBe(1)
     expect(reset.conversation).toBe('12px')
 
+    // The narrowest window is where a wide value could push the stepper out of its row.
+    await page.evaluate(() => resizeTo(300, 200))
+    // Windows keeps a little of that frame for its own chrome; the exact floor is window-minimum.spec.ts's check.
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(chatWindowMinWidth)
+
     await setPref(page, 'conversationFontSize', 11)
     await expect(value).toHaveText('11 pt')
     await expect(row.getByRole('button', { name: 'Decrease', exact: true })).toBeDisabled()
     await expect.poll(() => fitsWidth(page)).toBe(true)
+    await expectStepperVisible(page, row)
     await openPage(page, 'Bots')
     await expect.poll(() => fitsWidth(page)).toBe(true)
 
@@ -59,9 +94,11 @@ test('text size steps live, persists, and stays bounded without horizontal overf
     await expect(value).toHaveText('18 pt')
     await expect(row.getByRole('button', { name: 'Increase', exact: true })).toBeDisabled()
     await expect.poll(() => fitsWidth(page)).toBe(true)
+    await expectStepperVisible(page, row)
     await openPage(page, 'Bots')
     await expect.poll(() => fitsWidth(page)).toBe(true)
   } finally {
+    await page.evaluate(([w, h]) => resizeTo(w, h), [width, height]).catch(() => {})
     await restore()
     await browser.close()
   }

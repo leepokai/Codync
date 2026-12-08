@@ -1,6 +1,7 @@
 import type { CallError, RelayAbsence, RelayPresence, VersionRefusal } from '@shared/ipc'
 import { parseAgentSetups, type AgentSetup } from '@shared/agent-setups'
 import {
+  isSideAskQuote,
   normalizeBot,
   normalizeScreen,
   type AccessRequest,
@@ -14,6 +15,7 @@ import {
   type Usage,
 } from '@shared/models'
 import { parseAlert, type HostAlert } from '@shared/alerts'
+import type { SideContextLine, SideHistoryTurn, SideQuote } from '@shared/side-ask'
 import type { AgentModels } from '@shared/agent-models'
 import type { Artifact, ArtifactChunk, LibraryItem } from '@shared/artifacts'
 import { parseCallCue, type CallCue } from '@shared/calls'
@@ -319,8 +321,20 @@ export class HostClient {
    * chat message this one replies to, or the part of it the user selected (`replyPart`). */
   /** `call`: the voice call it was said in (on-device or speech to text). */
   async send(botId: string, text: string, clientNonce: string, attachments: string[] | null, pasted: string[] = [], replyTo: ReplyQuote | null = null, call: string | null = null) {
-    const reply = replyTo ? { replyTo: replyTo.id, ...(replyTo.part ? { replyPart: replyTo.text } : {}) } : {}
+    const sideAsk = replyTo ? isSideAskQuote(replyTo) : false
+    const reply = replyTo
+      ? sideAsk
+        ? { replyTo: replyTo.id, sideAsk: true, sideConclusion: replyTo.text }
+        : { replyTo: replyTo.id, ...(replyTo.part ? { replyPart: replyTo.text } : {}) }
+      : {}
     return (await this.call<{ entry: Entry }>('send', { botId, text, clientNonce, attachments, ...(pasted.length ? { pasted } : {}), ...reply, ...(call ? { call } : {}) })).entry
+  }
+
+
+  /** One question beside the chat, asked from a snapshot of the main conversation and this side conversation's
+   * answered turns; the host writes no entry. */
+  sideAsk(botId: string, question: string, context: SideContextLine[], history: SideHistoryTurn[], quote?: SideQuote | null) {
+    return this.call<{ answer: string }>('sideAsk', { botId, question, context, history, ...(quote ? { quote } : {}) }, 240_000)
   }
 
   /** Bytes per `upload` call: base64 of it stays well under the channel's 1 MiB message. */

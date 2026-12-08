@@ -586,12 +586,12 @@ fn said(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
     if e.kind == EntryKind::User.as_str() {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
-        let reply = crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).map(|n| format!("{n} "));
-        return format!(
-            "User: {}{}{reacted}",
-            reply.unwrap_or_default(),
-            crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data)
-        );
+        let reply = crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]);
+        let message =
+            crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
+        let body =
+            [reply, (!message.is_empty()).then_some(message)].into_iter().flatten().collect::<Vec<_>>().join(" ");
+        return format!("User: {body}{reacted}");
     }
     let author = e.data["author"].as_str().unwrap_or_default();
     let text = codync_agent::acp::truncate(text, LINE_CHARS);

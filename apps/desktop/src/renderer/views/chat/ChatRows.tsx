@@ -1,7 +1,8 @@
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
 import { memo, useRef, useState } from 'react'
-import { groupBotReactions, isGroup, isReplyable, quoteOf, voiceNoteOf, type Bot, type Entry, type ReplyQuote, type SharedFile } from '@shared/models'
+import { groupBotReactions, isGroup, isReplyable, isSideAskQuote, quoteOf, voiceNoteOf, type Bot, type Entry, type ReplyQuote, type SharedFile } from '@shared/models'
+import { sideQuoteOf } from '@shared/side-ask'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -39,7 +40,7 @@ export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
 }
 
 /** One chat-visible entry, with what can be done to it. */
-export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, onRewind, openAgent, openArtifact }: {
+export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, onSideQuestion, onRewind, openAgent, openArtifact }: {
   entry: Entry
   groupStart: boolean
   chat: Bot | null
@@ -47,6 +48,8 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
   openTrace?: () => void
   /** Quotes this message in the composer, or the part of it that is selected; absent where the computer can't take replies. */
   onReply?: (quote: ReplyQuote) => void
+  /** Starts a side question quoting this message (or the selected part of it). */
+  onSideQuestion?: (quote: ReplyQuote) => void
   /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
   onRewind?: (entry: Entry) => void
   /** Opens a bot's Agent settings (a failure notice's "Add a fallback"). */
@@ -56,12 +59,16 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
 }) {
   const store = useStore()
   const selected = useSelectedPart()
-  const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, canReplyToPart(store.hostVersion?.version) ? selected.part() : '')) : undefined
+  const selectedPart = () => (canReplyToPart(store.hostVersion?.version) ? selected.part() : '')
+  const quote = () => quoteOf(entry, selectedPart())
+  const sideQuote = () => sideQuoteOf(entry, selectedPart())
+  const reply = onReply && isReplyable(entry) ? () => onReply(quote()) : undefined
+  const sideQuestion = onSideQuestion && isReplyable(entry) ? () => onSideQuestion(sideQuote()) : undefined
   switch (entry.kind) {
     case 'user':
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
+          <UserBubble entry={entry} reply={reply} sideQuestion={sideQuestion} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
         </VStack>
       )
@@ -69,7 +76,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} /> : null}
-          <AgentBubble entry={entry} openTrace={openTrace} reply={reply} openArtifact={openArtifact} />
+          <AgentBubble entry={entry} openTrace={openTrace} reply={reply} sideQuestion={sideQuestion} openArtifact={openArtifact} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
@@ -153,7 +160,7 @@ export function QuoteRow({ quote, className, jumps = false }: { quote: ReplyQuot
   return (
     <HStack gap={6} className={className ?? 'bubble-quote'} {...press}>
       <Icon name="text.bubble" size={12} color="var(--secondary)" />
-      <Text size="footnote" tone="secondary" truncate grow>{`“${messagePreview(quote.text)}”`}</Text>
+      <Text size="footnote" tone="secondary" truncate grow>{isSideAskQuote(quote) ? `${tr('Side question')}: ` : ''}{`“${messagePreview(quote.text)}”`}</Text>
     </HStack>
   )
 }
@@ -209,12 +216,15 @@ function SessionDivider({ text }: { text: string }) {
 
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () => void; rewind?: () => void }) {
+export function UserBubble({ entry, reply, sideQuestion, rewind }: { entry: Entry; reply?: () => void; sideQuestion?: () => void; rewind?: () => void }) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
-  const menu: MessageMenu = { items: () => (reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), reactions: reactionPick(store, entry) }
+  const menu: MessageMenu = { items: () => [
+    ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
+    ...(sideQuestion ? [{ title: 'Side question', icon: 'questionmark.circle', action: sideQuestion }] : []),
+  ], reactions: reactionPick(store, entry) }
   return (
     <div className="message user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       <div className="message-body">
@@ -226,10 +236,11 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
             items={(selection) => [
               textCopyItem(entry.data.text, selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
+              ...(sideQuestion ? [{ title: 'Side question', icon: 'questionmark.circle', action: sideQuestion }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
             ]}
           >
-            {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps /> : null}
+            {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} jumps={!isSideAskQuote(entry.data.replyTo)} /> : null}
             <SentText entry={entry} />
           </Bubble>
         ) : null}
@@ -264,13 +275,14 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
 
 /** `plain` is a message read outside its chat (a reply in a thread): only Copy and a file's own actions, no
  * reactions, Reply or what it did. */
-export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = false }: { entry: Entry; openTrace?: () => void; reply?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
+export function AgentBubble({ entry, openTrace, reply, sideQuestion, openArtifact, plain = false }: { entry: Entry; openTrace?: () => void; reply?: () => void; sideQuestion?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const voiceNote = voiceNoteOf(entry.data)
   const reactions = plain ? undefined : reactionPick(store, entry)
   const rest = (): MenuItem[] => [
     ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
+    ...(sideQuestion ? [{ title: 'Side question', icon: 'questionmark.circle', action: sideQuestion }] : []),
     ...(openTrace ? [{ title: 'Show what it did', icon: 'list.bullet', action: openTrace }] : []),
   ]
   // A shared picture has the same menu as the bubble: reactions, Reply and what it did, its own items in place of Copy.

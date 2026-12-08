@@ -100,6 +100,10 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
+    if text.split("\n\n")[-1].startswith(("Question: TRY_ECHO", "Question (about the quoted message above): TRY_ECHO")):
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     if "ROOM_DECISION" in text and "[Group chat" in text:
         response = mcp_call("chat", "request_decision", {"question": "Which way?", "options": ["Left", "Right"]})
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})

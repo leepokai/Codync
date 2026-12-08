@@ -1,4 +1,5 @@
 import {
+  isSideAskQuote,
   isWorking,
   needsYou,
   normalizeBot,
@@ -89,9 +90,9 @@ export class BotStore extends BotSync {
     this.changed()
   }
 
-  send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}) {
+  send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}): Promise<boolean> {
     const trimmed = text.trim()
-    if ((!trimmed && !files.length) || this.retired) return
+    if ((!trimmed && !files.length && !(replyTo && isSideAskQuote(replyTo))) || this.retired) return Promise.resolve(false)
     this.lastSentNonce = nonce
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (call) data.call = call
@@ -105,7 +106,7 @@ export class BotStore extends BotSync {
       turn: 0, data, createdAt: Date.now(), updatedAt: 0,
     })
     this.changed()
-    void (async () => {
+    return (async () => {
       try {
         // Safe to repeat: the computer skips a nonce it already has.
         const e = await this.withLink(async (client) => {
@@ -119,9 +120,11 @@ export class BotStore extends BotSync {
         // Only once it arrived, so a resend counts once.
         noteActiveDay()
         if (!call) prefs.promptsSent.set(prefs.promptsSent.get() + 1)
+        return true
       } catch (error) {
         if (this.outgoingFiles.has(nonce)) this.lastError = `Couldn't send the files: ${error instanceof Error ? error.message : error}`
         this.markLocal(nonce, botId, 'failed')
+        return false
       }
     })()
   }
@@ -140,7 +143,7 @@ export class BotStore extends BotSync {
     const files = filesToResend(entry, this.outgoingFiles)
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
     const text = entry.data.text ?? ''
-    if (!text && !files.length) return
+    if (!text && !files.length && !(entry.data.replyTo && isSideAskQuote(entry.data.replyTo))) return
     this.dropEntry(entry)
     this.send(text, entry.botId, { files, nonce: entry.data.clientNonce, replyTo: entry.data.replyTo })
   }

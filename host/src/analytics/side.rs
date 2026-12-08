@@ -22,8 +22,20 @@ pub fn side_asked(hub: &Hub, agent: &str) {
     capture(hub, Event::SideAsked, p.as_object().cloned().unwrap_or_default());
 }
 
+/// A side question from the desktop panel started; `source` tells it from the chat's `/side` command.
+pub fn panel_side_asked(hub: &Hub, agent: &str) {
+    let p = json!({"agent": agent, "source": "panel"});
+    capture(hub, Event::SideAsked, p.as_object().cloned().unwrap_or_default());
+}
+
 /// A `/side` question ended. `ms` is how long the throwaway agent took.
 pub fn side_answered(hub: &Hub, agent: &str, outcome: SideOutcome, ms: u64) {
     let p = json!({"agent": agent, "outcome": outcome, "ms": ms});
+    capture(hub, Event::SideAnswered, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A panel side question ended; the same outcomes as `/side`, with the panel as its source.
+pub fn panel_side_answered(hub: &Hub, agent: &str, outcome: SideOutcome, ms: u64) {
+    let p = json!({"agent": agent, "outcome": outcome, "ms": ms, "source": "panel"});
     capture(hub, Event::SideAnswered, p.as_object().cloned().unwrap_or_default());
 }

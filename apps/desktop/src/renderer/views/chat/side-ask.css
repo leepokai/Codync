@@ -1,0 +1,198 @@
+.right-workbench {
+  height: 100%;
+}
+
+.side-ask {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--text);
+}
+
+.side-ask-header {
+  flex: none;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px 0 16px;
+}
+
+.side-ask-heading {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.side-ask-title {
+  flex: none;
+  margin: 0;
+  font-size: var(--text-callout);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.side-ask-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--tertiary);
+}
+
+.side-ask-context {
+  flex: none;
+  padding: 0 16px 8px;
+}
+
+.side-ask-context-chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  background: var(--chat-agent);
+  font-size: var(--text-caption);
+  color: var(--secondary);
+}
+
+.side-ask-hint {
+  margin: 8px 0 0;
+  font-size: var(--text-caption);
+  line-height: 1.4;
+  color: var(--tertiary);
+}
+
+/* The message the next question quotes, above the box until it is asked or cleared. */
+.side-ask-quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 4px 8px 4px 12px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+}
+
+.side-ask-quote-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--secondary);
+}
+
+.side-ask-turns {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 16px 12px;
+}
+
+.side-ask-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.side-ask-bubble {
+  max-width: 92%;
+  padding: 8px 12px;
+  border-radius: var(--radius-l);
+  font-size: calc(13px * var(--scale, 1));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.side-ask-bubble.question {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--chat-user);
+}
+
+.side-ask-bubble.answer {
+  align-self: flex-start;
+  background: var(--chat-agent);
+}
+
+.side-ask-bubble.asking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary);
+}
+
+.side-ask-bubble.error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--chat-agent));
+}
+
+.side-ask-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.side-ask-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px 16px;
+}
+
+.side-ask-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--composer-fill) 88%, transparent);
+  box-shadow: var(--shadow-s);
+  outline: 1px solid var(--outline);
+}
+
+.side-ask-composer:focus-within {
+  outline-color: var(--stroke-strong);
+}
+
+.side-ask-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+.side-ask-input::placeholder {
+  color: var(--tertiary);
+}
+
+.side-ask-send {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.side-ask-send:disabled {
+  opacity: 0.4;
+}

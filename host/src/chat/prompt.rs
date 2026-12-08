@@ -43,7 +43,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
     let note = replies::note(hub, &bot.id, &data["replyTo"]);
-    [id, note, Some(asked)].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    [id, note, (!asked.is_empty()).then_some(asked)].into_iter().flatten().collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -75,6 +75,18 @@ mod tests {
         assert_eq!(of_entry(&hub, &bot, &command), "/compact keep notes");
         let brief = hub.add_entry(&chat, EntryKind::User, 5, &json!({"text": "[Task] x", "from": "host"})).unwrap();
         assert_eq!(of_entry(&hub, &bot, &brief), "[Task] x", "a task's brief isn't a message to quote");
+        let side = hub
+            .add_entry(
+                &chat,
+                EntryKind::User,
+                6,
+                &json!({"text": "", "replyTo": replies::side_ask_quote("side-ask:1", "Use plan B").unwrap()}),
+            )
+            .unwrap();
+        assert_eq!(
+            of_entry(&hub, &bot, &side),
+            format!("[Codync: message {}]\n[Codync: brought back from a side question: \"Use plan B\"]", side.id)
+        );
     }
 
     #[test]

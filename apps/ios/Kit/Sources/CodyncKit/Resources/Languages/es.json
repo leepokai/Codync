@@ -2937,5 +2937,11 @@
   "Existing on {provider}": "Ya en {provider}",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "Lo añade tal cual: un Codync que ya esté en él traslada sus bots. Si estaba en tu cuenta, quita después su ordenador antiguo.",
   "Add to Codync": "Añadir a Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Lo quita de Codync. La máquina y lo que contiene siguen en tu cuenta del proveedor."
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "Lo quita de Codync. La máquina y lo que contiene siguen en tu cuenta del proveedor.",
+  "iMate token": "Token de iMate",
+  "Personal token": "Token personal",
+  "Create a personal token on the {name} open platform.": "Crea un token personal en la plataforma abierta de {name}.",
+  "Edit iMate token": "Editar el token de iMate",
+  "Add iMate token": "Añadir token de iMate",
+  "Uses the personal token from the iMate open platform.": "Usa el token personal de la plataforma abierta de iMate."
 }

@@ -263,6 +263,11 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
+            if self.cfg.backend == "imate" {
+                // The tunnel URL is the colleague. Codync tells the agent its model only after `session/new`.
+                // A login profile with no key of its own would clear the token saved for the agent.
+                crate::agent::auth::imate::apply_launch(&self.hub.store, self.cfg.model.as_deref(), profile, &mut env)?;
+            }
             // A plan thread's own config wins over one saved for the agent: it holds the session read only.
             if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == "CODEX_CONFIG")) {
                 env.retain(|(k, _)| k != "CODEX_CONFIG");

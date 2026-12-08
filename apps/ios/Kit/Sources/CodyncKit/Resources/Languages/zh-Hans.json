@@ -2937,5 +2937,11 @@
   "Existing on {provider}": "{provider} 上现有的",
   "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.": "按原样加入：上面已有的 Codync 会把它的 bot 迁移过来。如果那个 Codync 原本在你的账号里，之后再把它的旧电脑移除。",
   "Add to Codync": "加入 Codync",
-  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。"
+  "Takes it out of Codync. The machine and what's on it stay in your provider account.": "把它从 Codync 移除。机器和上面的内容都会留在你的服务商账号里。",
+  "iMate token": "iMate 令牌",
+  "Personal token": "个人令牌",
+  "Create a personal token on the {name} open platform.": "在 {name} 开放平台上创建个人令牌。",
+  "Edit iMate token": "编辑 iMate 令牌",
+  "Add iMate token": "添加 iMate 令牌",
+  "Uses the personal token from the iMate open platform.": "使用 iMate 开放平台上的个人令牌。"
 }

@@ -18,6 +18,8 @@ export interface AgentModels {
   defaultModelOptions?: boolean
   /** The agent's modes, its Auto mode first and listed as `auto` (absent on older hosts). */
   modes?: AgentMode[]
+  /** The model id that is the unset choice. Absent: a model whose name starts with "Default". Empty: none. */
+  defaultModelId?: string | null
 }
 
 /** The effort level a track shows: the chosen one, else the agent's own, else the middle one (as on the phones). */

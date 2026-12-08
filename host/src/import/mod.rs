@@ -56,14 +56,20 @@ pub async fn apply(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
         if plan.bots.is_empty() {
             bail!("pick at least one agent to import");
         }
-        let agents = codync_agent::backends::list()
-            .into_iter()
-            .filter(|a| a["available"] == true)
-            .filter_map(|a| a["id"].as_str().map(str::to_owned))
-            .collect();
+        let agents = import_agents(codync_agent::backends::list());
         Ok(Importer { hub, archive, agents, warnings: std::mem::take(&mut plan.warnings) }.run(&plan))
     })
     .await?
+}
+
+/// Agents an export may land on. iMate is not `available`, so Advisor does not pick it, but an
+/// export that names it still uses it.
+fn import_agents(listed: impl IntoIterator<Item = Value>) -> HashSet<String> {
+    listed
+        .into_iter()
+        .filter(|agent| agent["available"] == true || agent["id"] == "imate")
+        .filter_map(|agent| agent["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 fn export_path(b: &Value) -> Result<PathBuf> {
@@ -127,6 +133,14 @@ impl Importer {
             self.warnings
                 .push(format!("{} ran on {agent}, which isn't on this computer, so it gets the default", bot.name));
         }
+        // iMate stays the agent the export asked for. Say so when this computer has no token,
+        // instead of waiting for the first chat to fail. A cleared token is still a sealed record,
+        // which can't be read until the vault is open, so a locked vault is not "no warning".
+        if backend.is_some_and(|agent| agent == "imate")
+            && let Some(warning) = self.imate_token_warning(&bot.name)
+        {
+            self.warnings.push(warning);
+        }
         let id = self.create(&json!({
             "name": bot.name,
             "description": bot.description,
@@ -151,6 +165,26 @@ impl Importer {
             "key": bot.key, "id": id, "name": bot.name,
             "skills": skills, "routines": routines, "memories": memories, "files": files,
         }))
+    }
+
+    /// `None` when this computer can run iMate. Otherwise the warning: no token, or the token
+    /// could not be read (the vault stays locked, or the record will not open).
+    fn imate_token_warning(&self, name: &str) -> Option<String> {
+        let read = || crate::agent::auth::imate::token_for(&self.hub.store, None);
+        let read = match read() {
+            // A sealed record needs the vault key. Open it, then read again; a failure after that
+            // is its own warning, not a silent import.
+            Err(_) => match tokio::runtime::Handle::current().block_on(market::vault::unlock(self.hub.clone())) {
+                Ok(()) => read(),
+                Err(error) => Err(error),
+            },
+            opened => opened,
+        };
+        match read {
+            Ok(None) => Some(format!("{name} runs on iMate, which needs a token on this computer")),
+            Ok(Some(_)) => None,
+            Err(error) => Some(format!("{name} runs on iMate, but this computer's token could not be read: {error:#}")),
+        }
     }
 
     fn create(&self, b: &Value) -> Result<String> {

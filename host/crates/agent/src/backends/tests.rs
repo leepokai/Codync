@@ -179,3 +179,12 @@ fn an_outdated_doubao_is_told_to_update() {
     assert!(why.contains("@bytedance/doubao-cli@latest"), "{why}");
     assert_eq!(exit_reason("kilo", "未知命令或选项").as_deref(), Some("未知命令或选项"));
 }
+
+#[test]
+fn imate_is_listed_and_not_ready_for_automatic_selection() {
+    let imate = list().into_iter().find(|a| a["id"] == "imate").expect("imate");
+    assert_eq!(
+        (&imate["installed"], &imate["available"], &imate["curated"]),
+        (&json!(true), &json!(false), &json!(true))
+    );
+}

@@ -138,6 +138,8 @@ struct AgentSheet: View {
             if let profile = backend.loginProfiles?.first(where: { $0.id == id }) {
                 LoginProfileKeysForm(backend: backend, profile: profile, back: back)
             }
+        case .imateToken:
+            ImateTokenForm(backend: backend, back: back)
         }
     }
 
@@ -244,6 +246,11 @@ struct AgentSheet: View {
 
     /// What the agent says about its sign-in, and the ways to sign the computer's own login in.
     @ViewBuilder private var signInOptions: some View {
+        if backend.id == "imate" {
+            SetupOptionRow(title: signedIn == true ? "Edit iMate token" : "Add iMate token",
+                           detail: "Uses the personal token from the iMate open platform.",
+                           icon: "key", busy: false) { go(.imateToken) }
+        } else {
         if signedIn != true, let detail = auth?.detail, !detail.isEmpty {
             Text(detail).font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
         }
@@ -284,6 +291,7 @@ struct AgentSheet: View {
                     }
                 }
             }
+        }
         }
     }
 
@@ -349,6 +357,8 @@ private enum SetupRoute: Hashable {
     case profileKeys(String)
     /// The agent's login profiles.
     case logins
+    /// iMate has one personal token rather than named login profiles.
+    case imateToken
 }
 
 /// Asks the agent about its sign-in again; an orb while it's asked.

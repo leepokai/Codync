@@ -204,6 +204,10 @@ impl App {
                 self.shell =
                     Some(Shell { id: id.to_owned(), input, backend, login_profile, install, exited: None, out });
             }
+            Reply::ImateTokenSaved => {
+                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
+                self.reload_models("imate");
+            }
             Reply::FieldsSaved => self.fields_saved(v, "Saved"),
             Reply::ConnectorInstalled => {
                 self.connect_finished(ConnectOutcome::Connected, None);
@@ -240,7 +244,12 @@ impl App {
                     });
                 }
             }
-            Reply::Models(key) => self.keep_models(key, &v),
+            Reply::Models(key, epoch) => {
+                if self.model_epoch.get(&key).copied().unwrap_or(0) != epoch {
+                    return;
+                }
+                self.keep_models(key, &v);
+            }
             Reply::Downloaded => {
                 let paths: Vec<String> =
                     v["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_owned)).collect();
@@ -313,7 +322,10 @@ impl App {
         match r {
             // The page keeps what it has; the next try comes when the page opens again.
             Reply::OlderThreads(bot, asked) => self.older_threads(bot, *asked, None),
-            Reply::Models(key) => {
+            Reply::Models(key, epoch) => {
+                if self.model_epoch.get(key).copied().unwrap_or(0) != *epoch {
+                    return;
+                }
                 self.models.insert(key.clone(), Some(vec![]));
             }
             Reply::RoutineSaved => {
@@ -326,15 +338,16 @@ impl App {
                 self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
                 self.sheet_error(&Reply::FieldsSaved, e);
             }
-            Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {
-                match self.overlays.last_mut() {
-                    Some(Overlay::Fields(f)) => {
-                        f.saving = false;
-                        f.error = Some(e);
-                    }
-                    _ => self.flash(&e),
+            Reply::FieldsSaved
+            | Reply::ImateTokenSaved
+            | Reply::SectionRenamed { .. }
+            | Reply::ThreadRenamed { .. } => match self.overlays.last_mut() {
+                Some(Overlay::Fields(f)) => {
+                    f.saving = false;
+                    f.error = Some(e);
                 }
-            }
+                _ => self.flash(&e),
+            },
             Reply::LoginKeys(_) => self.login_keys_failed(e),
             Reply::ShellVariables(login_profile) => self.shell_variables(login_profile, Err(e)),
             Reply::Auth(backend) | Reply::LoginProfiles(backend) | Reply::LoginProfileAdded(backend) => {
@@ -538,5 +551,28 @@ mod tests {
         assert!(webhook_copied(&json!({"url": "https://x"})).contains("public URL"));
         assert!(webhook_copied(&json!({"url": null, "needsAccount": true})).contains("not in an account"));
         assert!(webhook_copied(&json!({"url": null, "needsAccount": false})).contains("the cloud is off"));
+    }
+
+    #[tokio::test]
+    async fn an_older_imate_list_does_not_replace_the_one_after_a_new_token() {
+        let (base, mut requests) = crate::tui::app::recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        let key = App::model_key("imate", None);
+        app.models.insert(key.clone(), Some(vec![]));
+        app.on_sheet_reply(Reply::ImateTokenSaved, Ok(json!({"signedIn": true})));
+        assert!(matches!(app.models_for("imate", None), Some(None)), "the old list is loading again");
+        assert_eq!(app.model_epoch.get(&key).copied(), Some(1));
+        let request = loop {
+            let request = crate::tui::app::next_request(&mut requests).await;
+            if request.contains("agentModels") {
+                break request;
+            }
+        };
+        assert!(request.contains(r#""backend":"imate""#), "{request}");
+        app.on_sheet_reply(Reply::Models(key.clone(), 0), Ok(json!({"models": [{"id": "stale", "name": "Stale"}]})));
+        assert!(app.models_for("imate", None).expect("loading").is_none(), "the earlier lookup is ignored");
+        app.on_sheet_reply(Reply::Models(key, 1), Ok(json!({"models": [{"id": "zoe", "name": "Zoe"}]})));
+        assert_eq!(app.models_for("imate", None).expect("loaded").as_ref().expect("colleagues")[0].id, "zoe");
     }
 }

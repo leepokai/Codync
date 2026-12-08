@@ -45,6 +45,9 @@ pub async fn shared_models(
     login_profile: Option<&str>,
     wanted: Wanted,
 ) -> Result<Value> {
+    if backend == "imate" {
+        return super::imate::shared_models(hub, login_profile).await;
+    }
     answer(hub, backend, login_profile, wanted, read_agent).await
 }
 

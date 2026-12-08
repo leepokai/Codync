@@ -114,7 +114,7 @@ async function scriptedTurn(backend, mode) {
     approving.stop();
     const answer = JSON.parse(sent.stdout || "{}");
     const { entries } = await api("history", { botId: bot.id });
-    const failed = verdict({ answer, entries, file: readFileSync(path.join(folder, "notes.txt"), "utf8"), cards: await approving.done });
+    const failed = verdict({ answer, entries, file: readFileSync(path.join(bot.cwd, "notes.txt"), "utf8"), cards: await approving.done });
     if (failed) throw new Error(failed);
     const leftover = await stopHost(host);
     if (leftover) throw new Error(`agent processes outlived the host: ${leftover}`);

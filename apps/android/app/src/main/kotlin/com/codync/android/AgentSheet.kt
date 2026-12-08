@@ -59,6 +59,8 @@ private sealed interface SetupRoute {
     /** An API key login profile's keys, as it was when its form opened: a just added one isn't in the agent list this sheet drew yet. */
     data class ProfileKeys(val profile: LoginProfile) : SetupRoute
     data object Logins : SetupRoute
+    /** iMate has one personal token rather than named login profiles. */
+    data object Imate : SetupRoute
 }
 
 /** The computer's agents, live: an install or sign-in updates the host's list. */
@@ -127,7 +129,8 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             // An install still running has changed nothing yet; its end reads the agents again.
             SetupRoute.Install -> if (installing?.isLive != true) check()
             SetupRoute.Node -> if (addingNode?.isLive != true) check()
-            null, is SetupRoute.Keys -> check()
+            // Saving the token changes the sign-in this sheet shows.
+            SetupRoute.Imate, null, is SetupRoute.Keys -> check()
         }
     }
     AnimatedContent(route, transitionSpec = {
@@ -150,6 +153,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             }
             // Its save already brought the new agent list: nothing to check on the way back.
             is SetupRoute.ProfileKeys -> LoginProfileKeysForm(backend, shown.profile, state, store) { route = null }
+            SetupRoute.Imate -> ImateTokenForm(state, store, back)
             SetupRoute.Logins -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 BackHandler(onBack = back)
                 ScreenHeader({ BackButton(back) }, { Text(tr("Login profiles"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) })
@@ -205,7 +209,14 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         val browserNote = if (signedIn != true && agentMethods) "Browser sign-ins open on $host itself. Away from it? Use Remote screen to finish there." else null
         val status = statusText(backend, setUp, auth, signedIn, checking, host)
         // The computer's own login: what the agent said of it, then the ways to sign it in.
-        val signInRows: CardRows.() -> Unit = {
+        val signInRows: CardRows.() -> Unit = signInRows@{
+            if (backend.id == "imate") {
+                row {
+                    OptionRow(if (signedIn == true) "Edit iMate token" else "Add iMate token",
+                        "Uses the personal token from the iMate open platform.", "key") { go(SetupRoute.Imate) }
+                }
+                return@signInRows
+            }
             val detail = auth?.detail
             if (signedIn != true && !detail.isNullOrEmpty()) row { SelectionContainer { Text(detail, style = Type.footnote, color = Palette.secondary) } }
             // A registry agent downloads on its first start; an app's own CLI comes from Install above.

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 /// The conversation a turn just ended in, for context protection. Every kind reports usage; only
 /// user-facing conversations and long-lived group chats act on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ConversationKind {
+pub(super) enum ConversationKind {
     /// The bot's own chat with the user.
     MainChat,
     /// A task or plan thread.
@@ -215,7 +215,7 @@ impl Actor {
 
     /// The conversation this turn just ended in. Usage is recorded for all of them, but compaction and
     /// rollover happen only at the end of a whole member/turn boundary, never while a workflow step is live.
-    fn conversation_kind(&self) -> ConversationKind {
+    pub(super) fn conversation_kind(&self) -> ConversationKind {
         if self.active_workflow.is_some() || self.routine_deadline.is_some() {
             return ConversationKind::EphemeralSlot;
         }
@@ -470,7 +470,7 @@ impl Actor {
 
     /// Acts on a conversation's durable usage at a boundary where no turn of it is running. Queued compactions carry
     /// their session and revalidate before they run; rollovers replace only the session the decision was about.
-    fn protect_conversation(&mut self, sid: &str, kind: ConversationKind) {
+    pub(super) fn protect_conversation(&mut self, sid: &str, kind: ConversationKind) {
         let c = self.conversation(sid);
         if c.ephemeral {
             return;
@@ -557,7 +557,6 @@ impl Actor {
         }
         c.turn_ended(now);
         self.save_conversation(&sid, &c);
-        self.protect_conversation(&sid, kind);
     }
 
     /// While the bot is at rest: compact before an hour-long cache expires, in the agent still running (never by starting

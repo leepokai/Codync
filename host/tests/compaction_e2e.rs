@@ -246,6 +246,8 @@ async fn late_usage_rolls_over_once_after_a_restart() {
     host.reply(&bot, "LATE_USAGE 810000 SIZE 1000000").await;
     let card = notice(&host, &bot, "handoff").await;
     assert_eq!(card["data"]["handoff"]["status"], "sent");
+    let text = card["data"]["handoff"]["text"].as_str().expect("the handoff text");
+    assert!(text.contains("ok"), "the handoff carries the triggering turn's final reply: {text}");
     assert_eq!(host.requests(&bot, "session/new").len(), 1, "the rollover waits for the next turn");
 
     host.restart(|_| {}).await;

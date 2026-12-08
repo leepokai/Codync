@@ -493,6 +493,12 @@ impl Actor {
         if final_text.is_none() {
             final_text = self.files.summary.take();
         }
+        // A rollover's handoff is built only once the reply it must carry is final, while the lane state that
+        // classifies this conversation is still active.
+        if !compaction && let Some(sid) = self.turn_session.clone() {
+            let kind = self.conversation_kind();
+            self.protect_conversation(&sid, kind);
+        }
         let stop_reason = match &done {
             Ok(v) => StopReason::of(v).as_str().to_owned(),
             Err(_) => "error".into(),

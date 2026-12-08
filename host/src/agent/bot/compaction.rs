@@ -352,6 +352,8 @@ impl Actor {
         } else {
             self.conn.as_ref().and_then(|conn| conn.context_windows.get(sid)).copied().unwrap_or(0)
         };
+        let main = !crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid);
+        let shown_before = main.then(|| context_use(&self.hub.store, &self.cfg.id, sid).map(shown_context)).flatten();
         // A thread's header shows how full its conversation is.
         if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
@@ -368,6 +370,14 @@ impl Actor {
             let mut c = self.conversation(sid);
             c.usage(used, size);
             self.save_conversation(sid, &c);
+            if main {
+                let shown_after = (c.used > 0 && c.size > 0).then(|| shown_context((c.used, c.size)));
+                let outside_turn = self.turn.is_none() || self.turn_session.as_deref() != Some(sid);
+                if shown_after != shown_before && outside_turn {
+                    // A reading outside a turn has no status change to carry it to the apps.
+                    self.hub.emit_bot(&self.cfg.id);
+                }
+            }
             if matches!(self.usage_session_kind(sid), ConversationKind::MainChat | ConversationKind::WorkThread)
                 && self.session_id.as_deref() == Some(sid)
             {
@@ -381,7 +391,8 @@ impl Actor {
         // boundary even while the actor is busy elsewhere: acting now keeps the safety net from lagging behind.
         if used > 0 && (self.turn.is_none() || self.turn_session.as_deref() != Some(sid)) {
             let kind = self.usage_session_kind(sid);
-            self.protect_conversation(sid, kind);
+            let session_needed = self.cfg.is_thread() && self.runs_in_background();
+            self.protect_conversation(sid, kind, session_needed);
         }
     }
 
@@ -457,7 +468,9 @@ impl Actor {
 
     /// Acts on a conversation's durable usage at a boundary where no turn of it is running. Queued compactions carry
     /// their session and revalidate before they run; rollovers replace only the session the decision was about.
-    pub(super) fn protect_conversation(&mut self, sid: &str, kind: ConversationKind) {
+    /// `session_needed` is a thread whose background work still belongs to this session: it may compact, but it must
+    /// not roll over until that work's continuation has reported.
+    pub(super) fn protect_conversation(&mut self, sid: &str, kind: ConversationKind, session_needed: bool) {
         let c = self.conversation(sid);
         if c.ephemeral {
             return;
@@ -471,8 +484,10 @@ impl Actor {
                         self.queue.push_back(Queued::Compact { idle: false, session: sid.to_owned() });
                     }
                 }
-                Decision::Compact if self.rollover_only() => self.rollover(sid, handoff::Reason::Long),
-                Decision::Rollover => self.rollover(sid, handoff::Reason::Full),
+                Decision::Compact if self.rollover_only() && !session_needed => {
+                    self.rollover(sid, handoff::Reason::Long);
+                }
+                Decision::Rollover if !session_needed => self.rollover(sid, handoff::Reason::Full),
                 _ => {}
             },
             ConversationKind::GroupReplyThread => match decision {
@@ -485,8 +500,8 @@ impl Actor {
                         self.queue.push_back(Queued::Compact { idle: false, session: sid.to_owned() });
                     }
                 }
-                Decision::Compact if self.rollover_only() => self.forget_session(),
-                Decision::Rollover => self.forget_session(),
+                Decision::Compact if self.rollover_only() && !session_needed => self.forget_session(),
+                Decision::Rollover if !session_needed => self.forget_session(),
                 _ => {}
             },
             ConversationKind::EphemeralSlot | ConversationKind::Other => {}
@@ -779,6 +794,13 @@ fn record_usage(usage: &mut HashMap<String, (u64, u64)>, sid: &str, used: u64, s
     }
     let before = usage.insert(sid.to_owned(), (used, size)).map(|(used, _)| used);
     compacted_by_usage(before, used)
+}
+
+/// What a bot event carries of a main conversation's reading: its whole percent and window. Updating only when one
+/// of those changes keeps a stream of readings from flooding the apps.
+fn shown_context((used, size): (u64, u64)) -> (u64, u64) {
+    // The main chat's clients round to the nearest percent; a thread's ring intentionally floors in its own helper.
+    ((used.saturating_mul(100).saturating_add(size / 2) / size).min(100), size)
 }
 
 /// Whether a session's context use fell the way it does when the agent summarizes it: by more than half.

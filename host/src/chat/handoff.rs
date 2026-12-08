@@ -39,7 +39,8 @@ pub enum Reason {
     Away,
     /// Summaries stopped freeing room.
     Full,
-    /// The conversation reached the user's size, and its agent has no command to summarize it.
+    /// The conversation reached its protected size (the user's, or the Auto safety net's), and its agent has no
+    /// command to summarize it.
     Long,
 }
 
@@ -56,7 +57,7 @@ impl Reason {
                 "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary."
             }
             Self::Long => {
-                "This conversation reached the size you set and its agent can't summarize it, so your next message starts a fresh one carrying this summary."
+                "This conversation reached its protected context size and its agent can't summarize it, so your next message starts a fresh one carrying this summary."
             }
         }
     }
@@ -74,7 +75,7 @@ impl Reason {
                 "This conversation is too full to summarize usefully, so the next turn starts a fresh one carrying this summary."
             }
             Self::Long => {
-                "This conversation reached the size you set and its agent can't summarize it, so the next turn starts a fresh one carrying this summary."
+                "This conversation reached its protected context size and its agent can't summarize it, so the next turn starts a fresh one carrying this summary."
             }
         }
     }

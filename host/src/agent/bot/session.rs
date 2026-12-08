@@ -49,13 +49,22 @@ impl Actor {
 
     pub(super) fn set_session(&mut self, slot: Option<&str>, sid: Option<&str>) {
         let Some(slot) = slot else {
+            let context_before = self
+                .session_id
+                .as_deref()
+                .and_then(|old| super::compaction::context_use(&self.hub.store, &self.cfg.id, old));
+            let context_after = sid.and_then(|new| super::compaction::context_use(&self.hub.store, &self.cfg.id, new));
             // A thread's new conversation starts empty: its header's ring goes until its agent reports again.
             if self.session_id.as_deref() != sid && crate::store::is_side_id(&self.cfg.id) {
                 crate::chat::work::context_use::forget(&self.hub, &self.cfg.id);
             }
             self.session_id = sid.map(str::to_owned);
-            if let Err(error) = self.hub.store.set_session(&self.cfg.id, sid) {
+            let stored = self.hub.store.set_session(&self.cfg.id, sid);
+            if let Err(error) = stored {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the session");
+            } else if context_before != context_after && !crate::store::is_side_id(&self.cfg.id) {
+                // A rollover or a fallback's parked session changes what the main chat's context ring shows.
+                self.hub.emit_bot(&self.cfg.id);
             }
             return;
         };

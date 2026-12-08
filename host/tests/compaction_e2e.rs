@@ -72,6 +72,31 @@ async fn a_stream_that_reports_zero_use_is_not_a_compaction() {
     );
 }
 
+/// A usage reading can arrive after its turn's reply (a provider's late telemetry). A connected app hears the bot
+/// again with it: no status or transcript change carries that bot event otherwise.
+#[tokio::test]
+async fn context_use_reported_outside_a_turn_reaches_clients() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Late", "instructions_agent.py", "silent").await;
+    host.reply(&bot, "USAGE 10000 SIZE 200000").await;
+    host.reply(&bot, "LATE_USAGE 120000 SIZE 200000 LATE_USAGE_FILE").await;
+
+    let mut events = host.events().await;
+    std::fs::write(host.workspace(&bot).join("fire_late_usage"), "").expect("release the late usage");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let event = tokio::time::timeout(Duration::from_millis(500), events.recv()).await.ok().flatten();
+        if let Some(event) = event
+            && event["type"] == "bot"
+            && event["bot"]["id"] == bot
+            && event["bot"]["context"] == json!({"used": 120_000, "size": 200_000})
+        {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the late reading never reached the event stream");
+    }
+}
+
 #[tokio::test]
 async fn the_users_threshold_decides_when_the_host_compacts() {
     let host = Host::start().await;

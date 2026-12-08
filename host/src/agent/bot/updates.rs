@@ -44,6 +44,8 @@ impl Actor {
                 // old turn-scoped path below.
                 match (&update.event, update.session.as_deref()) {
                     (Event::Usage(usage), Some(sid)) => {
+                        // Even bare telemetry is the agent answering: it isn't stalled while it reports.
+                        self.heard = Instant::now();
                         if let Some(info) = &usage.claude_rate_limit {
                             let profile =
                                 crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
@@ -54,6 +56,7 @@ impl Actor {
                         }
                     }
                     (Event::Compaction(compaction), Some(sid)) => {
+                        self.heard = Instant::now();
                         if let Some(conn) = self.conn.as_mut() {
                             conn.reports_compaction = true;
                         }
@@ -71,6 +74,7 @@ impl Actor {
                 if self.cfg.backend == "grok"
                     && let Some((sid, used)) = super::context_usage::grok_response_usage(&method, &params)
                 {
+                    self.heard = Instant::now();
                     let size = self.conn.as_ref().and_then(|c| c.context_windows.get(&sid)).copied().unwrap_or(0);
                     self.track_usage_for(&sid, used, size);
                 }

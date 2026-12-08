@@ -494,12 +494,11 @@ impl Actor {
         if final_text.is_none() {
             final_text = self.files.summary.take();
         }
-        // A rollover's handoff is built only once the reply it must carry is final, while the lane state that
-        // classifies this conversation is still active.
-        if !compaction && let Some(sid) = self.turn_session.clone() {
-            let kind = self.conversation_kind();
-            self.protect_conversation(&sid, kind);
-        }
+        // A rollover's handoff is built only once the reply it must carry is final. The lane state that classifies
+        // this conversation is captured now, but the protection itself waits for the task's outcome below: one that
+        // goes on with background work still needs this session.
+        let protection =
+            if compaction { None } else { self.turn_session.clone().map(|sid| (sid, self.conversation_kind())) };
         let stop_reason = match &done {
             Ok(v) => StopReason::of(v).as_str().to_owned(),
             Err(_) => "error".into(),
@@ -571,8 +570,12 @@ impl Actor {
                 Outcome::Done(final_text.clone())
             }
         });
-        // Its task goes on with what it left running: nothing is done yet.
+        // Its task goes on with what it left running: nothing is done yet, and rolling its session over would cut
+        // the continuation off from the conversation that owns that work.
         let waits = goes_on == Some(Held::Background);
+        if let Some((sid, kind)) = protection {
+            self.protect_conversation(&sid, kind, waits);
+        }
         if waits && let Some(Left::Detached(running)) = left {
             self.note_left_detached(running.clone());
         }

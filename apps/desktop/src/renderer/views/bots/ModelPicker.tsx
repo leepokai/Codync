@@ -227,6 +227,9 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <div className="model-picker-footer locked">
             <div className="model-picker-footer-row">
               {fast ? <StaticChip icon={fast.on ? 'bolt' : undefined} label={tr(fast.on ? 'Fast' : 'Standard')} title={`${tr('Fast mode')}: ${tr(fast.on ? 'Fast' : 'Standard')}\n${locked}`} /> : null}
+              {contextUsed !== null ? (
+                <StaticChip icon="gauge.with.dots.needle.33percent" label={`${contextUsed}%`} title={tr('Context')} className="model-picker-context" />
+              ) : null}
               {compaction ? <StaticChip icon="arrow.down.right.and.arrow.up.left" label={compactionShown(compaction, tr)} title={`${tr('Summarize long chats')}: ${compactionShown(compaction, tr)}\n${locked}`} className="model-picker-compaction" /> : null}
               {modes ? <StaticChip icon={modes.icon} label={modes.label} title={`${tr('Permissions')}: ${modes.label}\n${locked}`} className="model-picker-permissions" /> : null}
             </div>

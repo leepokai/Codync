@@ -310,6 +310,42 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     assert_eq!(asked.count(), 1, "asked once for its report");
 }
 
+/// A thread whose turn ends over its rollover size while background work still runs can't start over yet: the report
+/// of that work belongs to the conversation that started it. Protection fires once that continuation has ended.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_waiting_on_background_work_keeps_its_full_session() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 100_000})).await;
+    host.reply(&bot, "ADD Review|DETACH:review CONTEXT:150000/200000").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the review, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    release(&host, &bot, "review");
+    task(&host, &bot, "Review", "done").await;
+
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let task_session = prompts
+        .iter()
+        .find(|p| p["text"].as_str().unwrap_or_default().contains("[Task]"))
+        .and_then(|p| p["session"].as_str())
+        .expect("the task's first prompt is logged");
+    let report_session = prompts
+        .iter()
+        .find(|p| p["text"].as_str().unwrap_or_default().contains("[Codync: What you left running has ended"))
+        .and_then(|p| p["session"].as_str())
+        .expect("the continuation prompt is logged");
+    assert_eq!(
+        report_session, task_session,
+        "the continuation reported in the session that started the background work: {prompts:?}"
+    );
+}
+
 /// Work its agent reports running in the background (Claude's adapter, `asyncTasks`, asked for by a thread only)
 /// holds its task between turns without a word to the thread: it shows on the task, the agent stays, and the turn the
 /// agent begins by itself once that work ends is the thread's, whose last message is the report.

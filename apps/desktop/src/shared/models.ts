@@ -500,7 +500,7 @@ export interface Compaction {
 export interface HandoffCard {
   /** draft · sent · kept */
   status: string
-  /** cold · away · full */
+  /** cold · away · full · long */
   reason?: string
   text?: string
 }

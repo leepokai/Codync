@@ -556,7 +556,7 @@ impl Bot {
     /// How full the main conversation is, only from a complete agent-reported reading.
     pub fn context_percent(&self) -> Option<u64> {
         let (used, size) = self.context?;
-        (used > 0 && size > 0).then_some(used.saturating_mul(100) / size)
+        (used > 0 && size > 0).then_some(used.saturating_mul(100).saturating_add(size / 2) / size)
     }
 }
 

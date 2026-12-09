@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { canSteer } from '../src/renderer/views/chat/queued-messages.ts'
 import { canRecall } from '../src/shared/recall.ts'
-import { api, attach, echoBot, heldMessage, steerBot, typeMessage } from './sandbox.ts'
+import { api, attach, echoBot, heldMessage, hostStore, steerBot, typeMessage } from './sandbox.ts'
 
 type History = {
   entries: {
@@ -227,6 +227,47 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     await expect(row).toHaveCount(0)
     const { entries } = await api<History>(page, 'history', { botId })
     expect(entries).toHaveLength(0)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a refused inline edit stays open with its draft and the retry closes it', async () => {
+  const { browser, page } = await attach()
+  const name = `Inline refusal e2e ${Date.now()}`
+  let botId: string | undefined
+  const draft = 'kept after a refusal'
+  try {
+    const bot = await echoBot(page, name)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const { id, row } = await heldMessage(page, botId, 'saved words')
+    await row.getByRole('button', { name: 'Edit', exact: true }).click()
+    const inline = row.locator('.queued-edit')
+    await inline.fill(draft)
+    const opened = await api<{ entries: { id: string; rev: number }[] }>(page, 'history', { botId })
+    const rev = opened.entries.find((entry) => entry.id === id)?.rev
+    if (rev === undefined) throw new Error('the held message has no revision')
+    // The host reads `rev` from its store. One step ahead, the opened revision is refused and nothing is written.
+    hostStore((db) => db.prepare('UPDATE entries SET rev = ? WHERE id = ?').run(rev + 1, id))
+    await inline.press('Enter')
+    await expect(inline).toBeVisible()
+    await expect(inline).toHaveValue(draft)
+    const refusal = page.getByRole('alertdialog')
+    await expect(refusal).toContainText('changed underneath you')
+    await refusal.getByRole('button', { name: 'OK', exact: true }).click()
+    await expect(inline).toHaveValue(draft)
+    hostStore((db) => db.prepare('UPDATE entries SET rev = ? WHERE id = ?').run(rev, id))
+    await inline.press('Enter')
+    await expect(row.locator('.queued-edit')).toHaveCount(0)
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      return entries.find((entry) => entry.data.status === 'scheduled')?.data.text
+    }).toBe(draft)
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

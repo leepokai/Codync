@@ -12,7 +12,7 @@ import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { canSchedule, canSteer, heldOutside, inlineEditCloses, inlineEditEntry, scheduleSheetMount, waitingMessages } from './queued-messages'
+import { canSchedule, canSteer, heldOutside, inlineEditEntry, scheduleSheetMount, waitingMessages } from './queued-messages'
 import { sheetStaysMounted } from './schedule-sheet'
 import { ScheduleSheet } from './ScheduleSheet'
 import './queued-messages.css'
@@ -125,6 +125,11 @@ function QueuedRow({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)
   const doneRef = useRef(false)
+  // True from the moment a save is sent until it settles. Keystrokes in that gap are not part of the draft.
+  const pendingRef = useRef(false)
+  const [pending, setPending] = useState(false)
+  // A cancel during a save makes the result a no-op, so it cannot reopen the editor.
+  const generation = useRef(0)
   const composing = useRef(false)
   // Pastes made while this box is open. The host unions them onto the row's existing marks.
   const pastedRef = useRef<string[]>([])
@@ -141,6 +146,14 @@ function QueuedRow({
   }
   // One commit per edit: Enter commits and the unmount's blur arrives too, and Escape leaves without
   // saving — the blur it triggers must not turn the escape into a save.
+  const closeEdit = () => {
+    setEditing(false)
+    setPending(false)
+    pendingRef.current = false
+    startedRef.current = null
+    wholeRef.current = ''
+    pastedRef.current = []
+  }
   const commit = async () => {
     if (doneRef.current) return
     doneRef.current = true
@@ -149,28 +162,24 @@ function QueuedRow({
     const pasted = pastedRef.current
     const change = started ? inlineEditEntry(started, draft, wholeAtStart, pasted) : null
     if (!change) {
-      setEditing(false)
-      startedRef.current = null
-      wholeRef.current = ''
-      pastedRef.current = []
+      closeEdit()
       return
     }
+    const mine = generation.current
+    pendingRef.current = true
+    setPending(true)
     const accepted = await store.updateScheduled(change.entry, { text: change.text, pasted: change.pasted })
-    if (inlineEditCloses(accepted)) {
-      setEditing(false)
-      startedRef.current = null
-      wholeRef.current = ''
-      pastedRef.current = []
-    } else {
-      doneRef.current = false
-    }
+    if (generation.current !== mine) return
+    pendingRef.current = false
+    setPending(false)
+    if (accepted) closeEdit()
+    else doneRef.current = false
   }
   const cancelEdit = () => {
+    if (pendingRef.current) return
+    generation.current += 1
     doneRef.current = true
-    setEditing(false)
-    startedRef.current = null
-    wholeRef.current = ''
-    pastedRef.current = []
+    closeEdit()
   }
   return (
     <div className="queued-row" role="listitem">
@@ -181,6 +190,7 @@ function QueuedRow({
             autoFocus
             rows={1}
             value={draft}
+            disabled={pending}
             aria-label={tr('Edit')}
             onCompositionStart={() => {
               composing.current = true
@@ -188,8 +198,12 @@ function QueuedRow({
             onCompositionEnd={() => {
               composing.current = false
             }}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              if (pendingRef.current) return
+              setDraft(e.target.value)
+            }}
             onPaste={(e) => {
+              if (pendingRef.current) return
               // Pasted text is saved marked as pasted, the same way the schedule sheet marks it.
               if (e.clipboardData.types.includes('text/plain') && !e.clipboardData.files.length) {
                 pastedRef.current.push(e.clipboardData.getData('text/plain'))
@@ -203,7 +217,10 @@ function QueuedRow({
                 e.preventDefault()
                 commit()
               }
-              if (e.key === 'Escape') cancelEdit()
+              if (e.key === 'Escape') {
+                if (pendingRef.current) return
+                cancelEdit()
+              }
             }}
           />
         ) : (

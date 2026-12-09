@@ -31,11 +31,6 @@ const scheduled = (e: Entry) => e.kind === 'user' && e.data.status === 'schedule
 /** No id the chat has taken back: what a caller that knows nothing about removals passes. */
 const NONE: ReadonlySet<string> = new Set()
 
-/** The inline editor closes only once the host took the save. A refusal keeps the draft. */
-export function inlineEditCloses(accepted: boolean): boolean {
-  return accepted
-}
-
 /** The row an inline edit saves against: the one open when editing started.
  *  A newer revision that arrives while the box is open is not the one this draft may overwrite. */
 export function inlineEditEntry(

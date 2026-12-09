@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../../store/context'
-import type { AgentModels } from '@shared/agent-models'
+import { modelChoices, type AgentModels } from '@shared/agent-models'
 import { errorText } from './drafts'
 import { trNow } from '../../lib/tr-now.ts'
 import { agentModelsRequest, normalizeLoginProfile } from './agent-models-query.ts'
+
+export { modelChoices }
 
 /** What the agent behind `backend` offers, loaded from the selected computer. */
 export interface AgentModelsState {
@@ -11,23 +13,6 @@ export interface AgentModelsState {
   loading: boolean
   failure: string | null
   reload: () => void
-}
-
-/**
- * A catalog's models as a picker lists them (`options`): the agent's default first, under the id `''`, then the rest,
- * and `selection` itself where the list lacks it. `value` is the one `selection` shows as, `selected` that model, and
- * `modelOptions` its own settings.
- */
-export function modelChoices(catalog: AgentModels | null, selection: string | null | undefined, tr: (text: string) => string) {
-  const agentDefault = catalog?.models.find((m) => m.name.toLowerCase().startsWith('default'))
-  const available = (catalog?.models ?? []).filter((m) => m.id !== agentDefault?.id)
-  const current = catalog?.models.find((m) => m.id === catalog.currentModelId)
-  const value = selection === agentDefault?.id ? '' : (selection ?? '')
-  const selected = catalog?.models.find((m) => m.id === (value || agentDefault?.id || catalog.currentModelId))
-  const modelOptions = value || catalog?.defaultModelOptions ? selected?.options ?? [] : []
-  const options: { id: string; label: string }[] = [{ id: '', label: agentDefault?.name ?? (current ? tr('Default · {name}').replaceAll('{name}', () => current.name) : tr('Default')) }, ...available.map((m) => ({ id: m.id, label: m.name }))]
-  if (value && !available.some((m) => m.id === value)) options.push({ id: value, label: value })
-  return { value, selected, modelOptions, options }
 }
 
 /**

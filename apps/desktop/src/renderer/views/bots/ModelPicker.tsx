@@ -9,10 +9,10 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
-import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
+import { effortLevel, effortSelection, formatRunningModel, modelChoices, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
-import { modelChoices, type AgentModelsState } from './agent-models'
+import type { AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
 
@@ -76,7 +76,10 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
   const effort = modelOptions.find(isEffort) ?? null
   const rest = modelOptions.filter((o) => o !== effort)
-  const modelName = options.find((o) => o.id === value)?.label ?? value
+  const selectedOption = options.find((o) => o.id === value)
+  const modelName = selectedOption?.name ?? value
+  const modelProvider = selectedOption?.provider ?? null
+  const fullModelName = selectedOption?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown?.name ?? null
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
@@ -109,9 +112,11 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const seatName = onSeat?.name ?? store.backendName(backend)
   // The rail's `+` adds a login profile of an agent that has them, else another agent.
   const adds = store.hello?.backends.find((b) => b.id === backend)?.loginProfiles ? 'login' : 'agent'
-  const running = [modelName, effortName].filter(Boolean).join(' · ')
+  const running = formatRunningModel({ name: modelName, provider: modelProvider }, effortName)
+  const fullRunning = [fullModelName, effortName].filter(Boolean).join(' · ')
   // The chip names a login beside the agent's default one too: what runs is that login's.
   const chipText = [onSeat?.login, running].filter(Boolean).join(' · ')
+  const fullChipText = [onSeat?.login, fullRunning].filter(Boolean).join(' · ')
   const toggle = () => (open ? close() : setOpen(true))
   return (
     <>
@@ -119,12 +124,12 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         <button ref={anchor} className="thread-option" title={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={12} />
           {status?.fallback ? <span className="model-picker-mark fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
-          <Text size="caption" tone="secondary" truncate>{chipText}</Text>
+          <Text size="caption" tone="secondary" truncate title={fullChipText || undefined}>{chipText}</Text>
           {status?.back ? <span className="model-picker-back fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
           <Icon name="chevron.down" size={8} color="var(--tertiary)" />
         </button>
       ) : (
-        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${running}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <button ref={anchor} className="model-picker-field" title={`${seatName} · ${fullRunning}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           <Text tone="text" truncate>{seatName}</Text>
           <Text tone="secondary" truncate grow>{running}</Text>
@@ -132,7 +137,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </button>
       )}
-      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
+      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={420} className="model-picker">
         {status ? (
           <div className="model-picker-status">
             <HStack gap={8} align="flex-start">
@@ -171,16 +176,30 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             </label>
             <div className="model-picker-list" role="listbox" aria-label={tr('Model')}>
               {found.map((o, i) => (
-                <button key={o.id} role="option" aria-selected={o.id === value} className="model-picker-row" onClick={() => choose(o.id)}>
+                <button
+                  key={o.id}
+                  role="option"
+                  aria-selected={o.id === value}
+                  title={o.label}
+                  className={`model-picker-row${o.provider ? ' with-provider' : ''}`}
+                  onClick={() => choose(o.id)}
+                >
                   <AgentIcon registry={store.agentRegistry(backend)} size={14} />
-                  <Text size="callout" tone="text" truncate>{o.label}</Text>
+                  {o.provider ? (
+                    <span className="model-picker-label">
+                      <Text size="callout" tone="text" truncate>{o.name}</Text>
+                      <Text size="caption" tone="tertiary" truncate>{o.provider}</Text>
+                    </span>
+                  ) : (
+                    <Text size="callout" tone="text" truncate>{o.name}</Text>
+                  )}
                   {o.id === value ? check : null}
                   <span className="model-picker-space" />
                   {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
                 </button>
               ))}
               {custom ? (
-                <button role="option" aria-selected={false} className="model-picker-row" onClick={() => { choose(custom); setQuery('') }}>
+                <button role="option" aria-selected={false} title={custom} className="model-picker-row" onClick={() => { choose(custom); setQuery('') }}>
                   <Icon name="plus" size={11} color="var(--secondary)" />
                   <Text size="callout" tone="text" truncate>{custom}</Text>
                   <span className="model-picker-space" />

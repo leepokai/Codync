@@ -567,12 +567,10 @@ impl Actor {
                     self.review_refusal = Some((refusal_id, control));
                     self.host_turn = Some(HostTurn::RemoteReview);
                     if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
-                        // The wake never reached its bot: give back exactly what it took, once. Requeueing would
-                        // retry a start that just failed in the same loop.
-                        self.review_refusal = None;
-                        self.reply_hops = None;
-                        self.host_turn = None;
-                        self.hub.team.roll_back_unstarted(refusal_id, control);
+                        // The first agent didn't start. A fallback retries this same prompt, so the hop count and
+                        // the permit stay until that startup finally fails (`start_failed`). Clearing them here
+                        // would retry the approval as hop 0, which skips the usage brake and can send with no
+                        // approval. Requeueing would retry a start that just failed in the same loop.
                         self.start_error(e, done_tx).await;
                     }
                     continue;

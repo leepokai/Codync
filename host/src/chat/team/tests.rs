@@ -602,6 +602,70 @@ async fn an_approval_opened_at_the_refusal_is_spendable_at_the_send() {
 #[path = "quota_tests.rs"]
 mod quotas;
 
+/// An approval wake whose first agent exits still reaches the fallback with the chain's hop count and its
+/// permit. Dropping both before the fallback retries the same prompt as hop 0, which skips the usage brake and
+/// can send with no approval.
+#[tokio::test]
+async fn an_approval_wake_whose_first_agent_fails_keeps_the_hop_count_and_permit() {
+    let f = Fixture::new();
+    let primary = std::env::temp_dir().join(format!("codync-exit-agent-{}.py", uuid::Uuid::new_v4()));
+    // Read the handshake, then exit. A process that dies before that line can leave the host waiting on a pipe.
+    std::fs::write(
+        &primary,
+        "import pathlib, sys\npathlib.Path('primary-ran').write_text('1')\nsys.stdin.reconfigure(encoding='utf-8')\nsys.stdin.readline()\nsys.exit(1)\n",
+    )
+    .unwrap();
+    let team_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+    let mut cfg = f.hub.store.bot("a").unwrap().unwrap().config;
+    cfg.lead = true;
+    cfg.command = Some(codync_agent::shell::python(&primary));
+    cfg.fallbacks = vec![crate::store::Fallback {
+        backend: "fixture".into(),
+        command: Some(codync_agent::shell::python(&team_agent)),
+        ..crate::store::Fallback::default()
+    }];
+    f.hub.store.save_bot(&cfg).unwrap();
+    // Queued ahead of the wake, so the actor is on the failing command before that turn starts.
+    f.hub.send_cmd("a", Cmd::Reconfigure(Box::new(cfg))).unwrap();
+
+    f.hub.set_hop_review(true).unwrap();
+    let refusal = f.hub.team.open_review("a", 8, "the refused letter", "to").unwrap();
+    f.hub.team.approve(refusal).unwrap();
+    f.hub
+        .send_cmd(
+            "a",
+            Cmd::RemoteReview { text: "BLOCK approval wake".into(), refusal_id: refusal, hops: 8, control: false },
+        )
+        .unwrap();
+
+    let cwd = PathBuf::from(f.hub.store.bot("a").unwrap().unwrap().config.cwd);
+    let ready = || {
+        cwd.join("primary-ran").is_file()
+            && std::fs::read_to_string(cwd.join("prompts.jsonl")).unwrap_or_default().contains("BLOCK approval wake")
+    };
+    tokio::time::timeout(Duration::from_secs(45), async {
+        while !ready() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        let runtime = f.hub.runtime("a");
+        panic!(
+            "fallback did not take the wake: status {:?} activity {:?} primary {} prompts {}",
+            f.status("a"),
+            runtime.activity,
+            cwd.join("primary-ran").is_file(),
+            std::fs::read_to_string(cwd.join("prompts.jsonl")).unwrap_or_default()
+        );
+    });
+
+    assert_eq!(f.hub.team.chain_hops("a"), Some(8), "the fallback turn keeps the wake's hop count");
+    assert_eq!(f.hub.team.current_permit("a").unwrap(), refusal, "the permit stays until startup finally fails");
+    std::fs::write(cwd.join("release"), "").unwrap();
+    f.shutdown().await;
+}
+
 /// Fix A at the hub: an approval wake still queued when the actor stops is rolled back — it spends that refusal's
 /// permit and opens its review again. The chain can be approved once more instead of sitting closed as `approved`
 /// with no permit to spend, which every hop-review tool refuses. The wake goes to the review's own owner, as it does

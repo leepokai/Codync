@@ -636,7 +636,10 @@ private fun boundedEntry(
 /**
  * Fields a stub keeps from the card. The large body is replaced. `toolKind` and `title` name it.
  * `status` and `options` say whether a queued row can still be sent. They do not make an approval
- * answerable: Allow and Deny wait until the full row is read. `final` and `bookkeeping` say what kind of row
+ * answerable: Allow and Deny wait until the full row is read. `steering` is the boolean the host sets
+ * while Send now waits on the agent. The stub keeps that boolean and not the body. Without it, Edit,
+ * Send now and Remove enable as soon as the request finishes, while the agent can still accept the message.
+ * `final` and `bookkeeping` say what kind of row
  * it is: [Entry.isChat] shows a reply only when it is final, and [Entry.isWorkingStep] counts a tool only when it
  * is not the bot's bookkeeping. They are read from the whole row, not only from the head or the tail, so a large
  * member written after them cannot drop them ([STUB_FLAG_KEYS]). `author` is the bot a group reply came from:
@@ -654,7 +657,7 @@ private fun boundedEntry(
  * for. Their text counts in [retainedStubChars].
  */
 private val STUB_KEPT_KEYS = setOf(
-    "status", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",
+    "status", "steering", "options", "selected", "clientNonce", "removed", "toolKind", "title", "author", "final", "bookkeeping", "call",
     "files", "voiceNote", "attachments", "decision", "replyTo",
 )
 

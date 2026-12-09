@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.Json
@@ -1644,6 +1645,75 @@ class HistoryPagingTest {
         assertTrue(stub.isStoredStub)
         assertTrue(stub.isChat)
         assertNull(stub.data["compaction"])
+    }
+
+    @Test fun `an oversized queued message keeps steering so the queue buttons stay off`() {
+        val payload = queuedUserPayload("U".repeat(PER_MESSAGE_CHARS), steering = true)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        assertFalse("the head stops inside the message", "\"steering\"" in payload.take(PAYLOAD_HEAD_CHARS))
+        assertTrue("the host writes steering last, so the tail holds it", "\"steering\"" in payload.takeLast(PAYLOAD_TAIL_CHARS))
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertTrue(stub.isQueued)
+        assertTrue("Edit, Send now and Remove stay off while the agent decides", stub.isSteering)
+        assertEquals(true, stub.data["steering"]?.jsonPrimitive?.booleanOrNull)
+        assertFalse("the message stays in storage", "U".repeat(32) in stub.text)
+        val sentence = "Large message kept in storage (${payload.length} characters)."
+        assertEquals(sentence.length + "queued".length + "true".length, retainedStubChars(stub))
+    }
+
+    @Test fun `an oversized queued message without steering does not gain the flag`() {
+        val payload = queuedUserPayload("U".repeat(PER_MESSAGE_CHARS), steering = null)
+        assertTrue(payload.length > PER_MESSAGE_CHARS)
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertTrue(stub.isQueued)
+        assertFalse(stub.isSteering)
+        assertNull(stub.data["steering"])
+        val sentence = "Large message kept in storage (${payload.length} characters)."
+        assertEquals(sentence.length + "queued".length, retainedStubChars(stub))
+    }
+
+    @Test fun `the word steering inside a queued message is not the flag`() {
+        val payload = queuedUserPayload("He wrote \"steering\":true " + "U".repeat(PER_MESSAGE_CHARS), steering = null)
+        val stub = windowRows(sequenceOf(storedRow(payload)), 10, 4_000).single().entry
+        assertTrue(stub.isStoredStub)
+        assertTrue(stub.isQueued)
+        assertFalse(stub.isSteering)
+        assertNull(stub.data["steering"])
+    }
+
+    @Test fun `a queued message of exactly 32000 characters stays whole and keeps steering`() {
+        val payload = queuedUserPayloadOfLength(PER_MESSAGE_CHARS, "kept")
+        val entry = windowRows(sequenceOf(storedRow(payload)), 10, PER_MESSAGE_CHARS + 1_000L).single().entry
+        assertFalse(entry.isStoredStub)
+        assertTrue(entry.isSteering)
+        assertEquals("kept", entry.text)
+        assertEquals("queued", entry.status)
+    }
+
+    /** A queued user row in the host's order: body, then `status`, then `steering` when the agent is still deciding. */
+    private fun queuedUserPayload(text: String, steering: Boolean?): String =
+        WireJson.encodeToString(row(11, "user").copy(data = buildJsonObject {
+            put("text", text)
+            put("status", "queued")
+            if (steering != null) put("steering", steering)
+        }))
+
+    /** A queued user row whose encoded payload is [length] characters, with steering set. */
+    private fun queuedUserPayloadOfLength(length: Int, text: String): String {
+        fun payload(pad: String) = WireJson.encodeToString(row(12, "user").copy(data = buildJsonObject {
+            put("text", text)
+            put("status", "queued")
+            put("steering", true)
+            put("pad", pad)
+        }))
+        val bare = payload("")
+        val overhead = payload("x").length - bare.length - 1
+        val pad = length - bare.length - overhead
+        val result = payload("x".repeat(pad))
+        assertEquals(length, result.length)
+        return result
     }
 
     private fun compactionPayload(summary: String, pad: String): String =

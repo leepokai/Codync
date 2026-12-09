@@ -1547,3 +1547,87 @@ async fn a_pause_between_a_pass_planning_a_request_and_its_brief_stops_it() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
+
+/// A thread between turns, in the gap after its background workflow ended and before the agent
+/// begins its own turn, stays paused. The pause notice has already been handled (`cancel_turn`
+/// returns immediately because `self.turn` is none), so that later turn must be refused: the task
+/// does not finish with the agent's report, and admission stays closed.
+#[tokio::test]
+async fn a_pause_in_the_workflow_gap_refuses_the_agents_own_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    // The agent's own turn begins 20s after the workflow ends, which is long enough to pause first.
+    host.reply(&bot, "ADD Review|WORKFLOW:review GAP:20").await;
+
+    wait_for("the workflow to hold the task between turns", async || {
+        let row = review_row(&host, &bot).await;
+        let Some(thread) = row["thread"].as_str() else { return false };
+        row["status"] == "working"
+            && row["background"][0]["name"] == "after-change"
+            && thread_text(&host, &bot, thread, "started the workflow, waiting for it to finish").await
+    })
+    .await;
+
+    std::fs::write(host.workspace(&bot).join("release-review"), "").unwrap();
+    wait_for("the workflow to end before the agent's own turn", async || {
+        let row = review_row(&host, &bot).await;
+        let background = row["background"].as_array();
+        row["status"] == "working"
+            && background.is_none_or(Vec::is_empty)
+            && !row.to_string().contains("the workflow passed")
+    })
+    .await;
+
+    // Owner and thread each get a notice. The gate is after the notice's effects, so both
+    // have finished before the gap's turn is allowed to start.
+    gates.arm("after_pause_changed");
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    for _ in 0..2 {
+        gates.entered("after_pause_changed").await;
+        gates.release("after_pause_changed");
+    }
+
+    tokio::time::sleep(Duration::from_secs(22)).await;
+    let row = review_row(&host, &bot).await;
+    assert!(
+        !row.to_string().contains("the workflow passed"),
+        "a paused bot spent on the turn its agent began after the pause: {row}"
+    );
+    if let Some(thread) = row["thread"].as_str() {
+        let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+        assert!(
+            !details.to_string().contains("the workflow passed"),
+            "the agent's own turn was recorded while the bot was paused: {details}"
+        );
+    }
+    let snapshot = host.snapshot().await;
+    assert_eq!(common::bot(&snapshot, &bot)["paused"], true, "the agent's turn resumed the bot: {snapshot}");
+
+    host.call("send", json!({"botId": bot, "text": "WHILE_PAUSED_AFTER_GAP", "clientNonce": "gap-paused"})).await;
+    wait_for("a message sent after the gap to be cancelled", async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        user_status(&history, "WHILE_PAUSED_AFTER_GAP").as_deref() == Some("cancelled")
+    })
+    .await;
+    let snapshot = host.snapshot().await;
+    assert_eq!(common::bot(&snapshot, &bot)["paused"], true, "admission reopened after the refused turn: {snapshot}");
+}
+
+async fn review_row(host: &Host, bot: &str) -> Value {
+    let snapshot = host.snapshot().await;
+    common::bot(&snapshot, bot)["work"]
+        .as_array()
+        .and_then(|work| work.iter().find(|task| task["title"] == "Review").cloned())
+        .unwrap_or(Value::Null)
+}
+
+async fn thread_text(host: &Host, bot: &str, thread: &str, needle: &str) -> bool {
+    let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    details["entries"].as_array().is_some_and(|entries| {
+        entries.iter().any(|entry| entry["data"]["text"].as_str().is_some_and(|text| text.contains(needle)))
+    })
+}

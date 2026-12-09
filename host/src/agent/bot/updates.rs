@@ -9,7 +9,7 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, TaskChange, TaskKind, Update};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -36,11 +36,19 @@ impl Actor {
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
+                let agent_turn_start = matches!(
+                    &update.event,
+                    Event::Task(task) if matches!(task.change, TaskChange::Started { kind: TaskKind::Turn, .. })
+                );
+                let had_turn = self.turn.is_some();
                 if !self.on_session_wide(&update)
                     && update.session.as_deref() == self.turn_session.as_deref()
                     && self.turn.is_some()
                 {
                     self.on_update(update.event);
+                } else if agent_turn_start && !had_turn && self.turn.is_none() && self.begun_epoch().is_none() {
+                    // The pause notice may already have returned from `cancel_turn` (`self.turn` was none).
+                    self.refuse_unadmitted_agent_turn().await;
                 }
             }
             Some(Incoming::Notification { .. }) => {}

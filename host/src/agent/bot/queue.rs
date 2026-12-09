@@ -742,14 +742,17 @@ impl Actor {
             return;
         }
         let owner = self.cfg.owner();
+        // A workflow that just ended leaves `background` empty while `own_turn_due` waits for the agent's own turn.
+        let pending_own_turn = self.own_turn_due.is_some();
         if self.turn_epoch.is_some_and(|started| started >= notice_epoch)
-            || self.hub.runtime(&self.cfg.id).background.is_empty()
+            || (!pending_own_turn && self.hub.runtime(&self.cfg.id).background.is_empty())
             || !self.hub.paused(owner)
             || self.hub.pause.epoch(owner) != notice_epoch
             || !work::thread_works(&self.hub.store, owner, &self.cfg.id)
         {
             return;
         }
+        self.own_turn_due = None;
         // As on user Stop, claim the reported work before teardown. Otherwise background_lost settles it as failed.
         self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
         self.kill_agent().await;

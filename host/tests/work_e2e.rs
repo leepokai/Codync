@@ -193,12 +193,16 @@ async fn a_watchdog_turn_that_passes_leaves_nothing_in_the_chat() {
     };
     let before = replies().await;
 
-    wait("the watchdog's turn", async || {
-        let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
-        prompts.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("[Codync watchdog]"))).then_some(())
+    wait("the watchdog's turn to end", async || {
+        let turns = logged(&host.workspace(&bot), "turns.jsonl");
+        turns
+            .iter()
+            .any(|t| {
+                t["text"].as_str().is_some_and(|text| text.contains("[Codync watchdog]")) && t["reply"] == "(pass)"
+            })
+            .then_some(())
     })
     .await;
-    wait("the chat to be idle", async || common::steer::idle(&host, &bot).await.then_some(())).await;
     assert_eq!(replies().await, before, "(pass) says nothing");
 
     release(&host, &bot, "tail");

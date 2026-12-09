@@ -161,4 +161,18 @@ class WorkingIndicatorTest {
         compose.runOnIdle { assertFalse(list.canScrollForward) }
         compose.onNodeWithText("Message 299").assertIsDisplayed()
     }
+
+    @Test fun longStepsOpenOnTheNewestWithoutComposingEveryRow() {
+        compose.mainClock.autoAdvance = false
+        val steps = (1..50).map { at ->
+            Entry("tool$at", 0, "bot", at.toLong(), "tool", at.toLong(), buildJsonObject { put("title", "Check $at"); put("status", "in_progress") })
+        }
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 50").assertIsDisplayed()
+        compose.onNodeWithText("Check 1").assertDoesNotExist()
+    }
 }

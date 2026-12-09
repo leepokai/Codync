@@ -190,6 +190,26 @@ pub(super) async fn stop(hub: Option<&crate::hub::Hub>, dir: &Path, when: When) 
     }
 }
 
+/// [`stop`] without an async runtime, for a close's synchronous locked section. On Windows a job ends with its
+/// agent, so there is nothing to look for; on Unix the listing and the stop both run here, off the async workers.
+pub(super) fn stop_blocking(hub: Option<&crate::hub::Hub>, dir: &Path, when: When) {
+    #[cfg(windows)]
+    let _ = (hub, dir, when);
+    #[cfg(unix)]
+    {
+        let owned = dir.to_path_buf();
+        let stopped = stop_in(&list_blocking(), &owned, when);
+        if let Some(hub) = hub.filter(|_| stopped > 0) {
+            let properties = serde_json::json!({"count": stopped, "when": when.label()});
+            crate::analytics::capture(
+                hub,
+                crate::analytics::Event::OrphanDevServersStopped,
+                properties.as_object().cloned().unwrap_or_default(),
+            );
+        }
+    }
+}
+
 #[cfg(unix)]
 fn signal(pid: u32, sig: libc::c_int) {
     let Ok(pid) = libc::pid_t::try_from(pid) else { return };
@@ -220,6 +240,27 @@ async fn list() -> anyhow::Result<Vec<Proc>> {
         p.cwd = cwds.get(&p.pid).cloned();
     }
     Ok(procs)
+}
+
+/// [`list`] without an async runtime.
+#[cfg(unix)]
+fn list_blocking() -> Vec<Proc> {
+    use std::process::Command;
+    // SAFETY: getuid only reads this process's user.
+    let uid = unsafe { libc::getuid() }.to_string();
+    let Ok(out) = Command::new("ps").args(["-U", &uid, "-o", "pid=,ppid=,command="]).output() else {
+        tracing::warn!("couldn't list the programs left in a worktree");
+        return Vec::new();
+    };
+    let mut procs = parse(&String::from_utf8_lossy(&out.stdout));
+    #[cfg(target_os = "linux")]
+    let cwds = cwds_blocking();
+    #[cfg(not(target_os = "linux"))]
+    let cwds = HashMap::new();
+    for p in &mut procs {
+        p.cwd = cwds.get(&p.pid).cloned();
+    }
+    procs
 }
 
 #[cfg(windows)]
@@ -259,18 +300,20 @@ fn parse(listed: &str) -> Vec<Proc> {
 /// Each process's working folder: `/proc` on Linux, lsof elsewhere (it names a removed folder by its last path).
 #[cfg(target_os = "linux")]
 async fn cwds(_uid: &str) -> HashMap<u32, PathBuf> {
-    let read = || {
-        let Ok(entries) = std::fs::read_dir("/proc") else { return HashMap::new() };
-        entries
-            .flatten()
-            .filter_map(|e| {
-                let pid = e.file_name().to_str()?.parse().ok()?;
-                let cwd = std::fs::read_link(e.path().join("cwd")).ok()?;
-                Some((pid, PathBuf::from(cwd.to_string_lossy().trim_end_matches(" (deleted)"))))
-            })
-            .collect()
-    };
-    tokio::task::spawn_blocking(read).await.unwrap_or_default()
+    tokio::task::spawn_blocking(cwds_blocking).await.unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn cwds_blocking() -> HashMap<u32, PathBuf> {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return HashMap::new() };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let pid = e.file_name().to_str()?.parse().ok()?;
+            let cwd = std::fs::read_link(e.path().join("cwd")).ok()?;
+            Some((pid, PathBuf::from(cwd.to_string_lossy().trim_end_matches(" (deleted)"))))
+        })
+        .collect()
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]

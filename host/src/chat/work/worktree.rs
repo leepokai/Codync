@@ -326,6 +326,10 @@ pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
 /// As [`settle`], with a close guard re-checked under the box lock just before any removal. `None` means a
 /// reopen claimed the worktree and this close must be dropped without noting or ending the task.
 async fn settle_guarded(hub: Option<&Hub>, worktree: &Worktree, guard: Option<super::CloseGuard>) -> Option<Left> {
+    #[cfg(test)]
+    if let Some(hook) = hub.and_then(|hub| hub.work.settle_race.locked().take()) {
+        hook();
+    }
     match remove_if_done(hub, worktree, guard).await {
         Ok(Left::InUse) if worktree.left == Left::Settling => None,
         Ok(left) => Some(left),
@@ -381,18 +385,16 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, guard: Option<su
         Err(e) => return Err(e).context("can't tell whether its folder is there"),
         Ok(meta) => ensure!(meta.is_dir(), "it isn't a folder"),
     }
-    if tokio::fs::symlink_metadata(dir.join(".git")).await.is_err() {
-        // What a removal that stopped halfway left: no checkout any more, its commits on its branch. What runs
-        // there stops and it goes; a reopen in the guarded window cancels the move under the same lock.
-        super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
-        if !rename_to_trash(dir, guard.as_ref())? {
-            return Ok(Left::InUse);
-        }
-        return Ok(Left::Removed);
-    }
+    // What a removal that stopped halfway left: no checkout any more, its commits on its branch. Git can't read
+    // this folder, so it goes through the same guarded removal with `cut_short`, which skips git's checks but
+    // still holds `boxes` across the whole destructive window.
+    let cut_short = tokio::fs::symlink_metadata(dir.join(".git")).await.is_err();
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
     // Untracked files count whatever the user's `status.showUntrackedFiles` says, which git's own check on
     // removal follows: this one is what keeps a thread's new files. The shared folders Codync linked in git passes over.
+    if cut_short {
+        return remove(hub, true, dir, None, worktree, guard).await;
+    }
     let status = git(&["status", "--porcelain", "--untracked-files=all"]).await?;
     let on = git(&["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     // On another branch: it did something there.
@@ -410,22 +412,7 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, guard: Option<su
     }
     let admin = crate::git::rev_parse_path(dir, &["--git-dir"], LIMIT).await?;
     ensure!(!tokio::fs::try_exists(admin.join("locked")).await.unwrap_or(false), NotRemoved::Locked);
-    super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
-    if !remove(dir, &repo, worktree, guard.as_ref()).await? {
-        return Ok(Left::InUse);
-    }
-    Ok(Left::Removed)
-}
-
-/// When `dir`'s `.git` file went (what a removal that stopped halfway left: git deletes the folder entry by entry), it
-/// is no checkout any more and its commits are on its branch: what runs there stops and it goes. Whether it went.
-async fn finish_cut_short(hub: Option<&Hub>, dir: &Path) -> Result<bool> {
-    if tokio::fs::symlink_metadata(dir.join(".git")).await.is_ok() {
-        return Ok(false);
-    }
-    super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
-    trash(dir).await.context(NotRemoved::Move)?;
-    Ok(true)
+    remove(hub, false, dir, Some(&repo), worktree, guard).await
 }
 
 /// Whether `git status --porcelain` lists nothing but tracked files deleted from the folder and not staged (` D`):
@@ -439,21 +426,79 @@ fn only_deleted(status: &str) -> bool {
 }
 
 /// Removes `worktree`, in `dir`, from the repository `repo` (its common git dir), with its branch when it is merged.
-/// The folder is moved out of the way at once ([`trash`]) and deleted in the background, however long that takes: a
-/// worktree holds hundreds of thousands of build files, and a removal cut short left half of one behind.
-async fn remove(dir: &Path, repo: &Path, worktree: &Worktree, guard: Option<&super::CloseGuard>) -> Result<bool> {
-    super::fill::unlink(dir, repo.parent().unwrap_or(repo)).await.context(NotRemoved::Unlink)?;
-    if !rename_to_trash(dir, guard).context(NotRemoved::Move)? {
-        // A reopen took the worktree back between the caller's check and here. Leave it: the reopened turn owns it.
-        return Ok(false);
+/// A guarded close stops leftovers, takes out shared links and moves the folder inside one `boxes` lock, with the
+/// task's generation marked blocked: a reopen arriving before that lock sees the old generation and leaves cleanup
+/// to finish; one arriving after the move sees the new generation and takes the worktree back. No reopen can see a
+/// folder already stripped of links or processes. Synchronous filesystem work runs in `spawn_blocking`, off the
+/// async workers. An unguarded look keeps its ordinary async steps.
+async fn remove(
+    hub: Option<&Hub>,
+    cut_short: bool,
+    dir: &Path,
+    repo: Option<&Path>,
+    worktree: &Worktree,
+    guard: Option<super::CloseGuard>,
+) -> Result<Left> {
+    let main = repo
+        .map_or_else(|| dir.parent().unwrap_or(dir).to_path_buf(), |repo| repo.parent().unwrap_or(repo).to_path_buf());
+    if let Some(guard) = guard {
+        let (hub, task, seq, dir) = (guard.hub, guard.task, guard.seq, dir.to_path_buf());
+        let moved = tokio::task::spawn_blocking(move || {
+            let boxes = hub.work.boxes.locked();
+            {
+                let mut reopen = hub.work.reopen.locked();
+                if reopen.get(&task).is_none_or(|r| r.seq != seq) {
+                    return Ok(false);
+                }
+                reopen.entry(task.clone()).or_default().blocked = true;
+            }
+            let outcome = (|| {
+                super::leftovers::stop_blocking(Some(&hub), &dir, super::leftovers::When::Removal);
+                super::fill::unlink_blocking(&dir, &main).context(NotRemoved::Unlink)?;
+                trash_blocking(&dir)
+            })();
+            let to = match outcome {
+                Ok(to) => to,
+                Err(error) => {
+                    let mut reopen = hub.work.reopen.locked();
+                    if let Some(entry) = reopen.get_mut(&task) {
+                        entry.blocked = false;
+                    }
+                    return Err(error);
+                }
+            };
+            {
+                let mut reopen = hub.work.reopen.locked();
+                if let Some(entry) = reopen.get_mut(&task) {
+                    entry.seq = seq.wrapping_add(1);
+                    entry.blocked = false;
+                }
+            }
+            drop(boxes);
+            empty(to);
+            Ok(true)
+        })
+        .await
+        .unwrap_or_else(|error| Err(anyhow::anyhow!(error)))?;
+        if !moved {
+            return Ok(Left::InUse);
+        }
+    } else {
+        super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
+        if !cut_short {
+            super::fill::unlink(dir, &main).await.context(NotRemoved::Unlink)?;
+        }
+        trash(dir).await.context(NotRemoved::Move)?;
     }
-    // Git's record of a folder that is gone.
-    crate::git::run(repo, &["worktree", "prune"], LIMIT).await.context(NotRemoved::Git)?;
-    // Not forced: a branch that isn't merged stays.
-    if let Err(error) = crate::git::run(repo, &["branch", "-d", &worktree.branch], LIMIT).await {
-        tracing::info!(branch = worktree.branch, error = format!("{error:#}"), "left a thread's empty branch");
+    if let Some(repo) = repo {
+        // Git's record of a folder that is gone.
+        crate::git::run(repo, &["worktree", "prune"], LIMIT).await.context(NotRemoved::Git)?;
+        // Not forced: a branch that isn't merged stays.
+        if let Err(error) = crate::git::run(repo, &["branch", "-d", &worktree.branch], LIMIT).await {
+            tracing::info!(branch = worktree.branch, error = format!("{error:#}"), "left a thread's empty branch");
+        }
     }
-    Ok(true)
+    Ok(Left::Removed)
 }
 
 /// Where a worktree waits to be deleted: beside Codync's worktrees (the same volume, so moving one there is a rename),
@@ -473,24 +518,13 @@ async fn trash(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Moves `dir` to the trash as [`trash`], but for a task close (`guard`) it re-reads the reopen generation and does
-/// the move under the box lock `thread::send` takes to reopen: a reopen can be seen here but cannot land between
-/// the check and the rename. False: a reopen claimed the worktree, so nothing was moved.
-fn rename_to_trash(dir: &Path, guard: Option<&super::CloseGuard>) -> Result<bool> {
+/// The synchronous half of [`trash`], for a close's locked section. Returns the folder to empty later.
+fn trash_blocking(dir: &Path) -> Result<PathBuf> {
     let root = trash_root();
     std::fs::create_dir_all(&root).context("making the trash folder")?;
     let to = root.join(uuid::Uuid::new_v4().to_string());
-    if let Some(guard) = guard {
-        let _boxes = guard.hub.work.boxes.locked();
-        if guard.hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst) != guard.seq {
-            return Ok(false);
-        }
-        std::fs::rename(dir, &to).with_context(|| format!("moving {} to the trash", dir.display()))?;
-    } else {
-        std::fs::rename(dir, &to).with_context(|| format!("moving {} to the trash", dir.display()))?;
-    }
-    empty(to);
-    Ok(true)
+    std::fs::rename(dir, &to).with_context(|| format!("moving {} to the trash", dir.display()))?;
+    Ok(to)
 }
 
 /// Deletes `folder` in the background, with no time limit.
@@ -589,16 +623,28 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
             continue;
         }
         let dir = task.path();
-        match finish_cut_short(Some(hub), &dir).await {
-            Ok(true) => {
-                removed += 1;
-                continue;
+        if tokio::fs::symlink_metadata(dir.join(".git")).await.is_err() {
+            let owned = dir.clone();
+            match tokio::task::spawn_blocking(move || {
+                super::leftovers::stop_blocking(None, &owned, super::leftovers::When::Removal);
+                trash_blocking(&owned)
+            })
+            .await
+            {
+                Ok(Ok(_)) => {
+                    removed += 1;
+                    continue;
+                }
+                Ok(Err(error)) => tracing::warn!(
+                    path = %dir.display(), error = format!("{error:#}"),
+                    "couldn't remove what a cut short removal left"
+                ),
+                Err(error) => tracing::warn!(
+                    path = %dir.display(), error = format!("{error:#}"),
+                    "couldn't remove what a cut short removal left"
+                ),
             }
-            Ok(false) => {}
-            Err(error) => {
-                tracing::warn!(path = %dir.display(), error = format!("{error:#}"), "couldn't remove what a cut short removal left");
-                continue;
-            }
+            continue;
         }
         let Ok(branch) = crate::git::run(&dir, &["symbolic-ref", "--short", "HEAD"], LIMIT).await else { continue };
         let path = dir.to_string_lossy().into_owned();
@@ -669,7 +715,7 @@ pub(super) fn settle_then_guarded(
     task: &str,
     worktree: Worktree,
     stop: Option<super::leftovers::When>,
-    reopen_seq: Option<u64>,
+    seq: Option<u64>,
     then: impl FnOnce(&Arc<Hub>) + Send + 'static,
 ) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return then(hub) };
@@ -677,18 +723,21 @@ pub(super) fn settle_then_guarded(
     runtime.spawn(async move {
         // A reopen that landed between the caller's check and this task's start is visible here. The later
         // pre-removal check carries the same generation into the exact point that touches the filesystem.
-        if let Some(seq) = reopen_seq {
-            let _boxes = hub.work.boxes.locked();
-            if hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst) != seq {
-                return;
-            }
+        if let Some(seq) = seq
+            && !hub.work.close_is_current(&hub, &task, seq)
+        {
+            hub.work.drop_reopen(&task, seq);
+            return;
         }
         // A host that stops here looks it over again when it starts (`recheck`).
-        let guard = reopen_seq.map(|seq| super::CloseGuard { hub: hub.clone(), seq });
+        let guard = seq.map(|seq| super::CloseGuard { hub: hub.clone(), task: task.clone(), seq });
         let left = settle_guarded(Some(&hub), &worktree, guard).await;
         let Some(left) = left else {
             // A reopen claimed this worktree while it was being settled. The reopened task already has it in
             // use; do not note a settlement or end the task from this stale close.
+            if let Some(seq) = seq {
+                hub.work.drop_reopen(&task, seq);
+            }
             return;
         };
         if !left.there() {
@@ -705,6 +754,9 @@ pub(super) fn settle_then_guarded(
         });
         if let Err(error) = noted {
             tracing::warn!(task, error = format!("{error:#}"), "couldn't note what became of a worktree");
+        }
+        if let Some(seq) = seq {
+            hub.work.drop_reopen(&task, seq);
         }
         then(&hub);
     });

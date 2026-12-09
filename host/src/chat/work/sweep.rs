@@ -3,7 +3,7 @@
 
 use super::dispatch::{self, ThreadState};
 use super::worktree;
-use super::{Failure, Outcome, Status, close, close_is_current, end_claimed, tasks};
+use super::{Failure, Outcome, Status, close, end_claimed, tasks};
 use crate::LockExt;
 use crate::analytics::errors::host_error;
 use crate::hub::Hub;
@@ -63,8 +63,10 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
                 end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into())).map(|over| {
-                    // Under the box lock, per task: a later reopen moves the generation, not this close's.
-                    (over, hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst))
+                    // The generation belongs to this task: another task's reopen must not discard this close.
+                    let id = over.0.id.clone();
+                    let seq = hub.work.reopen_seq_under_boxes(&id);
+                    (over, id, seq)
                 })
             })
             .collect::<Vec<_>>();
@@ -72,9 +74,11 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
     });
     match lost {
         Ok((failed, kept)) => {
-            for (over, reopen_seq) in failed {
-                if close_is_current(hub, reopen_seq) {
-                    close(hub, bot, over, reopen_seq, |_| {});
+            for (over, id, seq) in failed {
+                if hub.work.close_is_current(hub, &id, seq) {
+                    close(hub, bot, &id, over, seq, |_| {});
+                } else {
+                    hub.work.drop_reopen(&id, seq);
                 }
             }
             for (task, worktree) in kept {

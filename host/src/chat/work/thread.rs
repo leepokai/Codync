@@ -178,6 +178,7 @@ pub(super) fn send(
     // this or after it, so neither ends a thread a message is on its way to.
     let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
+        let (task_id, ended) = (task.id.clone(), task.status.ended());
         let mut thread = thread_of(&hub.store, task)?;
         // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies. An
         // app's `clientRequestId` answers for its days only (`external::KEPT_MS`): past them it is a new message.
@@ -187,18 +188,28 @@ pub(super) fn send(
             return Ok((sent, None, None));
         }
         check(task, &owner)?;
-        let ended = task.status.ended();
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
         if reopened {
             // A close that checked for a reopen before this point must not settle the worktree this turn takes
-            // back. The counter moves under the same box lock the close paths re-check under, so nothing can
-            // reopen between their check and their `settle_then` without being seen.
-            hub.work.reopen_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let task = tasks::find(tasks, id)?;
-            reopen(hub, &owner, task, &mut thread)?;
+            // back. Move only this task's generation (and the thread one a stop-close may be keyed by): a
+            // message to an unrelated task must never invalidate another task's close. `reopen` moves under
+            // `boxes`, the lock a close holds across its whole destructive window, so this message is either
+            // wholly before or wholly after that cleanup.
+            let id = task_id.clone();
+            // `tasks::change` already holds `boxes` here, the same lock close checks take: moving the entry
+            // under `reopen` alone is atomic with respect to every close check.
+            {
+                let mut reopen = hub.work.reopen.locked();
+                for key in [&id, &thread.id] {
+                    let entry = reopen.entry(key.clone()).or_default();
+                    entry.seq = entry.seq.wrapping_add(1);
+                    entry.blocked = false;
+                }
+            }
+            let seated = tasks.iter().find(|i| i.id == id).is_some_and(|task| task.source.seated());
+            reopen(hub, &owner, tasks::find(tasks, &id)?, &mut thread)?;
             // A thread the user started takes no seat.
-            let seated = task.source.seated();
             let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
             if let Some(over) = over.filter(|_| seated) {
                 tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);

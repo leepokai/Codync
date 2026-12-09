@@ -163,9 +163,28 @@ impl Actor {
         }
         if let Some(notice) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
+            if !on_fallback {
+                self.keep_stand_in(sid, &mode);
+            }
         }
         self.mode_synced(sid);
         Ok(())
+    }
+
+    /// The bot's own agent runs it in `mode` for lack of the one it stored (another agent's): the bot's mode becomes
+    /// the one in effect, so every client shows it rather than the old id as an unlisted mode. Only while the stored
+    /// mode is still the one this turn wanted: the user may have picked another since.
+    fn keep_stand_in(&self, sid: &str, mode: &Mode) {
+        let own = codync_agent::modes::catalog_id(self.conn.as_ref().and_then(|c| c.modes.get(sid)), mode);
+        let stored = self.hub.store.bot(&self.cfg.id).ok().flatten().map(|row| row.config.mode);
+        if stored.as_ref() != Some(&self.cfg.mode) {
+            return;
+        }
+        let patch = json!({"id": self.cfg.id, "mode": own});
+        if let Err(error) = self.hub.update_bot(&patch) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep a stand-in mode");
+            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::StandIn);
+        }
     }
 
     /// Asks the agent to put session `sid` in `mode` (through the `config` option where it has one) and records it.

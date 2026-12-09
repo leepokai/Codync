@@ -91,10 +91,10 @@ impl Ceilings {
     }
 
     /// Whether a request the agent itself asks in a turn is approved without a card: only on an agent without modes
-    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]), and never under a ceiling. In any of its own
+    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]) or Antigravity's Bypass permissions, and never under a ceiling. In any of its own
     /// modes, what the agent asks comes to the user: that mode decided it should.
     pub fn approves_agent_requests(&self, bot: &BotConfig) -> bool {
-        bot.mode.as_deref() == Some(codync_agent::modes::APPROVE) && !self.holds(&bot.id)
+        codync_agent::modes::approves_requests(&bot.backend, bot.mode.as_deref()) && !self.holds(&bot.id)
     }
 }
 

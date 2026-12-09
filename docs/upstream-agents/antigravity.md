@@ -12,6 +12,7 @@ Rules: [README](README.md).
 | A `run_command` call ends `completed` with no output (1.5.2, seen by the [upstream check](../guides/test-stack.md#upstream-agents) on 2026-11-24) | none: Antigravity's command cards show no output | Not reported yet | The call's `content` carries the command's output |
 | A quota stop is `stopReason: refusal` plus the notice `Usage Limit Reached` streamed as ordinary text, and no error object (seen 2026-11-27) | `host/crates/agent/src/acp/refusal.rs`: a refusal whose text opens with that notice (or the other quota phrases) becomes `usage_limit_exceeded`. A content refusal that only mentions the words stays a refusal. `host/src/agent/bot/mod.rs` applies queued text before that check | No issue opened yet | It returns a usage-limit error object instead of a refusal |
 | A command's permission request carries the command in `rawInput.CommandLine`, not ACP's usual `rawInput.command` (antigravity-acp 1.5.2, 2026-12-05) | `host/crates/agent/src/acp/request.rs` (`Permission::parse`) reads `CommandLine` when `command` is missing, so a plan thread's gate can check it | No issue opened yet | It sends `rawInput.command` |
+| `agy acp` lists no mode that approves everything (`--dangerously-skip-permissions` is a launch flag only, and the registry server build has no such flag; `auto` is listed since 1.5.x, 2026-12-09) | `host/crates/agent/src/modes.rs`: Bypass permissions is offered as its Auto mode and the host approves every request (`approves_requests`) | Not reported yet | It lists a mode that approves every tool call |
 
 ## Fork
 

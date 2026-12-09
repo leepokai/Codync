@@ -100,7 +100,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // MARK: the manager
 
 /** `problem`: why a retry waits, for `ssh_connect_problem`. */
-type Outcome = { kind: 'attached' } | { kind: 'stop'; status: SSHStatus } | { kind: 'retry'; message: SSHMessage; problem?: SSHProblem }
+type Outcome = { kind: 'attached' } | { kind: 'stop'; status: SSHStatus; problem?: SSHProblem } | { kind: 'retry'; message: SSHMessage; problem?: SSHProblem }
 interface Token {
   cancelled: boolean
 }
@@ -273,7 +273,8 @@ class SSHComputers {
           return
         case 'stop':
           this.tasks.delete(id)
-          if (outcome.status.kind === 'notInstalled') this.noteProblem(id, 'not_installed')
+          if (outcome.problem) this.noteProblem(id, outcome.problem)
+          else if (outcome.status.kind === 'notInstalled') this.noteProblem(id, 'not_installed')
           return this.setStatus(id, outcome.status)
         case 'retry': {
           if (outcome.problem) this.noteProblem(id, outcome.problem)
@@ -359,7 +360,7 @@ class SSHComputers {
         this.shells.forget(id)
         // Container runtimes use their own nonzero status for a missing container or daemon; that is
         // not evidence that the outer computer needs the stock host installer.
-        if (shell === 'posix' && profile.hostCommandPrefix) return stop({ kind: 'notInstalled', shell })
+        if (shell === 'posix' && profile.hostCommandPrefix) return { kind: 'stop', status: { kind: 'notInstalled', shell }, problem: 'container_missing' }
         return stop({ kind: 'failed', message: sshMessage("codync-host on {name} couldn't report its identity. Run `codync-host install` there.", { name: profile.host }, lastLine(result.stderr)) })
     }
     const info = reply.info
@@ -377,8 +378,11 @@ class SSHComputers {
       const port = await freeLocalPort()
       if (port === null) return { kind: 'retry', message: sshMessage('No free local port for the tunnel.') }
       show({ kind: 'connecting', step: 'Opening the tunnel…' })
-      const tunnel = this.startTunnel(profile, port, kex, shell)
-      if (!tunnel) return stop({ kind: 'failed', message: sshMessage("Couldn't start ssh.") })
+      const tunnel = await this.startTunnel(profile, port, kex, shell)
+      if (!tunnel) {
+        tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host })
+        continue
+      }
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
       const baseURL = `http://127.0.0.1:${port}`
@@ -430,10 +434,14 @@ class SSHComputers {
       return { kind: 'attached' }
     }
     if (usesBridge && /unrecognized subcommand ['"]?bridge/.test(tunnelFailure.detail ?? '')) {
-      return stop({
-        kind: 'failed',
-        message: sshMessage('codync-host inside the container on {name} is too old for container access. Update it there so it has the bridge command, then connect again.', { name: profile.host }, tunnelFailure.detail),
-      })
+      return {
+        kind: 'stop',
+        status: {
+          kind: 'failed',
+          message: sshMessage('codync-host inside the container on {name} is too old for container access. Update it there so it has the bridge command, then connect again.', { name: profile.host }, tunnelFailure.detail),
+        },
+        problem: 'bridge_missing',
+      }
     }
     if (authRefused(tunnelFailure.detail ?? '')) return stop({ kind: 'failed', message: signInRefused(profile) })
     return unreachable(tunnelFailure)
@@ -450,7 +458,7 @@ class SSHComputers {
   }
 
   /** ssh's stderr is read as it arrives: left unread, the pipe fills and ssh blocks mid-write, freezing the tunnel. */
-  private startTunnel(profile: SSHProfile, localPort: number, kex: string | null, shell: RemoteShell) {
+  private async startTunnel(profile: SSHProfile, localPort: number, kex: string | null, shell: RemoteShell) {
     if (shell === 'posix' && profile.hostCommandPrefix) return this.startContainerTunnel(profile, localPort, kex)
     let text = ''
     let done = false
@@ -479,7 +487,7 @@ class SSHComputers {
    * host binary's stdio bridge inside the container. Concurrent requests and `/events` each get an
    * independent channel, while the sentinel `-N` connection supplies the tunnel lifecycle.
    */
-  private startContainerTunnel(profile: SSHProfile, localPort: number, kex: string | null) {
+  private async startContainerTunnel(profile: SSHProfile, localPort: number, kex: string | null) {
     let text = ''
     let done = false
     const remember = (d: Buffer) => (text = (text + d.toString()).slice(-4096))
@@ -535,6 +543,14 @@ class SSHComputers {
       else if (pending.size < 64) pending.add(socket)
       else socket.destroy()
     })
+    server.listen(localPort, '127.0.0.1')
+    // `/health` proves nothing until this server owns the port: waiting for `listening` closes
+    // the free-port race against another loopback process that could otherwise receive the token.
+    const bound = await new Promise<boolean>((resolve) => {
+      server.once('listening', () => resolve(true))
+      server.once('error', () => resolve(false))
+    })
+    if (!bound) return null
     let sentinel: ChildProcess
     try {
       sentinel = spawn(SSH, sentinelArguments(profile, home, kex, dataDir), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
@@ -546,7 +562,6 @@ class SSHComputers {
     sentinel.stderr?.on('data', remember)
     sentinel.stderr?.on('close', () => (done = true))
     const tunnel = new ContainerTunnel(server, sentinel, connections, sockets)
-    server.listen(localPort, '127.0.0.1')
     const tail = {
       /** The sentinel or bridge's bounded stderr, once ssh exited (waits briefly for its pipe to end). */
       async lastLine() {

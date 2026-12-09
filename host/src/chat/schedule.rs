@@ -194,15 +194,27 @@ mod tests {
             self.hub.set_entry(&e.id, &data).unwrap()
         }
 
+        async fn call(&self, method: &str, data: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+            crate::api::dispatch(&self.hub, &crate::api::devices::Caller::Local, method, data).await
+        }
+
         async fn send(&self, text: &str) {
-            crate::api::dispatch(
-                &self.hub,
-                &crate::api::devices::Caller::Local,
-                "send",
-                json!({"botId": "b", "text": text}),
-            )
-            .await
-            .unwrap();
+            self.call("send", json!({"botId": "b", "text": text})).await.unwrap();
+        }
+
+        fn message(&self, text: &str) -> crate::store::Entry {
+            self.hub
+                .store
+                .history("b", i64::MAX, 50)
+                .unwrap()
+                .into_iter()
+                .find(|e| e.data["text"] == text)
+                .expect("the waiting message is saved")
+        }
+
+        async fn close(&self) {
+            self.hub.shutdown().await;
+            let _ = std::fs::remove_dir_all(&self.dir);
         }
 
         fn status_of(&self, id: &str) -> String {
@@ -280,8 +292,7 @@ mod tests {
             saved.iter().map(|e| &e.id).collect::<Vec<_>>()
         );
         assert_eq!(saved[0].id, ids[0]);
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     #[test]
@@ -377,8 +388,7 @@ mod tests {
             assert_eq!(f.status_of(&e.id), "sent", "the turn started: it is no longer scheduled");
             assert!(f.hub.store.entry(&e.id).unwrap().data["notBefore"].is_null(), "firing clears the fields");
         }
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A scheduled message whose time comes while the bot's turn is running enters the ordinary queue: it
@@ -405,8 +415,7 @@ mod tests {
         assert!(f.prompts()[1].contains("later"), "the scheduled one delivered after: {:#?}", f.prompts());
         assert!(f.hub.store.entry(&scheduled.id).unwrap().turn > live.turn, "its place is its delivery time");
         assert_eq!(f.status_of(&scheduled.id), "sent");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// `updateScheduled` on a message waiting in the live queue: its text changes where it waits, and a
@@ -418,28 +427,14 @@ mod tests {
         // A live send starts a turn; a second message right behind it waits in the queue.
         f.send("live now").await;
         f.send("first draft").await;
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "first draft")
-            .expect("the waiting message is saved");
+        let waiting = f.message("first draft");
         assert_eq!(f.status_of(&waiting.id), "queued");
         // The text changes where it waits…
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": waiting.id, "text": "held and edited"}),
-        )
-        .await
-        .unwrap();
+        f.call("updateScheduled", json!({"botId": "b", "entryId": waiting.id, "text": "held and edited"}))
+            .await
+            .unwrap();
         // …and a time holds it out of the live queue.
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        f.call(
             "updateScheduled",
             json!({"botId": "b", "entryId": waiting.id, "notBefore": crate::store::now_ms() + 60_000}),
         )
@@ -454,8 +449,7 @@ mod tests {
         f.until(|| f.prompts().len() == 2 && f.prompts()[1].contains("held and edited")).await;
         assert!(!f.prompts()[1].contains("first draft"), "the queue's copy is the edited one");
         assert_eq!(f.status_of(&waiting.id), "sent");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// Editing a queued message rebuilds the prompt waiting in its actor: the new words still carry the
@@ -476,40 +470,24 @@ mod tests {
             .find(|e| e.kind == "user" && e.data["text"] == "live now BLOCK")
             .expect("the live message is saved");
         let upload = uuid::Uuid::new_v4().to_string();
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        f.call(
             "upload",
             json!({"botId": "b", "uploadId": upload, "name": "context.txt", "data": "Y29udGV4dA==", "done": true}),
         )
         .await
         .unwrap();
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        f.call(
             "send",
             json!({"botId": "b", "text": "/pdf original draft", "replyTo": live.id,
                   "attachments": [upload], "clientNonce": "queued-context"}),
         )
         .await
         .unwrap();
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "/pdf original draft")
-            .expect("the waiting message is saved");
+        let waiting = f.message("/pdf original draft");
         f.until(|| f.status_of(&waiting.id) == "queued").await;
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": waiting.id, "text": "/pdf edited draft"}),
-        )
-        .await
-        .unwrap();
+        f.call("updateScheduled", json!({"botId": "b", "entryId": waiting.id, "text": "/pdf edited draft"}))
+            .await
+            .unwrap();
         // The first turn was held open by `BLOCK`: release it so the queued message starts.
         let root = PathBuf::from(f.hub.store.bot("b").unwrap().unwrap().config.cwd);
         std::fs::write(root.join("release"), "").unwrap();
@@ -521,8 +499,7 @@ mod tests {
         assert!(delivered.contains("the user picked the \"PDF\" skill"), "the skill expansion survives: {delivered}");
         assert!(delivered.contains("[Attached files"), "the attachment instruction survives: {delivered}");
         assert!(delivered.contains("context.txt"), "the attachment path survives: {delivered}");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// Two windows edit the same waiting message from the same revision. The first lands; the second
@@ -533,33 +510,24 @@ mod tests {
         f.send("live now BLOCK").await;
         f.until(|| f.prompts().len() == 1).await;
         f.send("first draft").await;
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "first draft")
-            .expect("the waiting message is saved");
+        let waiting = f.message("first draft");
         f.until(|| f.status_of(&waiting.id) == "queued").await;
         let rev = waiting.rev;
-        let first = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": waiting.id, "text": "first editor", "expectedRev": rev}),
-        )
-        .await;
+        let first = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": waiting.id, "text": "first editor", "expectedRev": rev}),
+            )
+            .await;
         assert!(first.is_ok(), "the first edit is acknowledged: {first:?}");
         f.until(|| f.hub.store.entry(&waiting.id).unwrap().data["text"] == "first editor").await;
         let landed = f.hub.store.entry(&waiting.id).unwrap();
-        let second = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": waiting.id, "text": "stale editor", "expectedRev": rev}),
-        )
-        .await;
+        let second = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": waiting.id, "text": "stale editor", "expectedRev": rev}),
+            )
+            .await;
         assert!(second.is_err(), "a stale revision is refused to the caller, not stored as success");
         let now = f.hub.store.entry(&waiting.id).unwrap();
         assert_eq!(now.data["text"], "first editor", "the stale edit did not overwrite the first");
@@ -570,8 +538,7 @@ mod tests {
         f.until(|| f.prompts().len() == 2).await;
         assert!(f.prompts()[1].contains("first editor"), "{:?}", f.prompts());
         assert!(!f.prompts()[1].contains("stale editor"), "{:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A message edited into a `/side` question while it waits is answered off to the side: it leaves the
@@ -582,18 +549,9 @@ mod tests {
         f.send("live now BLOCK").await;
         f.until(|| f.prompts().len() == 1).await;
         f.send("a normal message").await;
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "a normal message")
-            .expect("the waiting message is saved");
+        let waiting = f.message("a normal message");
         f.until(|| f.status_of(&waiting.id) == "queued").await;
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        f.call(
             "updateScheduled",
             json!({"botId": "b", "entryId": waiting.id, "text": "/side what did you find so far?"}),
         )
@@ -623,8 +581,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(f.prompts().len(), 1, "the bot's own session only ever saw the live turn: {:?}", f.prompts());
         assert!(!f.prompts().iter().any(|p| p.contains("what did you find")), "{:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A message edited into `/plan` while it waits opens a plan thread. It leaves the live queue instead of
@@ -635,23 +592,11 @@ mod tests {
         f.send("live now BLOCK").await;
         f.until(|| f.prompts().len() == 1).await;
         f.send("a normal message").await;
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "a normal message")
-            .expect("the waiting message is saved");
+        let waiting = f.message("a normal message");
         f.until(|| f.status_of(&waiting.id) == "queued").await;
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": waiting.id, "text": "/plan fix the login"}),
-        )
-        .await
-        .unwrap();
+        f.call("updateScheduled", json!({"botId": "b", "entryId": waiting.id, "text": "/plan fix the login"}))
+            .await
+            .unwrap();
         let edited = f.hub.store.entry(&waiting.id).unwrap();
         assert_eq!(edited.data["plan"], true, "the edit made it a plan command");
         assert_eq!(edited.data["status"], "sent", "a plan command is handed on, not left queued for the bot");
@@ -663,8 +608,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(f.prompts().len(), 1, "the bot's own session only ever saw the live turn: {:?}", f.prompts());
         assert!(!f.prompts().iter().any(|p| p.contains("fix the login")), "{:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// `updateScheduled` changes the text and the time; `cancelScheduled` takes it back for good; a fire
@@ -673,24 +617,16 @@ mod tests {
     async fn a_scheduled_message_can_be_edited_and_cancelled() {
         let f = Fixture::new();
         let e = f.schedule("first draft", 60_000);
-        let edited = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": e.id, "text": "edited", "notBefore": crate::store::now_ms() + 120_000}),
-        )
-        .await
-        .unwrap();
+        let edited = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": e.id, "text": "edited", "notBefore": crate::store::now_ms() + 120_000}),
+            )
+            .await
+            .unwrap();
         assert_eq!(edited["entry"]["data"]["text"], "edited");
         assert!(edited["entry"]["data"]["notBefore"].as_i64().unwrap() > crate::store::now_ms() + 100_000);
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "cancelScheduled",
-            json!({"botId": "b", "entryId": e.id}),
-        )
-        .await
-        .unwrap();
+        f.call("cancelScheduled", json!({"botId": "b", "entryId": e.id})).await.unwrap();
         assert_eq!(f.status_of(&e.id), "cancelled");
         // Past its (cancelled) time — the due query must leave it out — the sweep delivers nothing more.
         let mut cancelled = f.hub.store.entry(&e.id).unwrap();
@@ -702,16 +638,9 @@ mod tests {
         // Editing something that already went out is refused (while it merely waited it was editable).
         let fired = f.schedule("will fire", 50);
         f.until(|| f.status_of(&fired.id) == "sent").await;
-        let late_edit = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": fired.id, "text": "too late"}),
-        )
-        .await;
+        let late_edit = f.call("updateScheduled", json!({"botId": "b", "entryId": fired.id, "text": "too late"})).await;
         assert!(late_edit.is_err());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// Two windows hold the same sheet. After one saves newer words, the other's save is refused
@@ -720,39 +649,32 @@ mod tests {
     async fn a_stale_update_does_not_replace_a_newer_edit() {
         let f = Fixture::new();
         let e = f.schedule("the first window's old words", 60_000);
-        let edited = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": e.id, "text": "the second window's newer words"}),
-        )
-        .await
-        .unwrap();
+        let edited = f
+            .call("updateScheduled", json!({"botId": "b", "entryId": e.id, "text": "the second window's newer words"}))
+            .await
+            .unwrap();
         assert!(edited["entry"]["rev"].as_i64().unwrap() > e.rev);
-        let stale = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": e.id, "text": "the first window's stale words",
+        let stale = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": e.id, "text": "the first window's stale words",
                    "notBefore": crate::store::now_ms() + 120_000, "expectedRev": e.rev}),
-        )
-        .await;
+            )
+            .await;
         assert!(stale.is_err(), "the stale sheet is refused");
         let current = f.hub.store.entry(&e.id).unwrap();
         assert_eq!(current.data["text"], "the second window's newer words");
         assert_eq!(current.data["status"], "scheduled");
         assert!(f.prompts().is_empty(), "nothing reaches the agent: {:?}", f.prompts());
-        let saved = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": e.id, "text": "the current final words", "expectedRev": current.rev}),
-        )
-        .await;
+        let saved = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": e.id, "text": "the current final words", "expectedRev": current.rev}),
+            )
+            .await;
         assert!(saved.is_ok(), "the current sheet can still save: {saved:?}");
         assert_eq!(f.hub.store.entry(&e.id).unwrap().data["text"], "the current final words");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// `sendScheduledNow` delivers at once: it enters the ordinary queue as the sweep would.
@@ -760,19 +682,11 @@ mod tests {
     async fn send_scheduled_now_delivers_immediately() {
         let f = Fixture::new();
         let e = f.schedule("now please", 60_000);
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "sendScheduledNow",
-            json!({"botId": "b", "entryId": e.id}),
-        )
-        .await
-        .unwrap();
+        f.call("sendScheduledNow", json!({"botId": "b", "entryId": e.id})).await.unwrap();
         f.until(|| f.prompts().len() == 1).await;
         assert!(f.prompts()[0].contains("now please"));
         assert_eq!(f.status_of(&e.id), "sent");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// "Clear the time" in the edit sheet sends the text currently in the sheet, not the saved draft.
@@ -780,20 +694,12 @@ mod tests {
     async fn send_scheduled_now_carries_the_sheet_edit() {
         let f = Fixture::new();
         let e = f.schedule("the old draft", 60_000);
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "sendScheduledNow",
-            json!({"botId": "b", "entryId": e.id, "text": "the edited words"}),
-        )
-        .await
-        .unwrap();
+        f.call("sendScheduledNow", json!({"botId": "b", "entryId": e.id, "text": "the edited words"})).await.unwrap();
         f.until(|| f.prompts().len() == 1).await;
         assert!(f.prompts()[0].contains("the edited words"), "{:?}", f.prompts());
         assert!(!f.prompts()[0].contains("the old draft"));
         assert_eq!(f.status_of(&e.id), "sent");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// Two windows hold the same sheet. After one saves newer words, the other's Clear-the-time action is
@@ -802,22 +708,17 @@ mod tests {
     async fn a_stale_clear_time_neither_replaces_nor_fires_a_newer_edit() {
         let f = Fixture::new();
         let e = f.schedule("the first window's old words", 60_000);
-        let edited = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": e.id, "text": "the second window's newer words"}),
-        )
-        .await
-        .unwrap();
+        let edited = f
+            .call("updateScheduled", json!({"botId": "b", "entryId": e.id, "text": "the second window's newer words"}))
+            .await
+            .unwrap();
         assert!(edited["entry"]["rev"].as_i64().unwrap() > e.rev);
-        let stale = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "sendScheduledNow",
-            json!({"botId": "b", "entryId": e.id, "expectedRev": e.rev, "text": "the first window's stale words"}),
-        )
-        .await;
+        let stale = f
+            .call(
+                "sendScheduledNow",
+                json!({"botId": "b", "entryId": e.id, "expectedRev": e.rev, "text": "the first window's stale words"}),
+            )
+            .await;
         assert!(stale.is_err(), "the stale sheet is refused");
         let current = f.hub.store.entry(&e.id).unwrap();
         assert_eq!(current.data["text"], "the second window's newer words");
@@ -825,18 +726,16 @@ mod tests {
         assert!(current.data["notBefore"].is_i64());
         assert!(f.prompts().is_empty(), "nothing reaches the agent: {:?}", f.prompts());
 
-        let sent = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "sendScheduledNow",
-            json!({"botId": "b", "entryId": e.id, "expectedRev": current.rev, "text": "the current final words"}),
-        )
-        .await;
+        let sent = f
+            .call(
+                "sendScheduledNow",
+                json!({"botId": "b", "entryId": e.id, "expectedRev": current.rev, "text": "the current final words"}),
+            )
+            .await;
         assert!(sent.is_ok(), "the current sheet can still send: {sent:?}");
         f.until(|| f.prompts().len() == 1).await;
         assert!(f.prompts()[0].contains("the current final words"), "{:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// An update and a clear-time fire that start from the same sheet rev cannot both land. Whichever wins,
@@ -845,15 +744,8 @@ mod tests {
     async fn an_edit_and_clear_time_are_atomic_when_they_race() {
         let f = Fixture::new();
         let e = f.schedule("before the race", 60_000);
-        let edit = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": e.id, "text": "the edit that raced"}),
-        );
-        let fire = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        let edit = f.call("updateScheduled", json!({"botId": "b", "entryId": e.id, "text": "the edit that raced"}));
+        let fire = f.call(
             "sendScheduledNow",
             json!({"botId": "b", "entryId": e.id, "expectedRev": e.rev, "text": "the clear that raced"}),
         );
@@ -869,8 +761,7 @@ mod tests {
             assert_eq!(current.data["text"], "the clear that raced");
             f.until(|| f.prompts().len() == 1).await;
         }
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// The due sweep and Send-now racing on the same scheduled row deliver exactly one turn: both use the
@@ -882,19 +773,12 @@ mod tests {
         let snapshot = f.hub.store.entry(&e.id).unwrap();
         let fired = crate::chat::messages::fire_scheduled(&f.hub, &snapshot).unwrap();
         assert!(fired.is_some(), "the sweep's flip wins");
-        let late = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "sendScheduledNow",
-            json!({"botId": "b", "entryId": e.id}),
-        )
-        .await;
+        let late = f.call("sendScheduledNow", json!({"botId": "b", "entryId": e.id})).await;
         assert!(late.is_err(), "Send-now loses to the message that already fired");
         f.until(|| f.prompts().len() == 1 && f.status_of(&e.id) == "sent").await;
         sweep(&f.hub).unwrap();
         assert_eq!(f.prompts().len(), 1, "{:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A crash after the durable flip but before hand-on leaves a queued marker; the next start hands it on
@@ -919,8 +803,7 @@ mod tests {
         dispatch_pending(&f.hub).unwrap();
         sweep(&f.hub).unwrap();
         assert_eq!(f.prompts().len(), 1, "the entry id keeps recovery idempotent: {:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A `/side` question held for later is answered off to the side when its time comes: it is never queued
@@ -1031,8 +914,7 @@ mod tests {
         assert!(f.hub.store.scheduled_dispatched().unwrap().is_empty(), "the aside is no longer waiting");
         dispatch_pending(&f.hub).unwrap();
         assert!(f.hub.store.scheduled_dispatched().unwrap().is_empty(), "a later start does not answer it again");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// An edit decides the routing too: a held `/side` question edited into an ordinary message delivers to the
@@ -1041,13 +923,9 @@ mod tests {
     async fn an_edited_schedule_delivers_where_its_text_now_belongs() {
         let f = Fixture::new();
         let ordinary = f.schedule("/side what did you find?", 60_000);
-        let edited = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": ordinary.id, "text": "an ordinary message now"}),
-        )
-        .await;
+        let edited = f
+            .call("updateScheduled", json!({"botId": "b", "entryId": ordinary.id, "text": "an ordinary message now"}))
+            .await;
         assert!(edited.is_ok(), "{edited:?}");
         let mut due = f.hub.store.entry(&ordinary.id).unwrap();
         due.data["notBefore"] = json!(crate::store::now_ms() + 1);
@@ -1059,13 +937,9 @@ mod tests {
 
         // The other way round: what is now a `/side` question stays out of the bot's session.
         let aside = f.schedule("a normal message", 60_000);
-        let edited = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": aside.id, "text": "/side what did you find?"}),
-        )
-        .await;
+        let edited = f
+            .call("updateScheduled", json!({"botId": "b", "entryId": aside.id, "text": "/side what did you find?"}))
+            .await;
         assert!(edited.is_ok(), "{edited:?}");
         let mut due = f.hub.store.entry(&aside.id).unwrap();
         due.data["notBefore"] = json!(crate::store::now_ms() + 1);
@@ -1166,8 +1040,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         assert!(f.prompts().is_empty(), "hand_on does not send a withdrawn schedule: {:?}", f.prompts());
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A scheduled message's moves are one-way: the first transition lands, and a later one — a cancel racing a
@@ -1229,59 +1102,47 @@ mod tests {
     async fn files_calls_and_a_too_soon_time_are_refused() {
         let f = Fixture::new();
         // Files and calls are immediate-only.
-        let files = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "with a file", "notBefore": crate::store::now_ms() + 60_000,
+        let files = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "with a file", "notBefore": crate::store::now_ms() + 60_000,
                   "attachments": [{"id": "a1", "name": "a.txt"}], "clientNonce": "n-files"}),
-        )
-        .await
-        .unwrap_err();
+            )
+            .await
+            .unwrap_err();
         assert!(format!("{files:#}").contains("files"), "files refused: {files:#}");
-        let call = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "in a call", "notBefore": crate::store::now_ms() + 60_000,
+        let call = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "in a call", "notBefore": crate::store::now_ms() + 60_000,
                   "call": "c1", "clientNonce": "n-call"}),
-        )
-        .await
-        .unwrap_err();
+            )
+            .await
+            .unwrap_err();
         assert!(format!("{call:#}").contains("call"), "calls refused: {call:#}");
         // A time at the floor is a send, not a schedule: refused on the save path...
-        let floor = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "too soon", "notBefore": crate::store::now_ms() + 10_000,
+        let floor = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "too soon", "notBefore": crate::store::now_ms() + 10_000,
                   "clientNonce": "n-floor"}),
-        )
-        .await
-        .unwrap_err();
+            )
+            .await
+            .unwrap_err();
         assert!(format!("{floor:#}").contains("at least 30"), "the floor refuses a save: {floor:#}");
         // ...and on the hold path (a queued message asked to fire too soon).
         f.send("live now").await;
         f.send("waiting").await;
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "waiting")
-            .expect("the waiting message is saved");
-        let hold = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": waiting.id, "notBefore": crate::store::now_ms() + 10_000}),
-        )
-        .await
-        .unwrap_err();
+        let waiting = f.message("waiting");
+        let hold = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": waiting.id, "notBefore": crate::store::now_ms() + 10_000}),
+            )
+            .await
+            .unwrap_err();
         assert!(format!("{hold:#}").contains("at least 30"), "the floor refuses a hold: {hold:#}");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A retry whose answer was lost, after the user corrected the draft, must not leave the first words
@@ -1291,19 +1152,13 @@ mod tests {
         let f = Fixture::new();
         let nonce = "retry-changed";
         let first_at = crate::store::now_ms() + 120_000;
-        let first = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "first", "clientNonce": nonce, "notBefore": first_at}),
-        )
-        .await
-        .unwrap();
+        let first = f
+            .call("scheduleSend", json!({"botId": "b", "text": "first", "clientNonce": nonce, "notBefore": first_at}))
+            .await
+            .unwrap();
         let id = first["entry"]["id"].as_str().unwrap().to_owned();
         let second_at = first_at + 60_000;
-        let second = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        let second = f.call(
             "scheduleSend",
             json!({"botId": "b", "text": "second", "clientNonce": nonce, "notBefore": second_at, "pasted": ["second"], "expectedRev": first["entry"]["rev"]}),
         )
@@ -1315,8 +1170,7 @@ mod tests {
         assert_eq!(saved.data["notBefore"].as_i64(), Some(second_at));
         assert_eq!(saved.data["pasted"], json!(["second"]));
         assert_eq!(f.hub.store.scheduled_due("b", crate::store::now_ms() + 1_000_000).unwrap().len(), 1);
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A corrected schedule retry must not overwrite a newer edit that landed in another window while
@@ -1328,70 +1182,64 @@ mod tests {
         let f = Fixture::new();
         let nonce = "stale-retry";
         let first_at = crate::store::now_ms() + 120_000;
-        let first = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "original", "clientNonce": nonce, "notBefore": first_at}),
-        )
-        .await
-        .unwrap();
+        let first = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "original", "clientNonce": nonce, "notBefore": first_at}),
+            )
+            .await
+            .unwrap();
         let id = first["entry"]["id"].as_str().unwrap().to_owned();
         let base_rev = first["entry"]["rev"].as_i64().unwrap();
         // Another window edits the same row before the first answer is lost and the retry lands.
-        let newer = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "updateScheduled",
-            json!({"botId": "b", "entryId": id, "text": "newer words", "expectedRev": base_rev}),
-        )
-        .await
-        .unwrap();
+        let newer = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": id, "text": "newer words", "expectedRev": base_rev}),
+            )
+            .await
+            .unwrap();
         let newer_rev = newer["entry"]["rev"].as_i64().unwrap();
         // A retry based on the stale revision is refused: the newer edit stands.
-        let stale = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "stale words", "clientNonce": nonce,
+        let stale = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "stale words", "clientNonce": nonce,
                    "notBefore": first_at + 60_000, "expectedRev": base_rev}),
-        )
-        .await
-        .unwrap();
+            )
+            .await
+            .unwrap();
         assert_eq!(stale["entry"]["id"].as_str().unwrap(), id, "the retry returns the row, not a second one");
         let current = f.hub.store.entry(&id).unwrap();
         assert_eq!(current.data["text"], "newer words", "the stale retry must not overwrite the newer edit");
         assert_eq!(current.rev, newer_rev, "the retry is read-only: the revision does not move");
         // A retry with no base revision is read-only too.
-        let bare = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "bare retry", "clientNonce": nonce, "notBefore": first_at + 60_000}),
-        )
-        .await
-        .unwrap();
+        let bare = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "bare retry", "clientNonce": nonce, "notBefore": first_at + 60_000}),
+            )
+            .await
+            .unwrap();
         assert_eq!(bare["entry"]["id"].as_str().unwrap(), id);
         let current = f.hub.store.entry(&id).unwrap();
         assert_eq!(current.data["text"], "newer words", "a retry with no base revision never writes");
         assert_eq!(current.rev, newer_rev, "the retry is read-only: the revision does not move");
         // A retry whose correction carries the revision it was based on lands.
-        let fresh = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "corrected words", "clientNonce": nonce,
+        let fresh = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "corrected words", "clientNonce": nonce,
                    "notBefore": first_at + 60_000, "expectedRev": newer_rev}),
-        )
-        .await
-        .unwrap();
+            )
+            .await
+            .unwrap();
         assert_eq!(fresh["entry"]["id"].as_str().unwrap(), id);
         let corrected = f.hub.store.entry(&id).unwrap();
         assert_eq!(corrected.data["text"], "corrected words");
         assert_eq!(corrected.data["notBefore"].as_i64(), Some(first_at + 60_000));
         assert!(corrected.rev > newer_rev, "the correction flips at the base revision");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// The same words on the same nonce are the same row, and the revision does not move just to echo them.
@@ -1401,15 +1249,11 @@ mod tests {
         let nonce = "retry-same";
         let at = crate::store::now_ms() + 120_000;
         let body = json!({"botId": "b", "text": "same", "clientNonce": nonce, "notBefore": at, "pasted": ["same"]});
-        let first = crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "scheduleSend", body.clone())
-            .await
-            .unwrap();
-        let second =
-            crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "scheduleSend", body).await.unwrap();
+        let first = f.call("scheduleSend", body.clone()).await.unwrap();
+        let second = f.call("scheduleSend", body).await.unwrap();
         assert_eq!(second["entry"]["id"], first["entry"]["id"]);
         assert_eq!(second["entry"]["rev"], first["entry"]["rev"]);
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// Once the row has fired, a corrected retry must not report success or rewrite the words that went out.
@@ -1417,35 +1261,26 @@ mod tests {
     async fn a_changed_retry_of_a_fired_message_is_refused() {
         let f = Fixture::new();
         let nonce = "retry-fired";
-        let made = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        let made = f.call(
             "scheduleSend",
             json!({"botId": "b", "text": "went out", "clientNonce": nonce, "notBefore": crate::store::now_ms() + 120_000}),
         )
         .await
         .unwrap();
         let id = made["entry"]["id"].as_str().unwrap();
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "sendScheduledNow",
-            json!({"botId": "b", "entryId": id, "expectedRev": made["entry"]["rev"]}),
-        )
-        .await
-        .unwrap();
-        let again = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "corrected too late", "clientNonce": nonce,
+        f.call("sendScheduledNow", json!({"botId": "b", "entryId": id, "expectedRev": made["entry"]["rev"]}))
+            .await
+            .unwrap();
+        let again = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "corrected too late", "clientNonce": nonce,
                    "notBefore": crate::store::now_ms() + 180_000}),
-        )
-        .await;
+            )
+            .await;
         assert!(again.is_err(), "a fired row is not a successful schedule of the new words: {again:?}");
         assert_eq!(f.hub.store.entry(id).unwrap().data["text"], "went out");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// The same words on a row that was cancelled are not a successful schedule. The sheet must stay open.
@@ -1454,55 +1289,42 @@ mod tests {
         let f = Fixture::new();
         let nonce = "retry-cancelled";
         let at = crate::store::now_ms() + 120_000;
-        let made = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
-        )
-        .await
-        .unwrap();
+        let made = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
+            )
+            .await
+            .unwrap();
         let id = made["entry"]["id"].as_str().unwrap();
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "cancelScheduled",
-            json!({"botId": "b", "entryId": id}),
-        )
-        .await
-        .unwrap();
-        let again = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
-        )
-        .await;
+        f.call("cancelScheduled", json!({"botId": "b", "entryId": id})).await.unwrap();
+        let again = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
+            )
+            .await;
         assert!(again.is_err(), "a cancelled row is not scheduled again by echoing it: {again:?}");
         let stored = f.hub.store.entry(id).unwrap();
         assert_eq!(stored.data["status"], "cancelled");
         assert_eq!(stored.data["text"], "still these words");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// An edit keeps pasted marks that are still in the text and adds the blocks pasted in the sheet.
     #[tokio::test]
     async fn an_edit_keeps_pasted_marks_and_adds_the_sheets() {
         let f = Fixture::new();
-        let made = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
-            "scheduleSend",
-            json!({"botId": "b", "text": "DROP KEEP", "clientNonce": "edit-pasted",
+        let made = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "DROP KEEP", "clientNonce": "edit-pasted",
                    "notBefore": crate::store::now_ms() + 120_000, "pasted": ["DROP", "KEEP"]}),
-        )
-        .await
-        .unwrap();
+            )
+            .await
+            .unwrap();
         let id = made["entry"]["id"].as_str().unwrap();
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        f.call(
             "updateScheduled",
             json!({"botId": "b", "entryId": id, "text": "KEEP COPIED", "pasted": ["COPIED"],
                    "expectedRev": made["entry"]["rev"]}),
@@ -1514,8 +1336,7 @@ mod tests {
         assert!(pasted.iter().any(|mark| mark == "KEEP"), "a mark still in the text stays: {pasted:?}");
         assert!(pasted.iter().any(|mark| mark == "COPIED"), "the sheet's new paste is stored: {pasted:?}");
         assert!(!pasted.iter().any(|mark| mark == "DROP"), "a mark the text lost is dropped: {pasted:?}");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// A paste into the sheet for a message still in the live queue is stored on that row. The
@@ -1526,21 +1347,12 @@ mod tests {
         f.send("live now BLOCK").await;
         f.until(|| f.prompts().len() == 1).await;
         f.send("KEEP draft").await;
-        let waiting = f
-            .hub
-            .store
-            .history("b", i64::MAX, 50)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.data["text"] == "KEEP draft")
-            .expect("the waiting message is saved");
+        let waiting = f.message("KEEP draft");
         f.until(|| f.status_of(&waiting.id) == "queued").await;
         let mut row = f.hub.store.entry(&waiting.id).unwrap();
         row.data["pasted"] = json!(["KEEP"]);
         f.hub.set_entry(&waiting.id, &row.data).unwrap();
-        crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        f.call(
             "updateScheduled",
             json!({"botId": "b", "entryId": waiting.id, "text": "KEEP COPIED", "pasted": ["COPIED", "NOWHERE"]}),
         )
@@ -1556,8 +1368,7 @@ mod tests {
             !pasted.iter().any(|mark| mark == "NOWHERE"),
             "a block the text does not contain is dropped: {pasted:?}"
         );
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 
     /// Clear the time delivers the sheet's text and still marks what was pasted there.
@@ -1565,9 +1376,7 @@ mod tests {
     async fn send_scheduled_now_keeps_a_paste_from_the_sheet() {
         let f = Fixture::new();
         let e = f.schedule("the old draft", 60_000);
-        let sent = crate::api::dispatch(
-            &f.hub,
-            &crate::api::devices::Caller::Local,
+        let sent = f.call(
             "sendScheduledNow",
             json!({"botId": "b", "entryId": e.id, "expectedRev": e.rev, "text": "see COPIED", "pasted": ["COPIED"]}),
         )
@@ -1577,7 +1386,6 @@ mod tests {
         let stored = f.hub.store.entry(&e.id).unwrap();
         assert!(stored.data["pasted"].as_array().unwrap().iter().any(|mark| mark == "COPIED"), "{stored:?}");
         assert_eq!(stored.data["text"], "see COPIED");
-        f.hub.shutdown().await;
-        let _ = std::fs::remove_dir_all(&f.dir);
+        f.close().await;
     }
 }

@@ -67,20 +67,15 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     if e.data["removed"] == true {
         return Ok(());
     }
-    // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
-    if e.data["side"] == true {
-        crate::chat::side::handle(hub, cfg, e);
-        // A fired aside is handed on here and nowhere else, and no turn of the bot's will ever move its row: it
-        // is `sent` the moment its answer starts, so a later start does not hand the same question on again
-        // (`scheduled_dispatched`, whose recovery runs through this same call).
-        if e.data["status"] == "queued" {
-            mark_sent(hub, e);
+    if e.data["side"] == true || e.data["plan"] == true {
+        // `/side` is answered off to the side; `/plan` opens a plan thread. Neither is a turn of the bot's own.
+        if e.data["side"] == true {
+            crate::chat::side::handle(hub, cfg, e);
+        } else {
+            crate::chat::work::plan::handle_command(hub, cfg, e);
         }
-        return Ok(());
-    }
-    if e.data["plan"] == true {
-        crate::chat::work::plan::handle_command(hub, cfg, e);
-        // A fired plan command is queued by the sweep and marked sent here: no turn of the bot's moves its row.
+        // A fired command is marked sent as its answer starts: no bot turn moves its row, and a later start does
+        // not hand it on again (`scheduled_dispatched`, whose recovery runs through this same call).
         if e.data["status"] == "queued" {
             mark_sent(hub, e);
         }

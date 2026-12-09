@@ -229,11 +229,17 @@ pub struct Work {
     stopping: Mutex<HashMap<String, PendingClose>>,
     /// Next identity for a held close: an old timer may only close the entry it was made for.
     stop_seq: std::sync::atomic::AtomicU64,
+    /// Bumped under `boxes` whenever a message reopens a task. A close captures it under `boxes` before settling
+    /// and re-reads it under `boxes` at the last point it can still give up the worktree: a reopen in between
+    /// leaves the stale close discarded instead of settling a worktree a new turn now uses.
+    pub(super) reopen_seq: std::sync::atomic::AtomicU64,
     /// `STOP_CLOSE_TIMEOUT` scheduler. Production uses a Tokio sleep; tests can inject a handle to fire it without
     /// waiting twenty seconds or relying on a paused Tokio clock shared by spawned tasks.
     stop_timer: Mutex<StopTimer>,
     #[cfg(test)]
     stop_race: Mutex<Option<Box<dyn Fn() + Send>>>,
+    #[cfg(test)]
+    close_race: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// What schedules a held close's independent timeout.
@@ -259,9 +265,12 @@ impl Default for Work {
             rings: plan_ring::Rings::default(),
             stopping: Mutex::default(),
             stop_seq: std::sync::atomic::AtomicU64::new(0),
+            reopen_seq: std::sync::atomic::AtomicU64::new(0),
             stop_timer: Mutex::new(StopTimer::Tokio),
             #[cfg(test)]
             stop_race: Mutex::new(None),
+            #[cfg(test)]
+            close_race: Mutex::new(None),
         }
     }
 }
@@ -276,6 +285,9 @@ struct PendingClose {
     bot: String,
     over: Over,
     then: CloseThen,
+    /// The reopen generation when this close's end was made. If it has moved by the time the close commits, a
+    /// message reopened the task and this stale `Over` must not settle its worktree.
+    reopen_seq: u64,
     /// How many times a timeout found a continued turn still using the worktree.
     retries: u32,
     /// `finished` kept this close because a message still waited: the timeout must re-check the continued turn.
@@ -544,6 +556,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let mut settled = None;
     let mut asked = None;
     let mut unheard = false;
+    let mut reopen_seq = 0;
     let ended = tasks::change(hub, bot, |tasks| {
         unheard = thread::unheard(&hub.store, &cfg.id);
         goes_on = unheard;
@@ -579,6 +592,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
+        reopen_seq = hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst);
         Ok(end_claimed(tasks, &cfg.id, outcome))
     });
     if let Some(why) = settled {
@@ -610,17 +624,13 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     match ended {
         Ok(Some(over)) => {
             // The box lock came off between `tasks::change` above and here. A `thread::send` in that window
-            // reopens the ended task for a new turn: its worktree is in use again and the stale `Over` must not
-            // settle it. Re-read under the same lock before closing.
-            let reopened = tasks::change(hub, bot, |tasks| {
-                Ok(tasks::of_thread(tasks, &cfg.id).is_some() || thread::unheard(&hub.store, &cfg.id))
-            })
-            .unwrap_or(true);
-            if reopened {
+            // reopens the task and takes its worktree back under that same lock, bumping the generation. The
+            // final check holds the box lock, so no reopen can slip between it and `settle_then`.
+            if close_is_current_and_unheard_clear(hub, &cfg.id, reopen_seq) {
+                close(hub, bot, over, reopen_seq, next);
+            } else {
                 // A new turn owns the worktree; dispatch it rather than closing over the old task end.
                 next(hub);
-            } else {
-                close(hub, bot, over, next);
             }
         }
         Ok(None) => {
@@ -669,10 +679,13 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
         let hard_cap = task.and_then(|t| t.settling).is_some_and(|s| s.overdue(true, now_ms()));
         let late = task.and_then(|task| task.settling).filter(|s| s.overdue(phase::busy(hub, thread), now_ms()));
         let Some(settling) = late else { return Ok(None) };
-        Ok(end_claimed(tasks, thread, Outcome::Done(None)).map(|over| (over, settling.why, hard_cap)))
+        Ok(end_claimed(tasks, thread, Outcome::Done(None)).map(|over| {
+            let reopen_seq = hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst);
+            (over, settling.why, hard_cap, reopen_seq)
+        }))
     });
     match ended {
-        Ok(Some((over, why, hard_cap))) => {
+        Ok(Some((over, why, hard_cap, reopen_seq))) => {
             // The absolute cap ended the task even while a resend waited. Clear that wait too, as stopping a task
             // does in `steer::stop_by`: a failed task must not keep saying it will send again.
             if hard_cap && let Err(error) = crate::agent::fallback::resend::let_go(hub, thread) {
@@ -682,7 +695,7 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
                 settled_event(hub, &row.config, why, "overdue");
             }
             let (owner, thread) = (bot.to_owned(), thread.to_owned());
-            close_or_wait_for_stop(hub, bot, &thread.clone(), over, move |hub| {
+            close_or_wait_for_stop(hub, bot, &thread.clone(), over, reopen_seq, move |hub| {
                 dispatch::run(hub, &owner, Some(&thread));
             });
         }
@@ -701,11 +714,14 @@ fn close_or_wait_for_stop(
     bot: &str,
     thread: &str,
     over: Over,
+    reopen_seq: u64,
     then: impl FnOnce(&Arc<Hub>) + Send + 'static,
 ) {
     let running = hub.runtime(thread).started_at.is_some();
     if !running || !hub.has_actor(thread) {
-        close(hub, bot, over, then);
+        if close_is_current(hub, reopen_seq) {
+            close(hub, bot, over, reopen_seq, then);
+        }
         return;
     }
     let id = hub.work.stop_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -715,6 +731,7 @@ fn close_or_wait_for_stop(
         bot: bot.to_owned(),
         over,
         then: Box::new(then),
+        reopen_seq,
         retries: 0,
         guarded: false,
     };
@@ -725,23 +742,29 @@ fn close_or_wait_for_stop(
         let mut stopping = hub.work.stopping.locked();
         stopping.insert(thread.to_owned(), pending)
     };
-    if let Some(PendingClose { bot, over, then, .. }) = older {
+    if let Some(PendingClose { bot, over, then, reopen_seq, .. }) = older {
         // Two deadlines while one turn is stopping: the newer end replaces the older, which closes at once so a
         // stream of stops can't hold a worktree forever. The lock is released before `close`.
-        close(hub, &bot, over, then);
+        if close_is_current(hub, reopen_seq) {
+            close(hub, &bot, over, reopen_seq, then);
+        }
     }
     if !send_stop(hub, thread) {
         // Only take our own entry: a `finished` that raced the send may have consumed it already.
         let rollback = {
             let mut stopping = hub.work.stopping.locked();
             if stopping.get(thread).is_some_and(|pending| pending.id == id) {
-                stopping.remove(thread).map(|PendingClose { bot, over, then, .. }| (bot, over, then))
+                stopping
+                    .remove(thread)
+                    .map(|PendingClose { bot, over, then, reopen_seq, .. }| (bot, over, then, reopen_seq))
             } else {
                 None
             }
         };
-        if let Some((bot, over, then)) = rollback {
-            close(hub, &bot, over, then);
+        if let Some((bot, over, then, reopen_seq)) = rollback
+            && close_is_current(hub, reopen_seq)
+        {
+            close(hub, &bot, over, reopen_seq, then);
         }
     }
 }
@@ -796,9 +819,11 @@ fn take_stop_timeout(hub: &Arc<Hub>, thread: &str, id: u64) {
         }
         Some(pending)
     };
-    if let Some(PendingClose { bot, over, then, .. }) = due {
+    if let Some(PendingClose { bot, over, then, reopen_seq, .. }) = due {
         tracing::warn!(thread, "a stop took too long to report back; closing its work anyway");
-        close(hub, &bot, over, then);
+        if close_is_current(hub, reopen_seq) {
+            close(hub, &bot, over, reopen_seq, then);
+        }
     }
 }
 
@@ -846,27 +871,18 @@ pub(crate) fn fire_stop_timeout(hub: &Arc<Hub>, thread: &str, id: u64) {
 
 /// The actor's turn ended after a stop: close what was held for it.
 fn close_after_stop(hub: &Arc<Hub>, thread: &str) {
-    // Re-check under the box lock: a message can reopen the task between the stop and this receipt. The old `Over`
-    // must never settle a worktree a reopened turn now holds. Don't hold `stopping` across `tasks::change`: the
-    // latter is the box lock `thread::send` takes to reopen, and nested locks here would stall that very writer.
-    let bot = {
-        let stopping = hub.work.stopping.locked();
-        let Some(pending) = stopping.get(thread) else { return };
-        pending.bot.clone()
+    // Don't hold `stopping` across the box lock: `thread::send` takes the box lock to reopen, and nested locks
+    // here would stall that very writer. Take the pending close under `stopping`, then check the generation
+    // under the box lock at the last point before `settle_then`.
+    let pending = {
+        let mut stopping = hub.work.stopping.locked();
+        stopping.remove(thread)
     };
-    let reopened = tasks::change(hub, &bot, |tasks| {
-        Ok(tasks::of_thread(tasks, thread).is_some() || thread::unheard(&hub.store, thread))
-    })
-    .unwrap_or(true);
-    if reopened {
-        // A new turn owns the worktree: give up the stale close, let the reopened task carry on.
-        hub.work.stopping.locked().remove(thread);
-        return;
-    }
-    let pending = hub.work.stopping.locked().remove(thread);
     let Some(pending) = pending else { return };
-    let PendingClose { bot, over, then, .. } = pending;
-    close(hub, &bot, over, then);
+    let PendingClose { bot, over, then, reopen_seq, .. } = pending;
+    if close_is_current_and_unheard_clear(hub, thread, reopen_seq) {
+        close(hub, &bot, over, reopen_seq, then);
+    }
 }
 
 /// Closes stops whose turn never reported back. The watchdog's look calls it, so no other timer is needed and a
@@ -883,9 +899,11 @@ pub(crate) fn take_timed_out_stops(hub: &Arc<Hub>) {
             hub.work.stopping.locked().insert(thread, pending);
             continue;
         }
-        let PendingClose { bot, over, then, .. } = pending;
+        let PendingClose { bot, over, then, reopen_seq, .. } = pending;
         tracing::warn!(thread, "a stop took too long to report back; closing its work anyway");
-        close(hub, &bot, over, then);
+        if close_is_current(hub, reopen_seq) {
+            close(hub, &bot, over, reopen_seq, then);
+        }
     }
 }
 
@@ -960,9 +978,38 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
     Some((task, worktree))
 }
 
+/// Whether a close captured at generation `reopen_seq` may still commit. The generation moves under the box lock
+/// at the exact point `thread::send` reopens a task and takes its worktree back; taking the box lock here makes the
+/// read atomic with that point, so no reopen can slip between the check and the caller's `settle_then`. A caller
+/// that gets false drops its stale `Over`/`PendingClose` without touching the worktree.
+fn close_is_current(hub: &Arc<Hub>, reopen_seq: u64) -> bool {
+    let _boxes = hub.work.boxes.locked();
+    hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst) == reopen_seq
+}
+
+/// [`close_is_current`] and no message of the thread's still waits: the actor's own end (and a turn that goes on)
+/// leaves the close held for that turn, as before the generation guard.
+fn close_is_current_and_unheard_clear(hub: &Arc<Hub>, thread: &str, reopen_seq: u64) -> bool {
+    let _boxes = hub.work.boxes.locked();
+    hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst) == reopen_seq && !thread::unheard(&hub.store, thread)
+}
+
+/// A task close's guard against a message reopening its worktree while it is being settled. Carried into the exact
+/// point before a filesystem removal so the check and the removal share the box lock `thread::send` takes.
+pub(super) struct CloseGuard {
+    pub(super) hub: Arc<Hub>,
+    pub(super) seq: u64,
+}
+
 /// `bot`'s task ended: its worktree is looked over if it has one to, it says so and its result goes where its
 /// source reads it ([`ended`]), and `then` follows.
-fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
+fn close(
+    hub: &Arc<Hub>,
+    bot: &str,
+    (task, worktree): Over,
+    reopen_seq: u64,
+    then: impl FnOnce(&Arc<Hub>) + Send + 'static,
+) {
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
         if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
@@ -972,12 +1019,24 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
         return then(hub);
     };
     let owner = bot.to_owned();
-    worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
-        let undispatched = task.undispatched;
-        let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
-        ended(hub, &owner, &Task { undispatched, ..task });
-        then(hub);
-    });
+    #[cfg(test)]
+    if let Some(hook) = hub.work.close_race.locked().take() {
+        hook();
+    }
+    worktree::settle_then_guarded(
+        hub,
+        bot,
+        &task.id.clone(),
+        worktree,
+        Some(leftovers::When::TaskEnd),
+        Some(reopen_seq),
+        move |hub| {
+            let undispatched = task.undispatched;
+            let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
+            ended(hub, &owner, &Task { undispatched, ..task });
+            then(hub);
+        },
+    );
 }
 
 /// Ends the task `thread` works on, in `tasks`. None: it has none (stopped, or it gave way), or a host restart or a
@@ -1267,7 +1326,7 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
         }
     }
     for over in failed {
-        close(hub, bot, over, |_| {});
+        close(hub, bot, over, hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst), |_| {});
     }
     for task in &undelivered {
         deliver(hub, bot, task);
@@ -1989,6 +2048,67 @@ mod tests {
         }
     }
 
+    /// A message that reopens a task after a close's generation check but before it settles must keep the
+    /// worktree. The hook sits on the real `close` path, after the caller's check, and calls the real
+    /// `thread::message` → `thread::send` → `reopen` path: it is not a detached signal or a sleep.
+    #[tokio::test]
+    async fn a_reopen_between_the_close_check_and_settle_keeps_the_worktree() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let (bot_id, thread_id, task_id) = (format!("b-{tag}"), format!("thread-{tag}"), format!("i-{tag}"));
+        let hub = hub();
+        hub.store.save_bot(&bot(&bot_id, "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot(&thread_id, "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        hub.set_runtime(&bot_id, |rt| rt.status = crate::hub::BotStatus::Working);
+        hub.set_runtime(&thread_id, |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
+        let _rx = hub.attach_bot_for_test(&thread_id);
+        let timer = inject_stop_timer(&hub);
+        let path = crate::service::data_dir().join("worktrees").join(&bot_id).join(&task_id);
+        std::fs::create_dir_all(&path).expect("a worktree to protect");
+        std::fs::write(path.join("note.txt"), "a reopened turn still needs this").expect("a file to protect");
+        let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
+        let mut row =
+            serde_json::to_value(Task { settling: Some(late), ..working(&task_id, &thread_id) }).expect("a task row");
+        row["worktree"] = json!({
+            "branch": format!("codync/{task_id}"), "path": path, "cwd": path, "base": "abc", "left": "inUse"
+        });
+        hub.store.kv_set(&format!("{}{}", tasks::PREFIX, bot_id), &json!([row]).to_string()).expect("saved");
+
+        overdue(&hub, &bot_id, &thread_id);
+        let (thread_id, id) = {
+            let stopping = hub.work.stopping.locked();
+            let pending = stopping.get(&thread_id).expect("the stop's close is held");
+            (thread_id.clone(), pending.id)
+        };
+
+        let racing_hub = Arc::clone(&hub);
+        let racing_bot = bot_id.clone();
+        let racing_id = task_id.clone();
+        *hub.work.close_race.locked() = Some(Box::new(move || {
+            message(&racing_hub, &racing_bot, &racing_id, "one more thing", &[], &format!("n-{racing_id}"))
+                .expect("the reopening message is sent");
+        }));
+
+        fire_stop_timeout(&hub, &thread_id, id);
+        // Give a broken close time to reach the filesystem; a fixed one keeps the worktree and its file.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(path.exists(), "a reopen after the close check must keep the worktree");
+        assert!(path.join("note.txt").exists(), "the reopened turn's file must not be deleted");
+        let tasks = tasks::load(&hub.store, &bot_id);
+        assert_eq!(tasks.len(), 1, "the task is reopened, not dropped");
+        assert_eq!(tasks[0].status, Status::Working, "the task is working again");
+        let raw = hub.store.kv_get(&format!("{}{}", tasks::PREFIX, bot_id)).expect("persisted work.<bot> row");
+        let persisted: Value = serde_json::from_str(&raw).expect("valid task json");
+        println!("WORK_KV_SNAPSHOT reopen {bot_id} {raw}");
+        assert_eq!(persisted[0]["status"], "working", "the persisted task is working again");
+        assert_eq!(persisted[0]["worktree"]["left"], "inUse", "the reopened worktree is still in use");
+        let _timer = timer;
+    }
+
     /// Parallel tests that hold and release pending closes must not share a worktree folder: the cleanup side of
     /// one test may delete the folder another is still asserting on.
     #[tokio::test]
@@ -2069,6 +2189,11 @@ mod tests {
             ended.worktree.is_none_or(|w| w.left != worktree::Left::InUse),
             "the worktree is no longer held for work"
         );
+        let raw = hub.store.kv_get(&format!("{}{}", tasks::PREFIX, bot_id)).expect("persisted work.<bot> row");
+        let persisted: Value = serde_json::from_str(&raw).expect("valid task json");
+        println!("WORK_KV_SNAPSHOT closed {bot_id} {raw}");
+        assert_eq!(persisted[0]["status"], "failed", "the persisted task failed at the timeout");
+        assert_ne!(persisted[0]["worktree"]["left"], "inUse", "the persisted worktree is no longer held for work");
     }
 
     /// A synchronous caller with no Tokio runtime can still register a close: it just has no independent timer.
@@ -2263,46 +2388,51 @@ mod tests {
     #[tokio::test]
     async fn a_task_reopened_during_finished_keeps_its_worktree() {
         use crate::chat::calls::context::tests::{bot, hub};
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let (bot_id, thread_id, task_id) = (format!("b-{tag}"), format!("thread-{tag}"), format!("i-{tag}"));
+        let path = crate::service::data_dir().join("worktrees").join(&bot_id).join(&task_id);
+        let cwd = path.to_string_lossy().into_owned();
         let hub = hub();
-        hub.store.save_bot(&bot("b-r", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b-r".into()), ..bot("thread-r", "Mika", "/tmp") };
+        hub.store.save_bot(&bot(&bot_id, "Mika", &cwd)).expect("saved");
+        let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot(&thread_id, "Mika", &cwd) };
         hub.store.save_bot(&thread).expect("saved");
-        hub.set_runtime("b-r", |rt| rt.status = crate::hub::BotStatus::Working);
-        hub.set_runtime("thread-r", |rt| {
+        hub.set_runtime(&bot_id, |rt| rt.status = crate::hub::BotStatus::Working);
+        hub.set_runtime(&thread_id, |rt| {
             rt.status = crate::hub::BotStatus::Working;
             rt.started_at = Some(now_ms());
         });
-        let mut rx = hub.attach_bot_for_test("thread-r");
+        let mut rx = hub.attach_bot_for_test(&thread_id);
         let _timer = inject_stop_timer(&hub);
-        let path = crate::service::data_dir().join("worktrees").join("b-r").join("i-r");
         std::fs::create_dir_all(&path).expect("a worktree to protect");
         let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
-        let mut row = serde_json::to_value(Task { settling: Some(late), ..working("i-r", "thread-r") }).expect("row");
+        let mut row =
+            serde_json::to_value(Task { settling: Some(late), ..working(&task_id, &thread_id) }).expect("row");
         row["worktree"] = json!({
-            "branch": "codync/i-r", "path": path, "cwd": path, "base": "abc", "left": "inUse"
+            "branch": format!("codync/{task_id}"), "path": path, "cwd": path, "base": "abc", "left": "inUse"
         });
-        hub.store.kv_set(&format!("{}b-r", tasks::PREFIX), &json!([row]).to_string()).expect("saved");
+        hub.store.kv_set(&format!("{}{}", tasks::PREFIX, bot_id), &json!([row]).to_string()).expect("saved");
 
         // `overdue` ends the task, sends Cmd::Stop and holds the close for the stopped turn.
-        overdue(&hub, "b-r", "thread-r");
+        overdue(&hub, &bot_id, &thread_id);
         assert!(matches!(rx.try_recv(), Ok(Cmd::Stop)), "the actor was asked to stop");
-        assert!(stop_held(&hub, "thread-r"), "the close waits for the stopped turn to report");
-        assert!(tasks::load(&hub.store, "b-r").iter().all(|task| task.status == Status::Failed), "the task ended");
+        assert!(stop_held(&hub, &thread_id), "the close waits for the stopped turn to report");
+        assert!(tasks::load(&hub.store, &bot_id).iter().all(|task| task.status == Status::Failed), "the task ended");
 
         // A user message lands after the task ended but before the stop receipt: it reopens the task for a new turn.
-        let answer = message(&hub, "b-r", "i-r", "one more thing", &[], "reopen-nonce").expect("reopened");
+        let answer =
+            message(&hub, &bot_id, &task_id, "one more thing", &[], &format!("reopen-{tag}")).expect("reopened");
         assert_eq!(answer["reopened"], true, "the message reopened the ended task");
-        let live = tasks::load(&hub.store, "b-r");
-        assert!(live.iter().any(|task| task.id == "i-r" && task.status == Status::Working), "reopened");
+        let live = tasks::load(&hub.store, &bot_id);
+        assert!(live.iter().any(|task| task.id == task_id && task.status == Status::Working), "reopened");
 
         // The actor's stop receipt now arrives: its held close belongs to the task that ended, not the reopened one.
-        stop_reported(&hub, "thread-r");
+        stop_reported(&hub, &thread_id);
         tokio::time::sleep(Duration::from_millis(100)).await;
 
-        assert!(!stop_held(&hub, "thread-r"), "the stale close was released");
-        let still = tasks::load(&hub.store, "b-r");
+        assert!(!stop_held(&hub, &thread_id), "the stale close was released");
+        let still = tasks::load(&hub.store, &bot_id);
         assert!(
-            still.iter().any(|task| task.id == "i-r" && task.status == Status::Working),
+            still.iter().any(|task| task.id == task_id && task.status == Status::Working),
             "the reopened task stays at work"
         );
         assert!(path.exists(), "the reopened task's worktree is not deleted by the old turn's close");

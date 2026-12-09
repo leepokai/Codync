@@ -3,7 +3,7 @@
 
 use super::dispatch::{self, ThreadState};
 use super::worktree;
-use super::{Failure, Outcome, Status, close, end_claimed, tasks};
+use super::{Failure, Outcome, Status, close, close_is_current, end_claimed, tasks};
 use crate::LockExt;
 use crate::analytics::errors::host_error;
 use crate::hub::Hub;
@@ -62,15 +62,20 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
-                end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
+                end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into())).map(|over| {
+                    // Under the box lock, per task: a later reopen moves the generation, not this close's.
+                    (over, hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst))
+                })
             })
             .collect::<Vec<_>>();
         Ok((failed, kept))
     });
     match lost {
         Ok((failed, kept)) => {
-            for over in failed {
-                close(hub, bot, over, |_| {});
+            for (over, reopen_seq) in failed {
+                if close_is_current(hub, reopen_seq) {
+                    close(hub, bot, over, reopen_seq, |_| {});
+                }
             }
             for (task, worktree) in kept {
                 let owner = bot.to_owned();

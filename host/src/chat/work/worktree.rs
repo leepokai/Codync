@@ -7,6 +7,7 @@
 //! work (only a worktree it made a moment ago and can't use is taken back): work on a branch is the user's to take.
 
 use super::tasks::{Status, Task};
+use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, WorktreeMode};
 use anyhow::{Context as _, Result, ensure};
@@ -308,7 +309,7 @@ async fn discard(workspace: &Path, dir: &Path, branch: &str) {
 /// never touched. One that should go and can't is counted (`hub`, `worktree_remove_failed` with its reason), again at
 /// each later look while it stays (the hourly sweep, host start).
 pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
-    match remove_if_done(hub, worktree).await {
+    match remove_if_done(hub, worktree, None).await {
         Ok(left) => left,
         Err(error) => {
             tracing::warn!(path = worktree.path, error = format!("{error:#}"), "left a thread's worktree as it is");
@@ -318,6 +319,24 @@ pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
                 crate::analytics::capture(hub, crate::analytics::Event::WorktreeRemoveFailed, properties);
             }
             Left::Kept
+        }
+    }
+}
+
+/// As [`settle`], with a close guard re-checked under the box lock just before any removal. `None` means a
+/// reopen claimed the worktree and this close must be dropped without noting or ending the task.
+async fn settle_guarded(hub: Option<&Hub>, worktree: &Worktree, guard: Option<super::CloseGuard>) -> Option<Left> {
+    match remove_if_done(hub, worktree, guard).await {
+        Ok(Left::InUse) if worktree.left == Left::Settling => None,
+        Ok(left) => Some(left),
+        Err(error) => {
+            tracing::warn!(path = worktree.path, error = format!("{error:#}"), "left a thread's worktree as it is");
+            if let Some((hub, failed)) = hub.zip(error.downcast_ref::<NotRemoved>()) {
+                let properties =
+                    serde_json::json!({"reason": failed.reason()}).as_object().cloned().unwrap_or_default();
+                crate::analytics::capture(hub, crate::analytics::Event::WorktreeRemoveFailed, properties);
+            }
+            Some(Left::Kept)
         }
     }
 }
@@ -353,7 +372,7 @@ impl std::fmt::Display for NotRemoved {
     }
 }
 
-async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> {
+async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, guard: Option<super::CloseGuard>) -> Result<Left> {
     ensure!(ours(worktree), "not a worktree Codync made");
     let dir = Path::new(&worktree.path);
     // Removed by its thread or the user: nothing is left here to keep. Git prunes its record of it by itself.
@@ -362,7 +381,13 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> 
         Err(e) => return Err(e).context("can't tell whether its folder is there"),
         Ok(meta) => ensure!(meta.is_dir(), "it isn't a folder"),
     }
-    if finish_cut_short(hub, dir).await? {
+    if tokio::fs::symlink_metadata(dir.join(".git")).await.is_err() {
+        // What a removal that stopped halfway left: no checkout any more, its commits on its branch. What runs
+        // there stops and it goes; a reopen in the guarded window cancels the move under the same lock.
+        super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
+        if !rename_to_trash(dir, guard.as_ref())? {
+            return Ok(Left::InUse);
+        }
         return Ok(Left::Removed);
     }
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
@@ -386,7 +411,9 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> 
     let admin = crate::git::rev_parse_path(dir, &["--git-dir"], LIMIT).await?;
     ensure!(!tokio::fs::try_exists(admin.join("locked")).await.unwrap_or(false), NotRemoved::Locked);
     super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
-    remove(dir, &repo, worktree).await?;
+    if !remove(dir, &repo, worktree, guard.as_ref()).await? {
+        return Ok(Left::InUse);
+    }
     Ok(Left::Removed)
 }
 
@@ -414,16 +441,19 @@ fn only_deleted(status: &str) -> bool {
 /// Removes `worktree`, in `dir`, from the repository `repo` (its common git dir), with its branch when it is merged.
 /// The folder is moved out of the way at once ([`trash`]) and deleted in the background, however long that takes: a
 /// worktree holds hundreds of thousands of build files, and a removal cut short left half of one behind.
-async fn remove(dir: &Path, repo: &Path, worktree: &Worktree) -> Result<()> {
+async fn remove(dir: &Path, repo: &Path, worktree: &Worktree, guard: Option<&super::CloseGuard>) -> Result<bool> {
     super::fill::unlink(dir, repo.parent().unwrap_or(repo)).await.context(NotRemoved::Unlink)?;
-    trash(dir).await.context(NotRemoved::Move)?;
+    if !rename_to_trash(dir, guard).context(NotRemoved::Move)? {
+        // A reopen took the worktree back between the caller's check and here. Leave it: the reopened turn owns it.
+        return Ok(false);
+    }
     // Git's record of a folder that is gone.
     crate::git::run(repo, &["worktree", "prune"], LIMIT).await.context(NotRemoved::Git)?;
     // Not forced: a branch that isn't merged stays.
     if let Err(error) = crate::git::run(repo, &["branch", "-d", &worktree.branch], LIMIT).await {
         tracing::info!(branch = worktree.branch, error = format!("{error:#}"), "left a thread's empty branch");
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Where a worktree waits to be deleted: beside Codync's worktrees (the same volume, so moving one there is a rename),
@@ -441,6 +471,26 @@ async fn trash(dir: &Path) -> Result<()> {
     tokio::fs::rename(dir, &to).await.with_context(|| format!("moving {} to the trash", dir.display()))?;
     empty(to);
     Ok(())
+}
+
+/// Moves `dir` to the trash as [`trash`], but for a task close (`guard`) it re-reads the reopen generation and does
+/// the move under the box lock `thread::send` takes to reopen: a reopen can be seen here but cannot land between
+/// the check and the rename. False: a reopen claimed the worktree, so nothing was moved.
+fn rename_to_trash(dir: &Path, guard: Option<&super::CloseGuard>) -> Result<bool> {
+    let root = trash_root();
+    std::fs::create_dir_all(&root).context("making the trash folder")?;
+    let to = root.join(uuid::Uuid::new_v4().to_string());
+    if let Some(guard) = guard {
+        let _boxes = guard.hub.work.boxes.locked();
+        if guard.hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst) != guard.seq {
+            return Ok(false);
+        }
+        std::fs::rename(dir, &to).with_context(|| format!("moving {} to the trash", dir.display()))?;
+    } else {
+        std::fs::rename(dir, &to).with_context(|| format!("moving {} to the trash", dir.display()))?;
+    }
+    empty(to);
+    Ok(true)
 }
 
 /// Deletes `folder` in the background, with no time limit.
@@ -607,11 +657,40 @@ pub(super) fn settle_then(
     stop: Option<super::leftovers::When>,
     then: impl FnOnce(&Arc<Hub>) + Send + 'static,
 ) {
+    settle_then_guarded(hub, bot, task, worktree, stop, None, then);
+}
+
+/// As [`settle_then`], but a task close passes the generation it was made at: under the box lock, just before the
+/// filesystem settle, a reopen in the meantime claims the worktree back and cancels this settle. The box lock is
+/// the same one `thread::send` holds while reopening, so no reopen can slip between the check and the claim.
+pub(super) fn settle_then_guarded(
+    hub: &Arc<Hub>,
+    bot: &str,
+    task: &str,
+    worktree: Worktree,
+    stop: Option<super::leftovers::When>,
+    reopen_seq: Option<u64>,
+    then: impl FnOnce(&Arc<Hub>) + Send + 'static,
+) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return then(hub) };
     let (hub, bot, task) = (hub.clone(), bot.to_owned(), task.to_owned());
     runtime.spawn(async move {
+        // A reopen that landed between the caller's check and this task's start is visible here. The later
+        // pre-removal check carries the same generation into the exact point that touches the filesystem.
+        if let Some(seq) = reopen_seq {
+            let _boxes = hub.work.boxes.locked();
+            if hub.work.reopen_seq.load(std::sync::atomic::Ordering::SeqCst) != seq {
+                return;
+            }
+        }
         // A host that stops here looks it over again when it starts (`recheck`).
-        let left = settle(Some(&hub), &worktree).await;
+        let guard = reopen_seq.map(|seq| super::CloseGuard { hub: hub.clone(), seq });
+        let left = settle_guarded(Some(&hub), &worktree, guard).await;
+        let Some(left) = left else {
+            // A reopen claimed this worktree while it was being settled. The reopened task already has it in
+            // use; do not note a settlement or end the task from this stale close.
+            return;
+        };
         if !left.there() {
             end_servers_in(&hub, &worktree);
         } else if let Some(when) = stop {
@@ -933,11 +1012,11 @@ mod tests {
         let Some(repo) = repo().await else { return };
         let made = create(&repo.to_string_lossy(), BOT, &task(), "Locked").await.expect("a worktree");
         crate::git::run(&repo, &["worktree", "lock", &made.path], LIMIT).await.expect("locked");
-        let error = remove_if_done(None, &made).await.expect_err("git refuses a locked worktree");
+        let error = remove_if_done(None, &made, None).await.expect_err("git refuses a locked worktree");
         assert_eq!(error.downcast_ref::<NotRemoved>(), Some(&NotRemoved::Locked), "worktree_remove_failed: {error:#}");
         assert_eq!(settle(None, &made).await, Left::Kept);
         let foreign = Worktree { path: repo.to_string_lossy().into_owned(), ..made.clone() };
-        let error = remove_if_done(None, &foreign).await.expect_err("not Codync's");
+        let error = remove_if_done(None, &foreign, None).await.expect_err("not Codync's");
         assert!(error.downcast_ref::<NotRemoved>().is_none(), "one it never meant to remove isn't counted");
 
         crate::git::run(&repo, &["worktree", "remove", "--force", "--force", &made.path], LIMIT).await.expect("gone");

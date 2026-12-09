@@ -191,6 +191,10 @@ pub(super) fn send(
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
         if reopened {
+            // A close that checked for a reopen before this point must not settle the worktree this turn takes
+            // back. The counter moves under the same box lock the close paths re-check under, so nothing can
+            // reopen between their check and their `settle_then` without being seen.
+            hub.work.reopen_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let task = tasks::find(tasks, id)?;
             reopen(hub, &owner, task, &mut thread)?;
             // A thread the user started takes no seat.

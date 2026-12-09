@@ -427,6 +427,11 @@ public extension HostClient {
         var ids: [String] = []
         var done = 0
         for file in files {
+            // A recalled message's file is on the computer already.
+            if file.uploaded {
+                ids.append(file.id.uuidString.lowercased())
+                continue
+            }
             let id = UUID().uuidString
             let before = done
             try await upload(botId: botId, taskId: taskId, id: id, name: file.name, data: file.data) { sent(before + $0) }
@@ -588,6 +593,13 @@ public extension HostClient {
     /// A queued message taken back: it never goes out (host 2.39.0).
     func unqueue(botId: String, entryId: String, taskId: String? = nil) async throws {
         let _: Empty = try await call("unqueue", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+    }
+
+    /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
+    /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
+    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool) async throws -> RecallAnswer {
+        struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
+        return try await call("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged))
     }
 
     private struct QueuedMessage: Encodable {

@@ -91,7 +91,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
     onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: String? = null,
-    draftKey: String = bot.id, queued: List<Entry> = emptyList()) {
+    draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {}) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     val hostVersion = state.hello?.text("version")
@@ -117,6 +117,12 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     LaunchedEffect(draft?.text) {
         val external = draft?.text.orEmpty()
         if (external != current() && external !in echoes) show(external)
+    }
+    // A queued message brought back here: its words show (even ones this box typed once), its quote returns, the box flashes.
+    val flash = recallFlash(state.lastRecall, draftKey) { recall ->
+        show(state.drafts[draftKey]?.text.orEmpty())
+        recall.reply?.takeIf { about == null }?.let(restoreReply)
+        focus.requestFocus()
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -177,14 +183,14 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // Sent once the words still on their way are in the box, with what was typed.
     fun send() = if (dictation.busy) dictation.finish { latestSend() } else sendNow()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp))
+    QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), edit = { store.recallQueued(it, draftKey) })
     CommandListSlot(commands, state, ::run)
     AnimatedVisibility(mentions.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = 16.dp))
     }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
-        .animateContentSize(Motion.layoutSize)) {
+        .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
         AnimatedContent(replyTo?.text?.takeIf { about == null }, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Reply") { quote ->
@@ -223,7 +229,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
-    steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
+    steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
     placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
     val hostVersion = state.hello?.text("version")
@@ -239,10 +245,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val importing = "attachments" in state.busy
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove)
+        QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove, edit)
         CommandListSlot(commands, state) { text.fillCommand(it.name) }
+        val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
-            .animateContentSize(Motion.layoutSize)) {
+            .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
             ComposerInput(text, placeholder, trailing, canSend, capsules = { SlashCommands.capsuleWords(it, capsuleCommands, later) },

@@ -43,7 +43,7 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 | `computer-use` | Remote screen, computer use | [remote screen](../features/remote-screen.md), [computer use](../features/computer-use.md) |
 | `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md) |
 | `remote-access` | Relay, direct routes, pairing, accounts, reverse proxy, SSH computers | [remote protocol](../reference/remote-relay.md), [accounts and SSH](accounts-and-ssh.md) |
-| `codync-cloud` | Cloud computers on the user's own Boat or InstaBox account: keys and what Codync does with them, create, sleep and wake, rename, snapshots, delete | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
+| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox or E2B account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) |
 | `windows-antivirus` | Security software stopping the Windows host or removing its startup entry: signs, what Codync installs and where, what to allow, the firewall prompt | `host/src/service/windows.rs`, `apps/desktop/electron-builder.yml`, [Windows testing](windows-testing.md) |
 | `updates` | App and host updates, version mismatch, uninstall | [updates](updates.md), [compatibility](../reference/compatibility.md) |
@@ -63,5 +63,5 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 - MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and
   `###` sections, lists and small tables, no images or components. Never a bare `<`, `{` or `}` in prose: put code,
   paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as `/docs/<slug>#<heading-id>`.
-- Check: in `web/`, `npm run check:docs` (also run by the pre-commit hook) compiles every page and checks that
-  every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.
+- Check: in `web/`, `npm run check:docs` (also run by the pre-commit hook) compiles every page, flags any `{…}`
+  expression in prose, and checks that every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.

@@ -35,6 +35,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var status: String?
     /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`BotStore.chat`).
     public var removed: Bool?
+    /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
+    public var steering: Bool?
     public var clientNonce: String?
     public var title: String?
     public var toolKind: String?
@@ -64,6 +66,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
     public var selected: String?
+    /// decision: the bot's chat answered a thread's card for the user, on their word in their message `message`.
+    public var forUser: ForUser?
     public var command: String?
     public var detail: String?
     public var cwd: String?
@@ -277,6 +281,11 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
 }
 
 
+/// Who answered a thread's choice card for the user (`forUser`): the user's message that gave the bot their answer.
+public struct ForUser: Codable, Hashable, Sendable {
+    public var message: String?
+}
+
 /// A choice card's (`request_decision`) lifecycle, as the host writes it in `status`.
 public enum DecisionStatus: String, Sendable {
     case pending, answered, expired
@@ -289,6 +298,14 @@ public extension EntryData {
 
     /// A choice card takes the user's own words: not a thread's, nor one only an option answers.
     var takesOwnWords: Bool { !isFromThread && ownWords != false }
+
+    /// What a decided choice card says: the option picked (marked when the bot answered it for the user), or that
+    /// it went unanswered.
+    var decisionOutcome: String {
+        guard decisionStatus == .answered else { return L10n.tr("No answer — the bot moved on") }
+        let chosen = selected ?? L10n.tr("Answered")
+        return forUser == nil ? chosen : "\(chosen) · \(L10n.tr("Answered for you"))"
+    }
 
     /// A choice card's status; nil for a value this app doesn't know.
     var decisionStatus: DecisionStatus? { status.flatMap(DecisionStatus.init(rawValue:)) }

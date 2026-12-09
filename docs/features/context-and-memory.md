@@ -413,9 +413,17 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory, a fallback's retry). An agent that then ends that turn `cancelled` on its own, before writing anything
   after the message, has dropped it (Codex, on a refused card): it goes back to `queued`, first in line
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
-  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Another agent's turn in the user's chat stops for it,
+  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
+  the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
   with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
-  never goes out, its files are deleted and the chat hides it (`removed`).
+  never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
+  taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
+  bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not
+  there `gone`), so a message is never both sent and recalled. It answers the text the user wrote (not the
+  `/skill`-expanded prompt), `attachments`, `replyTo` and `pasted`, and marks the entry `recalled` (when); asked again it
+  answers `gone`, so no client replays it after reconnecting. Every hour
+  the host deletes the files of messages recalled over a day ago that no message still shown, nor one recalled since,
+  names (`agent::bot::recall::sweep`). *New session* leaves a message Send now handed to the agent where it is. The box: [composer](../guides/composer.md#queued-messages).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
 - A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on

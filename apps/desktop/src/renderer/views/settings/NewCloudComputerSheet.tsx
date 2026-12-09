@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CardForm, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { ProviderIcon } from '../../components/ProviderIcon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { isReady, limitCloudName, limitNote, placementLine, providerDetail, suggestedName, type CloudProvider } from '../../lib/cloud-computer'
+import { isReady, limitCloudName, machineStateText, limitNote, placementLine, providerDetail, suggestedName, type CloudProvider } from '../../lib/cloud-computer'
 import { fill } from '@shared/fill'
 import { useTr } from '../../lib/use-language'
 import type { CloudComputerModel } from '../../store/cloud-computer'
@@ -146,7 +146,41 @@ function NameStep({ model, provider, back, name, setName }: { model: CloudComput
           }}
         />
       </CardSection>
+      <ExistingMachines model={model} provider={provider} added={dismiss} />
       <StepError error={model.errorAt('create') ?? limitNote(model.machines.length, model.limit)} />
     </StepPage>
+  )
+}
+
+/** The machines already in the user's account with the provider that Codync doesn't run yet, each added with one tap
+ * under its own name (Codync sets it up there); none for a provider whose machines can't be listed. */
+function ExistingMachines({ model, provider, added }: { model: CloudComputerModel; provider: CloudProvider; added: () => void }) {
+  const tr = useTr()
+  useEffect(() => {
+    void model.loadImportable(provider.provider)
+  }, [model, provider.provider])
+  const machines = model.importable[provider.provider] ?? []
+  if (!machines.length) return null
+  return (
+    <CardSection title={fill(tr('Existing on {provider}'), { provider: provider.name })} footer={<Text size="caption" tone="secondary">{tr('Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.')}</Text>}>
+      {machines.map((m) => (
+        <HStack key={m.providerId} gap={8} className="settings-row settings-appear">
+          <VStack grow className="settings-stack">
+            <Text truncate>{m.name}</Text>
+            <Text size="caption" tone="secondary">{tr(machineStateText(m.state))}</Text>
+          </VStack>
+          {model.busy === `import:${m.providerId}` ? (
+            <Spinner />
+          ) : (
+            <IconButton
+              title="Add to Codync"
+              icon="plus"
+              disabled={!model.canCreate}
+              onClick={() => void model.importMachine(provider.provider, m).then((ok) => ok && added())}
+            />
+          )}
+        </HStack>
+      ))}
+    </CardSection>
   )
 }

@@ -42,11 +42,11 @@ pub use refused::{Refused, category};
 pub use reported::track;
 pub use side::{SideOutcome, side_answered, side_asked};
 pub use turns::{
-    Carried, IdleStop, IdleTimer, NetworkWait, Resend, Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome,
-    TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_skills_remarked,
+    Carried, IdleStop, IdleTimer, NetworkWait, Recall, Resend, Retired, Returned, Steer, StepKind, TurnEnd,
+    TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned, agent_skills_remarked,
     agent_switched_by_user, chat_model_picked, context_compacted, fallback_flapped, handoff_carried, memory_notice,
-    message_steered, model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, resend,
-    skill_command_sent, thread_phase_invalid, turn_finished,
+    message_steered, model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked,
+    queued_message_recalled, resend, skill_command_sent, stop_forced, thread_phase_invalid, turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -78,6 +78,14 @@ pub enum NetworkStage {
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
     Migrate,
+    /// *Add to the network* for a cloud computer: the sealed invite didn't go, or the cloud computer couldn't open
+    /// or use it (`remote::network_invites`).
+    CloudInvite,
+}
+
+/// A cloud computer joined a network with the sealed invite another computer of the account sent it.
+pub fn network_joined_by_cloud(hub: &Hub) {
+    capture(hub, Event::NetworkJoined, Map::from_iter([("via".into(), "cloud".into())]));
 }
 
 /// Reports a network step that failed; never the error's text, a name or an address.
@@ -89,6 +97,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Receive => "receive",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
+        NetworkStage::CloudInvite => "cloud_invite",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }

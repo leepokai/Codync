@@ -1594,6 +1594,70 @@ async fn a_thread_asks_the_user_to_choose_and_shares_in_the_chat() {
     assert!(library.to_string().contains("Page"), "the artifact is in the bot's Library: {library}");
 }
 
+/// The user tells the chat their answer to a thread's card: the chat answers the card for them (`answer_thread`'s
+/// `forUser`), and the thread goes on in its own session as with their press. Without the user's word, or without
+/// `forUser`, nothing is answered and the call says why, instead of passing the words on while the card waits.
+#[tokio::test]
+async fn the_chat_answers_a_threads_card_for_the_user_on_their_word() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Pick one|ASK").await;
+    let card = wait("the thread's choice card", async || {
+        let mut cards = history(&host, &bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
+        cards.rfind(|e| e["data"]["status"] == "pending")
+    })
+    .await;
+    let waits = task(&host, &bot, "Pick one", "needsYou").await;
+
+    host.reply(&bot, "TELL Pick one|hello").await;
+    let told = reply(&host, &bot, "Told: ").await;
+    assert!(told.contains("waits for the user on a card first"), "{told}");
+    host.reply(&bot, "ANSWER Pick one|B").await;
+    reply(&host, &bot, "Refused: that thread waits on the user").await;
+    host.reply(&bot, "ANSWER Pick one|2|for").await;
+    let answered = reply(&host, &bot, "Answered thread: ").await;
+    assert!(answered.contains(r#""answered":"card""#) && answered.contains(r#""choice":"B""#), "{answered}");
+
+    // The thread hears the choice as from the user's press, and reports from the same session.
+    reply(&host, &bot, "Relayed: Thread B: same session").await;
+    let chat = history(&host, &bot).await;
+    let asked = chat.iter().rfind(|e| e["kind"] == "user" && e["data"]["text"] == "ANSWER Pick one|2|for").unwrap();
+    let card = chat.iter().find(|e| e["id"] == card["id"]).unwrap();
+    assert_eq!((&card["data"]["status"], &card["data"]["selected"]), (&json!("answered"), &json!("B")));
+    assert_eq!(card["data"]["forUser"], json!({"message": asked["id"]}), "on the word of this message");
+    assert!(card["data"]["text"].as_str().unwrap().ends_with("Answered for you: B"));
+    assert!(
+        !chat.iter().any(|e| e["kind"] == "user" && e["data"]["decisionId"] == card["id"]),
+        "the user's own message stands for the choice"
+    );
+    let thread = history(&host, waits["thread"].as_str().unwrap()).await;
+    let choice = thread.iter().find(|e| e["data"]["decisionId"] == card["id"]).expect("the choice in the thread");
+    assert_eq!((&choice["data"]["text"], &choice["data"]["from"]), (&json!("B"), &json!("decision")));
+    assert!(choice["data"]["mcp"].is_null() && choice["data"]["forUser"].is_null(), "as the user's press");
+
+    // Nothing waits any more.
+    host.reply(&bot, "ANSWER Pick one|A|for").await;
+    reply(&host, &bot, "Refused: that thread has no choice card").await;
+}
+
+/// An approval only the user's press answers: the chat can't answer it for them, even on their word.
+#[tokio::test]
+async fn the_chat_never_answers_a_threads_approval_for_the_user() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Asks|PERMISSION").await;
+    let pending = async || {
+        let mut cards = history(&host, &bot).await.into_iter().filter(|e| e["kind"] == "permission");
+        cards.find(|e| e["data"]["status"] == "pending")
+    };
+    let card = wait("the thread's approval", async || pending().await).await;
+    task(&host, &bot, "Asks", "needsYou").await;
+
+    host.reply(&bot, "ANSWER Asks|allow|for").await;
+    reply(&host, &bot, "Refused: that thread waits for an approval").await;
+    assert_eq!(pending().await.map(|e| e["id"].clone()), Some(card["id"].clone()), "still waits for the press");
+}
+
 #[tokio::test]
 async fn a_threads_choice_card_ends_with_its_task() {
     let host = Host::start().await;
@@ -2187,6 +2251,15 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     host.call("unqueue", json!({"botId": bot, "taskId": thread, "entryId": second["id"]})).await;
     wait("the removed message to go", async || {
         thread_entry(&host, &bot, &slow, &second["id"]).await.is_none().then_some(())
+    })
+    .await;
+
+    // Edited, one comes back for the thread's box, named by its bot and task, and leaves the transcript too.
+    let third = tell(&host, &bot, &slow, "and the changelog").await["entry"].clone();
+    let back = host.call("recallQueued", json!({"botId": bot, "taskId": thread, "entryId": third["id"]})).await;
+    assert_eq!(back["text"], "and the changelog");
+    wait("the recalled message to go", async || {
+        thread_entry(&host, &bot, &slow, &third["id"]).await.is_none().then_some(())
     })
     .await;
 

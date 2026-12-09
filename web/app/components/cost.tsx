@@ -15,7 +15,7 @@ export default function Cost() {
         <p className="mt-8 max-w-[34rem] text-lg leading-relaxed text-neutral-400">
           Codync is 100% free. No hidden fees, no paid tier, no locked features. Bring your own subscription: your
           bots run on the Claude, ChatGPT or other agent plans you already pay for. Codync Cloud is free too: your
-          cloud computer runs on your own Boat or InstaBox account.
+          cloud computer runs on your own Boat, InstaBox or E2B account.
         </p>
         <Link href="/#compare" className="mt-8 font-medium text-neutral-200 underline underline-offset-4 hover:text-white">
           See how Codync compares with Grok Bot

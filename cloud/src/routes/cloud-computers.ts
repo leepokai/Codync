@@ -7,7 +7,7 @@
 
 import { drivers, type Outcome } from "../../machines/src";
 import { randomId } from "../auth";
-import { credentialsOf, GROUP, isProvider, problemText, PROVIDERS, providersView, providerSend } from "../cloud-credentials";
+import { credentialsOf, GROUP, isProvider, problemText, type Provider, PROVIDERS, providersView, providerSend } from "../cloud-credentials";
 import {
   autoStop,
   CLOUD_CLAIM_TTL_MS,
@@ -15,6 +15,7 @@ import {
   type CloudMachineRow,
   dropBackup,
   liveMachine,
+  machineByProviderId,
   machineDeleted,
   machineOf,
   machinesOf,
@@ -44,6 +45,8 @@ const view = (r: CloudMachineRow) => ({
   backupAt: r.backup_at,
   // Whether *Delete snapshots* has anything to erase: the provider's history of earlier states, or a backup.
   snapshots: !!(drivers[r.provider].deleteHistory || drivers[r.provider].backup),
+  // Added from the provider account: deleting it only takes it out of Codync.
+  imported: r.imported === 1,
   createdAt: r.created_at,
 });
 
@@ -80,36 +83,37 @@ function nameOf(c: Ctx): string | null {
   return name || null;
 }
 
-/**
- * `POST /v1/cloud-computers {provider?, name?}`: creates another cloud computer for this user, up to
- * `CLOUD_COMPUTER_LIMIT`, on one of the providers they gave a key (`provider`; may be left out when there is only one).
- * `name` (default "Cloud computer") is what every app shows for it.
- */
-export async function createCloudComputer(c: Ctx) {
-  const u = await cloudUser(c);
-  const name = nameOf(c) ?? "Cloud computer";
+/** Checks the account is under its limit, then picks the provider key a new or added computer goes on (`provider` in
+ * the body; may be left out while the user gave only one). */
+async function keyUnderLimit(c: Ctx, userId: string) {
   // ponytail: two creates at the same instant can both pass the count; the limit is a guard rail, not billing.
-  if ((await machinesOf(c.env, u.userId)).length >= CLOUD_COMPUTER_LIMIT) {
+  if ((await machinesOf(c.env, userId)).length >= CLOUD_COMPUTER_LIMIT) {
     throw new ApiError("conflict", `You can have up to ${CLOUD_COMPUTER_LIMIT} cloud computers. Delete one to make another.`);
   }
   const asked = body(c).provider;
   if (asked !== undefined && !isProvider(asked)) throw new ApiError("badRequest", "Invalid provider");
   // A key the provider turned down earlier is tried again: the owner may have fixed it there (their plan, say).
-  const keys = await credentialsOf(c.env, u.userId);
+  const keys = await credentialsOf(c.env, userId);
   const key = asked ? keys.find((k) => k.provider === asked) : keys.length === 1 ? keys[0] : undefined;
   if (!key) throw new ApiError("conflict", keys.length ? "Choose the provider to create it on." : "Connect a cloud provider first.");
+  return key;
+}
 
-  const { claimId, nonce } = await newClaim(c.env, u.userId, c.now + CLOUD_CLAIM_TTL_MS);
-  const d = drivers[key.provider];
+/**
+ * `POST /v1/cloud-computers {provider?, name?, providerId?}`: another cloud computer for this user, up to
+ * `CLOUD_COMPUTER_LIMIT`, on one of the providers they gave a key (`provider`; may be left out when there is only one).
+ * `name` (default "Cloud computer") is what every app shows for it. With `providerId`, one of the machines already in
+ * that provider account (`GET /v1/cloud-computers/importable`) is added instead of a new one made: it gets Codync's
+ * setup once it runs, which moves the bots of a host already there to Codync's own (`cloud-setup.ts`).
+ */
+export async function createCloudComputer(c: Ctx) {
+  const u = await cloudUser(c);
+  const name = nameOf(c) ?? "Cloud computer";
+  const key = await keyUnderLimit(c, u.userId);
+  const providerId = optStr(body(c), "providerId", 128) ?? undefined;
   const id = randomId("cm_");
-  const spec = {
-    name: machineName(c.env, u.userId, id),
-    size: SIZE,
-    group: GROUP,
-    ...machineSetup(c.env, claimId, nonce, u.userId),
-    autoStopSeconds: autoStop(c.env),
-  };
-  const machine = value(d.machine(await providerSend(c.env, u.userId, key.provider, d.create(spec, claimId), c.now)));
+  const { machine, claimId } = providerId === undefined ? await createNew(c, u.userId, key.provider, id) : await addExisting(c, u.userId, key.provider, providerId);
+  const d = drivers[key.provider];
   const vault = await newVault(c.env, id);
   const row: CloudMachineRow = {
     id,
@@ -122,24 +126,79 @@ export async function createCloudComputer(c: Ctx) {
     state: machine.state,
     backup: null,
     backup_at: null,
-    // Set up by the create, unless its provider takes nothing then (`setUp`, once it runs).
-    setup_at: d.setup ? null : c.now,
+    // Set up by the create where its provider takes the setup then, else once it runs (`setUp`); an added one always then.
+    setup_at: d.setsUpAtCreate && providerId === undefined ? c.now : null,
     vault_sealed: vault.sealed,
     vault_key_id: vault.keyId,
     keeper_key: null,
     // Its host says once it asks to sleep.
     analytics: null,
+    imported: providerId === undefined ? 0 : 1,
     created_at: c.now,
     updated_at: c.now,
   };
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO cloud_machines(id, user_id, name, provider, provider_id, claim_id, state, setup_at, vault_sealed, vault_key_id, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
-    ).bind(row.id, row.user_id, row.name, row.provider, row.provider_id, row.claim_id, row.state, row.setup_at, row.vault_sealed, row.vault_key_id, c.now),
-    audit(c.env, u.userId, "cloudComputer.create", row.id, "ok", c.now),
+      `INSERT INTO cloud_machines(id, user_id, name, provider, provider_id, claim_id, state, setup_at, vault_sealed, vault_key_id, imported, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)`,
+    ).bind(row.id, row.user_id, row.name, row.provider, row.provider_id, row.claim_id, row.state, row.setup_at, row.vault_sealed, row.vault_key_id, row.imported, c.now),
+    audit(c.env, u.userId, row.imported ? "cloudComputer.import" : "cloudComputer.create", row.id, "ok", c.now),
   ]);
+  // An added one that runs gets its setup now, so its host is on the way by the time the apps look again; one whose
+  // provider won't take the setup (a key without the right to run commands) is taken out again, and says why.
+  if (row.imported) {
+    const sent = await settle(c.env, row, c.now);
+    if (sent && !sent.ok && sent.needsOwner) {
+      await c.env.DB.batch([
+        c.env.DB.prepare("DELETE FROM claims WHERE id = ? AND consumed_at IS NULL").bind(row.claim_id),
+        c.env.DB.prepare("DELETE FROM cloud_machines WHERE id = ?").bind(row.id),
+      ]);
+      value(sent);
+    }
+  }
   return { cloudComputer: view(row) };
+}
+
+/** A new machine at `provider`, with a claim ticket its host claims itself with. */
+async function createNew(c: Ctx, userId: string, provider: Provider, id: string) {
+  const d = drivers[provider];
+  const claim = await newClaim(c.env, userId, c.now + CLOUD_CLAIM_TTL_MS);
+  const spec = {
+    name: machineName(c.env, userId, id),
+    size: SIZE,
+    group: GROUP,
+    ...machineSetup(c.env, claim.claimId, claim.nonce, userId),
+    autoStopSeconds: autoStop(c.env),
+  };
+  const machine = value(d.machine(await providerSend(c.env, userId, provider, d.create(spec, claim.claimId), c.now)));
+  return { machine, claimId: claim.claimId };
+}
+
+/** One of the machines already in the user's account at `provider`, as it is now. A sleeping one is woken now, so a
+ * provider that won't (a plan's limit on machines awake) says why here, before the computer is added. Its ticket comes
+ * with the setup (`setUp`); until then the row gets one that names nothing. */
+async function addExisting(c: Ctx, userId: string, provider: Provider, providerId: string) {
+  const d = drivers[provider];
+  if (!(d.list && d.setup)) throw new ApiError("badRequest", "This provider's machines can't be added.");
+  if (await machineByProviderId(c.env, userId, provider, providerId)) throw new ApiError("conflict", "This machine is already one of your cloud computers.");
+  let machine = value(await liveMachine(c.env, { user_id: userId, provider, provider_id: providerId }, c.now));
+  if (machine.state === "stopped") {
+    machine = { ...machine, ...value(d.machine(await providerSend(c.env, userId, provider, d.wake(providerId, crypto.randomUUID()), c.now))) };
+  }
+  return { machine: { ...machine, id: providerId }, claimId: randomId("clm_") };
+}
+
+/** `GET /v1/cloud-computers/importable?provider=`: the machines in the user's account at that provider that aren't
+ * already their cloud computers, to add one (`POST /v1/cloud-computers {providerId}`). */
+export async function importableCloudComputers(c: Ctx) {
+  const u = await cloudUser(c);
+  const provider = new URL(c.req.url).searchParams.get("provider");
+  if (!isProvider(provider)) throw new ApiError("badRequest", "Invalid provider");
+  const list = drivers[provider].list;
+  if (!list) return { machines: [] };
+  const listed = value(list.read(await providerSend(c.env, u.userId, provider, list.request(), c.now)));
+  const known = new Set((await machinesOf(c.env, u.userId)).filter((m) => m.provider === provider).map((m) => m.provider_id));
+  return { machines: listed.filter((m) => !known.has(m.id)).map((m) => ({ providerId: m.id, name: m.name, state: m.state })) };
 }
 
 /** `GET /v1/cloud-computers`: this user's cloud computers with their live state, oldest first; `available` says whether
@@ -182,15 +241,18 @@ const BACKUP_KEPT = "The backup couldn't be deleted. Try again in a minute.";
 
 /** `DELETE /v1/cloud-computers/:id`: erases the machine, its snapshots and its backup, and takes the computer out
  * of the account. The backup goes first: one that can't be deleted yet keeps the computer listed, so deleting it can
- * be tried again (a backup left behind would never expire). */
+ * be tried again (a backup left behind would never expire). One added from the provider account (`imported`) is only
+ * taken out of Codync: the machine and what's on it stay there. */
 export async function deleteCloudComputer(c: Ctx, [id]: string[]) {
   const { u, row } = await mine(c, id!);
   const d = drivers[row.provider];
   value(await dropBackup(c.env, row), BACKUP_KEPT);
-  value(d.deleted(await providerSend(c.env, u.userId, row.provider, d.destroy(row.provider_id, crypto.randomUUID()), c.now)));
+  if (!row.imported) value(d.deleted(await providerSend(c.env, u.userId, row.provider, d.destroy(row.provider_id, crypto.randomUUID()), c.now)));
   if (row.computer_id) await unclaim(c.env, row.computer_id, u.userId, c.now);
   await c.env.DB.batch([
     machineDeleted(c.env, row.id, c.now),
+    // A ticket its setup still holds can no longer claim it into the account.
+    c.env.DB.prepare("DELETE FROM claims WHERE id = ? AND consumed_at IS NULL").bind(row.claim_id),
     audit(c.env, u.userId, "cloudComputer.delete", row.id, "ok", c.now),
   ]);
   return {};

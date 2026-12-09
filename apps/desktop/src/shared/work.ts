@@ -164,6 +164,10 @@ export interface PlanRing {
   outOfDate: boolean
 }
 
+/** The ring's level for a window this full (iOS `PlanRing.Level(percent:)`): amber past the host's fixed 75%
+ * (`HEADROOM_PERCENT`), coral used up. */
+export const planLevel = (percent: number): PlanRing['level'] => (percent >= 100 ? 'exhausted' : percent > 75 ? 'near' : 'low')
+
 /** `Weekly · 42% used`, the window named as the Usage page names it (`Session` for the 5-hour one). */
 export function planLine(plan: PlanRing, tr: Translate): string {
   return `${tr(windowTitle(plan))} · ${usedText(plan.percent, tr)}`
@@ -535,6 +539,9 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
     })
   return { needsYou, groups: byBot, byStatus, recent }
 }
+
+/** The key a group's Plans heading folds under, in the same set as the group's own. */
+export const plansFoldKey = (group: { key: string }): string => `plans/${group.key}`
 
 /** A Threads group's two parts: its plan threads, which it lists first under a small Plans heading, and its threads. */
 export function groupParts<R extends { task: WorkTask }>(rows: R[]): { threads: R[]; plans: R[] } {

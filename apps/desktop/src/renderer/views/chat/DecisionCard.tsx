@@ -66,7 +66,9 @@ export function DecisionCard({ entry, answering, respond, reply }: {
           <HStack gap={6}>
             <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
             <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
-              {status === 'answered' && chosen ? chosen : trNow('No answer — the bot moved on')}
+              {status === 'answered' && chosen
+                ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
+                : trNow('No answer — the bot moved on')}
             </Text>
           </HStack>
         )}

@@ -1,5 +1,6 @@
 //! Commands from clients and the queue of turns waiting for the bot.
 
+use super::decisions::Picked;
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
@@ -37,6 +38,9 @@ impl Actor {
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
+            Cmd::Recall { entry_id, ask, reply } => {
+                let _ = reply.send(self.recall(&entry_id, ask));
+            }
             Cmd::Group(turn) => {
                 // The room asks again: this turn answers for any still waiting there.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
@@ -75,11 +79,16 @@ impl Actor {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
                     self.expire_abandoned_decisions();
                     let answer = if self.open_card.as_ref().is_some_and(|card| card.id == entry_id) {
-                        self.answer_open_card(&entry_id, &choice, by.as_ref())
+                        self.answer_open_card(&entry_id, &choice, by.as_ref().map_or(Picked::User, Picked::App))
                     } else {
                         self.decided(&entry_id, &choice, None, by.as_ref())
                     };
                     let _ = reply.send(answer);
+                }
+            }
+            Cmd::AnswerForUser { answer, message, reply } => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.answer_for_user(&answer, &message));
                 }
             }
             Cmd::React { emoji, to, reply } => {

@@ -37,6 +37,8 @@ data class AccountContext(
     val asking: Set<String> = emptySet(),
     /** The account's Codync Cloud computers and whether it may have them (Computers → Codync Cloud); null until asked. */
     val cloudOffer: CloudOffer? = null,
+    /** The machines already in each provider account that aren't cloud computers yet ([loadImportable]). */
+    val cloudImportable: Map<String, List<ImportableMachine>> = emptyMap(),
     /** Codync Cloud sheets open (New cloud computer, a provider's key over it), each showing the account's error itself. */
     val cloudSheets: Int = 0,
     /** Computers → Codync Cloud's card is on screen, showing its cloud computers' errors itself. */
@@ -125,6 +127,8 @@ data class AppState(
     /** Bumps when a workflow event should reload an open detail or run, without touching a dirty graph. */
     val workflowTick: Int = 0,
     val trace: Boolean = false,
+    /** The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote. */
+    val lastRecall: Recall? = null,
     val busy: Set<String> = emptySet(),
     /** Chats that page back no further, and why: their earlier row is dropped. */
     val historyEnd: Map<String, HistoryEnd> = emptyMap(),

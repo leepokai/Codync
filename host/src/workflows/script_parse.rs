@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
 use boa_ast::declaration::{Binding, Declaration, ExportDeclaration, LexicalDeclaration};
 use boa_ast::expression::access::{PropertyAccess, PropertyAccessField};
 use boa_ast::expression::literal::{Literal, ObjectLiteral, PropertyDefinition};
+use boa_ast::expression::operator::assign::{AssignOp, AssignTarget};
 use boa_ast::expression::operator::binary::{ArithmeticOp, BinaryOp, RelationalOp};
 use boa_ast::expression::{Call, Expression, Identifier};
 use boa_ast::function::FormalParameterList;
@@ -725,6 +726,16 @@ struct Walk<'a> {
     hint: usize,
     names: HashSet<String>,
     steps: Vec<Step>,
+    /// `let` names declared without a value: a condition's result, set by one assignment per side.
+    pending: HashSet<String>,
+    /// The condition side being read: its probe and the names declared on that side.
+    side: Option<Side>,
+}
+
+#[derive(Clone)]
+struct Side {
+    probe: String,
+    local: HashSet<String>,
 }
 
 impl Walk<'_> {
@@ -738,7 +749,15 @@ impl Walk<'_> {
 }
 
 fn static_body(items: &[StatementListItem], interner: &Interner, hints: &[String]) -> Option<Vec<Step>> {
-    let mut walk = Walk { interner, hints, hint: 0, names: HashSet::new(), steps: Vec::new() };
+    let mut walk = Walk {
+        interner,
+        hints,
+        hint: 0,
+        names: HashSet::new(),
+        steps: Vec::new(),
+        pending: HashSet::new(),
+        side: None,
+    };
     let mut gates = Vec::new();
     let mut order = Order::default();
     static_items(&mut walk, items, None, &mut gates, &mut order).then_some(walk.steps)
@@ -766,7 +785,22 @@ fn static_items(
                 if !static_const(walk, &name, init, id_hint, branch, gates, order) {
                     return false;
                 }
+                if let Some(side) = &mut walk.side {
+                    side.local.insert(name.clone());
+                }
                 walk.names.insert(name);
+            }
+            // `let stepN;` before a condition whose sides assign it, as `generate` writes it.
+            StatementListItem::Declaration(Declaration::Lexical(LexicalDeclaration::Let(list))) => {
+                let [var] = list.as_ref() else { return false };
+                let Binding::Identifier(id) = var.binding() else { return false };
+                let name = text(interner, id.sym());
+                if var.init().is_some() || walk.names.contains(&name) {
+                    return false;
+                }
+                walk.pending.insert(name);
+            }
+            StatementListItem::Statement(Statement::Expression(expr)) if branch.is_some() && result_set(walk, expr) => {
             }
             StatementListItem::Statement(Statement::Expression(expr)) => {
                 let id_hint = walk.take_hint();
@@ -826,10 +860,7 @@ fn static_const(
     if call.args().get(2).is_some_and(|arg| !label_only(arg, interner)) {
         return false;
     }
-    let mut inputs = text_in;
-    if let Some(branch) = branch {
-        inputs.push(Input::Branch(branch));
-    }
+    let Some(inputs) = gated(walk, text_in, branch) else { return false };
     let task = task_of(&inputs);
     record(
         Step {
@@ -1027,10 +1058,7 @@ fn static_effect(
     let Expression::Call(call) = wait.target() else { return false };
     let Expression::Identifier(id) = call.function() else { return false };
     let name = text(interner, id.sym());
-    let mut inputs = Vec::new();
-    if let Some(branch) = branch {
-        inputs.push(Input::Branch(branch));
-    }
+    let inputs = if let Some(branch) = branch { vec![Input::Branch(branch)] } else { Vec::new() };
     if name == "approval" && call.args().len() == 1 {
         let Some(question) = string_lit(&call.args()[0], interner) else { return false };
         return record(
@@ -1048,7 +1076,7 @@ fn static_effect(
     }
     if name == "output" && call.args().len() == 1 {
         let Some((target, bot, text_in)) = output_spec(&call.args()[0], interner, &walk.names) else { return false };
-        inputs.extend(text_in);
+        let Some(inputs) = gated(walk, text_in, branch) else { return false };
         let mut fields = field_map(&[("target", json_str(&target))]);
         if let Some(bot) = bot {
             fields.insert("botId".into(), json_str(&bot));
@@ -1098,10 +1126,7 @@ fn static_if(
 ) -> bool {
     let Some((probe, op, value)) = condition(stmt.cond(), walk.interner, &walk.names) else { return false };
     let id_hint = walk.take_hint();
-    let mut inputs = vec![Input::Var(probe)];
-    if let Some(branch) = branch {
-        inputs.push(Input::Branch(branch));
-    }
+    let Some(inputs) = gated(walk, vec![Input::Var(probe.clone())], branch) else { return false };
     if !record(
         Step {
             hint: id_hint,
@@ -1118,12 +1143,21 @@ fn static_if(
     }
     let Statement::Block(yes) = stmt.body() else { return false };
     let incoming_gates = gates.clone();
+    let before = order.prev.clone();
+    // The condition's line already orders its sides after the step it reads.
+    if before.as_deref() == Some(probe.as_str()) {
+        order.prev = None;
+    }
     let incoming = order.clone();
+    let outer = walk.side.take();
+    let fresh = Side { probe, local: HashSet::new() };
+    walk.side = Some(fresh.clone());
     let mut yes_gates = incoming_gates.clone();
     let mut yes_order = incoming.clone();
     if !static_items(walk, yes.statement_list().statements(), Some(Branch::Yes), &mut yes_gates, &mut yes_order) {
         return false;
     }
+    walk.side = Some(fresh);
     let mut no_gates = incoming_gates;
     let mut no_order = incoming.clone();
     let branched = match stmt.else_node() {
@@ -1137,6 +1171,7 @@ fn static_if(
         }
         _ => false,
     };
+    walk.side = outer;
     if !branched {
         return false;
     }
@@ -1149,8 +1184,41 @@ fn static_if(
     *order = yes_order;
     if grew {
         order.alt = true;
+    } else {
+        order.prev = before;
     }
     true
+}
+
+/// The inputs of a step on a condition side, so the condition's line is its only way to start.
+/// The probe's text comes along that line, and a step fed by an earlier step on the same side
+/// is already gated by it. Any other input could start the step on the side not taken.
+fn gated(walk: &Walk<'_>, inputs: Vec<Input>, branch: Option<Branch>) -> Option<Vec<Input>> {
+    let Some(branch) = branch else { return Some(inputs) };
+    let side = walk.side.as_ref()?;
+    let (texts, mut kept): (Vec<Input>, Vec<Input>) = inputs.into_iter().partition(|input| match input {
+        Input::Var(name) => !name.starts_with("__task__") && !name.starts_with("__lit__"),
+        Input::Args => true,
+        _ => false,
+    });
+    match texts.as_slice() {
+        [] => kept.push(Input::Branch(branch)),
+        [Input::Var(name)] if *name == side.probe => kept.push(Input::Branch(branch)),
+        [Input::Var(name)] if side.local.contains(name) => kept.extend(texts),
+        _ => return None,
+    }
+    Some(kept)
+}
+
+/// `stepN = name;` on a condition side, setting a `let` declared before that condition.
+fn result_set(walk: &Walk<'_>, expr: &Expression) -> bool {
+    let Expression::Assign(assign) = expr else { return false };
+    if assign.op() != AssignOp::Assign {
+        return false;
+    }
+    let AssignTarget::Identifier(target) = assign.lhs() else { return false };
+    walk.pending.contains(&text(walk.interner, target.sym()))
+        && bound_name(assign.rhs(), &walk.names, walk.interner).is_some()
 }
 
 fn condition(expr: &Expression, interner: &Interner, names: &HashSet<String>) -> Option<(String, String, String)> {

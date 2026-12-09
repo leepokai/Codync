@@ -490,15 +490,122 @@ mod tests {
         );
     }
 
+    /// What the walker does with the step `to` once `a` is done and the condition took `branch`.
+    fn after_branch(
+        graph: &Graph,
+        condition: &str,
+        to: &str,
+        branch: Branch,
+    ) -> Option<crate::workflows::walk::Action> {
+        use crate::workflows::model::StepStatus;
+        use crate::workflows::walk::{Recorded, next_actions};
+        use std::collections::HashSet;
+        let done = |id: &str, branch: Option<Branch>, output: &str, ended_at: i64| Recorded {
+            node_id: id.into(),
+            status: StepStatus::Done,
+            output: output.into(),
+            branch,
+            ended_at,
+        };
+        let mut steps = Vec::new();
+        for (at, node) in graph.nodes.iter().enumerate() {
+            if node.id == condition {
+                break;
+            }
+            if node.kind.is_step() {
+                steps.push(done(&node.id, None, "text", i64::try_from(at).unwrap()));
+            }
+        }
+        steps.push(done(condition, Some(branch), "text", 100));
+        let scope: HashSet<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
+        next_actions(graph, &steps, &scope, &HashSet::new()).into_iter().find(|action| match action {
+            crate::workflows::walk::Action::Start { node_id, .. }
+            | crate::workflows::walk::Action::Skip { node_id }
+            | crate::workflows::walk::Action::Fail { node_id, .. } => node_id == to,
+        })
+    }
+
     #[test]
-    fn an_includes_condition_is_drawn() {
+    fn an_includes_condition_is_drawn_and_gates_its_step() {
+        use crate::workflows::walk::Action;
         let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, output }) {\n  const a = await agent(\"a\", \"first\");\n  if (a.includes(\"ship\")) {\n    await output({ target: \"notify\", text: a });\n  }\n  return \"\"\n}\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
         assert_eq!(applied.source, "graph");
+        crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
         let condition = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Condition).unwrap();
         assert_eq!(field_str(&condition.fields, "op"), Some("contains"));
         assert_eq!(field_str(&condition.fields, "value"), Some("ship"));
+        let output = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Output).unwrap();
+        let no = after_branch(&applied.graph, &condition.id, &output.id, Branch::No);
+        assert_eq!(no, Some(Action::Skip { node_id: output.id.clone() }));
+        let yes = after_branch(&applied.graph, &condition.id, &output.id, Branch::Yes);
+        assert!(matches!(yes, Some(Action::Start { ref input, .. }) if input == "text"), "{yes:?}");
+    }
+
+    #[test]
+    fn a_step_on_a_side_that_reads_another_step_stays_a_script() {
+        let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, output }) {\n  const a = await agent(\"a\", \"first\");\n  const b = await agent(\"b\", \"second\");\n  if (b.includes(\"ship\")) {\n    await output({ target: \"notify\", text: a });\n  }\n  return \"\"\n}\n";
+        let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
+        let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
+        assert_eq!(applied.source, "script");
+    }
+
+    #[test]
+    fn a_canvas_condition_survives_generate_and_prepare() {
+        use crate::workflows::walk::Action;
+        let agent = |id: &str, bot: &str, x: f64| {
+            node(id.into(), NodeKind::Agent, x, 80.0, field_map(&[("botId", json!(bot)), ("task", json!("Do it."))]))
+        };
+        let condition = node(
+            "c1".into(),
+            NodeKind::Condition,
+            880.0,
+            80.0,
+            field_map(&[("op", json!("contains")), ("value", json!("ship"))]),
+        );
+        let output = node("n1".into(), NodeKind::Output, 1280.0, 240.0, field_map(&[("target", json!("notify"))]));
+        let graph = Graph {
+            nodes: vec![manual("t1"), agent("a1", "bot_a", 480.0), condition, agent("y1", "bot_y", 1280.0), output],
+            edges: vec![
+                edge("t1", "a1", None),
+                edge("a1", "c1", None),
+                edge("c1", "y1", Some(Branch::Yes)),
+                edge("c1", "n1", Some(Branch::No)),
+            ],
+            strokes: Vec::new(),
+        };
+        let script = generate("Ship check", &graph);
+        assert!(script.contains(".includes(\"ship\")"), "{script}");
+        let applied = prepare(&script, &graph, "", &|_| BotState::Ok).unwrap();
+        assert_eq!(applied.source, "graph", "{script}");
+        crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
+        let ids: Vec<&str> = applied.graph.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["t1", "a1", "c1", "y1", "n1"]);
+        let condition = applied.graph.nodes.iter().find(|n| n.id == "c1").unwrap();
+        assert_eq!(field_str(&condition.fields, "op"), Some("contains"));
+        assert_eq!(field_str(&condition.fields, "value"), Some("ship"));
+        let text_into = |to: &str| -> Vec<(String, Option<Branch>)> {
+            applied
+                .graph
+                .edges
+                .iter()
+                .filter(|e| e.to == to && !e.id.ends_with(":order"))
+                .map(|e| (e.from.clone(), e.branch))
+                .collect()
+        };
+        assert_eq!(text_into("c1"), [("a1".to_owned(), None)]);
+        assert_eq!(text_into("y1"), [("c1".to_owned(), Some(Branch::Yes))]);
+        assert_eq!(text_into("n1"), [("c1".to_owned(), Some(Branch::No))]);
+        for (taken, runs, skipped) in [(Branch::Yes, "y1", "n1"), (Branch::No, "n1", "y1")] {
+            let started = after_branch(&applied.graph, "c1", runs, taken);
+            assert!(matches!(started, Some(Action::Start { ref input, .. }) if input == "text"), "{started:?}");
+            assert_eq!(
+                after_branch(&applied.graph, "c1", skipped, taken),
+                Some(Action::Skip { node_id: skipped.into() })
+            );
+        }
+        assert_eq!(generate("Ship check", &applied.graph), script);
     }
 
     #[test]

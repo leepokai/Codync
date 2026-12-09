@@ -353,6 +353,10 @@ class SSHComputers {
       case 'hostMissing':
         // The computer's default shell may have changed since the probe: ask again on the next attempt.
         this.shells.forget(id)
+        // A stopped or missing container can come back; the stock host installer outside it never is the fix.
+        if (shell === 'posix' && profile.hostCommandPrefix) {
+          return { kind: 'retry', message: sshMessage("The container command on {name} doesn't answer as codync-host. Is the container running?", { name: profile.host }, lastLine(result.stderr)), problem: 'container_missing' }
+        }
         return { kind: 'retry', message: sshMessage("codync-host on {name} isn't answering. If it was removed, run `codync-host install` there.", { name: profile.host }, lastLine(result.stderr)), problem: 'host_missing' }
       case 'notInstalled':
         return stop({ kind: 'notInstalled', shell })
@@ -564,6 +568,8 @@ class SSHComputers {
     const tunnel = new ContainerTunnel(server, sentinel, connections, sockets)
     const tail = {
       /** The sentinel or bridge's bounded stderr, once ssh exited (waits briefly for its pipe to end). */
+      // Unlike the normal tunnel this keeps the whole bounded text, not only its last line: clap's
+      // "unrecognized subcommand" error for an old host spans several lines, and bridge_missing matches it.
       async lastLine() {
         for (let i = 0; i < 40 && !done; i++) await sleep(25)
         return text.trim()

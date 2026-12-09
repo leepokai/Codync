@@ -301,7 +301,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let runs_on = on.as_ref().map(|on| on.agent.clone());
-            let plan = super::plan::row_fields(&hub.store, &task);
+            let plan = super::plan::row_fields(&hub.store, &task, status);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
@@ -411,6 +411,19 @@ mod tests {
             (row["status"].as_str(), row.get("planOpen")),
             (Some("needsYou"), None),
             "listed once, as needing you"
+        );
+    }
+
+    #[test]
+    fn a_plan_whose_question_card_waits_needs_you_and_is_not_marked_open() {
+        let hub = ended_plan(&[]);
+        hub.set_runtime(THREAD, |rt| rt.status = crate::hub::BotStatus::NeedsYou);
+        let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
+        let row = &tasks::wire(&hub, &cfg)[0];
+        assert_eq!(
+            (row["status"].as_str(), row.get("planOpen")),
+            (Some("needsYou"), None),
+            "an open request_decision card reads like an open start card"
         );
     }
 

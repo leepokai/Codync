@@ -6,13 +6,15 @@ import { api, attach, openPage, workBot } from './sandbox.ts'
 // host/tests/fixtures/work_agent.py runs `PLAN:save` (saves a plan) and `PLAN:ask` (`request_decision`), then replies.
 const topic = 'Order PLAN:save PLAN:ask'
 
-test('a plan thread shows its decision card below everything that came before it', async () => {
+test('a plan thread with a question card waits under Needs you and shows the card below everything before it', async () => {
   const { browser, page } = await attach()
   const name = `Plan order e2e ${Date.now()}`
   try {
     const botId = (await workBot(page, name)).id
     await api(page, 'send', { botId, text: `/plan ${topic}`, clientNonce: `plan-order-${Date.now()}` })
     await openPage(page, 'Threads')
+    // Its question's card waits for the user, so it lists under Needs you (not as an idle plan under Recent).
+    await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()
     await page.locator('aside.sidebar .thread-row', { hasText: topic }).click()
     const thread = page.locator('.thread-chat[data-work-thread]').filter({ visible: true }).first()
     const card = thread.locator('.decision-card', { hasText: 'Which?' })

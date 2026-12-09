@@ -816,7 +816,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
             let status = super::plan::needs_you(&task, status);
-            let plan = super::plan::row_fields(&hub.store, &task);
+            let plan = super::plan::row_fields(&hub.store, &task, status);
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
@@ -1023,9 +1023,10 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them.
+/// Whether `task` works (or is a plan resting between turns) and its thread waits on the user (a card, a sign-in): it
+/// needs them.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
-    task.status == Status::Working
+    (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
         && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsYou)
 }
 
@@ -1037,7 +1038,7 @@ pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotSt
     let tasks = load(&hub.store, &cfg.id);
     let open: Vec<&Task> =
         tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.report.is_some())).collect();
-    let status = if chat.status == BotStatus::NeedsYou || open.iter().any(|i| asks_user(hub, i)) {
+    let status = if chat.status == BotStatus::NeedsYou || tasks.iter().any(|i| asks_user(hub, i)) {
         BotStatus::NeedsYou
     } else if open.is_empty() {
         chat.status

@@ -121,7 +121,8 @@ impl Actor {
         let on_fallback = self.step().is_some_and(|s| s > 0);
         let modes = conn.modes.get(sid);
         let config = modes.and_then(|m| m.config_id.clone());
-        // The mode to switch to, and the notice a stand-in posts once the agent is in it.
+        // The mode to switch to, and what a stand-in does once the agent is in it: the notice, and the id the bot's mode
+        // becomes (none: the stand-in is more restrictive, the user's pick stays).
         let (mode, stand_in) = match switch(modes, wanted.as_deref()) {
             Switch::Stay => {
                 self.mode_synced(sid);
@@ -135,7 +136,8 @@ impl Actor {
                     wanted.as_deref().unwrap_or_default(),
                     mode.name
                 );
-                (mode.clone(), Some(notice))
+                let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
+                (mode.clone(), Some((notice, kept)))
             }
             Switch::Missing => {
                 let message = format!(
@@ -161,26 +163,25 @@ impl Actor {
             }
             return Err(e.context(format!("{message}, so this turn didn't start")));
         }
-        if let Some(notice) = stand_in {
+        if let Some((notice, kept)) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
-            if !on_fallback {
-                self.keep_stand_in(sid, &mode);
+            if let Some(kept) = kept.filter(|_| !on_fallback) {
+                self.keep_stand_in(&kept);
             }
         }
         self.mode_synced(sid);
         Ok(())
     }
 
-    /// The bot's own agent runs it in `mode` for lack of the one it stored (another agent's): the bot's mode becomes
-    /// the one in effect, so every client shows it rather than the old id as an unlisted mode. Only while the stored
-    /// mode is still the one this turn wanted: the user may have picked another since.
-    fn keep_stand_in(&self, sid: &str, mode: &Mode) {
-        let own = codync_agent::modes::catalog_id(self.conn.as_ref().and_then(|c| c.modes.get(sid)), mode);
+    /// The bot's own agent runs it as `kept` for lack of the mode it stored (another agent's, no freer than `kept`): the
+    /// bot's mode becomes `kept`, so every client shows the mode in effect rather than the old id as an unlisted mode.
+    /// Only while the stored mode is still the one this turn wanted: the user may have picked another since.
+    fn keep_stand_in(&self, kept: &str) {
         let stored = self.hub.store.bot(&self.cfg.id).ok().flatten().map(|row| row.config.mode);
         if stored.as_ref() != Some(&self.cfg.mode) {
             return;
         }
-        let patch = json!({"id": self.cfg.id, "mode": own});
+        let patch = json!({"id": self.cfg.id, "mode": kept});
         if let Err(error) = self.hub.update_bot(&patch) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep a stand-in mode");
             crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::StandIn);

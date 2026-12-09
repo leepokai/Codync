@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canSchedule, canSteer, heldOutside, inlineEditEntry, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
+import { canSchedule, canSteer, heldOutside, inlineEditCloses, inlineEditEntry, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
 import { withoutRemoved, type Entry, type EntryData } from '../../../shared/models.ts'
 
 const user = (id: string, status: string, data: EntryData = {}): Entry => ({
   id, seq: 0, botId: 'b', rev: 1, kind: 'user', turn: 1, data: { text: id, status, ...data }, createdAt: 0, updatedAt: 0,
+})
+
+test('an inline edit stays open when the save is refused and closes only when the host took it', () => {
+  assert.equal(inlineEditCloses(false), false, 'a refused save keeps the editor and its draft')
+  assert.equal(inlineEditCloses(true), true, 'the editor closes only after the host took the words')
 })
 
 test('an inline edit commits against the revision it opened on', () => {

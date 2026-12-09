@@ -12,7 +12,7 @@ import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { canSchedule, canSteer, heldOutside, inlineEditEntry, scheduleSheetMount, waitingMessages } from './queued-messages'
+import { canSchedule, canSteer, heldOutside, inlineEditCloses, inlineEditEntry, scheduleSheetMount, waitingMessages } from './queued-messages'
 import { sheetStaysMounted } from './schedule-sheet'
 import { ScheduleSheet } from './ScheduleSheet'
 import './queued-messages.css'
@@ -141,19 +141,29 @@ function QueuedRow({
   }
   // One commit per edit: Enter commits and the unmount's blur arrives too, and Escape leaves without
   // saving — the blur it triggers must not turn the escape into a save.
-  const commit = () => {
+  const commit = async () => {
     if (doneRef.current) return
     doneRef.current = true
-    setEditing(false)
     const started = startedRef.current
     const wholeAtStart = wholeRef.current
     const pasted = pastedRef.current
-    startedRef.current = null
-    wholeRef.current = ''
-    pastedRef.current = []
-    if (!started) return
-    const change = inlineEditEntry(started, draft, wholeAtStart, pasted)
-    if (change) void store.updateScheduled(change.entry, { text: change.text, pasted: change.pasted })
+    const change = started ? inlineEditEntry(started, draft, wholeAtStart, pasted) : null
+    if (!change) {
+      setEditing(false)
+      startedRef.current = null
+      wholeRef.current = ''
+      pastedRef.current = []
+      return
+    }
+    const accepted = await store.updateScheduled(change.entry, { text: change.text, pasted: change.pasted })
+    if (inlineEditCloses(accepted)) {
+      setEditing(false)
+      startedRef.current = null
+      wholeRef.current = ''
+      pastedRef.current = []
+    } else {
+      doneRef.current = false
+    }
   }
   const cancelEdit = () => {
     doneRef.current = true

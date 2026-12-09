@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 /// Claude's id: an agent that calls it something else (Codex's `agent`, "Auto review") is listed under it.
 pub const AUTO: &str = "auto";
 
+/// Claude's id for the mode that never asks. Antigravity's ACP server has no such mode (only a launch flag its registry
+/// build lacks), so Codync lists it there as its Auto mode with every request approved by the host ([`approves_requests`]).
+pub const BYPASS: &str = "bypassPermissions";
+
 /// Codync's own, on any agent: it works in the mode its session opened in, and what it asks about waits for the user.
 pub const ASK: &str = "ask";
 
@@ -40,6 +44,8 @@ pub struct Modes {
     pub list: Vec<Mode>,
     /// The id of its Auto mode, if it has one.
     auto: Option<String>,
+    /// Lists [`BYPASS`] as the agent's Auto mode with the host approving its requests (Antigravity).
+    bypass_in_auto: bool,
     /// The mode a turn under a ceiling took the session out of, until the bot's own turn puts it back: where a bot
     /// that wants [`AUTO`] works on an agent without one, which no other field names.
     pub lowered_from: Option<String>,
@@ -88,12 +94,14 @@ impl Modes {
             (None, text(&modes["currentModeId"]), list.collect())
         };
         let auto = auto_mode(backend, &list).map(|m| m.id.clone());
+        let bypass_in_auto = bypass_through_auto(backend) && auto.is_some() && list.iter().all(|m| m.id != BYPASS);
         (!list.is_empty()).then(|| Self {
             config_id,
             opening: current.clone(),
             current,
             list,
             auto,
+            bypass_in_auto,
             lowered_from: None,
         })
     }
@@ -108,6 +116,9 @@ impl Modes {
     /// qualifies, so the agent doesn't take the turn rather than work more freely than the user picked; also when
     /// `wanted` itself can't be ranked (OpenCode's `build`), since how free it is can't be told.
     pub fn stand_in(&self, wanted: &str) -> Option<&Mode> {
+        if self.bypass_in_auto && rank(wanted) == Some(FREE_RANK) {
+            return self.own(Some(BYPASS));
+        }
         self.freest_within(if wanted == AUTO { AUTO_RANK } else { rank(wanted)? })
     }
 
@@ -129,6 +140,7 @@ impl Modes {
     fn own(&self, wanted: Option<&str>) -> Option<&Mode> {
         let id = match wanted {
             Some(AUTO) => return self.auto.as_deref().and_then(|id| self.by_id(id)).or_else(|| self.without_auto()),
+            Some(BYPASS) if self.bypass_in_auto => return self.auto.as_deref().and_then(|id| self.by_id(id)),
             Some(id) if !carries_over(id) || self.by_id(id).is_some() => Some(id),
             _ => self.opening.as_deref(),
         };
@@ -174,6 +186,22 @@ impl Modes {
         rank(&mode.id).into_iter().chain(rank(&mode.name)).max().unwrap_or(UNKNOWN)
     }
 
+    /// The id clients list `mode` under: [`AUTO`] for the agent's Auto mode, its own id otherwise.
+    fn catalog_id(&self, mode: &Mode) -> String {
+        if self.auto.as_deref() == Some(mode.id.as_str()) { AUTO.to_owned() } else { mode.id.clone() }
+    }
+
+    /// The id a bot's stored mode `wanted` (another agent's) becomes once this agent runs it as `mode`, so clients list
+    /// the mode in effect: the id `mode` has in the [`Self::catalog`], or [`BYPASS`] for Auto standing in for a mode
+    /// that never asks. `None` when `mode` is more restrictive than `wanted`: the user's pick is kept, not lowered.
+    pub fn kept_id(&self, wanted: &str, mode: &Mode) -> Option<String> {
+        let wanted = rank(wanted)?;
+        if self.bypass_in_auto && wanted == FREE_RANK {
+            return Some(BYPASS.to_owned());
+        }
+        (self.rank_of(mode) == wanted).then(|| self.catalog_id(mode))
+    }
+
     /// What clients offer: `[{id, name, description}]`, the Auto mode first and listed as [`AUTO`], so a bot's choice
     /// carries over to another agent that has one.
     pub fn catalog(&self) -> Value {
@@ -184,12 +212,30 @@ impl Modes {
         modes.retain(|m| m.id != AUTO || auto == Some(AUTO));
         modes.sort_by_key(|m| Some(m.id.as_str()) != auto);
         for mode in &mut modes {
-            if Some(mode.id.as_str()) == auto {
-                AUTO.clone_into(&mut mode.id);
-            }
+            mode.id = self.catalog_id(mode);
+        }
+        if self.bypass_in_auto {
+            modes.push(Mode {
+                id: BYPASS.to_owned(),
+                name: "Bypass permissions".to_owned(),
+                description: Some("Works in Auto, and Codync approves every request it asks.".to_owned()),
+            });
         }
         json!(modes)
     }
+}
+
+/// Whether Antigravity-style Bypass permissions (see [`BYPASS`]) is offered on `backend`: only Antigravity, and only
+/// where its session lists an Auto mode ([`Modes::from_session`]).
+fn bypass_through_auto(backend: &str) -> bool {
+    backend == "antigravity"
+}
+
+/// Whether Codync itself approves what the agent `backend` asks for a bot in `mode`: [`APPROVE`] on any agent, and
+/// [`BYPASS`] on Antigravity, which has no such mode of its own ([`Modes::catalog`]). Unlike the listing, it doesn't
+/// check the session has an Auto mode: a bot stored in [`BYPASS`] there is approved whatever the build lists.
+pub fn approves_requests(backend: &str, mode: Option<&str>) -> bool {
+    mode == Some(APPROVE) || (bypass_through_auto(backend) && mode == Some(BYPASS))
 }
 
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
@@ -251,11 +297,12 @@ pub fn asks_nothing(mode: Option<&str>) -> bool {
     mode.and_then(rank) == Some(FREE_RANK)
 }
 
-/// The agent's Auto mode: Claude's `auto`, or one named "Auto review" (Codex's `agent`). Only these: another agent's
-/// `auto` may approve everything without asking (Goose's).
+/// The agent's Auto mode: Claude's or Antigravity's `auto` (which approves workspace edits and what its sandbox
+/// contains, and judges the rest), or one named "Auto review" (Codex's `agent`). Only these: another agent's `auto` may
+/// approve everything without asking (Goose's).
 fn auto_mode<'a>(backend: &str, list: &'a [Mode]) -> Option<&'a Mode> {
     list.iter()
-        .find(|m| backend == "claude" && m.id == AUTO)
+        .find(|m| matches!(backend, "claude" | "antigravity") && m.id == AUTO)
         .or_else(|| list.iter().find(|m| m.name.eq_ignore_ascii_case("auto review")))
 }
 
@@ -314,6 +361,12 @@ mod tests {
             {"id": "chat", "name": "chat"}]}})
     }
 
+    fn antigravity() -> Value {
+        json!({"modes": {"currentModeId": "default", "availableModes": [
+            {"id": "default", "name": "Default"}, {"id": "accept-edits", "name": "Accept edits"},
+            {"id": "plan", "name": "Plan"}, {"id": "auto", "name": "Auto"}]}})
+    }
+
     fn to(modes: &Modes, wanted: Option<&str>) -> Option<String> {
         match switch(Some(modes), wanted) {
             Switch::To(mode) => Some(mode.id.clone()),
@@ -338,6 +391,34 @@ mod tests {
         assert_eq!((legacy.config_id.as_deref(), legacy.current.as_deref()), (None, Some("ask")));
         assert_eq!(to(&legacy, Some(AUTO)), None, "no Auto mode: it keeps its own, and the bot asks the user");
         assert!(Modes::from_session(&json!({"configOptions": [{"id": "model", "category": "model"}]}), "x").is_none());
+    }
+
+    #[test]
+    fn antigravity_lists_its_auto_and_offers_bypass_as_auto_with_the_host_approving() {
+        let agy = Modes::from_session(&antigravity(), "antigravity").unwrap();
+        let ids =
+            |m: &Modes| -> Vec<Value> { m.catalog().as_array().unwrap().iter().map(|m| m["id"].clone()).collect() };
+        assert_eq!(ids(&agy), [json!("auto"), json!("default"), json!("accept-edits"), json!("plan"), json!(BYPASS)]);
+        assert_eq!(to(&agy, Some(AUTO)).as_deref(), Some("auto"));
+        assert_eq!(to(&agy, Some(BYPASS)).as_deref(), Some("auto"), "bypass works in Auto");
+        // Another agent's full access stands in as Auto, no longer as Accept edits.
+        assert_eq!(to(&agy, Some("agent-full-access")).as_deref(), Some("as auto"));
+        assert!(approves_requests("antigravity", Some(BYPASS)));
+        assert!(!approves_requests("claude", Some(BYPASS)));
+        // Without its Auto mode, nothing is invented.
+        let old =
+            json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
+        assert!(!ids(&Modes::from_session(&old, "antigravity").unwrap()).contains(&json!(BYPASS)));
+        // Another agent's mode that never asks stands in as Auto and is stored as Bypass; a lower one isn't stored.
+        let kept = |wanted: &str| agy.stand_in(wanted).and_then(|mode| agy.kept_id(wanted, mode));
+        assert_eq!(kept("agent-full-access").as_deref(), Some(BYPASS));
+        assert_eq!(kept("autoedit").as_deref(), Some("accept-edits"));
+        let old = Modes::from_session(&old, "antigravity").unwrap();
+        let lower = old.stand_in("autoedit").expect("Default stands in");
+        assert_eq!(old.kept_id("autoedit", lower), None, "a lower stand-in never replaces the pick");
+        assert_eq!(kept("read-only").as_deref(), Some("plan"), "an equal rank is stored under its catalog id");
+        // A ceiling still lowers bypass to what it allows.
+        assert_eq!(agy.under(Some(BYPASS), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
     }
 
     #[test]

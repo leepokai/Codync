@@ -286,6 +286,20 @@ async fn a_step_without_the_bots_mode_runs_in_its_freest_one_no_freer() {
     assert_eq!(notice["data"]["style"], "info", "{notice}");
 }
 
+/// A bot on its own agent that lacks its mode keeps the user's pick unless the stand-in is as free: the stored mode
+/// becomes the one in effect, so clients list it, but never a lower one (switching back would lose the pick).
+#[tokio::test]
+async fn a_stand_in_as_free_as_the_bots_mode_is_stored_and_a_lower_one_is_not() {
+    let host = Host::start().await;
+    let same = moded_bot(&host, "bypassPermissions", "own read-only agent-full-access", json!([]), &[]).await;
+    wait_for(&host, &same, "the stand-in's answer", |e| e["data"]["text"] == "own mode agent-full-access").await;
+    assert_eq!(bot_value(&host, &same).await["mode"], "agent-full-access");
+
+    let lower = moded_bot(&host, "acceptEdits", "own read-only default", json!([]), &[]).await;
+    wait_for(&host, &lower, "the stand-in's answer", |e| e["data"]["text"] == "own mode default").await;
+    assert_eq!(bot_value(&host, &lower).await["mode"], "acceptEdits", "the pick stays");
+}
+
 #[tokio::test]
 async fn a_step_with_only_freer_modes_moves_on_to_the_next() {
     let host = Host::start().await;

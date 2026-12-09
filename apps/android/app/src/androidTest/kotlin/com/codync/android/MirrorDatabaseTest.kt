@@ -86,6 +86,15 @@ class MirrorDatabaseTest {
         mirror = MirrorDatabase(context, directory, computer)
     }
 
+    /** Reopens the mirror with one stored payload damaged after its original write. */
+    private fun replacePayload(id: String, payload: String) {
+        mirror.close()
+        SQLiteDatabase.openDatabase(File(directory, "mirror-$computer.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE entries SET payload=? WHERE id=?", arrayOf(payload, id))
+        }
+        mirror = MirrorDatabase(context, directory, computer)
+    }
+
     @After fun cleanup() { mirror.close(); directory.deleteRecursively() }
 
     @Test fun iconCacheTracksNewerRevisionsAndResetsWithTheHostDatabase() {
@@ -337,11 +346,7 @@ class MirrorDatabaseTest {
                 // Written after the status, so the stored tail never reaches it either.
                 put("trailer", "t".repeat(400))
             })
-        /** A payload as the mirror's projection hands it over: head, length, tail, and what sits past both. */
-        fun stored(payload: String) = StoredRow(payload.take(PAYLOAD_HEAD_CHARS), payload.length.toLong(),
-            payload.takeLast(PAYLOAD_TAIL_CHARS), controlFlags = controlFlagsOf(payload), author = authorOf(payload),
-            resolvedStatus = statusOf(payload))
-        val probe = windowRows(sequenceOf(stored(WireJson.encodeToString(card(0, "answered", 0)))),
+        val probe = windowRows(sequenceOf(storedRowFixture(WireJson.encodeToString(card(0, "answered", 0)))),
             Residency.DEFAULT_WINDOW, Long.MAX_VALUE).single().cost
         // Each stub then costs 1,000 characters, so sixteen of them fill the 16,000-character unproven slice exactly.
         val settled = (17L downTo 2L).map { card(it, "answered", 1_000 - probe) }
@@ -377,10 +382,7 @@ class MirrorDatabaseTest {
         val approval = Entry("ask", 1, "bot", rev = 1, kind = "permission", data = buildJsonObject {
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-                add(buildJsonObject { put("optionId", "deny"); put("name", "Deny"); put("kind", "reject_once") })
-            })
+            put("options", approvalOptions(includeDeny = true))
         })
         mirror.receive(listOf(approval) + (2L..101L).map { chat("bot", it) })
         val preview = mirror.snapshot(Residency(emptySet(), preview = 8, window = 8))
@@ -418,13 +420,9 @@ class MirrorDatabaseTest {
         val payload = WireJson.encodeToString(approval)
         assertTrue(payload.length > PER_MESSAGE_CHARS)
         mirror.receive(listOf(approval))
-        mirror.close()
         // A damaged stored row: its head still names an approval, but the whole payload no longer decodes.
         val broken = payload.dropLast(1)
-        SQLiteDatabase.openDatabase(File(directory, "mirror-$computer.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            db.execSQL("UPDATE entries SET payload=? WHERE id=?", arrayOf(broken, approval.id))
-        }
-        mirror = MirrorDatabase(context, directory, computer)
+        replacePayload(approval.id, broken)
         val kept = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries.single { it.id == "ask" }
         assertTrue("the card still shows where its row is", kept.isStoredStub)
         assertTrue("its read failure is visible to the card", kept.approvalReadFailed)
@@ -438,12 +436,8 @@ class MirrorDatabaseTest {
         })
         val neighbor = chat("bot", 2)
         mirror.receive(listOf(approval, neighbor))
-        mirror.close()
         val broken = WireJson.encodeToString(approval).dropLast(1)
-        SQLiteDatabase.openDatabase(File(directory, "mirror-$computer.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            db.execSQL("UPDATE entries SET payload=? WHERE id=?", arrayOf(broken, approval.id))
-        }
-        mirror = MirrorDatabase(context, directory, computer)
+        replacePayload(approval.id, broken)
         val kept = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
         val card = kept.single { it.id == "ask" }
         assertTrue("the malformed short row stays as a stub", card.isStoredStub)
@@ -577,9 +571,7 @@ class MirrorDatabaseTest {
             put("status", "pending")
             put("detail", "D".repeat(64_000))
             putJsonObject("thread") { put("id", "thread-1") }
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-            })
+            put("options", approvalOptions())
         })
         mirror.receive(listOf(approval))
         val entries = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
@@ -598,9 +590,7 @@ class MirrorDatabaseTest {
         val approval = Entry("ask", 2, "bot", rev = 2, kind = "permission", data = buildJsonObject {
             put("title", "Edit docs/design/bot-memory.md")
             put("status", "pending")
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-            })
+            put("options", approvalOptions())
         })
         mirror.receive(listOf(before, approval, after))
         mirror.close()
@@ -659,12 +649,8 @@ class MirrorDatabaseTest {
         assertFalse("the stored head does not name the thread", broken.take(PAYLOAD_HEAD_CHARS).contains("\"thread\""))
         assertFalse("the stored tail does not name the thread", broken.takeLast(PAYLOAD_TAIL_CHARS).contains("\"thread\""))
         mirror.receive(listOf(approval))
-        mirror.close()
         // The payload is damaged afterwards, as a half-written row would be, and the stored route is all that is left.
-        SQLiteDatabase.openDatabase(File(directory, "mirror-$computer.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            db.execSQL("UPDATE entries SET payload=? WHERE id=?", arrayOf(broken, approval.id))
-        }
-        mirror = MirrorDatabase(context, directory, computer)
+        replacePayload(approval.id, broken)
         val entries = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries
         val card = entries.single { it.id == "ask" }
         assertEquals("thread-real", ((card.data["thread"] as JsonObject)["id"] as JsonPrimitive).content)
@@ -749,23 +735,17 @@ class MirrorDatabaseTest {
         val answered = Entry("answered", 2, "bot", rev = 2, kind = "permission", data = buildJsonObject {
             put("status", "answered")
             put("selected", "allow")
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-            })
+            put("options", approvalOptions())
             put("detail", filler)
         })
         val pending = Entry("pending", 3, "bot", rev = 3, kind = "permission", data = buildJsonObject {
             put("status", "pending")
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-            })
+            put("options", approvalOptions())
             put("detail", "P".repeat(200_000))
         })
         val fits = Entry("fits", 4, "bot", rev = 4, kind = "permission", data = buildJsonObject {
             put("status", "pending")
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-            })
+            put("options", approvalOptions())
             put("detail", "Q".repeat(PER_MESSAGE_CHARS + 1))
         })
         mirror.receive(listOf(chat("bot", 1), answered, pending, fits))
@@ -829,10 +809,7 @@ class MirrorDatabaseTest {
             put("toolKind", "edit")
             put("detail", filler)
             put("status", "pending")
-            put("options", buildJsonArray {
-                add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
-                add(buildJsonObject { put("optionId", "deny"); put("name", "Deny"); put("kind", "reject_once") })
-            })
+            put("options", approvalOptions(includeDeny = true))
         })
         mirror.receive(listOf(approval))
         val kept = mirror.snapshot(Residency(setOf("bot"), window = 10)).entries.single()
@@ -1001,15 +978,7 @@ class MirrorDatabaseTest {
             put("detail", "D".repeat(64_000))
         })
         val huge = WireJson.encodeToString(approval).dropLast(1)
-        mirror.receive(listOf(chat("bot", 2)))
-        mirror.close()
-        SQLiteDatabase.openDatabase(File(directory, "mirror-$computer.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            db.insertOrThrow("entries", null, ContentValues().apply {
-                put("id", approval.id); put("bot_id", approval.botId); put("seq", approval.seq); put("rev", approval.rev)
-                put("payload", huge)
-            })
-        }
-        mirror = MirrorDatabase(context, directory, computer)
+        storeRaw(approval, huge)
         val window = Residency(setOf("bot"), window = 10)
         mirror.snapshot(window)
         mirror.snapshot(window)
@@ -1032,15 +1001,7 @@ class MirrorDatabaseTest {
         val approval = Entry("once-open", 1, "bot", rev = 1, kind = "user", data = buildJsonObject {
             put("text", "D".repeat(3_000_000))
         })
-        mirror.receive(listOf(chat("bot", 2)))
-        mirror.close()
-        SQLiteDatabase.openDatabase(File(directory, "mirror-$computer.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            db.insertOrThrow("entries", null, ContentValues().apply {
-                put("id", approval.id); put("bot_id", approval.botId); put("seq", approval.seq); put("rev", approval.rev)
-                put("payload", WireJson.encodeToString(approval))
-            })
-        }
-        mirror = MirrorDatabase(context, directory, computer)
+        storeRaw(approval, WireJson.encodeToString(approval))
         val store = previewStore()
         store.database = mirror
         // Bigger than one cursor window: the sheet reads its bound, not the row, so the message opens.

@@ -61,6 +61,8 @@ def many_models_session(count):
     }
 
 
+active_model = None
+
 for raw in sys.stdin:
     line = raw.strip()
     if not line:
@@ -81,14 +83,16 @@ for raw in sys.stdin:
             continue
         many = int(os.environ.get("E2E_MANY_MODELS") or 0)
         if many:
+            active_model = "variant-0"
             result = many_models_session(many)
         else:
-            current, models = catalog_for_env()
+            active_model, models = catalog_for_env()
             result = {
                 "sessionId": "s1",
-                "models": {"currentModelId": current, "availableModels": models},
+                "models": {"currentModelId": active_model, "availableModels": models},
             }
     elif method == "session/set_config_option":
+        params = msg.get("params", {})
         count_file = os.environ.get("E2E_SWITCH_COUNT")
         if count_file:
             switches = 0
@@ -97,8 +101,12 @@ for raw in sys.stdin:
                     switches = int(fh.read() or 0)
             with open(count_file, "w", encoding="utf-8") as fh:
                 fh.write(str(switches + 1))
+        if params.get("configId") == "model":
+            active_model = params.get("value")
+        probed = active_model == "variant-1"
         result = {"configOptions": [{"id": "effort", "category": "thought_level", "type": "select",
-            "currentValue": "high", "options": [{"value": "medium"}, {"value": "high"}]}]}
+            "currentValue": "high" if probed else "medium",
+            "options": [{"value": "high"}] if probed else [{"value": "medium"}, {"value": "high"}]}]}
     else:
         result = {}
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)

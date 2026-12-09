@@ -514,6 +514,80 @@ mod tests {
             && applied.graph.nodes.iter().any(|n| n.id == edge.to && n.kind == NodeKind::Output)));
     }
 
+    /// Walks a compiled graph with the condition answering `answer` and gives the agents and outputs that started.
+    fn started(graph: &Graph, answer: Branch) -> Vec<String> {
+        use crate::workflows::model::StepStatus;
+        use crate::workflows::walk::{Action, Recorded, next_actions};
+        let scope: std::collections::HashSet<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
+        let loops = crate::workflows::graph::loop_edges(graph);
+        let mut steps: Vec<Recorded> = Vec::new();
+        let mut ran = Vec::new();
+        for clock in 1..100 {
+            let actions = next_actions(graph, &steps, &scope, &loops);
+            if actions.is_empty() {
+                return ran;
+            }
+            for action in actions {
+                let (node_id, status) = match action {
+                    Action::Start { node_id, .. } => (node_id, StepStatus::Done),
+                    Action::Skip { node_id } => (node_id, StepStatus::Skipped),
+                    Action::Fail { error, .. } => panic!("{error}"),
+                };
+                let node = graph.nodes.iter().find(|n| n.id == node_id).unwrap();
+                let branch = (node.kind == NodeKind::Condition).then_some(answer);
+                if status == StepStatus::Done && matches!(node.kind, NodeKind::Agent | NodeKind::Output) {
+                    ran.push(node_id.clone());
+                }
+                steps.push(Recorded { node_id, status, output: "x".into(), branch, ended_at: clock });
+            }
+        }
+        panic!("the walk didn't settle");
+    }
+
+    fn branch_script(yes: &str) -> String {
+        format!(
+            "export const meta = {{ name: \"N\", description: \"\" }}\nexport default async function ({{ agent, output }}) {{\n  const s = await agent(\"a\", \"first\");\n  if (match(s, \"X\")) {{\n{yes}\n  }} else {{\n    const n = await agent(\"n\", \"other\");\n  }}\n  return \"\"\n}}\n"
+        )
+    }
+
+    #[test]
+    fn a_later_branch_step_runs_only_on_its_side() {
+        let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
+        let shapes = [
+            // Reads only the step before it on this side.
+            "    const b = await agent(\"b\", \"second\");\n    await output({ target: \"notify\", text: b });",
+            // Reads an earlier step and waits for the one before it on this side.
+            "    const b = await agent(\"b\", \"second\");\n    await output({ target: \"notify\", text: s });",
+        ];
+        for yes in shapes {
+            let applied = prepare(&branch_script(yes), &graph, "", &|_| BotState::Ok).unwrap();
+            assert_eq!(applied.source, "graph", "{yes}");
+            crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
+            let nodes = &applied.graph.nodes;
+            let agent = |bot: &str| {
+                nodes
+                    .iter()
+                    .find(|n| n.kind == NodeKind::Agent && field_str(&n.fields, "botId") == Some(bot))
+                    .unwrap()
+                    .id
+                    .clone()
+            };
+            let output = nodes.iter().find(|n| n.kind == NodeKind::Output).unwrap().id.clone();
+            assert_eq!(started(&applied.graph, Branch::Yes), vec![agent("a"), agent("b"), output], "{yes}");
+            assert_eq!(started(&applied.graph, Branch::No), vec![agent("a"), agent("n")], "{yes}");
+        }
+    }
+
+    #[test]
+    fn a_later_branch_step_that_also_reads_outside_its_side_stays_on_the_script_runner() {
+        let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
+        let yes = "    const b = await agent(\"b\", s);\n    await output({ target: \"notify\", text: \"Input 1:\\n\" + b + \"\\n\\nInput 2:\\n\" + s });";
+        let applied = prepare(&branch_script(yes), &graph, "", &|_| BotState::Ok).unwrap();
+        assert_eq!(applied.source, "script");
+        let agents = applied.graph.nodes.iter().filter(|n| n.kind == NodeKind::Agent).count();
+        assert_eq!(agents, 0, "{:?}", applied.graph.nodes);
+    }
+
     #[test]
     fn a_string_that_mentions_date_is_not_a_use_of_date() {
         let script = "export const meta = { name: \"Date note\", description: \"\" }\n\nexport default async function ({ output }) {\n  await output({ target: \"notify\", text: \"Date\" })\n  return \"\"\n}\n";

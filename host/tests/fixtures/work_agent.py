@@ -592,7 +592,6 @@ def respond(request):
     send({"method": "session/update", "params": {"sessionId": session, "update": {
         "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}}}})
     send({"id": request["id"], "result": {"stopReason": "end_turn"}})
-    log("turns.jsonl", {"session": session, "text": text, "reply": reply})
 
 
 for line in sys.stdin:

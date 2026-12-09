@@ -63,5 +63,5 @@ clients) also updates `llms-intro.md`. Each page's canonical URL and `og:url` co
 - MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and
   `###` sections, lists and small tables, no images or components. Never a bare `<`, `{` or `}` in prose: put code,
   paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as `/docs/<slug>#<heading-id>`.
-- Check: in `web/`, `npm run check:docs` (also run by the pre-commit hook) compiles every page and checks that
-  every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.
+- Check: in `web/`, `npm run check:docs` (also run by the pre-commit hook) compiles every page, flags any `{…}`
+  expression in prose, and checks that every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.

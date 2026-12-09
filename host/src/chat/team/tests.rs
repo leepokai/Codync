@@ -1217,6 +1217,81 @@ async fn stopping_a_started_lead_notice_keeps_its_review() {
     f.shutdown().await;
 }
 
+/// The lead's first agent exits and the fallback finishes the notice. Approving during that turn has to
+/// still be there afterwards. Dropping the notice as never started deletes the permit, and the sender's
+/// wake then finds no review and skips the send.
+#[tokio::test]
+async fn a_fallback_that_finishes_a_lead_notice_keeps_the_approval() {
+    let f = Fixture::new();
+    let primary = std::env::temp_dir().join(format!("codync-exit-agent-{}.py", uuid::Uuid::new_v4()));
+    std::fs::write(
+        &primary,
+        "import pathlib, sys\npathlib.Path('primary-ran').write_text('1')\nsys.stdin.reconfigure(encoding='utf-8')\nsys.stdin.readline()\nsys.exit(1)\n",
+    )
+    .unwrap();
+    let team_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+    let mut cfg = f.hub.store.bot("a").unwrap().unwrap().config;
+    cfg.lead = true;
+    cfg.command = Some(codync_agent::shell::python(&primary));
+    cfg.fallbacks = vec![crate::store::Fallback {
+        backend: "fixture".into(),
+        command: Some(codync_agent::shell::python(&team_agent)),
+        ..crate::store::Fallback::default()
+    }];
+    f.hub.store.save_bot(&cfg).unwrap();
+    f.hub.send_cmd("a", Cmd::Reconfigure(Box::new(cfg))).unwrap();
+    f.hub.set_hop_review(true).unwrap();
+    let sender = f.hub.store.bot("b").unwrap().unwrap().config;
+    f.hub.team.start_turn("b", Turn::Chat(8));
+    let letter = "BLOCK approval letter";
+    review_or_refuse(&f.hub, &sender, "b", "peer", letter, 8, "to").unwrap_err();
+    let refusal = f.hub.team.refusal_for("b").expect("the sender's review");
+    let cwd = PathBuf::from(f.hub.store.bot("a").unwrap().unwrap().config.cwd);
+    f.until(|| cwd.join("primary-ran").is_file() && f.prompts_of("a").iter().any(|prompt| prompt.contains(letter)))
+        .await;
+    f.hub.team.approve(refusal).unwrap();
+    std::fs::write(cwd.join("release"), "").unwrap();
+    f.until(|| f.idle("a")).await;
+    assert_eq!(f.hub.team.take_permit("b"), Some(refusal), "the approval survives the fallback turn");
+    f.shutdown().await;
+}
+
+/// Neither the lead's own agent nor its fallback starts. The notice never ran, so the review and its
+/// permit are rolled back.
+#[tokio::test]
+async fn a_lead_notice_whose_agents_both_fail_to_start_drops_the_review() {
+    let f = Fixture::new();
+    let exit_after_handshake = |name: &str| {
+        let path = std::env::temp_dir().join(format!("codync-exit-agent-{name}-{}.py", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &path,
+            "import pathlib, sys\npathlib.Path('primary-ran').write_text('1')\nsys.stdin.reconfigure(encoding='utf-8')\nsys.stdin.readline()\nsys.exit(1)\n",
+        )
+        .unwrap();
+        path
+    };
+    let primary = exit_after_handshake("primary");
+    let fallback = exit_after_handshake("fallback");
+    let mut cfg = f.hub.store.bot("a").unwrap().unwrap().config;
+    cfg.lead = true;
+    cfg.command = Some(codync_agent::shell::python(&primary));
+    cfg.fallbacks = vec![crate::store::Fallback {
+        backend: "fixture".into(),
+        command: Some(codync_agent::shell::python(&fallback)),
+        ..crate::store::Fallback::default()
+    }];
+    f.hub.store.save_bot(&cfg).unwrap();
+    f.hub.send_cmd("a", Cmd::Reconfigure(Box::new(cfg))).unwrap();
+    f.hub.set_hop_review(true).unwrap();
+    let sender = f.hub.store.bot("b").unwrap().unwrap().config;
+    f.hub.team.start_turn("b", Turn::Chat(8));
+    review_or_refuse(&f.hub, &sender, "b", "peer", "neither agent starts", 8, "to").unwrap_err();
+    let refusal = f.hub.team.refusal_for("b").expect("the sender's review");
+    f.until(|| !f.hub.team.refusal_open(refusal)).await;
+    assert_eq!(f.hub.team.take_permit("b"), None, "a notice that never started keeps no approval");
+    f.shutdown().await;
+}
+
 /// A same-computer send is not a hop lift. Hop review on, and even an already approved outbound
 /// permit, still leaves the local chain on its real hop count.
 #[test]

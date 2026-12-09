@@ -458,7 +458,18 @@ impl Actor {
                                 request.mark_started();
                             }
                         }
-                        Err(e) => self.start_error(e, done_tx).await,
+                        Err(e) => {
+                            self.start_error(e, done_tx).await;
+                            // A fallback that now has the prompt is this same notice. Mark it started, or the
+                            // lifetime's drop treats the finished turn as never sent and deletes the approval.
+                            // When nothing starts, `start_failed` already dropped the request, so this stays
+                            // unstarted and that drop still rolls the review back.
+                            if self.turn.is_some()
+                                && let Some(request) = self.active_request.as_mut()
+                            {
+                                request.mark_started();
+                            }
+                        }
                     }
                     continue;
                 }

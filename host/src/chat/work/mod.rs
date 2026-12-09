@@ -232,6 +232,8 @@ pub struct Work {
     /// `STOP_CLOSE_TIMEOUT` scheduler. Production uses a Tokio sleep; tests can inject a handle to fire it without
     /// waiting twenty seconds or relying on a paused Tokio clock shared by spawned tasks.
     stop_timer: Mutex<StopTimer>,
+    #[cfg(test)]
+    stop_race: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// What schedules a held close's independent timeout.
@@ -258,6 +260,8 @@ impl Default for Work {
             stopping: Mutex::default(),
             stop_seq: std::sync::atomic::AtomicU64::new(0),
             stop_timer: Mutex::new(StopTimer::Tokio),
+            #[cfg(test)]
+            stop_race: Mutex::new(None),
         }
     }
 }
@@ -700,11 +704,7 @@ fn close_or_wait_for_stop(
     then: impl FnOnce(&Arc<Hub>) + Send + 'static,
 ) {
     let running = hub.runtime(thread).started_at.is_some();
-    let sent = running && hub.send_cmd(thread, Cmd::Stop).is_ok();
-    let mut stopping = hub.work.stopping.locked();
-    if !running || !sent || !hub.has_actor(thread) {
-        // Nothing is running to wait for, or nobody received the stop: a receipt can never come.
-        drop(stopping);
+    if !running || !hub.has_actor(thread) {
         close(hub, bot, over, then);
         return;
     }
@@ -719,11 +719,34 @@ fn close_or_wait_for_stop(
         guarded: false,
     };
     schedule_stop_timeout(hub, thread, id);
-    if let Some(older) = stopping.insert(thread.to_owned(), pending) {
+    // Register before asking the actor to stop: the actor's `finished` can run inside `send_cmd`, and it must
+    // find this close to guard a turn a waiting message keeps going.
+    let older = {
+        let mut stopping = hub.work.stopping.locked();
+        stopping.insert(thread.to_owned(), pending)
+    };
+    if let Some(PendingClose { bot, over, then, .. }) = older {
         // Two deadlines while one turn is stopping: the newer end replaces the older, which closes at once so a
-        // stream of stops can't hold a worktree forever.
-        drop(stopping);
-        close(hub, &older.bot, older.over, older.then);
+        // stream of stops can't hold a worktree forever. The lock is released before `close`.
+        close(hub, &bot, over, then);
+    }
+    if hub.send_cmd(thread, Cmd::Stop).is_err() {
+        // Only take our own entry: a `finished` that raced the send may have consumed it already.
+        let rollback = {
+            let mut stopping = hub.work.stopping.locked();
+            if stopping.get(thread).is_some_and(|pending| pending.id == id) {
+                stopping.remove(thread).map(|PendingClose { bot, over, then, .. }| (bot, over, then))
+            } else {
+                None
+            }
+        };
+        if let Some((bot, over, then)) = rollback {
+            close(hub, &bot, over, then);
+        }
+    }
+    #[cfg(test)]
+    if let Some(hook) = hub.work.stop_race.locked().take() {
+        hook();
     }
 }
 
@@ -1810,7 +1833,15 @@ mod tests {
             )
             .expect("replaced");
         overdue(&hub, "b1", "thread-1");
-        assert!(matches!(rx.try_recv(), Ok(Cmd::Stop)));
+        // Closing the replaced end also tells the actor its old task is over: find the stop among the commands.
+        let mut stopped = false;
+        while let Ok(cmd) = rx.try_recv() {
+            if matches!(cmd, Cmd::Stop) {
+                stopped = true;
+                break;
+            }
+        }
+        assert!(stopped, "the actor is asked to stop again");
         let (_, new_id) = timer.recv_timeout(Duration::from_secs(1)).expect("the replacement's timer");
         assert_ne!(old_id, new_id, "each held close carries its own identity");
         assert!(stop_held(&hub, "thread-1"));
@@ -1834,6 +1865,58 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(path.exists(), "a continued turn's worktree must not be settled by the timeout");
         assert_eq!(tasks::load(&hub.store, &bot_id).len(), 1, "the task still owns the worktree");
+    }
+
+    /// The actor can end its turn after the `Cmd::Stop` send but before the close is registered: `finished` then
+    /// cannot find the pending close to guard, so the 20s timeout settles a worktree the waiting message still uses.
+    /// The test hook fires `finished` at exactly that boundary through the real `overdue` entry.
+    #[tokio::test]
+    async fn a_finished_racing_the_stop_send_keeps_the_continued_turns_worktree() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let (bot_id, thread_id, task_id) = (format!("b-{tag}"), format!("thread-{tag}"), format!("i-{tag}"));
+        let hub = hub();
+        hub.store.save_bot(&bot(&bot_id, "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot(&thread_id, "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        hub.set_runtime(&bot_id, |rt| rt.status = crate::hub::BotStatus::Working);
+        hub.set_runtime(&thread_id, |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(now_ms());
+        });
+        let _rx = hub.attach_bot_for_test(&thread_id);
+        let timer = inject_stop_timer(&hub);
+        let path = crate::service::data_dir().join("worktrees").join(&bot_id).join(&task_id);
+        std::fs::create_dir_all(&path).expect("a worktree to protect");
+        let late = Settling { at: now_ms() - phase::SETTLE_HARD_CAP_MS, why: SettleWhy::NoText };
+        let mut row =
+            serde_json::to_value(Task { settling: Some(late), ..working(&task_id, &thread_id) }).expect("a task row");
+        row["worktree"] = json!({
+            "branch": format!("codync/{task_id}"), "path": path, "cwd": path, "base": "abc", "left": "inUse"
+        });
+        hub.store.kv_set(&format!("{}{}", tasks::PREFIX, bot_id), &json!([row]).to_string()).expect("saved");
+        crate::chat::messages::save(&hub, &thread, json!({"text": "one more thing"})).expect("unread message");
+
+        let racing_hub = Arc::clone(&hub);
+        let racing_thread = thread.clone();
+        *hub.work.stop_race.locked() = Some(Box::new(move || {
+            finished(&racing_hub, &racing_thread, Outcome::Stopped);
+        }));
+
+        overdue(&hub, &bot_id, &thread_id);
+        let id = {
+            let stopping = hub.work.stopping.locked();
+            let pending = stopping.get(&thread_id).expect("the stop's close is held for the continued turn");
+            assert!(pending.guarded, "finished must find the pending close and guard it");
+            pending.id
+        };
+
+        fire_stop_timeout(&hub, &thread_id, id);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(path.exists(), "the continued turn's worktree was settled by the racing stop");
+        assert!(stop_held(&hub, &thread_id), "the guarded close waits for the continued turn");
+        assert_eq!(tasks::load(&hub.store, &bot_id).len(), 1, "the task still owns its worktree");
+        let _timer = timer;
     }
 
     /// Sets up the real unread-message + pending-close sequence with a fake worktree for a test to fire either

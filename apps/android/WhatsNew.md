@@ -7,6 +7,13 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.59.2
+### zh-Hant
+- 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
+
+### en-US
+- A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
+
 ## 2.59.1
 ### zh-Hant
 - 工作中的 bot 和 thread 會顯示這一輪已呼叫幾次工具；打開 thread 會直接到最新內容，往上捲後不會被新訊息拉回底部。

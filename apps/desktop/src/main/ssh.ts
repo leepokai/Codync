@@ -86,9 +86,9 @@ class ContainerTunnel {
 
 type TunnelProcess = ChildProcess | ContainerTunnel
 
-async function healthOf(baseURL: string): Promise<{ computerId?: string } | null> {
+async function healthOf(baseURL: string, timeoutMs: number): Promise<{ computerId?: string } | null> {
   try {
-    const res = await fetch(`${baseURL}/health`, { signal: AbortSignal.timeout(1000) })
+    const res = await fetch(`${baseURL}/health`, { signal: AbortSignal.timeout(timeoutMs) })
     return res.ok ? ((await res.json()) as { computerId?: string }) : null
   } catch {
     return null
@@ -392,7 +392,7 @@ class SSHComputers {
       const baseURL = `http://127.0.0.1:${port}`
       let health: { computerId?: string } | null = null
       for (let i = 0; i < 60 && alive() && !token.cancelled; i++) {
-        health = await healthOf(baseURL)
+        health = await healthOf(baseURL, usesBridge ? 10_000 : 1_000)
         if (health) break
         await sleep(250)
       }

@@ -12,6 +12,8 @@
 //! - `before_boxed_request_insert` — the boxed-request arm passed the epoch check and has not
 //!   called `work::add_request`. Pause cleanup can run in that gap.
 //! - `workflow_step_queued` — a `Queued::WorkflowStep` sits behind a running turn.
+//! - `before_workflow_step_stamp` — the step's send generation matched and it has not been queued.
+//!   A pause and a resume can both be saved before the stamp.
 //! - `before_refuse_paused` — a pause notification has cancelled the running turn and has not
 //!   yet refused the queue. A resume and a fresh `runRoutine` can land first.
 //! - `before_fallback` — a turn failed and `fall_back` has not looked at `stop_requested`.

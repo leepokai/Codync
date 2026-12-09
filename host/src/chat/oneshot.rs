@@ -14,8 +14,9 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The job stopped because its bot was paused: it spent nothing, and its caller's own pause check could not see a
-/// pause that landed since (before the agent started, or while it and its session were being set up).
+/// The job's answer is not the paused bot's: the generation moved since the job started (before the agent started,
+/// while it and its session were being set up, or before the answer's cleanup finished). Callers read it as "waits
+/// for the resume".
 #[derive(Debug)]
 pub struct Paused;
 
@@ -204,16 +205,20 @@ async fn job(
         reply(answer, out)
     }
     .await;
-    // A pause that began after this job was admitted leaves the job running (see the comment on its prompt write), but
-    // its answer is not the paused bot's: the generation moved, so nothing uses it. Callers already read `Paused` as
-    // "waits for the resume", and this makes that hold even when the resume finished before the answer did - a resume
-    // does not move the generation back.
-    let generation = hub.pause.generation(cfg.owner());
-    let result = if generation.blocked || generation.epoch != epoch { Err(anyhow::Error::new(Paused)) } else { result };
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
         forget(&acp, &cfg.id, &sid).await;
     }
     acp.kill().await;
+    // A pause that began after this job was admitted leaves the job running (see the comment on its prompt write), but
+    // its answer is not the paused bot's: the generation moved, so nothing uses it. Callers already read `Paused` as
+    // "waits for the resume", and this makes that hold even when the resume finished before the answer did - a resume
+    // does not move the generation back. The generation is read after cleanup, not before it: deleting the session is
+    // the last await between this answer and its caller and can take up to `DELETE_TIMEOUT`, so a pause and resume
+    // that both finish in that window must still refuse the answer.
+    let generation = hub.pause.generation(cfg.owner());
+    if generation.blocked || generation.epoch != epoch {
+        return Err(anyhow::Error::new(Paused));
+    }
     result
 }
 
@@ -347,6 +352,68 @@ mod tests {
         let error = one_shot(&hub, &cfg, "system", "user").await.unwrap_err();
         assert!(error.downcast_ref::<Paused>().is_some(), "a closed admission is a pause: {error:#}");
         hub.pause.unblock("b");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Waits until the fixture's barrier file `path` exists.
+    async fn wait_for_file(path: &std::path::Path) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !path.exists() {
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for {}", path.display());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// A pause that runs its whole course (pause, then resume) while the job's session is being deleted must still
+    /// refuse the job: its answer was the pre-pause bot's, and callers like naming and call titles already read
+    /// `Paused` as "waits for the resume". The fixture holds `session/delete` until released, so the ordering is
+    /// exact: the answer is in, the cleanup has begun, and only then do the pause and resume land.
+    #[tokio::test]
+    async fn a_pause_and_resume_during_cleanup_still_refuses_the_answer() {
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        if std::process::Command::new(python).arg("--version").output().is_err() {
+            eprintln!("skipping: Python not available");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-cleanup-{}", uuid::Uuid::new_v4()));
+        let barrier = dir.join("barrier");
+        std::fs::create_dir_all(&barrier).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/paused_cleanup_agent.py");
+        let command = format!("{python} -X utf8 -u \"{}\" \"{}\"", fixture.display(), barrier.display());
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Arc::new(Hub::new(
+            store,
+            "oneshot-cleanup".into(),
+            Identity::load_or_create(&dir).unwrap(),
+            "test".into(),
+            0,
+        ));
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b",
+            "name": "b",
+            "backend": "custom",
+            "command": command,
+            "cwd": dir,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+
+        let job = tokio::spawn({
+            let (hub, cfg) = (hub.clone(), cfg.clone());
+            async move { one_shot(&hub, &cfg, "system", "user").await }
+        });
+        // The answer is in and the job is deleting its session: the cleanup is now the only thing between it and
+        // its caller.
+        wait_for_file(&barrier.join("delete.entered")).await;
+        hub.pause.block(cfg.owner());
+        hub.pause.unblock(cfg.owner());
+        std::fs::write(barrier.join("delete.release"), "").unwrap();
+
+        let result = job.await.unwrap();
+        assert!(
+            result.as_ref().err().is_some_and(|error| error.downcast_ref::<Paused>().is_some()),
+            "a pre-pause answer survived a pause and resume during cleanup: {result:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

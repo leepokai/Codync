@@ -204,7 +204,11 @@ pub(super) struct Admitted {
 pub(super) enum Queued {
     FollowUp(String),
     TaskReport(crate::chat::work::Report),
-    WorkflowStep(String),
+    WorkflowStep {
+        id: String,
+        /// The generation captured when the command was accepted, not when it is queued.
+        sent_epoch: u64,
+    },
     Watchdog(crate::chat::work::Stuck),
     TaskAnswer {
         prompt: String,

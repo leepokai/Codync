@@ -31,7 +31,9 @@ impl Actor {
                     // cannot start it under the generation read at dequeue time.
                     self.hub.workflows.finish(&self.hub, &step_id, None, None, true);
                 } else {
-                    self.enqueue(Queued::WorkflowStep(step_id), done_tx).await;
+                    // The check above is not the stamp. A pause can move the epoch before `queued` reads it.
+                    super::race_gate::wait("before_workflow_step_stamp").await;
+                    self.enqueue(Queued::WorkflowStep { id: step_id, sent_epoch }, done_tx).await;
                     // The step is in `self.queue` and has not started. A later pause can still see it.
                     super::race_gate::wait("workflow_step_queued").await;
                 }
@@ -349,7 +351,11 @@ impl Actor {
 
     /// The pause generation to store with `item`.
     pub(super) fn queued(&self, item: Queued) -> Admitted {
-        let epoch = self.hub.pause.epoch(self.cfg.owner());
+        let epoch = match &item {
+            // A fresh read here would admit a step under a pause that landed after its guard.
+            Queued::WorkflowStep { sent_epoch, .. } => *sent_epoch,
+            _ => self.hub.pause.epoch(self.cfg.owner()),
+        };
         Admitted { item, epoch }
     }
 
@@ -382,7 +388,7 @@ impl Actor {
         for admitted in std::mem::take(&mut self.queue) {
             let epoch = admitted.epoch;
             match admitted.item {
-                Queued::WorkflowStep(step) => {
+                Queued::WorkflowStep { id: step, .. } => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
                 // A task's report, and a thread's answer to the bot's question, are news the user still wants.
@@ -427,7 +433,7 @@ impl Actor {
     }
 
     async fn stop_workflow(&mut self, step_id: &str) {
-        self.queue.retain(|queued| !matches!(&queued.item, Queued::WorkflowStep(id) if id == step_id));
+        self.queue.retain(|queued| !matches!(&queued.item, Queued::WorkflowStep { id, .. } if id == step_id));
         if self.active_workflow.as_deref() == Some(step_id) {
             self.cancel_turn().await;
         } else {
@@ -489,8 +495,8 @@ impl Actor {
             // another computer's text.
             self.hub.ceilings.set(&self.cfg.id, Access::Allow);
             match self.queue.front().map(|queued| &queued.item) {
-                Some(Queued::WorkflowStep(_)) => {
-                    let Some(Admitted { item: Queued::WorkflowStep(id), epoch }) = self.queue.pop_front() else {
+                Some(Queued::WorkflowStep { .. }) => {
+                    let Some(Admitted { item: Queued::WorkflowStep { id, .. }, epoch }) = self.queue.pop_front() else {
                         unreachable!("front is a workflow step")
                     };
                     self.active_workflow = Some(id.clone());
@@ -828,7 +834,10 @@ impl Actor {
             }
         }
         let (kept, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue).into_iter().partition(|q| {
-            !matches!(&q.item, Queued::BotReply(_) | Queued::Group(_) | Queued::WorkflowStep(_) | Queued::Prompt { .. })
+            !matches!(
+                &q.item,
+                Queued::BotReply(_) | Queued::Group(_) | Queued::WorkflowStep { .. } | Queued::Prompt { .. }
+            )
         });
         self.queue = kept.into_iter().collect();
         for item in refused {
@@ -838,7 +847,7 @@ impl Actor {
                     let _ = turn.reply.send(Err(anyhow!("this bot is paused")));
                 }
                 // The same end as `stop` and `WorkflowStop`: stopped, not failed at the next admission.
-                Queued::WorkflowStep(step) => {
+                Queued::WorkflowStep { id: step, .. } => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
                 // A call opening speaks on the call. Stop drops one that is still queued; a pause does too,

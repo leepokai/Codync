@@ -2,7 +2,8 @@
 
 use super::fast_mode::Listing;
 use super::launch::{
-    Background, claude_meta, codex_config, launch_commands, select_model, start_agent, start_first, system_prompt,
+    Background, claude_meta, codex_config, launch_commands, resolve_candidate, select_model, start_agent, start_first,
+    system_prompt,
 };
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work};
 use crate::agent::own_memory;
@@ -199,17 +200,18 @@ impl Actor {
         budget: Duration,
         progress: impl Fn(&str),
     ) -> Result<Conn> {
-        let mut command = [candidate.resolve(progress).await?.acp()];
+        let (cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
+        let mut command = [cmd.acp()];
         // A user-scope `codync` network server the agent loads knows it serves a bot.
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::Unreported };
-        let conn = start_agent(&self.cfg.backend, &command[0], &self.cfg.cwd, &env, budget, background)
+        let conn = start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background)
             .await
             .inspect_err(|e| {
-                tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
-            })?;
+            tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
+        })?;
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &command[0]);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
@@ -258,7 +260,7 @@ impl Actor {
                 let msg = msg.to_owned();
                 hub.set_runtime(&id, |r| r.activity = msg);
             };
-            let candidates = launch_commands(&self.cfg)?;
+            let candidates = launch_commands(&self.cfg).await?;
             // Keys saved from an "environment variable" sign-in, and what the harness needs to start.
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
@@ -276,7 +278,7 @@ impl Actor {
                 let dir = crate::service::data_dir().join("pi");
                 env.extend(codync_agent::pi::env(dir, crate::agent::APP, &servers, PI_CALL_TIMEOUT).await?);
             }
-            let mut conn = start_first(&self.hub, candidates, &env, |candidate, env, fallback_left| {
+            let mut conn = start_first(&self.hub, &self.cfg, candidates, &env, |candidate, env, fallback_left| {
                 // A local CLI too old for ACP just hangs; don't make the user wait long before the fallback.
                 let budget = Duration::from_secs(if fallback_left { 20 } else { 180 });
                 self.start_candidate(candidate, env, budget, &progress)

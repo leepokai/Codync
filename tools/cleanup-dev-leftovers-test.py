@@ -122,6 +122,17 @@ with tempfile.TemporaryDirectory() as scratch:
     done = []
     mod.with_lock("x.lock", lambda: done.append((P(scratch) / "x.lock/owner").read_text()))
     assert done == [str(mod.HERE)] and not (P(scratch) / "x.lock").exists(), "taken while stopping, then given back"
+    (P(scratch) / "x.lock").mkdir()
+    (P(scratch) / "x.lock/owner").write_text(scratch)
+    try:
+        mod.with_lock("x.lock", lambda: done.append("stole"))
+        raise AssertionError("took a fresh lock")
+    except RuntimeError:
+        pass
+    assert done == [str(mod.HERE)] and (P(scratch) / "x.lock/owner").read_text() == scratch, "a fresh lock taken since stays"
+    (P(scratch) / "x.lock/owner").write_text(f"{scratch}/gone")
+    mod.with_lock("x.lock", lambda: done.append("stale"))
+    assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
 
 # Devices: only the shared worktree AVD; a booted sandbox simulator only once its sandbox isn't running.
 assert mod.shared_emulators({"emulator-5554": "codync_api36", "emulator-5556": "codync_worktree"}) == ["emulator-5556"]

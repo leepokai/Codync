@@ -48,6 +48,19 @@ def maybe_wait_for_gate():
         time.sleep(0.02)
 
 
+def many_models_session(count):
+    """Devin's shape: a model select of over a thousand variants, each switch a network call for it."""
+    options = [{"value": f"variant-{i}", "name": f"Variant {i}"} for i in range(count)]
+    return {
+        "sessionId": "s1",
+        "configOptions": [
+            {"id": "model", "category": "model", "type": "select", "currentValue": "variant-0", "options": options},
+            {"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
+             "options": [{"value": "medium"}, {"value": "high"}]},
+        ],
+    }
+
+
 for raw in sys.stdin:
     line = raw.strip()
     if not line:
@@ -66,11 +79,26 @@ for raw in sys.stdin:
                 flush=True,
             )
             continue
-        current, models = catalog_for_env()
-        result = {
-            "sessionId": "s1",
-            "models": {"currentModelId": current, "availableModels": models},
-        }
+        many = int(os.environ.get("E2E_MANY_MODELS") or 0)
+        if many:
+            result = many_models_session(many)
+        else:
+            current, models = catalog_for_env()
+            result = {
+                "sessionId": "s1",
+                "models": {"currentModelId": current, "availableModels": models},
+            }
+    elif method == "session/set_config_option":
+        count_file = os.environ.get("E2E_SWITCH_COUNT")
+        if count_file:
+            switches = 0
+            if os.path.exists(count_file):
+                with open(count_file, encoding="utf-8") as fh:
+                    switches = int(fh.read() or 0)
+            with open(count_file, "w", encoding="utf-8") as fh:
+                fh.write(str(switches + 1))
+        result = {"configOptions": [{"id": "effort", "category": "thought_level", "type": "select",
+            "currentValue": "high", "options": [{"value": "medium"}, {"value": "high"}]}]}
     else:
         result = {}
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)

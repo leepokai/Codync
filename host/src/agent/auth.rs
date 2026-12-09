@@ -42,7 +42,7 @@ pub use model_cache::{
     Wanted as ModelListWanted, forget as forget_model_list, kept as kept_models, shared_models,
     signed_in as model_list_signed_in, warm as warm_models,
 };
-pub use models::{InFlight, custom_models, models};
+pub use models::{InFlight, custom_models, models, models_probing};
 pub(crate) use proxied::through_keeper;
 
 /// What the last check found for one backend.

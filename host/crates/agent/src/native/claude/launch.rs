@@ -61,17 +61,8 @@ pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec
     if let Some(model) = options["model"].as_str() {
         args.extend(["--model".to_owned(), model.to_owned()]);
     }
-    let mut settings = options["settings"].as_object().cloned().unwrap_or_default();
-    if !bypass_allowed {
-        // A `bypassPermissions` default in the user's settings would make Claude Code exit; this starts it in `default`.
-        let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
-        if !permissions.is_object() {
-            *permissions = json!({});
-        }
-        permissions["disableBypassPermissionsMode"] = json!("disable");
-    }
-    if !settings.is_empty() {
-        args.extend(["--settings".to_owned(), Value::Object(settings).to_string()]);
+    if let Some(settings) = settings(options, bypass_allowed) {
+        args.extend(["--settings".to_owned(), settings.to_string()]);
     }
     if let Some(servers) = mcp_config(&params["mcpServers"]) {
         args.extend(["--mcp-config".to_owned(), servers.to_string()]);
@@ -95,6 +86,20 @@ pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec
 pub fn env(params: &Value) -> Vec<(String, String)> {
     let env = params["_meta"]["claudeCode"]["options"]["env"].as_object();
     env.into_iter().flatten().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect()
+}
+
+/// The `--settings` value: Codync's own, plus `disableBypassPermissionsMode` when Bypass isn't allowed (a
+/// `bypassPermissions` default in the user's settings would make Claude Code exit; this starts it in `default`).
+fn settings(options: &Value, bypass_allowed: bool) -> Option<Value> {
+    let mut settings = options["settings"].as_object().cloned().unwrap_or_default();
+    if !bypass_allowed {
+        let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
+        if !permissions.is_object() {
+            *permissions = json!({});
+        }
+        permissions["disableBypassPermissionsMode"] = json!("disable");
+    }
+    (!settings.is_empty()).then_some(Value::Object(settings))
 }
 
 /// ACP's `mcpServers` as Claude Code's `--mcp-config` (`{"mcpServers": {name: …}}`); `None` when there are none.

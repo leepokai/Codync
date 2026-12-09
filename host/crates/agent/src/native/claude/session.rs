@@ -154,9 +154,9 @@ impl Session {
         tasks: bool,
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
-        let bypass = bypass_allowed();
-        let (process, mut rx) =
-            Process::spawn(bin, &launch::args(id, start, params, bypass), &launch::env(params), &cwd)?;
+        let env = launch::env(params);
+        let bypass = bypass_allowed(&env);
+        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &env, &cwd)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {
@@ -634,18 +634,23 @@ async fn write_preview(input: &Value) -> Option<ToolContent> {
     Some(ToolContent::Diff { path: path.to_owned(), old_text, new_text })
 }
 
-/// Whether Claude Code may offer `bypassPermissions`: it refuses it to root unless `IS_SANDBOX=1`.
-fn bypass_allowed() -> bool {
+/// Whether Claude Code may offer `bypassPermissions`: it refuses it to root unless `IS_SANDBOX=1`, as Claude Code
+/// itself sees it: the child's `env` overrides the host's own.
+fn bypass_allowed(env: &[(String, String)]) -> bool {
     #[cfg(unix)]
     // SAFETY: `geteuid` reads the process's own id and can't fail.
     let root = unsafe { libc::geteuid() == 0 };
     #[cfg(not(unix))]
     let root = false;
-    bypass_allowed_for(root, std::env::var_os("IS_SANDBOX").as_deref())
+    bypass_allowed_for(root, env, std::env::var_os("IS_SANDBOX"))
 }
 
-fn bypass_allowed_for(root: bool, is_sandbox: Option<&std::ffi::OsStr>) -> bool {
-    !root || is_sandbox.is_some_and(|v| v == "1")
+fn bypass_allowed_for(root: bool, env: &[(String, String)], host_sandbox: Option<std::ffi::OsString>) -> bool {
+    let sandbox = env
+        .iter()
+        .find(|(name, _)| name == "IS_SANDBOX")
+        .map_or_else(|| host_sandbox.is_some_and(|v| v == "1"), |(_, v)| v == "1");
+    !root || sandbox
 }
 
 /// Why a session didn't start: a resumed one Claude Code doesn't have is ACP's resource-not-found. Claude Code says
@@ -806,12 +811,22 @@ mod tests {
     }
 
     #[test]
-    fn root_gets_bypass_only_in_a_sandbox() {
-        use std::ffi::OsStr;
-        assert!(bypass_allowed_for(false, None));
-        assert!(!bypass_allowed_for(true, None));
-        assert!(!bypass_allowed_for(true, Some(OsStr::new(""))));
-        assert!(!bypass_allowed_for(true, Some(OsStr::new("true"))));
-        assert!(bypass_allowed_for(true, Some(OsStr::new("1"))));
+    fn root_gets_bypass_only_when_the_childs_effective_is_sandbox_is_1() {
+        let var = |v: &str| vec![("IS_SANDBOX".to_owned(), v.to_owned())];
+        let host = |v: &str| Some(std::ffi::OsString::from(v));
+        // (root, child env, host IS_SANDBOX, allowed)
+        let table = [
+            (false, vec![], None, true),
+            (true, vec![], None, false),
+            (true, var(""), None, false),
+            (true, var("true"), None, false),
+            (true, var("1"), None, true),
+            (true, vec![], host("1"), true),
+            (true, var("0"), host("1"), false),
+            (true, var("1"), host("0"), true),
+        ];
+        for (root, env, own, allowed) in table {
+            assert_eq!(bypass_allowed_for(root, &env, own), allowed, "{root} {env:?}");
+        }
     }
 }

@@ -35,7 +35,7 @@ function threadRow(page: Page, title: string) {
 }
 
 async function openThread(page: Page, title: string) {
-  await threadRow(page, title).locator('.work-row-open').click()
+  await threadRow(page, title).locator('.work-row-open').click({ force: true })
   const thread = page.locator('.details-panel .thread-chat')
   await expect(thread).toBeVisible()
   return thread

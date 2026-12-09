@@ -2945,5 +2945,21 @@
   "Y edits": "Y bearbeitet",
   "E edits": "E bearbeitet",
   "Update Codync on {host}: editing a queued message needs {version} or newer.": "Aktualisiere Codync auf {host}: Zum Bearbeiten einer wartenden Nachricht ist {version} oder neuer nötig.",
-  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Die eigenen Einstellungen des Bots, denen auch seine Ausweich-Agenten folgen. Ändern Sie sie in den Einstellungen."
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Die eigenen Einstellungen des Bots, denen auch seine Ausweich-Agenten folgen. Ändern Sie sie in den Einstellungen.",
+  "Default login": "Standard-Login",
+  "Shared setup only": "Nur gemeinsame Einrichtung",
+  "This login's account": "Konto dieses Logins",
+  "This login's account · ChatGPT apps": "Konto dieses Logins · ChatGPT-Apps",
+  "From shared setup": "Aus der gemeinsamen Einrichtung",
+  "Needs auth": "Anmeldung nötig",
+  "Not checked": "Nicht geprüft",
+  "Disabled": "Deaktiviert",
+  "+ {count} more": "+ {count} weitere",
+  "Show less": "Weniger anzeigen",
+  "Checked {time}": "Geprüft {time}",
+  "No account connectors on this login": "Keine Konto-Connectors für diesen Login",
+  "Sign in to see this login's connectors": "Melde dich an, um die Connectors dieses Logins zu sehen",
+  "Couldn't load this login's connectors.": "Die Connectors dieses Logins konnten nicht geladen werden.",
+  "Needs authentication": "Authentifizierung nötig",
+  "Failed to connect": "Verbindung fehlgeschlagen"
 }

@@ -296,6 +296,41 @@ export function agentInstall(backend: string) {
   }
 }
 
+/** The demo Mac's MCP servers per agent (`agentMcp`): made-up names, one login only. */
+export function agentMcp(backend: string, now: number) {
+  const account = (name: string, detail: string, state: string) => ({ name, group: 'account', state, detail })
+  const shared = (name: string, detail: string, state: string, reason?: string) => ({ name, group: 'shared', state, detail, ...(reason ? { reason } : {}) })
+  switch (backend) {
+    case 'claude':
+      return {
+        supported: true,
+        checkedAt: now - 120_000,
+        servers: [
+          account('claude.ai Gmail', 'mail.example.com', 'connected'),
+          account('claude.ai Google Calendar', 'calendar.example.com', 'connected'),
+          account('claude.ai Slack', 'chat.example.com', 'needsAuth'),
+          account('claude.ai Notion', 'notes.example.com', 'needsAuth'),
+          account('claude.ai Linear', 'issues.example.com', 'connected'),
+          shared('postgres', 'psql', 'connected'),
+          shared('plugin:deploy:deploy', 'deploy.example.com', 'failed', 'Demo data: this server was not reachable.'),
+        ],
+      }
+    case 'codex':
+      return {
+        supported: true,
+        checkedAt: now - 60_000,
+        servers: [
+          account('GitHub', 'chatgpt.com', 'connected'),
+          account('Gmail', 'chatgpt.com', 'connected'),
+          account('Google Drive', 'chatgpt.com', 'disabled'),
+          shared('memory', 'npx', 'connected'),
+        ],
+      }
+    default:
+      return { supported: false, checkedAt: now, servers: [] }
+  }
+}
+
 /** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
 export const screenStatus = {
   permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,

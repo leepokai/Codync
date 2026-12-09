@@ -260,6 +260,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
             crate::agent::auth::shared_models(hub, str_arg(&b, "backend")?, login_profile_arg(&b)?, wanted).await?
         }
+        // What an agent brings on one login: the account's MCP servers and the shared ones, each with its state.
+        "agentMcp" => {
+            let backend = str_arg(&b, "backend")?;
+            crate::agent::mcp_status::agent_mcp(hub, backend, login_profile_arg(&b)?, b["refresh"] == true).await?
+        }
         // A login profile's own sign-in state: `{signedIn, loginProfile}`, and the agent list it changed.
         "agentAuth" if b["loginProfile"].is_string() => {
             let id = str_arg(&b, "loginProfile")?;

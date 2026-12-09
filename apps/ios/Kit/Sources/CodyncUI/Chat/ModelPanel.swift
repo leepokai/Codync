@@ -96,7 +96,7 @@ struct ModelPanel: View {
         // The one in use is never folded away.
         .onChange(of: models.catalog == nil) { unfoldSelected() }
         .onAppear(perform: unfoldSelected)
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
     }
 
     private var content: some View {

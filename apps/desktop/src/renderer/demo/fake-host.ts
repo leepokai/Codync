@@ -403,6 +403,8 @@ export class FakeHost {
       }
       case 'screenStatus':
         return story.screenStatus
+      case 'agentMcp':
+        return story.agentMcp(str('backend'), Date.now())
       case 'agentInstall':
         return story.agentInstall(str('backend'))
       // The demo's threads opened no pull requests.

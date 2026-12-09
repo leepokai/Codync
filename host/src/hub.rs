@@ -194,6 +194,8 @@ pub struct Hub {
     pub terms: Arc<crate::agent::term::Terms>,
     /// Model lists being fetched (`agentModels`).
     pub model_lists: crate::agent::auth::InFlight,
+    /// MCP server lists being read (`agentMcp`).
+    pub mcp_views: crate::agent::auth::InFlight,
     /// The programs bots keep running, and what they left running through their own shells.
     pub dev_servers: crate::dev_servers::DevServers,
     /// Each bot's `projectSettings`, so its snapshot never reads the disk under `emit_lock`.
@@ -270,6 +272,7 @@ impl Hub {
             screen,
             terms,
             model_lists: crate::agent::auth::InFlight::default(),
+            mcp_views: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
         })
     }

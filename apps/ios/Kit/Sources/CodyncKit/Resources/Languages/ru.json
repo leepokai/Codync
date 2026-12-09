@@ -2945,5 +2945,21 @@
   "Y edits": "Y — изменить",
   "E edits": "E — изменить",
   "Update Codync on {host}: editing a queued message needs {version} or newer.": "Обновите Codync на {host}: для редактирования сообщения в очереди нужна версия {version} или новее.",
-  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Собственные настройки бота, которым следуют и его запасные агенты. Изменить их можно в настройках."
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "Собственные настройки бота, которым следуют и его запасные агенты. Изменить их можно в настройках.",
+  "Default login": "Вход по умолчанию",
+  "Shared setup only": "Только общая настройка",
+  "This login's account": "Аккаунт этого входа",
+  "This login's account · ChatGPT apps": "Аккаунт этого входа · приложения ChatGPT",
+  "From shared setup": "Из общей настройки",
+  "Needs auth": "Нужна аутентификация",
+  "Not checked": "Не проверено",
+  "Disabled": "Отключено",
+  "+ {count} more": "+ ещё {count}",
+  "Show less": "Свернуть",
+  "Checked {time}": "Проверено {time}",
+  "No account connectors on this login": "У этого входа нет коннекторов аккаунта",
+  "Sign in to see this login's connectors": "Войдите, чтобы увидеть коннекторы этого входа",
+  "Couldn't load this login's connectors.": "Не удалось загрузить коннекторы этого входа.",
+  "Needs authentication": "Требуется аутентификация",
+  "Failed to connect": "Не удалось подключиться"
 }

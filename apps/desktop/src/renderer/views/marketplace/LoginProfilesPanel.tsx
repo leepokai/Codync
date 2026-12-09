@@ -101,7 +101,7 @@ function AgentLogins({ backend, onAgent }: { backend: Backend; onAgent: () => vo
       </LoginProfiles>
       {/* Read from the user's home. An account profile's folder links or copies that same setup before each start,
           and an API key profile runs on the home itself, so every login brings the same. */}
-      <AgentBrings backendId={backend.id} title="Brought in by default" />
+      <AgentBrings backendId={backend.id} title="Brought in by default" mcp={backend} />
       <FormSheet open={route !== null} onClose={close} width={560} height={560} fixed>
         {route?.kind === 'signIn' ? <SetupTerminalView backend={backend} method={null} loginProfile={route.loginProfile} back={close} />
           : route?.kind === 'keys' ? <LoginProfileKeys backend={backend} loginProfile={route.loginProfile} back={close} />

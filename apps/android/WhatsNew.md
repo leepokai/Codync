@@ -7,11 +7,13 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.59.2
+## 2.60.0
 ### zh-Hant
+- Extensions 的 Login profiles：Claude Code 與 Codex 的「MCP servers」卡，列出所選登入帳號帶進來的 connector 與連線狀態（已連線、需登入、失敗）。
 - 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
 
 ### en-US
+- Extensions › Login profiles: Claude Code and Codex get an MCP servers card that lists the connectors the picked login brings and their state (connected, needs auth, failed).
 - A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
 
 ## 2.59.1

@@ -123,6 +123,16 @@ impl App {
                     }
                 }
             }
+            Reply::Mcp(backend, login) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Gear(gear) = overlay
+                        && gear.backend == backend
+                        && gear.login() == login.as_deref()
+                    {
+                        gear.mcp = super::Mcp::parse(&v);
+                    }
+                }
+            }
             Reply::FollowUpCancelled(bot) => {
                 self.flash("Follow-up cancelled");
                 self.reload_details(&bot);
@@ -419,6 +429,16 @@ impl App {
                     }
                 }
                 self.flash(&e);
+            }
+            Reply::Mcp(backend, login) => {
+                for o in &mut self.overlays {
+                    if let Overlay::Gear(gear) = o
+                        && gear.backend == *backend
+                        && gear.login() == login.as_deref()
+                    {
+                        gear.mcp = super::Mcp::Failed;
+                    }
+                }
             }
             Reply::Workflow(reply) => self.workflow_failed(reply, &e),
             Reply::MemoryEdited(_)

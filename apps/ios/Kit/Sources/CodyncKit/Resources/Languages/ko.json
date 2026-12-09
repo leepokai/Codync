@@ -2945,5 +2945,21 @@
   "Y edits": "Y 편집",
   "E edits": "E 편집",
   "Update Codync on {host}: editing a queued message needs {version} or newer.": "{host}의 Codync를 업데이트하세요. 대기 중인 메시지를 편집하려면 {version} 이상이 필요합니다.",
-  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "봇 자체 설정이며 대체 에이전트도 이를 따릅니다. 설정에서 변경하세요."
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "봇 자체 설정이며 대체 에이전트도 이를 따릅니다. 설정에서 변경하세요.",
+  "Default login": "기본 로그인",
+  "Shared setup only": "공유 설정만",
+  "This login's account": "이 로그인의 계정",
+  "This login's account · ChatGPT apps": "이 로그인의 계정 · ChatGPT 앱",
+  "From shared setup": "공유 설정에서",
+  "Needs auth": "인증 필요",
+  "Not checked": "확인 안 됨",
+  "Disabled": "사용 안 함",
+  "+ {count} more": "{count}개 더보기",
+  "Show less": "접기",
+  "Checked {time}": "{time} 확인",
+  "No account connectors on this login": "이 로그인에는 계정 커넥터가 없습니다",
+  "Sign in to see this login's connectors": "로그인하면 이 로그인의 커넥터가 표시됩니다",
+  "Couldn't load this login's connectors.": "이 로그인의 커넥터를 불러오지 못했습니다.",
+  "Needs authentication": "인증 필요",
+  "Failed to connect": "연결 실패"
 }

@@ -260,6 +260,13 @@ public extension HostClient {
         try await call("agentGear", ["backend": backend])
     }
 
+    /// The MCP servers `backend` reaches under `loginProfile` (nil: the default login). The host reads them from the
+    /// agent (seconds the first time), then answers from its cache; `refresh` waits for a fresh read.
+    func agentMcp(backend: String, loginProfile: String?, refresh: Bool) async throws -> AgentMcp {
+        struct Body: Encodable { var backend: String; var loginProfile: String?; var refresh: Bool }
+        return try await call("agentMcp", Body(backend: backend, loginProfile: loginProfile, refresh: refresh), timeout: 90)
+    }
+
     func skills() async throws -> [InstalledSkill] {
         let res: Items<InstalledSkill> = try await call("skills")
         return res.items

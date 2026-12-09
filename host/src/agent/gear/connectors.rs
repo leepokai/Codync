@@ -91,7 +91,7 @@ fn command_text(server: &Map<String, Value>) -> String {
 /// is filtered too. Dropped: a header (`Authorization: Bearer …`), a flag or `NAME=value` named like
 /// a credential and the value after such a flag (`-H`, `-u` too), and a long letter-and-digit run.
 /// A URL keeps only its origin, since a path can carry a key.
-fn keep_public(parts: &[String]) -> String {
+pub(super) fn keep_public(parts: &[String]) -> String {
     let mut kept = Vec::new();
     let mut skip_value = false;
     for part in parts {

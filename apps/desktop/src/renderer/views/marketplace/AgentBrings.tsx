@@ -7,6 +7,9 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { type AgentGearItem } from '../../store/bot-store'
+import type { Backend } from '@shared/models'
+import { McpCard } from './McpCard'
+import { useAgentMcp } from './use-agent-mcp'
 import { FormSheet } from './pieces'
 import './marketplace.css'
 
@@ -18,13 +21,25 @@ type Gear = { skills: AgentGearItem[]; connectors: AgentGearItem[]; rules: Agent
  * Skills, connectors, rules and plugins the agent already has in the user's home, which every login of it brings (an account profile's
  * folder shares that setup): on Login profiles under the agent's logins, or on its sheet for an agent without login profiles.
  */
-export function AgentBrings({ backendId, title = 'What the agent brings' }: { backendId: string; title?: string }) {
+export function AgentBrings({ backendId, title = 'What the agent brings', mcp }: {
+  backendId: string
+  title?: string
+  /** Given on Login profiles: the agent whose MCP servers the card below shows per login, if the host reads them for it. */
+  mcp?: Backend
+}) {
   const store = useStore()
   const tr = useTr()
   const [gear, setGear] = useState<Gear | null>(null)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  // The default login unless the bot's own was asked for; the host's answer says whether the agent has an MCP card at all.
+  const [profile, setProfile] = useState('')
+  const status = useAgentMcp(backendId, profile, mcp !== undefined)
+  const [hasMcp, setHasMcp] = useState(false)
+  useEffect(() => {
+    if (mcp && status.mcp) setHasMcp(status.mcp.supported)
+  }, [mcp, status.mcp])
   // Loaded again when the computer comes back online, so a failed load doesn't stay.
   const online = store.connection.kind === 'online'
 
@@ -47,11 +62,13 @@ export function AgentBrings({ backendId, title = 'What the agent brings' }: { ba
   if (!gear) return null
   const rows = [
     ['Skills', gear.skills],
-    ['Connectors', gear.connectors],
+    ...(hasMcp ? [] : [['Connectors', gear.connectors] as const]),
     ['Rules', gear.rules],
     ['Plugins', gear.plugins],
   ] as const
-  if (rows.every(([, items]) => items.length === 0)) return null
+  const signedIn = mcp ? (profile === '' ? mcp.signedIn !== false : mcp.loginProfiles?.find((p) => p.id === profile)?.signedIn ?? false) : true
+  const mcpCard = mcp && hasMcp ? <McpCard backend={mcp} profile={profile} onProfile={setProfile} signedIn={signedIn} {...status} /> : null
+  if (rows.every(([, items]) => items.length === 0)) return mcpCard
   const shown = rows.find(([kind]) => kind === open)
   const needle = query.trim().toLowerCase()
   const matches = (shown?.[1] ?? []).filter((item) => !needle || [item.name, item.description, item.detail].some((t) => t?.toLowerCase().includes(needle)))
@@ -71,6 +88,7 @@ export function AgentBrings({ backendId, title = 'What the agent brings' }: { ba
           </button>
         ))}
       </CardSection>
+      {mcpCard}
       {/* One kind's items in a modal of their own: a list of 100 skills doesn't push the page apart. */}
       <FormSheet open={shown !== undefined} onClose={() => setOpen(null)} width={520} height={600}>
         {shown ? (

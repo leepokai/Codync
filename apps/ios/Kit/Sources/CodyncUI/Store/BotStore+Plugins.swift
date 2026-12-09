@@ -97,6 +97,18 @@ extension BotStore {
         try await ready().agentGear(backend: backend)
     }
 
+    /// The MCP servers `backend` reaches under `loginProfile` ("" is the default login), kept for the next ask.
+    func agentMcp(_ backend: String, loginProfile: String, refresh: Bool = false) async throws -> AgentMcp {
+        let answer = try await ready().agentMcp(backend: backend, loginProfile: loginProfile.isEmpty ? nil : loginProfile, refresh: refresh)
+        agentMcpCache[AgentMcpKey(backend: backend, loginProfile: loginProfile)] = answer
+        return answer
+    }
+
+    /// Whether the host lists `backend`'s MCP servers; nil until it has answered for any login of it.
+    func agentMcpSupported(_ backend: String) -> Bool? {
+        agentMcpCache.first { $0.key.backend == backend }?.value.supported
+    }
+
     /// The agent list a reply carries replaces the one on screen. The reply is awaited before this is called:
     /// `hello?.backends = try await …` tells the screens of the change as the request leaves, so they draw the old
     /// list again and miss the new one.
@@ -147,4 +159,10 @@ extension BotStore {
         guard let client, let backends = try? await client.refreshBackends() else { return }
         hello?.backends = backends
     }
+}
+
+/// One agent's login in `BotStore.agentMcpCache` (`loginProfile` "" is the default login).
+struct AgentMcpKey: Hashable {
+    var backend: String
+    var loginProfile: String
 }

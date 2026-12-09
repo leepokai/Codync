@@ -905,6 +905,22 @@ export class BotStore extends BotSync {
     return { skills: value.skills ?? [], connectors: value.connectors ?? [], rules: value.rules ?? [], plugins: value.plugins ?? [] }
   }
 
+  private mcpCache = new Map<string, AgentMcp>()
+
+  /** The last `agentMcp` answer for a login ('' = the default one), so reopening the card shows it at once. */
+  cachedMcp(backend: string, loginProfile: string): AgentMcp | undefined {
+    return this.mcpCache.get(`${backend}\n${loginProfile}`)
+  }
+
+  /** The MCP servers `backend` has on one login (the host reads them with the agent itself: slow the first time, then cached there). */
+  async agentMcp(backend: string, loginProfile: string, refresh = false): Promise<AgentMcp> {
+    const client = this.client
+    if (!client) throw new Error("Couldn't load this login's connectors.")
+    const value = await client.call<AgentMcp>('agentMcp', { backend, loginProfile: loginProfile || null, refresh }, 60_000)
+    this.mcpCache.set(`${backend}\n${loginProfile}`, value)
+    return value
+  }
+
   async save(draft: BotDraft) {
     const client = await this.ready()
     const res = draft.id
@@ -1072,4 +1088,20 @@ export interface AgentGearItem {
   name: string
   description?: string
   detail?: string
+}
+
+/** One MCP server an agent has on a login (`agentMcp`): `account` ones come with the login, `shared` ones from the computer's setup. */
+export interface AgentMcpServer {
+  name: string
+  group: 'account' | 'shared'
+  state: 'connected' | 'needsAuth' | 'failed' | 'unchecked' | 'disabled'
+  detail: string
+  reason?: string
+}
+
+export interface AgentMcp {
+  supported: boolean
+  /** Epoch milliseconds. */
+  checkedAt: number
+  servers: AgentMcpServer[]
 }

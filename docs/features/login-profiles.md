@@ -124,6 +124,40 @@ Known limits: a setup folder the slot already filled stays its own, and a Codex 
 (`config.toml`) is the slot's own copy from then on. In Codex's keyring mode the sign-ins of MCP servers are shared
 by every slot (its keyring names them by server, not by home).
 
+## The MCP servers a login brings (`agentMcp`)
+
+A login's account decides some MCP servers that no file on the computer lists: Claude Code's `claude.ai *` connectors,
+Codex's ChatGPT apps. `agentGear` only scans the user's home, so it can't show them. `agentMcp {backend, loginProfile?,
+refresh?}` asks the agent run on that login (`agent/mcp_status/`): Claude Code through `claude mcp list` (the
+`CLAUDE_CONFIG_DIR` of the slot; about 9 s), Codex through its `app-server` (`app/list`, the apps the account connected
+that are reachable, OpenAI's own `connector_openai_*` tools left out, and `mcpServerStatus/list` with `detail:
+toolsAndAuthOnly`; the apps list takes about 45 s on a login with many apps). It answers `{supported, checkedAt,
+servers: [{name, group, state, detail, reason?}]}`: `group` is `account` or `shared` (the user's setup and plugins),
+`state` is `connected`, `needsAuth`, `failed`, `unchecked` (Claude didn't try it: a folder it doesn't trust) or
+`disabled` (a Codex app switched off). `detail` is a URL's origin or a command with credentials removed, the same rule
+as `agentGear`. Other agents answer `supported: false` and keep the static connectors row.
+
+The last answer is kept per agent and login (`kv` `mcp.<backend>/<profile>`): a kept answer comes at once, one older
+than 5 minutes is read again behind it, `refresh: true` and no kept answer wait for a read, and a failed read keeps the
+old answer and is an error to the client. Asks for the same login that come meanwhile share one read
+(`Hub::mcp_views`); removing a login drops its answer. Every read reports `agent_mcp_read` (`agent`, `outcome`,
+`reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
+
+Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in by default*
+(skills, rules, plugins: `agentGear`, the same for every login), for every agent the host answers `supported: true`
+for; its connectors row is left out there, since the card replaces it. The card's title row has a login picker like the
+computer's (Default login, then the agent's login profiles; an API key profile is marked *Shared setup only* and has no
+account servers). It opens on Default login from Extensions, and on the bot's login from a bot's model panel (iPhone).
+Rows show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason
+on tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
+pick drops an earlier answer), *No account connectors on this login*, *Sign in to see this login's connectors* for a
+signed-out login, and *Couldn't load this login's connectors.* with Refresh. The terminal sheet (`What the agent brings`)
+has the same two groups under its counts, ←/→ steps the login, `r` reads again.
+
+Checked against two signed-in Claude Code accounts on one computer: `claude mcp list` with each slot's
+`CLAUDE_CONFIG_DIR` listed 20 `claude.ai *` connectors for one account and a single one (Claude Docs) for the other, and
+none for an empty slot, so they really come with the account. Codex was read on the default login only.
+
 ## Bots, limits and removal
 
 - `loginProfile` on a bot is the id, or absent for the default one. A bot moved to another agent, or given a

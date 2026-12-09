@@ -2945,5 +2945,21 @@
   "Y edits": "Y 編輯",
   "E edits": "E 編輯",
   "Update Codync on {host}: editing a queued message needs {version} or newer.": "請更新 {host} 上的 Codync：編輯排隊中的訊息需要 {version} 以上。",
-  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "這是 bot 自己的設定，備援 agent 也照著用。要改請到設定。"
+  "The bot's own settings, which its fallbacks follow. Change them in Settings.": "這是 bot 自己的設定，備援 agent 也照著用。要改請到設定。",
+  "Default login": "預設登入",
+  "Shared setup only": "僅共用設定",
+  "This login's account": "此登入的帳號",
+  "This login's account · ChatGPT apps": "此登入的帳號 · ChatGPT 應用程式",
+  "From shared setup": "來自共用設定",
+  "Needs auth": "需要驗證",
+  "Not checked": "未檢查",
+  "Disabled": "已停用",
+  "+ {count} more": "另外 {count} 個",
+  "Show less": "收合",
+  "Checked {time}": "{time}檢查",
+  "No account connectors on this login": "此登入沒有帳號級連接器",
+  "Sign in to see this login's connectors": "登入後才能看到此登入的連接器",
+  "Couldn't load this login's connectors.": "無法讀取此登入的連接器。",
+  "Needs authentication": "需要驗證",
+  "Failed to connect": "連線失敗"
 }

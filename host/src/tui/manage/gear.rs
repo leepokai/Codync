@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::super::app::{App, Overlay};
 use super::Reply;
+use super::gear_mcp::{Mcp, McpServer};
 
 /// One skill, connector, rule or plugin the agent keeps for itself.
 #[derive(Clone, Debug)]
@@ -29,21 +30,31 @@ pub struct Gear {
     pub lists: Option<GearLists>,
     pub failed: bool,
     pub cursor: usize,
+    /// The servers the picked login brings (`agentMcp`).
+    pub mcp: Mcp,
+    /// The logins ←/→ steps through (`None`: the computer's default), and the one picked.
+    pub logins: Vec<(Option<String>, String)>,
+    pub login: usize,
 }
 
 pub enum GearRow {
     Heading(&'static str),
     Note,
     Item(usize, usize),
+    McpHeading(&'static str),
+    McpNote,
+    McpServer(usize),
 }
 
 impl Gear {
     fn sections(&self) -> [(&'static str, &[GearItem]); 4] {
         let empty: &[GearItem] = &[];
         let lists = self.lists.as_ref();
+        let connectors =
+            if self.mcp.replaces_connectors() { empty } else { lists.map_or(empty, |l| l.connectors.as_slice()) };
         [
             ("Skills", lists.map_or(empty, |l| l.skills.as_slice())),
-            ("Connectors", lists.map_or(empty, |l| l.connectors.as_slice())),
+            ("Connectors", connectors),
             ("Rules", lists.map_or(empty, |l| l.rules.as_slice())),
             ("Plugins", lists.map_or(empty, |l| l.plugins.as_slice())),
         ]
@@ -61,7 +72,34 @@ impl Gear {
             rows.push(GearRow::Heading(label));
             rows.extend((0..items.len()).map(|index| GearRow::Item(section, index)));
         }
+        rows.extend(self.mcp_rows());
         if rows.is_empty() { vec![GearRow::Note] } else { rows }
+    }
+
+    fn mcp_rows(&self) -> Vec<GearRow> {
+        let Mcp::Loaded { servers, .. } = &self.mcp else {
+            return if matches!(self.mcp, Mcp::Unsupported) { Vec::new() } else { vec![GearRow::McpNote] };
+        };
+        let mut rows = Vec::new();
+        for (account, heading) in [(true, "MCP · this login's account"), (false, "MCP · from shared setup")] {
+            let of_group: Vec<usize> = (0..servers.len()).filter(|&i| servers[i].account == account).collect();
+            if of_group.is_empty() && !account {
+                continue;
+            }
+            rows.push(GearRow::McpHeading(heading));
+            if of_group.is_empty() {
+                rows.push(GearRow::McpNote);
+            }
+            rows.extend(of_group.into_iter().map(GearRow::McpServer));
+        }
+        rows
+    }
+
+    pub fn server(&self, index: usize) -> Option<&McpServer> {
+        match &self.mcp {
+            Mcp::Loaded { servers, .. } => servers.get(index),
+            _ => None,
+        }
     }
 
     pub fn count_of(&self, label: &str) -> usize {
@@ -102,17 +140,30 @@ pub(super) fn items(value: &Value) -> Vec<GearItem> {
 
 impl App {
     pub(in crate::tui) fn open_agent_gear(&mut self, backend: &str) {
-        self.overlays.push(Overlay::Gear(Gear { backend: backend.to_owned(), lists: None, failed: false, cursor: 0 }));
+        let logins = self.gear_logins(backend);
+        let gear = Gear {
+            backend: backend.to_owned(),
+            lists: None,
+            failed: false,
+            cursor: 0,
+            mcp: Mcp::Loading,
+            logins,
+            login: 0,
+        };
+        self.ask_mcp(&gear, false);
+        self.overlays.push(Overlay::Gear(gear));
         self.sheet("agentGear", json!({"backend": backend}), Reply::Gear(backend.to_owned()));
     }
 
-    pub(in crate::tui) fn gear_key(mut gear: Gear, k: KeyEvent) -> Option<Overlay> {
+    pub(in crate::tui) fn gear_key(&self, mut gear: Gear, k: KeyEvent) -> Option<Overlay> {
         let rows = gear.rows();
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Down | KeyCode::Char('j') => gear.cursor = (gear.cursor + 1).min(rows.len().saturating_sub(1)),
             KeyCode::Up | KeyCode::Char('k') => gear.cursor = gear.cursor.saturating_sub(1),
-            _ => {}
+            code => {
+                self.gear_mcp_key(&mut gear, code);
+            }
         }
         Some(Overlay::Gear(gear))
     }

@@ -55,6 +55,11 @@ fn scan(backend: &str) -> Value {
     })
 }
 
+/// A command or address with its credentials removed, cut to a line: what `agentMcp` shows of a server.
+pub fn public_detail(text: &str) -> String {
+    clip(&connectors::keep_public(&[text.to_owned()]), TEXT_CHARS)
+}
+
 pub(super) fn homes(base: &Path, rels: &[&str]) -> Vec<PathBuf> {
     if base.as_os_str().is_empty() {
         return Vec::new();

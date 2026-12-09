@@ -115,6 +115,8 @@ public final class BotStore {
     public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
+    /// The last `agentMcp` answer per agent and login (`AgentMcpKey`), so a reopened card shows at once.
+    var agentMcpCache: [AgentMcpKey: AgentMcp] = [:]
     public internal(set) var installedSkills: [InstalledSkill] = []
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []

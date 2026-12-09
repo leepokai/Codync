@@ -204,6 +204,9 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// A script save turned a workflow drawn on the canvas into a script-only one (`condition`: the canvas
+    /// had a condition step; a saved canvas condition read back as a script was fixed in #833).
+    WorkflowLeftCanvas,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -628,6 +631,7 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowLeftCanvas => "workflow_left_canvas",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",

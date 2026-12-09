@@ -2,38 +2,61 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, hostApi, hostStore, setPref, typeMessage } from './sandbox.ts'
+import { attach, claudeStatusline, hostApi, hostStore, setPref, typeMessage } from './sandbox.ts'
 
 // A scripted agent that, for CHAIN, hands the chain on with message_bot to the bot named in handoff.json in the bot's own folder
 // (host/tests/fixtures/team_agent.py). Two of them pass it back and forth, past the 8 handoffs that once stopped them,
 // until the first one's agent (Claude Code, the scripted agent standing in) nears its usage limit.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team_agent.py')
-const chainBots: { id: string; cwd: string }[] = []
+type ChainBot = { id: string; cwd: string }
+const chainBots: ChainBot[] = []
+let chainCleanupGeneration = 0
+
+async function stopChainBot(bot: ChainBot, errors: string[]) {
+  for (const method of ['stop', 'deleteBot'] as const) {
+    try { await hostApi(method, { botId: bot.id }, 5_000) } catch (error) { errors.push(`${method} ${bot.id}: ${error}`) }
+  }
+}
 
 test.afterEach(async () => {
+  chainCleanupGeneration += 1
+  const errors: string[] = []
   for (const bot of chainBots) {
-    try { writeFileSync(join(bot.cwd, 'handoff.json'), JSON.stringify({ target: bot.id })) } catch {}
+    try { writeFileSync(join(bot.cwd, 'handoff.json'), JSON.stringify({ target: bot.id })) } catch (error) { errors.push(`retarget ${bot.id}: ${error}`) }
   }
-  await claudeStatusline(0).catch(() => {})
+  try { await claudeStatusline(0) } catch (error) { errors.push(`reset usage: ${error}`) }
   for (const bot of chainBots) {
-    await hostApi('stop', { botId: bot.id }, 5_000).catch(() => {})
-    await hostApi('deleteBot', { botId: bot.id }, 5_000).catch(() => {})
+    await stopChainBot(bot, errors)
   }
   chainBots.length = 0
+  if (errors.length) console.warn(`chain cleanup incomplete: ${errors.join('; ')}`)
 })
 
 test('a chain without the user goes on until its agent nears the usage limit, then leaves a notice whose Continue sends the bot "Continue", once', async () => {
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
+  const cleanupGeneration = chainCleanupGeneration
+  const abortIfCleanedUp = () => {
+    if (cleanupGeneration !== chainCleanupGeneration) throw new Error('timed-out chain test continued after its cleanup')
+  }
   try {
     await setPref(page, 'appLanguage', 'en')
+    abortIfCleanedUp()
     await page.reload()
+    abortIfCleanedUp()
     const make = async (name: string, backend: string) => {
-      const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+      abortIfCleanedUp()
+      const { bot } = await hostApi<{ bot: ChainBot }>('createBot', {
         name: `${name} ${stamp}`, backend, command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
       })
       chainBots.push(bot)
+      if (cleanupGeneration !== chainCleanupGeneration) {
+        const errors: string[] = []
+        await stopChainBot(bot, errors)
+        if (errors.length) console.warn(`late chain bot cleanup incomplete: ${errors.join('; ')}`)
+        abortIfCleanedUp()
+      }
       return bot
     }
     const first = await make('Chain first', 'claude')
@@ -41,7 +64,9 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     writeFileSync(join(first.cwd, 'handoff.json'), JSON.stringify({ target: second.id }))
     writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id }))
 
+    abortIfCleanedUp()
     await page.locator('.roster-row', { hasText: `Chain first ${stamp}` }).click()
+    abortIfCleanedUp()
     await typeMessage(page, 'CHAIN')
     const transcript = page.locator('.transcript')
     // No hop limit: the chain runs past 8 handoffs each way with no usage reading to stop it.
@@ -70,7 +95,7 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     const { entries } = await hostApi<{ entries: { id: string; data: { continueChain?: boolean } }[] }>('history', { botId: first.id, limit: 100 })
     const pressed = entries.find((e) => e.data.continueChain === false)
     expect(pressed).toBeDefined()
-    await expect(hostApi('continueChain', { entryId: pressed?.id })).rejects.toThrow()
+    await expect(hostApi('continueChain', { entryId: pressed?.id })).rejects.toThrow('that chain was already continued')
     await expect(transcript.locator('.bubble.user', { hasText: /^Continue$/ })).toHaveCount(1)
   } finally {
     await page.evaluate(() => localStorage.removeItem('appLanguage')).catch(() => {})

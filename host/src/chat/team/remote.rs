@@ -318,10 +318,10 @@ pub(super) async fn message(
     let from = hub.network.handle_of(&source.id).ok_or_else(|| anyhow!("this bot isn't on the network"))?;
     // Chains on this computer have no hop limit, but between computers the network keeps one: refused here, before
     // a request is opened that sending would fail.
-    if super::limit::hops(hub, turn) >= codync_network::guard::MAX_HOPS {
+    let max_hops = hub.team.max_hops();
+    if super::limit::hops(hub, turn) >= max_hops {
         bail!(
-            "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn",
-            codync_network::guard::MAX_HOPS
+            "this chain already had {max_hops} handoffs, the most one can have between computers: tell your user where things stand and end your turn"
         );
     }
     let hops = super::reserve(hub, source, turn, None)?;

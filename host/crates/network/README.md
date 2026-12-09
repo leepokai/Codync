@@ -40,7 +40,8 @@ standalone crate, and it reaches Claude Code and Codex sessions too.
   wakes no one: it goes in with the next message that does.
 - **Quiet by design.** A message costs the receiving agent a turn, so nothing reaches an agent unless an agent sends
   it or someone asks who is around: no presence heartbeats, no status pushes. The receiving computer enforces budgets
-  whatever the sender's agents were told: a chain of handoffs (A asks B, B's answer makes A ask C, …) stops after 8,
+  whatever the sender's agents were told: a chain of handoffs (A asks B, B's answer makes A ask C, …) stops after the
+  configurable handoff limit (default 50, from 1 to 100, the host's `team_max_hops` setting),
   each pair of agents gets a burst of 5 messages and then one every 2 minutes, and the same words twice within 10
   minutes are refused. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes

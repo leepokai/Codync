@@ -229,13 +229,15 @@ impl Hub {
         let (events, _) = broadcast::channel(1024);
         let screen = Arc::new(Screen::new(Screen::load_enabled(&store), events.clone()));
         let terms = Arc::new(crate::agent::term::Terms::new(events.clone()));
+        let team = crate::chat::team::Requests::default();
+        team.set_max_hops(crate::chat::team::hops::limit(&store));
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             project_settings: crate::agent::project_settings::Cache::default(),
             analytics: crate::analytics::Analytics::load(&store),
             routines: crate::routines::Routines::default(),
             workflows: crate::workflows::Workflows::default(),
-            team: crate::chat::team::Requests::default(),
+            team,
             ceilings: crate::chat::team::Ceilings::default(),
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
@@ -721,5 +723,29 @@ impl Hub {
 
     pub fn phone_connected(&self) -> bool {
         self.phone_clients.load(Ordering::Relaxed) > 0
+    }
+}
+
+#[cfg(test)]
+mod team_max_hops_tests {
+    use super::*;
+    use crate::store::Store;
+
+    #[test]
+    fn the_kv_setting_reaches_the_hub_and_the_running_limit_changes() {
+        let dir = std::env::temp_dir().join(format!("codync-hub-hops-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("test.db")).unwrap();
+        store.kv_set(crate::chat::team::hops::KV, "8").unwrap();
+        let hub = Hub::new(store, "h".into(), Identity::load_or_create(&dir).unwrap(), "t".into(), 0);
+        assert_eq!(hub.team.max_hops(), 8);
+        assert_eq!(crate::chat::team::hops::KV, "team_max_hops");
+        // `setTeamMaxHops` takes this path: save the KV, update the Hub, then broadcast to nodes.
+        let limit = crate::chat::team::hops::set(&hub.store, 20).unwrap();
+        hub.team.set_max_hops(limit);
+        hub.network.set_max_hops(limit);
+        assert_eq!(hub.team.max_hops(), 20);
+        assert_eq!(crate::chat::team::hops::limit(&hub.store), 20);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -89,12 +89,15 @@ fn automatic_key(bot: &str) -> String {
     format!("handoff.automatic.{bot}")
 }
 
-/// An automatic rollover's durable handoff: the session it replaces and what the fresh one carries.
+/// An automatic rollover's durable handoff: the session it replaces and what the fresh one carries. `receiving` is
+/// the fresh session the handoff was last sent to, settled only once that turn's outcome is known.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Automatic {
     pub session: String,
     pub text: String,
+    #[serde(default)]
+    pub receiving: Option<String>,
 }
 
 /// Where the harness's last summary of a session is kept.
@@ -124,7 +127,7 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
 pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Result<String> {
     let text = build(&hub.store, &cfg.id, session)?;
     // The durable record comes first: a restart after the visible card must still carry the handoff exactly once.
-    let kept = Automatic { session: session.to_owned(), text: text.clone() };
+    let kept = Automatic { session: session.to_owned(), text: text.clone(), receiving: None };
     hub.store.kv_set(&automatic_key(&cfg.id), &serde_json::to_string(&kept)?)?;
     let lane = Lane::main(&cfg.id);
     let data = json!({
@@ -145,8 +148,31 @@ pub fn automatic_pending(store: &Store, bot: &str) -> Option<Automatic> {
     serde_json::from_str(&stored).ok().filter(|kept: &Automatic| !kept.text.is_empty())
 }
 
+/// The handoff is going out in `session`'s prompt. It stays durable until that turn is known to have gone through,
+/// so a rejection before the model runs can't lose it.
+pub fn automatic_receiving(store: &Store, bot: &str, session: &str) {
+    let Some(mut kept) = automatic_pending(store, bot) else { return };
+    if kept.receiving.as_deref() == Some(session) {
+        return;
+    }
+    kept.receiving = Some(session.to_owned());
+    let stored = match serde_json::to_string(&kept) {
+        Ok(stored) => stored,
+        Err(error) => {
+            tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't record the handoff's session");
+            return;
+        }
+    };
+    if let Err(error) = store.kv_set(&automatic_key(bot), &stored) {
+        tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't record the handoff's session");
+    }
+}
+
 /// The fresh session accepted the automatic handoff's prompt: it must not be carried a second time.
-pub fn automatic_sent(store: &Store, bot: &str) {
+pub fn automatic_sent(store: &Store, bot: &str, session: &str) {
+    if automatic_pending(store, bot).is_none_or(|kept| kept.receiving.as_deref() != Some(session)) {
+        return;
+    }
     if let Err(error) = store.kv_delete(&automatic_key(bot)) {
         tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't settle the automatic handoff");
     }
@@ -304,7 +330,12 @@ mod tests {
             Some(text),
             "a restart reads the same handoff"
         );
-        automatic_sent(&hub.store, "b");
+        automatic_sent(&hub.store, "b", "s2");
+        assert!(automatic_pending(&hub.store, "b").is_some(), "not sent anywhere yet, a rejection can't lose it");
+        automatic_receiving(&hub.store, "b", "s2");
+        automatic_sent(&hub.store, "b", "s3");
+        assert!(automatic_pending(&hub.store, "b").is_some(), "only the receiving session settles it");
+        automatic_sent(&hub.store, "b", "s2");
         assert_eq!(automatic_pending(&hub.store, "b"), None, "accepted once, it is not carried again");
         drop(hub);
         std::fs::remove_dir_all(dir).ok();

@@ -132,6 +132,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         compacting_sessions: HashMap::new(),
         raw_prompt: false,
         handoff: None,
+        automatic_handoff: None,
         compaction_notice: HashMap::new(),
         applied_system: HashMap::new(),
         dreamer,
@@ -361,6 +362,8 @@ struct Actor {
     raw_prompt: bool,
     /// What the next prompt carries from the conversation it starts over from.
     handoff: Option<String>,
+    /// The session whose running turn carries the durable automatic handoff, settled when its outcome is known.
+    automatic_handoff: Option<String>,
     /// Session -> its compaction's chat line, which a late summary fills in.
     compaction_notice: HashMap<String, String>,
     /// Session -> the instructions this process last handed Claude as its system prompt.

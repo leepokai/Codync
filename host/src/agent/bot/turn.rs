@@ -309,10 +309,11 @@ impl Actor {
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Written before this returns, so a Stop right after is sent after the prompt.
-        let answer = acp.session(&sid).prompt(prompt).await?;
         if used_automatic_handoff {
-            handoff::automatic_sent(&self.hub.store, &self.cfg.id);
+            handoff::automatic_receiving(&self.hub.store, &self.cfg.id, &sid);
+            self.automatic_handoff = Some(sid.clone());
         }
+        let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
@@ -411,6 +412,7 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.automatic_handoff = None;
         self.turn_memory_revision.clear();
         self.told = None;
         self.turn_reminders = 0;
@@ -444,6 +446,12 @@ impl Actor {
     pub(super) fn finish_turn(&mut self, done: &Done, left: Option<&Left>) -> bool {
         if self.turn.is_none() {
             return false;
+        }
+        // A rejected prompt never took the handoff in: it stays durable for the retry. One the model answered did.
+        if let Some(sid) = self.automatic_handoff.take()
+            && done.is_ok()
+        {
+            handoff::automatic_sent(&self.hub.store, &self.cfg.id, &sid);
         }
         // A compaction is no use of the session: the agent still stops on the clock of the last turn before it.
         let compaction = self.compacting.is_some();

@@ -248,6 +248,7 @@ def work(text, session):
         pathlib.Path("detached.pid").write_text(str(started.pid), encoding="utf-8")
         notes.append("started the review, waiting for it to finish")
         left.update(title=title, again="AGAIN" in brief, detached=True)
+    context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     workflow = re.search(r"WORKFLOW:(\w+)", brief)
     if workflow and reports_tasks:
         for update in (
@@ -269,7 +270,8 @@ def work(text, session):
             state = "lost" if "LOST" in brief else "stopped" if "STOP" in brief else "completed"
             threading.Thread(target=run_workflow, daemon=True, args=(
                 session, workflow.group(1), title, state, int(after.group(1)) if after else None,
-                int(gap.group(1)) if gap else 0)).start()
+                int(gap.group(1)) if gap else 0,
+                (int(context.group(1)), int(context.group(2))) if context else None)).start()
         notes.append("started the workflow, waiting for it to finish")
     serve = re.search(r"SERVE:(\d+)", brief)
     if serve and reports_tasks:
@@ -282,7 +284,6 @@ def work(text, session):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
-    context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     if context:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "usage_update", "used": int(context.group(1)), "size": int(context.group(2))}}})
@@ -337,14 +338,16 @@ def listens(port):
         return False
 
 
-def run_workflow(session, name, title, state, after, gap):
+def run_workflow(session, name, title, state, after, gap, context=None):
     """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds; the
-    agent's own turn begins `gap` seconds after its end."""
+    agent's own turn begins `gap` seconds after its end. `context` reports again while that turn is still due."""
     ends = time.monotonic() + after if after else None
     while not pathlib.Path("release-" + name).exists() and not (ends and time.monotonic() > ends):
         time.sleep(0.05)
     ended = workflow_end(title, state)
     send_updates(session, ended[:1])
+    if context:
+        send_updates(session, [{"sessionUpdate": "usage_update", "used": context[0], "size": context[1]}])
     send_updates(session, ended[1:], gap)
 
 

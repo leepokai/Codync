@@ -527,6 +527,25 @@ async fn a_group_members_compaction_notice_stays_out_of_the_room() {
     .await;
 }
 
+/// A member's long-lived group chat is a conversation of its own: once its agent reports the window there, the
+/// user's threshold applies to it too. Before that, the window was recorded only for the member's main chat.
+#[tokio::test]
+async fn a_group_reply_thread_follows_the_chosen_threshold() {
+    let host = Host::start().await;
+    let member = host.fixture_bot("Member", "instructions_agent.py", "listing").await;
+    host.call("updateBot", json!({"id": member, "compaction": "early"})).await;
+    let group =
+        host.call("createBot", json!({"name": "Room", "kind": "group", "members": [member]})).await["bot"]["id"]
+            .as_str()
+            .expect("group id")
+            .to_owned();
+    host.call("send", json!({"botId": group, "text": "USAGE 210000 SIZE 1000000"})).await;
+    common::eventually("the group chat compacts", Duration::from_secs(30), async || {
+        host.prompts(&member).iter().any(|p| p == "/compress")
+    })
+    .await;
+}
+
 /// Routine runs are per-run slots: even when one reports a full window, the host records the telemetry but must not
 /// compact or roll over the run's session as if it were a long-lived work thread.
 #[tokio::test]

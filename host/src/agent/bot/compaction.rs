@@ -339,6 +339,16 @@ impl Actor {
         self.record(&own_size_key(&self.cfg.id), was, own, "couldn't record Claude Code's own size");
     }
 
+    /// Whether this thread's session must stay for a report still owed after background work: while it runs, while
+    /// the agent's own turn is given its grace, and once the host has asked for the report.
+    fn report_needed(&self) -> bool {
+        self.cfg.in_box()
+            && crate::chat::work::works_on(&self.hub.store, &self.cfg)
+            && (self.runs_in_background()
+                || self.own_turn_due.is_some()
+                || crate::chat::work::report_owed(&self.hub.store, &self.cfg))
+    }
+
     /// The agent reported its context use in the running turn's session.
     pub(super) fn track_usage(&mut self, used: u64, size: u64) {
         let Some(sid) = self.turn_session.clone() else { return };
@@ -378,8 +388,10 @@ impl Actor {
                     self.hub.emit_bot(&self.cfg.id);
                 }
             }
-            if matches!(self.usage_session_kind(sid), ConversationKind::MainChat | ConversationKind::WorkThread)
-                && self.session_id.as_deref() == Some(sid)
+            if matches!(
+                self.usage_session_kind(sid),
+                ConversationKind::MainChat | ConversationKind::WorkThread | ConversationKind::GroupReplyThread
+            ) && self.session_id.as_deref() == Some(sid)
             {
                 // The apps offer the setting once the bot's own agent tells its window, with sizes up to what it holds.
                 if self.note_agent_window(size) && login::of(&self.cfg) == login::of(&self.base) {
@@ -391,7 +403,7 @@ impl Actor {
         // boundary even while the actor is busy elsewhere: acting now keeps the safety net from lagging behind.
         if used > 0 && (self.turn.is_none() || self.turn_session.as_deref() != Some(sid)) {
             let kind = self.usage_session_kind(sid);
-            let session_needed = self.cfg.is_thread() && self.runs_in_background();
+            let session_needed = self.report_needed();
             self.protect_conversation(sid, kind, session_needed);
         }
     }
@@ -603,7 +615,10 @@ impl Actor {
         let at = self.decision_threshold();
         if self.compacts_here() && rules::while_idle(&c, at, life, now) == Decision::Compact {
             self.queue.push_back(Queued::Compact { idle: true, session: sid.clone() });
-        } else if rules::rollover_due(&c, at, life, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+        } else if rules::rollover_due(&c, at, life, now)
+            && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
+            && !self.report_needed()
+        {
             let reason = if now - c.last_turn >= life.ms() { handoff::Reason::Cold } else { handoff::Reason::Away };
             if self.cfg.is_group_chat() {
                 // A room's next prompt already carries its recent speaker-attributed lines; nobody reviews a card in

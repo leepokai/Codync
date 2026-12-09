@@ -68,7 +68,10 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
         objects / 1024 / 1024,
         MOST_BYTES / 1024 / 1024
     );
-    let state = stash_commit(top, &dest.with_extension("index"))?;
+    let index = temporary_index(top)?;
+    let state = stash_commit(top, &index);
+    clean_temporary_index(&index);
+    let state = state?;
     let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
     // A clone of its own (refs, stash, config, objects: no links into the user's, which the sandbox hides from the
     // agent and which it could change through a hard link) and with no remote: nothing the agent does to the copy's
@@ -123,6 +126,22 @@ fn copy_index(theirs: &Path, index: &Path) -> Result<()> {
     std::fs::copy(theirs, index).context("copying the git index")?;
     let copy = std::fs::File::options().write(true).open(index).context("opening the copy of the git index")?;
     copy.set_modified(written).context("dating the copy of the git index")
+}
+
+fn temporary_index(top: &Path) -> Result<PathBuf> {
+    let index = git(top, &["rev-parse", "--git-path", "index"])?;
+    let source = top.join(index);
+    let copy = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
+    if let Err(error) = std::fs::copy(&source, &copy).with_context(|| format!("copying {}", source.display())) {
+        clean_temporary_index(&copy);
+        return Err(error);
+    }
+    Ok(copy)
+}
+
+fn clean_temporary_index(index: &Path) {
+    let _ = std::fs::remove_file(index);
+    let _ = std::fs::remove_file(index.with_extension("lock"));
 }
 
 /// Runs git in `dir`; its trimmed output.

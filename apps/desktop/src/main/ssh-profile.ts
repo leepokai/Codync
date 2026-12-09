@@ -8,7 +8,7 @@ export const isAbsoluteKeyPath = (path: string, os = process.platform) =>
 
 /** Whether an edit can make the same SSH address reach a different codync-host identity. */
 export const targetComputerChanged = (before: SSHProfile, after: SSHProfile) =>
-  before.host !== after.host || before.port !== after.port || (before.hostCommandPrefix ?? null) !== (after.hostCommandPrefix ?? null)
+  before.host !== after.host || before.user !== after.user || before.port !== after.port || (before.hostCommandPrefix ?? null) !== (after.hostCommandPrefix ?? null)
 
 /** A reason the profile can't be used, or null. */
 export function validate(p: SSHProfile): string | null {

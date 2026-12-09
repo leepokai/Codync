@@ -520,7 +520,7 @@ class SSHComputers {
       child.stdout.on('error', () => socket.destroy())
       child.once('close', () => {
         connections.delete(child)
-        socket.destroy()
+        // stdout's pipe ends the socket after its queued response bytes flush; destroying it here could truncate them.
         for (const next of pending) {
           pending.delete(next)
           if (!next.destroyed) {

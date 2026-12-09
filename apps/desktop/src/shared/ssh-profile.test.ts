@@ -22,6 +22,7 @@ test('a tab or newline in the prefix is refused', () => {
 test('editing the container command learns the target computer identity again', () => {
   const profile = { ...newSSHProfile(), host: 'vps' }
   assert.equal(targetComputerChanged(profile, { ...profile, host: 'other' }), true)
+  assert.equal(targetComputerChanged(profile, { ...profile, user: 'alice' }), true)
   assert.equal(targetComputerChanged(profile, { ...profile, port: 2222 }), true)
   assert.equal(targetComputerChanged(profile, { ...profile, hostCommandPrefix: 'docker exec -i codync' }), true)
   const prefixed = { ...profile, hostCommandPrefix: 'docker exec -i codync' }

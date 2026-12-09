@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -633,7 +634,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
         withFrameNanos {}
         if (nested.isNotEmpty()) list.scrollToItem(nested.lastIndex, Int.MAX_VALUE)
     }
-    LazyColumn(Modifier.padding(top = 12.dp).heightIn(max = 280.dp), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).testTag("working-steps"), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (nested.isEmpty()) item("empty") { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }
         items(nested, key = { it.first.id }) { (entry, depth) -> Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = true) } }
     }

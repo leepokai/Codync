@@ -1,7 +1,9 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
 use super::fast_mode::Listing;
-use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::tool_entry::{
+    HubNames, activity, mark_bookkeeping, merge_input_hash, merge_label, merge_subagent, merge_tool_content,
+};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::chat::work::plan::gate;
@@ -116,6 +118,7 @@ impl Actor {
                 });
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
+                merge_input_hash(&mut data, call.input.as_ref());
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -139,6 +142,7 @@ impl Actor {
                 }
                 merge_tool_content(&mut e.data, call.content.as_deref());
                 merge_subagent(&mut e.data, call.parent, call.subagent);
+                merge_input_hash(&mut e.data, call.input.as_ref());
                 self.label_tool(&mut e.data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut e.data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
@@ -184,6 +188,7 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        self.merge_permission_input_hash(&permission);
         // A plan thread's requests are the host's to answer, never a card (`chat::work::plan::gate`).
         if self.cfg.plan {
             self.hold_plan_mode().await;
@@ -296,6 +301,16 @@ impl Actor {
     /// `chat` ([`crate::chat::work::card_alert_target`]).
     pub(super) fn alert_target(&self, chat: BotConfig) -> BotConfig {
         crate::chat::work::card_alert_target(&self.hub.store, &self.cfg, chat)
+    }
+
+    /// Some agents send a call's input only with its permission request. Add its digest to the call's existing tool
+    /// entry (never to the approval card), however that request is answered.
+    fn merge_permission_input_hash(&mut self, permission: &Permission) {
+        let Some(input) = permission.tool.input.as_ref() else { return };
+        let Some(entry_id) = self.tools.get(&permission.tool.id).cloned() else { return };
+        let Some(mut entry) = self.hub.store.entry(&entry_id) else { return };
+        merge_input_hash(&mut entry.data, Some(input));
+        self.hub.set_entry(&entry_id, &entry.data);
     }
 
     /// Labels a tool call or approval (`tool`, `input`), and with `report` reports a Codync tool that fell back to its

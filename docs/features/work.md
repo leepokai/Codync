@@ -1343,7 +1343,11 @@ aren't watched: their result has an owner other than the bot's chat. What it fla
 
 - **looping**: the turn's last 6 tool calls are one call with one result: the same title, output, diffs and
   locations (a title can leave the arguments out: an MCP tool's is its name). Calls with no title of their own
-  (`Tool`) never loop, nor does a call run again whose output changes each time (a timing, a temporary path).
+  (`Tool`) never loop.
+- **repeating**: the turn's last 8 completed tool calls are one meaningful tool with one input, however much their
+  output changed: passive polling. The match uses each entry's `inputHash`, SHA-256 of the input's canonical JSON
+  truncated to 16 bytes; the input itself is never persisted for it. Identity is the MCP server and tool name when
+  known, else a real title; a generic `Tool` title is no identity. Exact-output looping keeps precedence.
 - **failing**: its last 5 tool calls ended `failed`.
 - **quiet**: no entry of the turn was created or changed for 60 minutes, while no tool call is `pending` or
   `in_progress` (a long build isn't stuck). The hour counts from when the computer last woke, if that is later: a
@@ -1360,9 +1364,9 @@ in a row (`thread_phase_invalid`, `found_by: watchdog`).
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
 hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet.
 
-**The wake-up.** On `looping`, `failing` or `quiet` the bot gets a host turn in its own chat (`Cmd::Watchdog`,
-`HostTurn::Watchdog`), queued behind the user's messages as a report is: `[Codync watchdog] Task "<title>" (<id>)
-looks stuck: <the repeated call, the failed calls' titles, or the minutes without a step>`, asking it to look
+**The wake-up.** On `looping`, `repeating`, `failing` or `quiet` the bot gets a host turn in its own chat
+(`Cmd::Watchdog`, `HostTurn::Watchdog`), queued behind the user's messages as a report is: `[Codync watchdog] Task
+"<title>" (<id>) looks stuck: <the repeated call, the failed calls' titles, or the minutes without a step>`, asking it to look
 (`work_status`, `recall_task`) and do one thing: `tell_thread` what to change, `steer_task` it (stop, or replace the
 brief), or reply `(pass)` if it is fine. A task that ended or left that thread before the turn comes drops it.
 `(pass)` leaves nothing in the chat and alerts no one; another answer alerts like a reply. A task the turn adds
@@ -1387,9 +1391,9 @@ A nap of the thread that runs long by the wall clock means the computer slept: t
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).
 
-**Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`,
+**Analytics.** `watchdog_flagged`: `signal` (`looping`, `repeating`, `failing`, `quiet`, `card`), `action` (`woke`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once
-per thread and reason in a row. Never a title or text. The bot's turn is `turn_finished` `source: watchdog`.
+per thread and reason in a row. Never a title, hash, input or text. The bot's turn is `turn_finished` `source: watchdog`.
 `CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`).
 
 ## Limits of this version
@@ -1457,14 +1461,15 @@ waiting behind a thread's card without answering it; Stop dropping what waited; 
 thread taking a message afterwards; what waited going with a task that gives way; a thread's sign-in asked in the
 chat and its task going on in the same thread once signed in, a thread's offer to add a fallback in the chat and new fallbacks reaching a running thread, a thread
 that starts on a fallback never forking the chat's session, a thread moving past a signed-out agent told its own work and not the chat; the watchdog's turn in the chat for a thread that makes one
-call again and again, and its `(pass)` leaving nothing; `recall_task` and `tell_thread` refused in a
+call again and again, one polling the same call with the same input as output changes, input arriving with a permission request reaching its tool entry, and its `(pass)` leaving
+nothing; `recall_task` and `tell_thread` refused in a
 thread); `watchdog_e2e` (a hung host aborted with its mark, the next start reporting it, a second stall within 30
 minutes only logged); `memory_files_e2e` (a line a
 routine's run in a thread takes out with a shell command is put back); unit tests of a worktree made, removed, kept,
 removed once merged and never touched when it isn't Codync's, the kept ones looked over again at a restart
 (`recheck`), the walk that removes only merged worktrees no task knows (`tidy_orphans`), and an inherited worktree
 known after its earlier task is gone (`known`) (`worktree.rs`), how a bot stands outside its chat (`tasks.rs`), a box stored before the rename read and saved under the new names (`tasks.rs`, `store/model.rs`) and schema 9's rewrite of stored entries (`store/schema.rs`), unit tests of the dispatch order and the `wait` reasons
-(`dispatch.rs`), the watchdog's signals (looping, failing, quiet, a card overdue), its hourly hold and its reasons,
+(`dispatch.rs`), the watchdog's signals (looping, repeating, failing, quiet, a card overdue), its hourly hold and its reasons,
 only the bot's own tasks watched, a wake-up dropped once its task moved on and its analytics (`watch.rs`), the host
 watchdog's verdict, a computer that slept and the mark reported once (`watchdog.rs`), `recall_task` by id, query and
 latest, its pages of steps and 30 days (`recall.rs`), `ask_chat` refused outside a handed-out task and while a question waits, its answer passed on as words and closing it, and its end with its task (`ask_chat.rs`), a task ended over a week ago leaving the box for the archive

@@ -253,6 +253,7 @@
     "event:entry(tool).entry.data.input": "object",
     "event:entry(tool).entry.data.input.run_in_background": "bool",
     "event:entry(tool).entry.data.input.subagent_type": "string",
+    "event:entry(tool).entry.data.inputHash": "string",
     "event:entry(tool).entry.data.locations": "null",
     "event:entry(tool).entry.data.output": "string",
     "event:entry(tool).entry.data.parent": "string",

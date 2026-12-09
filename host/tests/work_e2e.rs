@@ -169,6 +169,20 @@ async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_
 }
 
 #[tokio::test]
+async fn a_thread_that_polls_one_call_with_one_input_gets_its_bot_woken() {
+    // The output differs on every call: only the persisted input hash can show the loop.
+    let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Watch the log|POLL HOLD:poll").await;
+
+    let looked = reply(&host, &bot, "Watchdog:").await;
+    assert_eq!(looked, "Watchdog: it has called \"Read the log\" 8 times in a row with the same input");
+
+    release(&host, &bot, "poll");
+    reply(&host, &bot, "Relayed: Report Watch the log").await;
+}
+
+#[tokio::test]
 async fn a_watchdog_turn_that_passes_leaves_nothing_in_the_chat() {
     let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
@@ -589,6 +603,32 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
         .map(|l| l["listed"].as_bool().unwrap())
         .collect();
     assert_eq!(listed, [true, false]);
+}
+
+#[tokio::test]
+async fn input_that_arrives_with_a_permission_request_reaches_its_tool_entry() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Run the suite|PERMISSION_INPUT").await;
+
+    let card = wait("the thread's card in the chat", async || {
+        history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+    })
+    .await;
+    let waits = task(&host, &bot, "Run the suite", "needsYou").await;
+    let thread = waits["thread"].as_str().expect("the task has a thread");
+    let tool = wait("the tool entry's input hash", async || {
+        history(&host, thread)
+            .await
+            .into_iter()
+            .find(|e| e["kind"] == "tool" && e["data"]["toolCallId"] == "edit" && e["data"]["inputHash"].is_string())
+    })
+    .await;
+    assert_eq!(tool["data"]["inputHash"], "46b54e632fb509e603362a785238ddd4");
+    assert!(card["data"]["inputHash"].is_null(), "the approval card itself carries no hash");
+
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    reply(&host, &bot, "Relayed: Report Run the suite").await;
 }
 
 #[tokio::test]

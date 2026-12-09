@@ -23,6 +23,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod repeated;
+
 /// How often the watchdog looks; `CODYNC_WORK_WATCH_SECS` sets it for the end-to-end test.
 const EVERY: Duration = Duration::from_mins(5);
 /// The same tool call this many times in a row in a turn is a loop.
@@ -44,6 +46,8 @@ const TITLE: usize = 120;
 enum Signal {
     /// Its turn's last [`LOOP`] tool calls are one call with one result, of this title.
     Looping(String),
+    /// Its turn's last [`repeated::REPEATED_INPUT`] completed tool calls are one call with one input, of this title.
+    Repeating(String),
     /// Its turn's last [`FAILS`] tool calls failed: their titles, oldest first.
     Failing(Vec<String>),
     /// Its turn has shown no new step for so many minutes, with no tool call running.
@@ -55,6 +59,7 @@ impl Signal {
     fn name(&self) -> &'static str {
         match self {
             Self::Looping(_) => "looping",
+            Self::Repeating(_) => "repeating",
             Self::Failing(_) => "failing",
             Self::Quiet(_) => "quiet",
         }
@@ -64,6 +69,9 @@ impl Signal {
     fn evidence(&self) -> String {
         match self {
             Self::Looping(title) => format!("it has called \"{title}\" {LOOP} times in a row"),
+            Self::Repeating(title) => {
+                format!("it has called \"{title}\" {} times in a row with the same input", repeated::REPEATED_INPUT)
+            }
             Self::Failing(titles) => {
                 let titles: Vec<String> = titles.iter().map(|title| format!("\"{title}\"")).collect();
                 format!("its last {} tool calls failed ({})", titles.len(), titles.join(", "))
@@ -275,8 +283,6 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
     let title = |e: &Entry| codync_agent::acp::truncate(e.data["title"].as_str().unwrap_or_default(), TITLE);
     // One call with one result: a title can leave the call's arguments out (an MCP tool's is its name alone), and a
     // call with no title of its own (`agent::bot::updates` names it "Tool") is no call in particular.
-    // ponytail: a call run again whose output changes each time (a timing, a temporary path) isn't seen looping; a hash
-    // of the call's `rawInput` kept on its entry would tell the same call by its arguments.
     let same =
         |a: &Entry, b: &Entry| ["title", "output", "diffs", "locations"].iter().all(|k| a.data[*k] == b.data[*k]);
     if let Some(repeated) = last(LOOP)
@@ -284,6 +290,11 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
         && repeated.iter().all(|e| same(e, repeated[0]))
     {
         return Some(Signal::Looping(title(repeated[0])));
+    }
+    if let Some(polling) = repeated::repeated(&calls) {
+        let labeled = polling.data["tool"]["name"].as_str().filter(|name| !name.is_empty());
+        let shown = labeled.map_or_else(|| title(polling), |name| codync_agent::acp::truncate(name, TITLE));
+        return Some(Signal::Repeating(shown));
     }
     if let Some(failed) = last(FAILS)
         && failed.iter().all(|e| e.data["status"] == "failed")
@@ -394,8 +405,24 @@ mod tests {
         calls
             .iter()
             .enumerate()
-            .map(|(i, (title, status))| entry(EntryKind::Tool, at(i), json!({"title": title, "status": status})))
+            .map(|(i, (title, status))| {
+                entry(
+                    EntryKind::Tool,
+                    at(i),
+                    json!({"toolCallId": format!("call-{i}"), "title": title, "status": status}),
+                )
+            })
             .collect()
+    }
+
+    /// Calls with one input hash, each producing new output as passive polling does.
+    fn hashed_calls(calls: &[(&str, &str)], hash: &str) -> Vec<Entry> {
+        let mut entries = self::calls(calls);
+        for (n, entry) in entries.iter_mut().enumerate() {
+            entry.data["inputHash"] = hash.into();
+            entry.data["output"] = json!(format!("line {n}"));
+        }
+        entries
     }
 
     fn look_at(entries: &[Entry]) -> Option<Signal> {
@@ -420,6 +447,74 @@ mod tests {
         // The same calls in the turn before this one don't count.
         let before = calls(&same);
         assert_eq!(signal(&before, Some(NOW), START, NOW), None);
+    }
+
+    #[test]
+    fn a_turn_that_polls_one_call_with_one_input_repeats() {
+        let spec = [("get_output", "completed"); 8];
+        let polling = hashed_calls(&spec, "hash-1");
+        assert_eq!(look_at(&polling), Some(Signal::Repeating("get_output".into())));
+        assert_eq!(look_at(&polling[1..]), None, "seven times is not yet repeating");
+
+        let mut other_input = polling.clone();
+        other_input[5].data["inputHash"] = "hash-2".into();
+        assert_eq!(look_at(&other_input), None, "one different input breaks the run");
+        let mut other_call = polling.clone();
+        other_call[4].data["title"] = "read_output".into();
+        assert_eq!(look_at(&other_call), None, "one interleaved call breaks the run");
+        for status in ["pending", "in_progress"] {
+            let mut unfinished = polling.clone();
+            unfinished[7].data["status"] = status.into();
+            assert_eq!(look_at(&unfinished), None, "only completed polls prove repetition");
+        }
+
+        let mut exact = polling.clone();
+        for entry in &mut exact {
+            entry.data["output"] = "same".into();
+        }
+        assert_eq!(look_at(&exact), Some(Signal::Looping("get_output".into())), "the exact detector keeps precedence");
+    }
+
+    #[test]
+    fn repeated_input_needs_a_meaningful_tool_identity() {
+        let spec = [("Tool", "completed"); 8];
+        let anonymous = hashed_calls(&spec, "hash-1");
+        assert_eq!(look_at(&anonymous), None, "generic titles do not group parameterless tools");
+
+        let mut mcp = anonymous.clone();
+        for (n, entry) in mcp.iter_mut().enumerate() {
+            entry.data["title"] = json!(format!("Tool {n}"));
+            entry.data["tool"] = json!({"server": "chat", "name": "get_output"});
+        }
+        assert_eq!(
+            look_at(&mcp),
+            Some(Signal::Repeating("get_output".into())),
+            "MCP identity outranks changing titles"
+        );
+        mcp[6].data["tool"]["name"] = "read_output".into();
+        assert_eq!(look_at(&mcp), None, "a different MCP tool breaks the run");
+    }
+
+    #[test]
+    fn repeated_input_counts_distinct_tool_calls() {
+        let spec = [("get_output", "completed"); 8];
+        let mut duplicated = hashed_calls(&spec, "hash-1");
+        duplicated[7].data["toolCallId"] = duplicated[6].data["toolCallId"].clone();
+        assert_eq!(look_at(&duplicated), None, "one call emitted twice is not two polls");
+        let mut one_failed = hashed_calls(&spec, "hash-1");
+        one_failed[7].data["status"] = "failed".into();
+        assert_eq!(look_at(&one_failed), None, "a failed call is not a completed poll");
+    }
+
+    #[test]
+    fn repeated_input_needs_input_hashes() {
+        let mut polling = calls(&[("get_output", "completed"); 8]);
+        for (n, entry) in polling.iter_mut().enumerate() {
+            entry.data["output"] = json!(format!("line {n}"));
+        }
+        assert_eq!(look_at(&polling), None, "changing output alone still proves nothing");
+        polling[3].data["inputHash"] = "hash-1".into();
+        assert_eq!(look_at(&polling), None, "one hash is not a run");
     }
 
     #[test]
@@ -470,6 +565,10 @@ mod tests {
     #[test]
     fn the_bot_is_told_what_shows_its_task_stuck() {
         assert_eq!(Signal::Looping("Read x".into()).evidence(), "it has called \"Read x\" 6 times in a row");
+        assert_eq!(
+            Signal::Repeating("get_output".into()).evidence(),
+            "it has called \"get_output\" 8 times in a row with the same input"
+        );
         let failing = Signal::Failing(vec!["a".into(), "b".into()]);
         assert_eq!(failing.evidence(), "its last 2 tool calls failed (\"a\", \"b\")");
         assert_eq!(Signal::Quiet(75).evidence(), "its turn has shown no new step for 75 minutes");
@@ -477,8 +576,10 @@ mod tests {
 
     #[test]
     fn a_flag_counts_its_signal_what_it_did_and_why_not() {
+        assert_eq!(Signal::Repeating("get_output".into()).name(), "repeating");
         let counted = |action: Action, signal: &str| Value::Object(action.properties(signal));
         assert_eq!(counted(Action::Woke, "looping"), json!({"signal": "looping", "action": "woke"}));
+        assert_eq!(counted(Action::Woke, "repeating"), json!({"signal": "repeating", "action": "woke"}));
         assert_eq!(counted(Action::Reminded, "card"), json!({"signal": "card", "action": "reminded"}));
         let held = json!({"signal": "quiet", "action": "skipped", "reason": "near_limit"});
         assert_eq!(counted(Action::Skipped(Skip::NearLimit), "quiet"), held);

@@ -67,7 +67,9 @@ pub async fn run(args: ImportArgs) -> Result<()> {
 }
 
 /// `--moved`: imports `file` once this host answers (its service was just installed), reports the outcome, and deletes
-/// the file once it's in. A failed import keeps it, and the old host's data folder was never touched.
+/// the file once it's in. A failed import keeps it, and the old host's data folder was never touched. A partial one
+/// (some bots or group chats failed) keeps it too and still succeeds: what did move runs here, so the old host must not
+/// start again beside it. One where no bot came over fails like a failed import, so the old host starts again.
 async fn moved(file: &std::path::Path, port: u16) -> Result<()> {
     use crate::analytics::reported::{App, CloudMoveOutcome, Reported, Track};
     let report = async |outcome| {
@@ -89,12 +91,50 @@ async fn moved(file: &std::path::Path, port: u16) -> Result<()> {
         anyhow::bail!("the earlier host's bots weren't exported: its data folder is where it was");
     }
     let body = json!({"path": file.to_string_lossy()});
-    if let Err(e) = local_call_for(port, "importBots", body, Duration::from_mins(10)).await {
-        report(CloudMoveOutcome::ImportFailed).await;
-        return Err(e.context("couldn't move the earlier host's bots"));
+    let v = match local_call_for(port, "importBots", body, Duration::from_mins(10)).await {
+        Ok(v) => v,
+        Err(e) => {
+            report(CloudMoveOutcome::ImportFailed).await;
+            return Err(e.context("couldn't move the earlier host's bots"));
+        }
+    };
+    match move_result(&v) {
+        Move::Moved => {
+            report(CloudMoveOutcome::Moved).await;
+            std::fs::remove_file(file).with_context(|| format!("couldn't delete {}", file.display()))
+        }
+        Move::Partial(failed) => {
+            report(CloudMoveOutcome::Partial).await;
+            warnings(&v["warnings"]);
+            println!("Moved all but {}: the export stays at {}", failed.join(", "), file.display());
+            Ok(())
+        }
+        Move::NothingMoved => {
+            report(CloudMoveOutcome::ImportFailed).await;
+            warnings(&v["warnings"]);
+            anyhow::bail!("none of the earlier host's bots moved: the export stays at {}", file.display())
+        }
     }
-    report(CloudMoveOutcome::Moved).await;
-    std::fs::remove_file(file).with_context(|| format!("couldn't delete {}", file.display()))
+}
+
+/// How an `importBots` answer went for `--moved`.
+#[derive(Debug, PartialEq)]
+enum Move<'a> {
+    Moved,
+    /// Some bots or group chats didn't import (by name), at least one bot did.
+    Partial(Vec<&'a str>),
+    NothingMoved,
+}
+
+fn move_result(v: &Value) -> Move<'_> {
+    let failed: Vec<&str> = list(&v["failed"]).iter().filter_map(Value::as_str).collect();
+    if list(&v["bots"]).is_empty() {
+        Move::NothingMoved
+    } else if failed.is_empty() {
+        Move::Moved
+    } else {
+        Move::Partial(failed)
+    }
 }
 
 #[derive(clap::Args)]
@@ -149,4 +189,19 @@ fn list(v: &Value) -> &[Value] {
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Move, move_result};
+    use serde_json::json;
+
+    #[test]
+    fn a_move_keeps_its_export_unless_everything_came_over() {
+        let bot = json!({"name": "Research"});
+        assert_eq!(move_result(&json!({"bots": [bot], "failed": []})), Move::Moved);
+        assert_eq!(move_result(&json!({"bots": [bot]})), Move::Moved, "an answer without the list");
+        assert_eq!(move_result(&json!({"bots": [bot], "failed": ["Ops"]})), Move::Partial(vec!["Ops"]));
+        assert_eq!(move_result(&json!({"bots": [], "failed": ["Ops"]})), Move::NothingMoved);
+    }
 }

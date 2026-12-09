@@ -367,7 +367,7 @@ async fn a_late_full_reading_waits_for_the_background_report_before_rollover() {
         work(&host, &bot)
             .await
             .into_iter()
-            .find(|i| i["title"] == "Review" && i["background"].as_array().is_none_or(std::vec::Vec::is_empty))
+            .find(|i| i["title"] == "Review" && i["background"].as_array().is_none_or(Vec::is_empty))
             .map(|_| ())
     })
     .await;

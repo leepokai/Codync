@@ -23,6 +23,9 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     })
 }
 
+/// When a message was brought back to a message box (`recallQueued`), as the index `entries_recalled` reads it: an
+/// index expression runs on every write, so a row whose data isn't JSON gets NULL here instead of failing the write.
+pub(super) const RECALLED: &str = "(CASE WHEN json_valid(data) THEN json_extract(data, '$.recalled') END)";
 const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
 /// A bot still winding down after its deletion can't leave lines behind (`?2` is the chat).
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
@@ -283,6 +286,33 @@ impl Store {
 
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
         logged("entry by nonce", nonce_entry(&self.db.locked(), bot_id, nonce)).flatten()
+    }
+
+    /// The messages brought back to a message box (`recallQueued`) before `cutoff`, whose files may be left over.
+    pub fn recalled_before(&self, cutoff: i64) -> Vec<Entry> {
+        let c = self.db.locked();
+        let rows = c
+            // The partial index `entries_recalled` holds only these rows, so the hourly sweep reads no other.
+            .prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE {RECALLED} IS NOT NULL AND {RECALLED} < ?1"))
+            .and_then(|mut st| st.query_map([cutoff], row_entry)?.collect::<rusqlite::Result<Vec<_>>>());
+        logged("recalled entries", rows).unwrap_or_default()
+    }
+
+    /// Whether a message of `bot_id`'s that the chat still shows, or one recalled at `recalled_since` or later, names
+    /// upload `upload`.
+    pub fn upload_in_use(&self, bot_id: &str, upload: &str, recalled_since: i64) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT 1 FROM entries, json_each(entries.data, '$.attachments') AS a
+                 WHERE bot_id = ?1 AND ({NOT_REMOVED} OR json_extract(data, '$.recalled') >= ?3)
+                 AND lower(json_extract(a.value, '$.id')) = lower(?2) LIMIT 1"
+            ),
+            params![bot_id, upload, recalled_since],
+            |_| Ok(()),
+        );
+        // Unsure counts as in use: a file is never deleted on a guess.
+        logged("upload in use", row.optional()).is_none_or(|found| found.is_some())
     }
 
     /// What a voice call carried in `bot_id`'s chat (`chat::calls`), oldest first: its messages and final replies.
@@ -921,6 +951,24 @@ mod tests {
         assert_eq!(s.expire_pending().unwrap().closed, 2);
         assert_eq!(s.entry(&q.id).unwrap().data["status"], "failed");
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
+    }
+
+    #[test]
+    fn a_recalled_messages_file_is_in_use_only_while_a_shown_message_names_it() {
+        let s = temp_store();
+        let main = Lane::main("b");
+        let file = "0B1C2D3E-0000-4000-8000-000000000000";
+        let gone = json!({"text": "x", "removed": true, "recalled": 5, "attachments": [{"id": file, "name": "a.png"}]});
+        let recalled = s.insert_entry(&main, EntryKind::User, 1, &gone).unwrap();
+        assert_eq!(s.recalled_before(6).into_iter().map(|e| e.id).collect::<Vec<_>>(), [recalled.id]);
+        assert!(s.recalled_before(5).is_empty(), "not before it was recalled");
+        assert!(!s.upload_in_use("b", file, 6), "only the message recalled before names it");
+        assert!(s.upload_in_use("b", file, 5), "a message recalled since keeps it");
+        let again =
+            json!({"text": "y", "status": "queued", "attachments": [{"id": file.to_lowercase(), "name": "a.png"}]});
+        s.insert_entry(&main, EntryKind::User, 2, &again).unwrap();
+        assert!(s.upload_in_use("b", file, 6), "the message sent again keeps it, whatever the id's case");
+        assert!(!s.upload_in_use("other", file, 6), "another chat's messages don't");
     }
 
     #[test]

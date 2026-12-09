@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { hidingCalls } from '@shared/calls'
-import { isWorking, quoteOf, type Entry } from '@shared/models'
+import { canRecall } from '@shared/recall'
+import { isWorking, quoteOf, type Entry, type ReplyQuote } from '@shared/models'
 import { IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { usePresence } from '../../components/Overlay'
@@ -21,10 +22,11 @@ const EXIT_MS = 300
 
 /**
  * The user's pending messages in a tray tucked under the composer's top edge: the live queue (while the bot works,
- * oldest first — each can go out now (`steer`) or be taken back (`unqueue`)) and the scheduled ones (a clock icon,
- * their fire time, editable and cancelable). A host older than steering only lists them.
+ * oldest first — each can come back to the box to edit (`recallQueued`), go out now (`steer`) or be taken back
+ * (`unqueue`)) and the scheduled ones (a clock icon, their fire time, editable and cancelable). A host older than
+ * steering only lists them; one older than recalling has no Edit. A recalled quote goes to `restoreReply`.
  */
-export function QueuedMessages({ botId }: { botId: string }) {
+export function QueuedMessages({ botId, restoreReply }: { botId: string; restoreReply: (quote: ReplyQuote) => void }) {
   const store = useStore()
   const bot = store.bots.get(botId)
   // A held message can sit far behind the loaded window (`hello.held` carries it), so the tray reads both; a row
@@ -38,6 +40,7 @@ export function QueuedMessages({ botId }: { botId: string }) {
   const list = useRevealSent(waiting.at(-1), store.lastSentNonce)
   const tray = usePresence(waiting.length > 0, EXIT_MS)
   const actions = canSteer(store.hostVersion?.version)
+  const edits = canRecall(store.hostVersion?.version)
   const scheduling = canSchedule(store.hello)
   const [editing, setEditing] = useState<Entry | null>(null)
   /** The clock that opened the sheet, so closing it returns focus to that row. */
@@ -72,10 +75,17 @@ export function QueuedMessages({ botId }: { botId: string }) {
                   leaving={leaving}
                   actions={actions}
                   scheduling={scheduling}
-                  onEdit={(button) => {
+                  onSchedule={(button) => {
                     scheduleOpener.current = button
                     setEditing(entry)
                   }}
+                  onRecall={
+                    edits && entry.data.notBefore === undefined
+                      ? () => {
+                          void store.recallQueued(entry, { draftKey: botId, restoreReply })
+                        }
+                      : null
+                  }
                 />
               ))}
             </div>
@@ -92,18 +102,21 @@ function QueuedRow({
   leaving,
   actions,
   scheduling,
-  onEdit,
+  onSchedule,
+  onRecall,
 }: {
   entry: Entry
   leaving: boolean
   actions: boolean
   scheduling: boolean
-  onEdit: (button: HTMLButtonElement) => void
+  onSchedule: (button: HTMLButtonElement) => void
+  onRecall: (() => void) | null
 }) {
   const store = useStore()
   const tr = useTr()
-  const answering = store.answering.has(entry.id)
+  const answering = store.answering.has(entry.id) || !!entry.data.steering
   const fireAt = entry.data.notBefore
+  const scheduled = fireAt !== undefined
   const text = quoteOf(entry).text
   // The preview clips to a quote; the expanded row and the editor work on the whole stored message.
   const whole = typeof entry.data.text === 'string' ? entry.data.text : text
@@ -159,8 +172,12 @@ function QueuedRow({
             rows={1}
             value={draft}
             aria-label={tr('Edit')}
-            onCompositionStart={() => { composing.current = true }}
-            onCompositionEnd={() => { composing.current = false }}
+            onCompositionStart={() => {
+              composing.current = true
+            }}
+            onCompositionEnd={() => {
+              composing.current = false
+            }}
             onChange={(e) => setDraft(e.target.value)}
             onPaste={(e) => {
               // Pasted text is saved marked as pasted, the same way the schedule sheet marks it.
@@ -184,15 +201,15 @@ function QueuedRow({
             {scheduling ? (
               // The row's one time control: it sets a waiting message's time, edits a held one's.
               <IconButton
-                title={tr(fireAt === undefined ? 'Schedule send…' : 'Edit schedule')}
+                title={tr(scheduled ? 'Edit schedule' : 'Schedule send…')}
                 icon="clock"
                 size={26}
                 disabled={answering}
                 onClick={(e) => {
-                  if (e.currentTarget instanceof HTMLButtonElement) onEdit(e.currentTarget)
+                  if (e.currentTarget instanceof HTMLButtonElement) onSchedule(e.currentTarget)
                 }}
               />
-            ) : fireAt !== undefined ? (
+            ) : scheduled ? (
               <span className="queued-scheduled" title={tr('Scheduled')}>
                 <Icon name="clock" size={11} color="var(--secondary)" />
               </span>
@@ -204,29 +221,59 @@ function QueuedRow({
               grow
               className="queued-preview"
               onClick={() => setExpanded(!expanded)}
-              onDoubleClick={scheduling && !answering ? startEdit : undefined}
+              onDoubleClick={scheduled && scheduling && !answering ? startEdit : undefined}
             >
               {expanded ? whole : messagePreview(text)}
             </Text>
             {fireAt !== undefined ? (
               <Text size="callout" tone="secondary" className="queued-fire-time">
-                · {tr('Fires {time}').replaceAll('{time}', () => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(fireAt)))}
+                ·{' '}
+                {tr('Fires {time}').replaceAll('{time}', () =>
+                  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(fireAt)),
+                )}
               </Text>
             ) : null}
-            <IconButton title={tr('Copy')} icon="doc.on.doc" size={26} onClick={() => window.codync.app.copy(whole)} />
-            {scheduling ? (
+            <IconButton
+              title={tr('Copy')}
+              icon="doc.on.doc"
+              size={26}
+              disabled={answering}
+              onClick={() => window.codync.app.copy(whole)}
+            />
+            {scheduled && scheduling ? (
               <IconButton title={tr('Edit')} icon="pencil" size={26} disabled={answering} onClick={startEdit} />
             ) : null}
-            {actions && fireAt === undefined ? (
+            {!scheduled && onRecall ? (
+              <IconButton title={tr('Edit')} icon="pencil" size={26} disabled={answering} onClick={onRecall} />
+            ) : null}
+            {actions && !scheduled ? (
               <>
-                <IconButton title="Send now" icon="arrow.turn.down.right" size={26} disabled={answering} onClick={() => store.steer(entry)} />
+                <IconButton
+                  title="Send now"
+                  icon="arrow.turn.down.right"
+                  size={26}
+                  disabled={answering}
+                  onClick={() => store.steer(entry)}
+                />
                 <IconButton title="Remove" icon="trash" size={26} disabled={answering} onClick={() => store.unqueue(entry)} />
               </>
             ) : null}
-            {scheduling && fireAt !== undefined ? (
+            {scheduled && scheduling ? (
               <>
-                <IconButton title={tr('Send now')} icon="arrow.turn.down.right" size={26} disabled={answering} onClick={() => store.sendScheduledNow(entry)} />
-                <IconButton title={tr('Remove')} icon="trash" size={26} disabled={answering} onClick={() => store.cancelScheduled(entry)} />
+                <IconButton
+                  title={tr('Send now')}
+                  icon="arrow.turn.down.right"
+                  size={26}
+                  disabled={answering}
+                  onClick={() => store.sendScheduledNow(entry)}
+                />
+                <IconButton
+                  title={tr('Remove')}
+                  icon="trash"
+                  size={26}
+                  disabled={answering}
+                  onClick={() => store.cancelScheduled(entry)}
+                />
               </>
             ) : null}
           </HStack>

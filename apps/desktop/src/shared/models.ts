@@ -603,6 +603,8 @@ export interface EntryData {
   scheduledFired?: boolean
   /** user: text the user pasted rather than typed. Memory never takes it as their own words. */
   pasted?: string[]
+  /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
+  steering?: boolean
   clientNonce?: string
   title?: string
   toolKind?: string

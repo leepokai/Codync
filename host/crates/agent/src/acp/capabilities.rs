@@ -54,9 +54,15 @@ impl Capabilities {
         }
     }
 
-    /// How a session it isn't holding opens again, when it can: `load` first.
+    /// How a session it isn't holding opens again, when it can: `load` first, except on `agy acp`, which resumes
+    /// rather than replay the whole conversation (docs/upstream-agents/antigravity.md).
     pub fn reopen(&self) -> Option<Reopen> {
-        if self.load { Some(Reopen::Load) } else { self.resume.then_some(Reopen::Resume) }
+        let resume_first = self.name.as_deref() == Some(crate::backends::antigravity::SERVER_NAME);
+        match (self.load, self.resume) {
+            (true, true) if resume_first => Some(Reopen::Resume),
+            (true, _) => Some(Reopen::Load),
+            (false, resume) => resume.then_some(Reopen::Resume),
+        }
     }
 
     /// An OpenCode older than 2 retries a model call its provider refused forever (a used-up free quota, a bad key), so
@@ -159,6 +165,16 @@ mod tests {
         let caps = Capabilities::from_initialize(&resume);
         assert_eq!((caps.reopen(), caps.fork, caps.close), (Some(Reopen::Resume), true, false));
         assert_eq!(Capabilities::from_initialize(&json!({})).reopen(), None);
+        let caps = |name: &str| {
+            json!({"agentInfo": {"name": name},
+            "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}}}})
+        };
+        assert_eq!(Capabilities::from_initialize(&caps("Antigravity ACP Server")).reopen(), Some(Reopen::Resume));
+        assert_eq!(
+            Capabilities::from_initialize(&caps("antigravity-acp")).reopen(),
+            Some(Reopen::Load),
+            "the registry build"
+        );
     }
 
     #[test]

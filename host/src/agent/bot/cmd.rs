@@ -75,6 +75,12 @@ pub enum Cmd {
         /// The API waits on this: a hold that writes nothing tells the caller instead of looking successful.
         reply: tokio::sync::oneshot::Sender<Result<()>>,
     },
+    /// The user's Edit on a queued message of theirs (`recallQueued`): back to their message box, unless too late.
+    Recall {
+        entry_id: String,
+        ask: super::RecallAsk,
+        reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
+    },
     BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),

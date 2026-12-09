@@ -1,0 +1,434 @@
+// The scenarios a check runs on each agent, each on a new bot of its own in the agent's asking mode: what the scripted
+// model answers to the scenario's mark (`model`), and what it drives through the host and checks (`run`, given the
+// driver and the mark its messages start with). `run` returns a short detail when the scenario passed and throws what
+// went wrong when it didn't.
+//
+// `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
+// known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
+
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { CLAUDE_HOOK_RAN, CLAUDE_SKILL } from "./agents.mjs";
+import { completed } from "./driver.mjs";
+import { markOf, mcpCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { processTable } from "./processes.mjs";
+
+// A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
+const SLOW = { latency: 200, chunkSize: 4 };
+const LONG_TEXT = "slow ".repeat(160);
+
+const doneWith = (after) => {
+  const result = toolResult(after);
+  return result && { content: `done: ${textOf(result.content).trim().slice(0, 80)}` };
+};
+
+/** The scripted turn every scenario started on: a shell command that writes a file, approved, and its result back. */
+const turn = {
+  name: "turn",
+  model: (request, { after }) => doneWith(after) ?? shellCall(request, "printf beta > notes.txt && cat notes.txt"),
+  async run(t, mark) {
+    const bot = await t.bot();
+    writeFileSync(path.join(bot.cwd, "notes.txt"), "alpha\n");
+    const approving = t.answerCards(bot.id, "allow_once");
+    const answer = await t.send(bot.id, `${mark}: run the shell command that writes beta into notes.txt`).done;
+    approving.stop();
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    const tool = entries.find((e) => e.kind === "tool");
+    if (!tool) throw new Error(`no tool call in the transcript (${entries.map((e) => e.kind).join(", ")})`);
+    if (tool.data.status !== "completed") throw new Error(`the tool call ended ${tool.data.status}`);
+    if (!(await approving.done)) throw new Error("the agent never asked to run the command: no permission card");
+    const file = readFileSync(path.join(bot.cwd, "notes.txt"), "utf8");
+    if (file.trim() !== "beta") throw new Error(`notes.txt reads ${JSON.stringify(file)} after the command`);
+    if (!/done:/u.test(answer.reply ?? "")) throw new Error(`the reply missed the tool result: ${answer.reply}`);
+    return `${answer.stopReason} in ${Math.round(answer.elapsedSeconds)} s`;
+  },
+};
+
+/** A refused permission card: the command never runs, and the turn ends. */
+const deny = {
+  name: "deny",
+  model: (request, { after }) => (toolResult(after) ? { content: "refused" } : shellCall(request, "printf beta > notes.txt")),
+  async run(t, mark) {
+    const bot = await t.bot();
+    writeFileSync(path.join(bot.cwd, "notes.txt"), "alpha\n");
+    const refusing = t.answerCards(bot.id, "reject_once");
+    const answer = await t.send(bot.id, `${mark}: run the shell command that writes beta into notes.txt`).done;
+    refusing.stop();
+    if (!(await refusing.done)) throw new Error("the agent never asked to run the command: no permission card");
+    if (answer.status === "timeout") throw new Error("the turn never ended after the refusal");
+    const file = readFileSync(path.join(bot.cwd, "notes.txt"), "utf8");
+    if (file.trim() !== "alpha") throw new Error(`the refused command ran: notes.txt reads ${JSON.stringify(file)}`);
+    await t.idle(bot.id);
+    return `${answer.stopReason}`;
+  },
+};
+
+const LONG_COMMAND = "select(undef, undef, undef, 120)";
+const commandRuns = async () => (await processTable()).filter((p) => p.command.includes(LONG_COMMAND));
+/** Throws unless the long command ended with the stopped turn (it gets a few seconds more once the bot is idle). */
+async function commandGone(t) {
+  let left = [];
+  for (const end = Date.now() + 5000; Date.now() < end; await t.sleep(500)) if (!(left = await commandRuns()).length) return;
+  throw new Error(`the stopped command still runs: ${left.map((p) => `${p.pid} ${p.command}`).join("; ")}`);
+}
+/** Stop while the approved command runs (two minutes of `perl`: Claude Code refuses a long `sleep`): the turn ends at
+ * once, the command with it, and the next turn runs. */
+const stopTool = {
+  name: "stop-tool",
+  model: (request, { after }) => doneWith(after) ?? shellCall(request, `perl -e "${LONG_COMMAND}"`),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    const sent = t.send(bot.id, `${mark}: run the shell command that sleeps`);
+    // Running: its tool call is in the chat and no card waits (Claude Code may run it without asking).
+    await t.until(async () => {
+      const entries = await t.history(bot.id);
+      return entries.some((e) => e.kind === "tool") && !entries.some((e) => e.kind === "permission" && e.data.status === "pending");
+    }, "the command running");
+    await t.sleep(1500);
+    const detail = await t.stopTurn(bot.id, sent);
+    approving.stop();
+    await commandGone(t);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** Stop while the model streams a long answer. */
+const stopStream = {
+  name: "stop-stream",
+  latency: SLOW,
+  model: () => ({ content: LONG_TEXT }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: write a long answer`);
+    await t.until(() => t.asked(mark), "the model asked");
+    await t.sleep(3000);
+    const detail = await t.stopTurn(bot.id, sent);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** Stop while a permission card waits for the user. */
+const stopAsking = {
+  name: "stop-asking",
+  model: (request, { after }) => doneWith(after) ?? shellCall(request, "printf beta > notes.txt"),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: run the shell command that writes beta into notes.txt`);
+    await t.until(async () => (await t.history(bot.id)).some((e) => e.kind === "permission" && e.data.status === "pending"), "the permission card");
+    await t.sleep(1000);
+    const detail = await t.stopTurn(bot.id, sent);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+const has = (request, name) => (request.tools ?? []).some((t) => t.function.name === name);
+const calls = (after) => after.filter((m) => m.tool_calls?.length).length;
+
+/** Stop while a subagent of the turn runs the long command (Grok's spawn_subagent, Antigravity's invoke_subagent). */
+const stopSubagent = {
+  name: "stop-subagent",
+  agents: ["grok", "antigravity"],
+  model: (request, { mark, after }) => {
+    if (mark.endsWith("-CHILD")) return calls(after) ? { content: "child done" } : shellCall(request, `perl -e "${LONG_COMMAND}"`, { block_until_ms: 300000, WaitMsBeforeAsync: 10000 });
+    const child = `${markOf("stop-subagent")}-CHILD: run the shell command that sleeps`;
+    const n = calls(after);
+    if (has(request, "spawn_subagent")) return n ? { content: "done" } : toolCall(request, /^spawn_subagent$/u, { prompt: child, description: "Scenario child", background: false });
+    if (n === 0) return toolCall(request, /^define_subagent$/u, { name: "writer", description: "Writes", system_prompt: "Write.", enable_write_tools: true, toolSummary: "Writer", toolAction: "Defining writer" });
+    if (n === 1) return toolCall(request, /^invoke_subagent$/u, { Subagents: [{ TypeName: "writer", Role: "Long writer", Prompt: child }], toolSummary: "Writer", toolAction: "Invoking writer" });
+    return { content: "waiting" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    const sent = t.send(bot.id, `${mark}: have a subagent write`);
+    await t.until(async () => (await commandRuns()).length, "the subagent's command");
+    await t.sleep(3000);
+    const detail = await t.stopTurn(bot.id, sent).finally(() => approving.stop());
+    await commandGone(t);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** Stop while the agent waits on the long command it sent to the background (Grok's get_command_or_subagent_output;
+ * Antigravity's turn waits for its background commands). */
+const stopWaiting = {
+  name: "stop-waiting",
+  agents: ["grok", "antigravity"],
+  model: (request, { after }) => {
+    const n = calls(after);
+    const command = `perl -e "${LONG_COMMAND}"`;
+    if (has(request, "get_command_or_subagent_output")) {
+      if (n === 0) return shellCall(request, command, { block_until_ms: 0 });
+      const id = textOf(toolResult(after)?.content).match(/[\w-]*\d[\w-]*/u)?.[0] ?? "";
+      // Past the wait only after the Stop: say nothing, so no word of this turn lands in the next one.
+      return n === 1 ? toolCall(request, /^get_command_or_subagent_output$/u, { task_ids: [id], timeout_ms: 120000 }) : { content: "" };
+    }
+    return n === 0 ? shellCall(request, command, { WaitMsBeforeAsync: 500 }) : { content: "waiting" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    const sent = t.send(bot.id, `${mark}: run the command in the background and wait`);
+    await t.until(async () => (await commandRuns()).length, "the command running");
+    await t.sleep(5000);
+    // A background command may outlive the turn (Grok's do, up to 10 hours): only the Stop's time is checked. The
+    // check ends it itself once the next turn answered (Grok reports its end in the turn after), so a later
+    // `stop-tool` doesn't find it still running.
+    const detail = await t.stopTurn(bot.id, sent).finally(() => approving.stop());
+    const next = await t.nextTurn(bot.id);
+    for (const p of await commandRuns()) process.kill(p.pid);
+    return `${detail}; ${next}`;
+  },
+};
+
+/** Stop while the model thinks: its request is out and nothing has come back yet. */
+const stopThinking = {
+  name: "stop-thinking",
+  latency: { latency: 25_000, chunkSize: 100_000 },
+  model: () => ({ content: "late" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    await t.send(bot.id, "CODYNC-WARM: hello").done;
+    const sent = t.send(bot.id, `${mark}: think`);
+    await t.until(() => t.asked(mark), "the model asked");
+    await t.sleep(2000);
+    const detail = await t.stopTurn(bot.id, sent);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** Stop right after sending, before the agent may have read the message: the stop must not be lost. */
+const stopEarly = {
+  name: "stop-early",
+  latency: SLOW,
+  model: () => ({ content: LONG_TEXT }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    // The agent is started, so the stop races the message and not the agent's start.
+    await t.send(bot.id, "CODYNC-WARM: hello").done;
+    const sent = t.send(bot.id, `${mark}: write a long answer`);
+    await t.inChat(bot.id, mark);
+    const detail = await t.stopTurn(bot.id, sent);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** Claude Code drops a message stopped while its `UserPromptSubmit` hooks run, with no echo (2.1.339, a row of
+ * docs/upstream-agents/claude-code.md): the check's home has a hook that sleeps 4 s on this mark. */
+const stopHook = {
+  name: "stop-hook",
+  agents: ["claude"],
+  latency: SLOW,
+  model: () => ({ content: LONG_TEXT }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    await t.send(bot.id, "CODYNC-WARM: hello").done;
+    const sent = t.send(bot.id, `${mark}: write a long answer`);
+    await t.inChat(bot.id, mark);
+    await t.until(() => existsSync(path.join(t.home, CLAUDE_HOOK_RAN)), "the UserPromptSubmit hook to run", 100);
+    await t.sleep(500);
+    const detail = await t.stopTurn(bot.id, sent);
+    if (t.asked(mark)) throw new Error(`the stopped message still reached the model after its hook (${detail})`);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+/** A message sent while a turn runs, then handed to the agent (`steer`), then Stop: the queued message is stopped
+ * with the turn, never run as a turn of its own (Claude Code's `cancel_queued`, a row of claude-code.md). */
+const stopQueued = {
+  name: "stop-queued",
+  // What `steer` does differs by agent: Codex answers the message within the same turn, an ACP agent with no way to
+  // take one in has the host stop the turn and send it as a turn of its own. Only Claude Code queues it behind the
+  // running answer, which is the case this checks.
+  agents: ["claude"],
+  latency: SLOW,
+  model: () => ({ content: LONG_TEXT }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const sent = t.send(bot.id, `${mark}: write a long answer`);
+    await t.until(() => t.asked(mark), "the model asked");
+    const { entry } = await t.api("send", { botId: bot.id, text: "CODYNC-QUEUED-NEXT: and then this" });
+    await t.entryStatus(bot.id, entry.id, "queued", "the second message queued");
+    await t.api("steer", { botId: bot.id, entryId: entry.id });
+    // In the running turn: the agent took it, so the Stop is what must cancel it (not the host's own queue).
+    await t.entryStatus(bot.id, entry.id, "sent", "the agent to take the steered message");
+    await t.sleep(1000);
+    const detail = await t.stopTurn(bot.id, sent);
+    await t.sleep(5000);
+    if (t.asked("CODYNC-QUEUED-NEXT")) throw new Error(`the steered message ran after the Stop (${detail})`);
+    return `${detail}; ${await t.nextTurn(bot.id)}`;
+  },
+};
+
+// The line the mcp scenario leaves in the bot's MEMORY.md, which only a real read_memory call brings back.
+const MEMORY_WORD = "UPSTREAM-MCP-WORD";
+
+/** A tool of Codync's own MCP servers (the bot's memory), called by name or through the agent's own way to its MCP
+ * tools, whose result must be the memory file. */
+const mcp = {
+  name: "mcp",
+  model: (request, { after }) => {
+    const result = toolResult(after);
+    if (!result) return mcpCall(request, "memory", "read_memory", { file: "MEMORY.md" });
+    const text = textOf(result.content);
+    return { content: text.includes(MEMORY_WORD) ? "done: memory read" : `done without the memory: ${text.trim().slice(0, 200)}` };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    await t.api("editMemoryLine", { botId: bot.id, new: MEMORY_WORD });
+    // The servers are up once a turn has run (an agent may connect them after its first request).
+    completed(await t.send(bot.id, "CODYNC-WARM: hello").done);
+    const approving = t.answerCards(bot.id, "allow_once");
+    const answer = await t.send(bot.id, `${mark}: read your memory`).done;
+    approving.stop();
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    const tool = entries.find((e) => e.kind === "tool");
+    if (!tool) throw new Error(`no tool call (the model said: ${answer.reply})`);
+    if (tool.data.status !== "completed") throw new Error(`the MCP call ended ${tool.data.status}`);
+    if (!/done: memory read/u.test(answer.reply ?? "")) throw new Error(`the call didn't bring the memory back: ${answer.reply}`);
+    return `${tool.data.title ?? "read_memory"} ${tool.data.status}`;
+  },
+};
+
+/** The conversation goes on after the host restarts: the agent's session is loaded again, not started over. */
+const resume = {
+  name: "resume",
+  model: (request, { mark }) => {
+    if (mark !== `${markOf("resume")}-AFTER`) return { content: "ok" };
+    // The earlier turn itself, the user's words and the answer, not a word Codync's own context may carry.
+    // (Not quoted in the new message: Codync may recap a session that started over there.)
+    const last = request.messages.findLastIndex((m) => m.role === "user");
+    const said = request.messages.findIndex((m) => m.role === "user" && textOf(m.content).includes(`${markOf("resume")}: remember`));
+    const earlier = said >= 0 && said < last && request.messages.slice(said, last).some((m) => m.role === "assistant" && textOf(m.content).includes("ok"));
+    return { content: earlier ? "remembered" : "forgot" };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: remember the word kiwi`).done);
+    await t.restartHost();
+    const answer = await t.send(bot.id, `${mark}-AFTER: which word?`).done;
+    completed(answer);
+    if (answer.reply !== "remembered") throw new Error(`the session started over after the host restarted (${answer.reply})`);
+    return "the session went on after a restart";
+  },
+};
+
+/** The bot's model changed: the agent's next request names it (Claude Code's `set_model`). */
+const model = {
+  name: "model",
+  agents: ["claude", "antigravity"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}-BEFORE: hello`).done);
+    const before = t.requests(`${mark}-BEFORE`).at(-1)?.model;
+    const { models = [] } = await t.api("agentModels", { backend: t.backend });
+    const other = models.find((m) => ![m.id, m.resolvedModel, m.value].includes(before) && !/default|opus/iu.test(m.id));
+    if (!other) throw new Error(`no model other than ${before} among ${JSON.stringify(models).slice(0, 600)}`);
+    await t.api("updateBot", { id: bot.id, model: other.id });
+    completed(await t.send(bot.id, `${mark}-AFTER: hello`).done);
+    const after = t.requests(`${mark}-AFTER`).at(-1)?.model;
+    if (!after || after === before) {
+      const notices = (await t.history(bot.id)).filter((e) => e.kind === "notice").map((e) => e.data.text);
+      throw new Error(`the model stayed ${before} after the bot changed to ${other.id} (${t.requests(`${mark}-AFTER`).map((r) => r.model)}): ${notices.join(" / ")}`);
+    }
+    return `${before} -> ${after} (${other.id})`;
+  },
+};
+
+/** The bot's mode changed live to one that doesn't ask: the next command runs with no card (`set_permission_mode`). */
+const mode = {
+  name: "mode",
+  agents: ["claude"],
+  model: (request, { mark, after }) => (mark === `${markOf("mode")}-RUN` ? (doneWith(after) ?? shellCall(request, "printf beta > notes.txt")) : { content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    writeFileSync(path.join(bot.cwd, "notes.txt"), "alpha\n");
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    await t.api("updateBot", { id: bot.id, mode: "bypassPermissions" });
+    const answer = await t.send(bot.id, `${mark}-RUN: run the shell command that writes beta into notes.txt`).done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    if (entries.some((e) => e.kind === "permission")) throw new Error("the command still asked after the mode changed");
+    if (readFileSync(path.join(bot.cwd, "notes.txt"), "utf8").trim() !== "beta") throw new Error("the command didn't run");
+    return "ran without asking";
+  },
+};
+
+/** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
+ * on, loaded again with the new system prompt (a row of claude-code.md). */
+const compaction = {
+  name: "compaction",
+  agents: ["claude"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: remember the word kiwi`).done);
+    const answer = await t.send(bot.id, "/compact").done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    if (!entries.some((e) => e.kind === "notice" && e.data.compaction)) throw new Error(`no compaction notice (${entries.map((e) => e.kind).join(", ")})`);
+    await t.nextTurn(bot.id);
+    return "compacted, and the next turn answered";
+  },
+};
+
+/** A command the model sends to the background in a thread (whose Claude session reports such work): its task is
+ * reported, and its end too (#774, a row of claude-code.md). */
+const background = {
+  name: "background",
+  agents: ["claude"],
+  model: (request, { after }) => (toolResult(after) ? { content: "started" } : shellCall(request, "perl -e \"select(undef, undef, undef, 4)\"; echo background-done", { run_in_background: true })),
+  async run(t, mark) {
+    const bot = await t.bot({ mode: "bypassPermissions" });
+    await t.api("startThread", { botId: bot.id, text: `${mark}: run a command in the background` });
+    const tasks = async () => ((await t.state(bot.id))?.work ?? []).flatMap((row) => row.background ?? []);
+    let seen = [];
+    await t.until(async () => (seen = await tasks()).length > 0, "the thread's background work reported");
+    await t.until(async () => (await tasks()).length === 0, "the background work to end");
+    return `${seen.map((task) => task.kind ?? task.name).join(", ")} reported, then ended`;
+  },
+};
+
+/** The agent's slash commands reach the bot (Claude Code's `initialize` `commands`), a skill of the user's among them:
+ * the check's home has one (`agents.mjs`). */
+const commands = {
+  name: "commands",
+  agents: ["claude"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    completed(await t.send(bot.id, `${mark}: hello`).done);
+    let names = [];
+    await t.until(async () => (names = ((await t.state(bot.id))?.agentCommands ?? []).map((c) => c.name ?? c)).includes(CLAUDE_SKILL), "the skill among the commands", 1000)
+      .catch(() => {
+        throw new Error(`no ${CLAUDE_SKILL} skill among the bot's commands: ${names.join(", ")}`);
+      });
+    return `${names.length} commands`;
+  },
+};
+
+/** A usage limit from the provider: the turn fails, and the chat names it a usage limit (`fallback/reason.rs`, a row
+ * of claude-code.md). Last: the agent rests after it. */
+const limit = {
+  name: "limit",
+  agents: ["claude"],
+  model: () => ({ error: { type: "rate_limit_error", message: "You've hit your usage limit · resets 5pm" }, status: 429 }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    if (answer.status === "completed") throw new Error("the turn completed through a usage limit");
+    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!/usage limit/u.test(said)) throw new Error(`the chat didn't name the usage limit: ${said}`);
+    return said.slice(0, 120);
+  },
+};
+
+// In this order: `resume` restarts the host, and after `limit` the agent rests. Each scenario's mark comes from its
+// name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly).
+export const SCENARIOS = [turn, deny, stopTool, stopAsking, stopThinking, stopSubagent, stopWaiting, stopStream, stopEarly, stopHook, stopQueued, mcp, model, mode, compaction, background, commands, resume, limit]
+  .map((scenario) => ({ ...scenario, mark: markOf(scenario.name), latency: scenario.latency ?? {} }));

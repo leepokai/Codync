@@ -202,6 +202,9 @@ public final class BotStore {
     /// a spinner on it and takes no second answer.
     public internal(set) var answering: [String: String] = [:]
 
+    /// The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote.
+    public internal(set) var lastRecall: Recall?
+
     /// The chats on screen, by the view showing each.
     @ObservationIgnored var readingViews: [UUID: String] = [:]
 
@@ -338,6 +341,11 @@ public final class BotStore {
     }
 
     static let queueActionsHost = "2.39.0"
+
+    /// From host 2.59.1 a queued message comes back to the message box to edit (`recallQueued`); an older host shows no Edit.
+    public var supportsRecall: Bool {
+        hostVersion.map { !AppVersion.isBelow($0.version, recallHost) } ?? false
+    }
 
     /// From host 2.48.1 a reply can quote a part of a message (`send`'s `replyPart`); an older host drops the part
     /// and quotes the whole message, so its messages offer no Select Text.

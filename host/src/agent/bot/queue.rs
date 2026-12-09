@@ -41,6 +41,9 @@ impl Actor {
             Cmd::Hold { entry_id, text, not_before, expected_rev, pasted, reply } => {
                 let _ = reply.send(self.hold(&entry_id, text.as_deref(), not_before, expected_rev, &pasted));
             }
+            Cmd::Recall { entry_id, ask, reply } => {
+                let _ = reply.send(self.recall(&entry_id, ask));
+            }
             Cmd::Group(turn) => {
                 // The room asks again: this turn answers for any still waiting there.
                 self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));

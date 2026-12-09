@@ -89,7 +89,7 @@ extension BotStore {
         // Shown at once; the computer's own quote replaces it.
         data.replyTo = replyTo
         if !files.isEmpty {
-            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: Int64($0.data.count)) }
+            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
             outgoingFiles[nonce] = files
         }
         let local = Entry(
@@ -270,7 +270,8 @@ extension BotStore {
     func uploadOutgoing(_ nonce: String, botId: String, taskId: String? = nil, with client: HostClient) async throws -> [String]? {
         guard let files = outgoingFiles[nonce] else { return nil }
         let ids = try await client.upload(botId: botId, taskId: taskId, files: files)
-        for (id, file) in zip(ids, files) { Self.cacheAttachment(id, file.data) }
+        // A recalled message's file stayed on the computer: this device may not have its bytes.
+        for (id, file) in zip(ids, files) where !file.uploaded { Self.cacheAttachment(id, file.data) }
         return ids
     }
 
@@ -310,6 +311,11 @@ extension BotStore {
         guard let client = live, let data = try? await FileDownload().data(client: client, entryId: entryId, file: file) else { return nil }
         Self.cacheAttachment(file.id, data)
         return data
+    }
+
+    /// A sent file's bytes when this device has them (it sent or showed the file), without asking the computer.
+    static func cachedAttachment(_ id: String) -> Data? {
+        attachmentCache(id).flatMap { try? Data(contentsOf: $0) }
     }
 
     private static func attachmentCache(_ id: String) -> URL? {

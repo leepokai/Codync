@@ -3,8 +3,14 @@
 // with its row in accepted.json and its install step in .github/workflows/agent-upstream.yml.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { markOf } from "./model.mjs";
+
+// What the Claude Code home holds for its scenarios: the file its UserPromptSubmit hook leaves once it ran on
+// stop-hook's message, and a skill of the user's.
+export const CLAUDE_HOOK_RAN = "hook-ran";
+export const CLAUDE_SKILL = "codync-check";
 
 /** Environment that points `backend` at the mock on `url`, writing any config it needs under `home`; `env` is the
  * environment the agent starts in, for anything run here. */
@@ -12,6 +18,21 @@ export function pointAtMock(backend, { url, home, env }) {
   const setup = AGENTS[backend];
   if (!setup) throw new Error(`no aimock setup for ${backend} in agents.mjs`);
   return setup({ url, home, env });
+}
+
+// The CLI of an agent that runs either on it or on its registry build, and a version of it too old for its own ACP
+// server, so the host runs the registry build instead (backends::antigravity).
+const OLD_CLIS = { antigravity: { bin: "agy", version: "1.0.0" } };
+
+/** `env` with `backend`'s CLI replaced by one too old to run, in `dir`: the registry build runs. Its PATH drops every
+ * folder that holds the real one; the check's own HOME already hides `~/.local/bin`. */
+export function withOldCli(backend, env, dir) {
+  const old = OLD_CLIS[backend];
+  if (!old) throw new Error(`${backend} has no CLI to replace in agents.mjs`);
+  const stub = put(dir, old.bin, `#!/bin/sh\necho ${old.version}\n`);
+  chmodSync(stub, 0o755);
+  const kept = (env.PATH ?? "").split(path.delimiter).filter((folder) => folder && !existsSync(path.join(folder, old.bin)));
+  return { ...env, PATH: [dir, ...kept].join(path.delimiter) };
 }
 
 /** `text` at `home`/`relative`, folders made. */
@@ -23,7 +44,15 @@ function put(home, relative, text) {
 }
 
 const AGENTS = {
-  claude: ({ url }) => ({ ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock" }),
+  // Claude Code gives up on a failed request at once (the limit scenario's usage limit, not minutes of retries). A
+  // UserPromptSubmit hook in its user settings holds the stop-hook scenario's message for 4 s, leaving a mark that it ran,
+  // and a skill of the user's is one the commands scenario looks for.
+  claude: ({ url, home }) => {
+    const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`);
+    put(home, `.claude/skills/${CLAUDE_SKILL}/SKILL.md`, `---\nname: ${CLAUDE_SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
+    put(home, ".claude/settings.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `sh ${hook}` }] }] } }));
+    return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock", CLAUDE_CODE_MAX_RETRIES: "0" };
+  },
 
   // Codex signed in to ChatGPT ignores OPENAI_BASE_URL: a provider of its own, on an API key, points it at the mock.
   codex: ({ url, home }) => {
@@ -107,9 +136,10 @@ const AGENTS = {
   },
 
   // Antigravity's ACP server takes its auth method from settings.json under the Gemini home, and its Gemini client
-  // (google-genai) the endpoint from GOOGLE_GEMINI_BASE_URL.
+  // (google-genai) the endpoint from GOOGLE_GEMINI_BASE_URL. `agy >= 1.5.25` needs `modelProvider: "gemini"` to use
+  // that key and endpoint rather than signing in with Google.
   antigravity: ({ url, home }) => {
-    put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" } }));
+    put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" }, modelProvider: "gemini" }));
     return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
   },
 };

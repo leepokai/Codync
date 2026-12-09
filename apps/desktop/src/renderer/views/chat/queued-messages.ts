@@ -71,6 +71,11 @@ export function heldOutside(entries: Entry[], botId: string, held: Entry[] | und
   )
 }
 
+/** The last of the user's messages queued in `entries`. */
+export function lastQueued(entries: Entry[]): Entry | undefined {
+  return entries.filter(waits).at(-1)
+}
+
 /** The chat's entries without the ones the queue shows. */
 export function outsideQueue(entries: Entry[], botWorking: boolean): Entry[] {
   return entries.filter((e) => !(botWorking && waits(e)) && !scheduled(e))

@@ -370,7 +370,11 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   sonnet: Claude Code · opus reached its usage limit, resets 3:00 PM", the head's rest read from `agentStep.headRest`) and
   **Switch back to Claude Code**, plus **Follow the bot** on a thread with a pick of
   its own; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).
-  The bot's chat panel leaves out Permissions and Fast mode on a fallback, which stay with its own agent in Settings.
+  On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
+  choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
+  the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
+  the panel names the bot's mode as its own agent lists it. The terminal UI's chat header already names the mode and
+  Fast mode on any step.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.

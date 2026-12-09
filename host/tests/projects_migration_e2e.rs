@@ -4,6 +4,7 @@
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The backups the migration wrote.
 fn backups(home: &Path) -> Vec<PathBuf> {
@@ -11,6 +12,18 @@ fn backups(home: &Path) -> Vec<PathBuf> {
     dir.map(|e| e.expect("read the backups folder").path())
         .filter(|p| p.to_string_lossy().contains("bot-projects-"))
         .collect()
+}
+
+/// Removes `folder` once the host's orphaned agent has exited: on Windows it can hold the folder open briefly.
+fn remove_when_free(folder: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match std::fs::remove_dir_all(folder) {
+            Ok(()) => return,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Err(error) => panic!("couldn't remove {}: {error}", folder.display()),
+        }
+    }
 }
 
 async fn row(host: &Host, bot: &str) -> Value {
@@ -37,7 +50,7 @@ async fn a_bot_in_a_project_moves_home_once_keeping_its_project_routines_uploads
         db.execute(old, rusqlite::params![bot, project.to_string_lossy()]).unwrap();
         db.execute("DELETE FROM kv WHERE k = 'projects.migrated'", []).unwrap();
         // A bot that never worked in a folder of its own has none yet.
-        std::fs::remove_dir_all(home.join("bots").join(&bot).join("workspace")).unwrap();
+        remove_when_free(&home.join("bots").join(&bot).join("workspace"));
         let sent = home.join("bots").join(&bot).join("uploads").join(&upload);
         std::fs::create_dir_all(&sent).unwrap();
         std::fs::write(sent.join("notes.txt"), "hi").unwrap();
@@ -54,10 +67,10 @@ async fn a_bot_in_a_project_moves_home_once_keeping_its_project_routines_uploads
     assert!(home.join("uploads").join(&upload).join("notes.txt").exists(), "its uploads moved home");
     let git = std::process::Command::new("git").arg("--version").output().is_ok_and(|out| out.status.success());
     if git {
-        let versioned = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let versioned = Instant::now() + Duration::from_secs(30);
         while !home.join(".git").exists() {
-            assert!(std::time::Instant::now() < versioned, "its own folder keeps versions, as a new bot's does");
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(Instant::now() < versioned, "its own folder keeps versions, as a new bot's does");
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
     assert!(!host.home.join("bots").join(&bot).join("uploads").exists());

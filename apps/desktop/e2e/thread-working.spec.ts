@@ -99,6 +99,7 @@ test('a reopened thread lands on its newest turn and a reader above is not pulle
     await api(page, 'send', { botId, taskId: started.taskId, text: 'finish HOLD:fill' })
     await expect(thread.locator('.working')).toBeVisible()
     await closeThread(page)
+    await openDetails(page, 'Details')
     const reopened = await openThread(page, 'Fill the thread')
     const scroller = reopened.locator('.transcript')
     await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1)

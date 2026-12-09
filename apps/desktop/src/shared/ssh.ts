@@ -10,6 +10,12 @@ export interface SSHProfile {
   user: string | null
   identityFile: string | null
   remotePort: number
+  /**
+   * POSIX shells only: words prepended to the fixed host probe, for a host inside a container or a namespace
+   * (`docker exec codync`, `incus exec vm --`). Null or absent probes the SSH computer's own PATH. Install never
+   * runs through it: a container carries its host already.
+   */
+  hostCommandPrefix?: string | null
   /** Remembered after the first connection; a different computer behind the same address is refused. */
   computerId: string | null
   name: string
@@ -96,6 +102,7 @@ export const newSSHProfile = (remotePort = 19222): SSHProfile => ({
   user: null,
   identityFile: null,
   remotePort,
+  hostCommandPrefix: null,
   computerId: null,
   name: '',
 })

@@ -24,6 +24,14 @@ const posixInfoCommand = (port: number, dev: boolean) => dev
   ? `sh -lc 'export CODYNC_HOME="$HOME/.codync-dev"; if [ -x "/Applications/Codync Dev.app/Contents/Resources/codync-host" ]; then exec "/Applications/Codync Dev.app/Contents/Resources/codync-host" info --json --port ${port}; elif [ -x "$HOME/.local/bin/codync-dev-host" ]; then exec "$HOME/.local/bin/codync-dev-host" info --json --port ${port}; else exit 127; fi'`
   : `sh -lc 'PATH="${REMOTE_PATH}" codync-host info --json --port ${port}'`
 
+/**
+ * A host inside a container or a namespace: `prefix` (`docker exec codync`, `incus exec vm --`) runs before the
+ * fixed probe inside the POSIX shell, so identity and the loopback token come from inside it. Validated free of
+ * single quotes and control characters before it enters this single-quoted command (`validate`). The lookup
+ * folders above don't apply: the container carries its host in its own PATH.
+ */
+const prefixedInfoCommand = (port: number, prefix: string) => `sh -lc '${prefix} codync-host info --json --port ${port}'`
+
 /** cmd.exe: the app's own folder after the user's PATH, and a missing host exits 127, as a POSIX shell's would. */
 const cmdInfoCommand = (port: number, dev: boolean) => {
   if (!dev) return `set "PATH=%PATH%;%LOCALAPPDATA%\\${WINDOWS_RESOURCES}" && (where codync-host >nul 2>nul || exit 127) && codync-host info --json --port ${port}`
@@ -39,7 +47,7 @@ const powershellInfoCommand = (port: number, dev: boolean) => {
 }
 
 /** The caller validates the port before constructing the remote shell command. */
-export const remoteInfoCommand = (port: number, folder = '.codync', shell: RemoteShell = 'posix') => {
+export const remoteInfoCommand = (port: number, folder = '.codync', shell: RemoteShell = 'posix', prefix: string | null = null) => {
   // Only the fixed development folder is accepted; no arbitrary input enters this shell command.
   const dev = folder === '.codync-dev'
   switch (shell) {
@@ -48,7 +56,7 @@ export const remoteInfoCommand = (port: number, folder = '.codync', shell: Remot
     case 'powershell':
       return powershellInfoCommand(port, dev)
     case 'posix':
-      return posixInfoCommand(port, dev)
+      return prefix ? prefixedInfoCommand(port, prefix) : posixInfoCommand(port, dev)
   }
 }
 
@@ -179,7 +187,7 @@ const commandArguments = (p: SSHProfile, h: string, kex: string | null, dir: str
 export const probeArguments = (p: SSHProfile, h: string, kex: string | null, dir?: string) => commandArguments(p, h, kex, dir, REMOTE_PROBE)
 
 export const infoArguments = (p: SSHProfile, h: string, kex: string | null, folder = '.codync', dir = `${h}/${folder}`, shell: RemoteShell = 'posix') =>
-  commandArguments(p, h, kex, dir, remoteInfoCommand(p.remotePort, folder, shell))
+  commandArguments(p, h, kex, dir, remoteInfoCommand(p.remotePort, folder, shell, shell === 'posix' ? (p.hostCommandPrefix ?? null) : null))
 
 export const installArguments = (p: SSHProfile, step: InstallStep, h: string, kex: string | null, dir?: string) =>
   commandArguments(p, h, kex, dir, remoteInstallCommand(step, p.remotePort))

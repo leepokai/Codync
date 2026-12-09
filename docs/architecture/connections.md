@@ -123,7 +123,9 @@ The agents themselves (Claude Code, Codex, …) always sign in over SSH, as the 
 | 4 | Phone (signed in) | Scan, or type the code in the paste field. The terminal asks to add the VPS to this account and let this phone in, with a matching code; answer `y` | Built (2.36.0) |
 | 5 | Later | Other phones of the same account scan once and are in. Phones that ask remotely are approved with `codync-host access approve` over SSH, or by turning on **Skip the 6-digit check** (`codync-host cloud approval auto`) | Built (2.36.0) |
 
-In an account the VPS uses the Codync relay, with no port to open; in no account, or with Tailscale on both ends, phones take a direct route. A headless VPS has no remote screen, and its new bots start without connectors (no credential store). `codync-host tui` over SSH chats on the VPS itself.
+In an account the VPS uses the Codync relay, with no port to open; in no account, or with Tailscale on both ends, phones take a direct route.
+
+**A host inside a container.** When `codync-host` runs in a container on the SSH computer (Docker, Incus) instead of the computer's own PATH — one host, isolated, nothing installed outside — the SSH profile's **Container command** carries the exec words (`docker exec codync`): the identity probe runs through them inside the container, so a computer whose own PATH has no `codync-host` connects instead of showing Not installed. The tunnel still targets the SSH computer's loopback, so the container publishes the host's port there. Install never runs through the words (a container carries its host already), the probe is POSIX-only, and the host key check, the remembered `computerId` and the token exchange are unchanged: the words are the owner's own configuration of their own computer, the same trust as the SSH access itself. Desktop-as-device (an encrypted channel between two computers' apps) would cover this without SSH at all; it isn't built, and the container words don't preclude it. A headless VPS has no remote screen, and its new bots start without connectors (no credential store). `codync-host tui` over SSH chats on the VPS itself.
 
 ## States
 

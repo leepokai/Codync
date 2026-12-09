@@ -407,6 +407,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
   const [port, setPort] = useState(initial.port?.toString() ?? '')
   const [remotePort, setRemotePort] = useState(String(initial.remotePort))
   const [user, setUser] = useState(initial.user ?? '')
+  const [prefix, setPrefix] = useState(initial.hostCommandPrefix ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const bridge = window.codync.ssh
 
@@ -424,6 +425,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
       user: u || null,
       port: portText ? Number(portText) : null,
       remotePort: Number(remote),
+      hostCommandPrefix: prefix.trim() || null,
     }
     const found = await bridge.save(p)
     if (found) return setProblem(tr(found))
@@ -463,6 +465,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
             ) : null}
           </div>
           {field(tr('Codync port'), remotePort, setRemotePort, '')}
+          {field(tr('Container command'), prefix, setPrefix, tr('Optional, like docker exec codync'))}
         </CardSection>
         <Text size="caption" tone="secondary">
           {tr(`Codync opens an SSH tunnel to codync-host on that computer's loopback. It uses your SSH config and ssh-agent; agent forwarding stays off.`)}

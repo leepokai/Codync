@@ -60,6 +60,42 @@ test('SSH reports command not found when no installation is reachable', { skip: 
   assert.equal(probe([]).status, 127)
 })
 
+// A host inside a container: the SSH computer's own PATH has no codync-host, and the probe still
+// reaches it through the profile's prefix. `docker` here is a fixture that runs the command in the
+// "container" (a second root), like `docker exec codync` would.
+test('SSH probes a host inside a container through the command prefix', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'codync-docker-ssh-'))
+  try {
+    const container = join(root, 'container')
+    mkdirSync(join(container, 'usr/bin'), { recursive: true })
+    writeFileSync(join(container, 'usr/bin/codync-host'), '#!/bin/sh\nprintf "%s\\n" "inside-container" "$@"\n')
+    chmodSync(join(container, 'usr/bin/codync-host'), 0o755)
+    mkdirSync(join(root, 'bin'), { recursive: true })
+    // `docker exec codync <words>` runs the words with the container's binaries first, as the real one would.
+    writeFileSync(join(root, 'bin/docker'), `#!/bin/sh\n[ "$1" = exec ] || exit 2\n[ "$2" = codync ] || exit 2\nshift 2\nPATH="${container}/usr/bin:$PATH"\nexport PATH\nexec "$@"\n`)
+    chmodSync(join(root, 'bin/docker'), 0o755)
+    const command = remoteInfoCommand(19222, '.codync', 'posix', 'docker exec codync')
+      .replace(/^sh -lc '/, '').replace(/'$/, '')
+    const result = spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8',
+      // chroot needs root; the fixture's fallback PATH carries the container root explicitly.
+      env: { HOME: join(root, 'user home'), PATH: join(root, 'bin') },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.trim().split('\n'), ['inside-container', 'info', '--json', '--port', '19222'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a command prefix never reaches Windows shells or the unprefixed probe', () => {
+  assert.equal(remoteInfoCommand(19222), remoteInfoCommand(19222, '.codync', 'posix', null))
+  for (const shell of ['cmd', 'powershell'] as const) {
+    assert.equal(remoteInfoCommand(19222, '.codync', shell), remoteInfoCommand(19222, '.codync', shell, 'docker exec codync'))
+  }
+  assert.ok(remoteInfoCommand(19222, '.codync', 'posix', 'docker exec codync').includes('docker exec codync codync-host info'))
+})
+
 for (const installed of ['mac', 'linux', 'production-only'] as const) {
   test(`development SSH uses only its own host with ${installed} installed`, { skip: process.platform === 'win32' }, () => {
     const root = mkdtempSync(join(tmpdir(), 'codync-dev-ssh-'))

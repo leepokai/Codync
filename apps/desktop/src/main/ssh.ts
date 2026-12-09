@@ -181,6 +181,8 @@ class SSHComputers {
     if (!profile || this.status.get(id)?.kind !== 'notInstalled' || identity.environment !== 'main') return
     // Windows has no host-only installer: the host comes with the desktop app, which the card says to install there.
     if (isWindowsShell(this.shells.get(id))) return
+    // A container carries its host already; the stock installer would land on the SSH computer outside it.
+    if (profile.hostCommandPrefix) return
     const token: Token = { cancelled: false }
     this.tasks.set(id, token)
     this.needsLinger.delete(id)

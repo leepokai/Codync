@@ -1,30 +1,37 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { api, attach, setPref, steerBot } from './sandbox.ts'
 
 type Hello = { backends: { id: string; name: string; available?: boolean; installed?: boolean }[] }
 
-/** The Bot Manager drives the shared picker and applies to the checked bots, on the real sandbox app. */
-test('the Bot Manager window opens from the header, filters, checks and applies', async () => {
-  test.setTimeout(180_000)
-  const { browser, page } = await attach()
-  // A sandbox with no saved account covers the window with the welcome; mark the choice made, the
-  // way details-sheet.spec.ts does, so the sheet under test is never behind it.
-  await setPref(page, 'macAccountOnboardingCompleted', true)
-  await setPref(page, 'withoutAccount', true)
-  if (await page.locator('.welcome').count()) await page.reload()
-  await expect(page.locator('.welcome')).toHaveCount(0, { timeout: 15_000 })
-  await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
-  // Previous failed runs may have left one or more sheets open over the app, and maybe an anchored
-  // panel over them; dismiss the panel first, then close the sheets.
+/** Close a sheet left by an earlier spec, including a picker panel above it. */
+async function closeManager(page: Page) {
   for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
     await page.keyboard.press('Escape').catch(() => {})
-    // Escape has usually closed it already: only wait on Close while a sheet is still there.
     if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
       await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
     }
     await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
   }
   await expect(page.locator('.model-manager')).toHaveCount(0)
+}
+
+/** The sandbox app past the welcome, with no Bot Manager left open by a previous run. */
+async function appPage() {
+  const attached = await attach()
+  const { page } = attached
+  await setPref(page, 'macAccountOnboardingCompleted', true)
+  await setPref(page, 'withoutAccount', true)
+  if (await page.locator('.welcome').count()) await page.reload()
+  await expect(page.locator('.welcome')).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
+  await closeManager(page)
+  return attached
+}
+
+/** The Bot Manager drives the shared picker and applies to the checked bots, on the real sandbox app. */
+test('the Bot Manager window opens from the header, filters, checks and applies', async () => {
+  test.setTimeout(180_000)
+  const { browser, page } = await appPage()
 
   const nameA = `Bot manager e2e A ${Date.now()}`
   const nameB = `Bot manager e2e B ${Date.now()}`
@@ -138,16 +145,7 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
     })
   } finally {
     for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
-    // The same close as the entry, on the way out: the sheet is a modal, and left up its dim overlay
-    // intercepts the next spec's first click until that click times out.
-    for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
-      await page.keyboard.press('Escape').catch(() => {})
-      // Escape has usually closed it already: only wait on Close while a sheet is still there.
-      if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
-        await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-      }
-      await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
-    }
+    await closeManager(page)
     await browser.close()
   }
 })
@@ -155,22 +153,7 @@ test('the Bot Manager window opens from the header, filters, checks and applies'
 /** The provider filter narrows the sheet to one agent; what it hides is never touched. */
 test('the provider filter narrows the Bot Manager to one agent, and what it hides stays untouched', async () => {
   test.setTimeout(120_000)
-  const { browser, page } = await attach()
-  await setPref(page, 'macAccountOnboardingCompleted', true)
-  await setPref(page, 'withoutAccount', true)
-  if (await page.locator('.welcome').count()) await page.reload()
-  await expect(page.locator('.welcome')).toHaveCount(0, { timeout: 15_000 })
-  await expect(page.locator('.sidebar')).toBeVisible({ timeout: 15_000 })
-  // Same close as the test above: an anchored panel can sit over a sheet a bare click cannot dismiss.
-  for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
-    await page.keyboard.press('Escape').catch(() => {})
-    // Escape has usually closed it already: only wait on Close while a sheet is still there.
-    if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
-      await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-    }
-    await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
-  }
-  await expect(page.locator('.model-manager')).toHaveCount(0)
+  const { browser, page } = await appPage()
 
   const run = Date.now()
   const nameCustom = `Provider custom ${run}`
@@ -236,16 +219,84 @@ test('the provider filter narrows the Bot Manager to one agent, and what it hide
     })
   } finally {
     for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
-    // The same close as the entry, on the way out: the sheet is a modal, and left up its dim overlay
-    // intercepts the next spec's first click until that click times out.
-    for (let i = 0; i < 4 && (await page.locator('.model-manager').count().catch(() => 0)) > 0; i++) {
-      await page.keyboard.press('Escape').catch(() => {})
-      // Escape has usually closed it already: only wait on Close while a sheet is still there.
-      if ((await page.locator('.model-manager').count().catch(() => 0)) > 0) {
-        await page.locator('.model-manager').first().locator('.modal-header').getByRole('button', { name: 'Close' }).click({ timeout: 4000 }).catch(() => {})
-      }
-      await expect(page.locator('.model-manager')).toHaveCount(0, { timeout: 800 }).catch(() => {})
-    }
+    await closeManager(page)
+    await browser.close()
+  }
+})
+
+/** The Bot Manager shows each bot's agent and model under its name, and its search can read them. */
+test("the Bot Manager lists each bot's model path, and its search reads the model when asked", async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await appPage()
+  const run = Date.now()
+  const nameOne = `Model path e2e one ${run}`
+  const nameTwo = `Model path e2e two ${run}`
+  const created: string[] = []
+  try {
+    const { backends } = await api<Hello>(page, 'hello', {})
+    const agent = backends.find((b) => b.available !== false && b.installed !== false && b.id !== 'custom')
+    test.skip(!agent, 'no installed agent in this sandbox')
+
+    const one = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: nameOne, backend: agent!.id, model: 'opendesign/deepseek-v4.1-flash-eco', connectors: [], skills: [], notify: false,
+    })
+    created.push(one.bot.id)
+    const two = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: nameTwo, backend: agent!.id, model: 'opendesign/hy4-preview', connectors: [], skills: [], notify: false,
+    })
+    created.push(two.bot.id)
+
+    await page.locator('button[title="Bot Manager"]').first().click()
+    const sheet = page.locator('.model-manager')
+    await expect(sheet).toBeVisible()
+    const rows = sheet.locator('.model-manager-row')
+    await expect(rows.filter({ hasText: nameOne })).toHaveCount(1)
+    await expect(rows.filter({ hasText: nameTwo })).toHaveCount(1)
+    const search = sheet.locator('.model-manager-body .palette-field input')
+
+    await test.step('each row names the agent it runs on and its model id, verbatim', async () => {
+      const line = rows.filter({ hasText: nameOne }).locator('.model-manager-model-path')
+      await expect(line).toHaveCount(1)
+      await expect(line).toHaveText(`${agent!.name}->opendesign/deepseek-v4.1-flash-eco`)
+      await expect(rows.filter({ hasText: nameTwo }).locator('.model-manager-model-path')).toHaveText(`${agent!.name}->opendesign/hy4-preview`)
+    })
+
+    await test.step('the search finds a bot by its model while the model switch is on', async () => {
+      await expect(search).toHaveAttribute('aria-label', 'Search bots or models')
+      await search.fill('deepseek')
+      await expect(rows.filter({ hasText: nameOne })).toHaveCount(1)
+      await expect(rows.filter({ hasText: nameTwo })).toHaveCount(0)
+      await search.fill('deepseek v4.1 flash eco')
+      await expect(rows.filter({ hasText: nameOne })).toHaveCount(1)
+      await expect(rows.filter({ hasText: nameTwo })).toHaveCount(0)
+      await search.fill('opendesign')
+      await expect(rows.filter({ hasText: nameOne })).toHaveCount(1)
+      await expect(rows.filter({ hasText: nameTwo })).toHaveCount(1)
+      await search.fill('')
+      await expect(rows.filter({ hasText: nameTwo })).toHaveCount(1)
+    })
+
+    await test.step('switched off, the search reads names alone: the same query finds nothing', async () => {
+      const toggle = sheet.locator('.model-manager-model-search')
+      await expect(toggle).toBeVisible()
+      await expect(toggle).toHaveAttribute('aria-checked', 'true')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-checked', 'false')
+      await expect(search).toHaveAttribute('aria-label', 'Search bots')
+      await search.fill('deepseek')
+      await expect(rows.filter({ hasText: nameOne })).toHaveCount(0)
+      await expect(rows.filter({ hasText: nameTwo })).toHaveCount(0)
+      await search.fill(nameOne)
+      await expect(rows.filter({ hasText: nameOne })).toHaveCount(1)
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-checked', 'true')
+      await expect(search).toHaveAttribute('aria-label', 'Search bots or models')
+      await search.fill('deepseek')
+      await expect(rows.filter({ hasText: nameOne })).toHaveCount(1)
+    })
+  } finally {
+    for (const id of created) await api(page, 'deleteBot', { botId: id }).catch(() => {})
+    await closeManager(page)
     await browser.close()
   }
 })

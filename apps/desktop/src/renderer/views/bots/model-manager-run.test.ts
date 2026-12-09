@@ -2,7 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RosterItem } from '../../store/app-model'
 import { applyBatch, createBatchRuns, pauseBatch, type BatchOutcome } from './model-manager-run.ts'
-import { runTally, countApplied, countFailure, tallyBody, type ApplyPlan } from './model-manager-logic.ts'
+import { runTally, countApplied, countFailure, tallyBody, type ApplyPlan, type ApplyTally, type PauseTally } from './model-manager-logic.ts'
+
+const pauseResult = (requested: number, counts: Partial<PauseTally> = {}): PauseTally => ({
+  requested, applied: 0, failed: 0, unconfirmed: 0, error: 0, ...counts,
+})
+
+const applyResult = (requested: number, counts: Partial<ApplyTally> = {}): ApplyTally => ({
+  requested, applied: 0, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0, ...counts,
+})
 
 /** The words the sheet passes a batch, as the view translates them. */
 const words = {
@@ -86,7 +94,7 @@ test('a pause the computer confirmed is applied, with the patch the pause change
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 1, applied: 1, failed: 0, unconfirmed: 0, error: 0 })
+  assert.deepEqual(tally, pauseResult(1, { applied: 1 }))
   assert.deepEqual(calls, [{ method: 'updateBot', body: { id: 'b1', paused: true } }])
   assert.deepEqual(reported, { 'mac/b1': { ok: true, text: 'Paused' } })
 })
@@ -99,7 +107,7 @@ test('a computer that answers without the flag is unconfirmed, not applied and n
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 1, unconfirmed: 1, error: 0 })
+  assert.deepEqual(tally, pauseResult(1, { failed: 1, unconfirmed: 1 }))
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Not applied on this computer' } })
 })
 
@@ -113,7 +121,7 @@ test('a pause call that failed is its own kind, not the echo failure', async () 
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 1, unconfirmed: 0, error: 1 })
+  assert.deepEqual(tally, pauseResult(1, { failed: 1, error: 1 }))
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
 })
 
@@ -128,7 +136,7 @@ test('a pause batch counts each row once, and a hidden row is left alone', async
   const shown = () => new Set(['mac/b1', 'mac/b2'])
   const tally = await pauseBatch(items, true, run, shown, words, () => {})
 
-  assert.deepEqual(tally, { requested: 3, applied: 1, failed: 1, unconfirmed: 0, error: 1 })
+  assert.deepEqual(tally, pauseResult(3, { applied: 1, failed: 1, error: 1 }))
   assert.equal(hidden.calls.length, 0, 'a bot the filter hides is never sent a write')
 })
 
@@ -144,7 +152,7 @@ test('a pause whose computer never woke is an error for a row still shown', asyn
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 1, unconfirmed: 0, error: 1 })
+  assert.deepEqual(tally, pauseResult(1, { failed: 1, error: 1 }))
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
   assert.deepEqual(calls, [])
 })
@@ -164,7 +172,7 @@ test('a pause whose computer never woke for a row the filter has since hidden is
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, unconfirmed: 0, error: 0 }, 'a hidden row is not a failure')
+  assert.deepEqual(tally, pauseResult(1), 'a hidden row is not a failure')
   assert.deepEqual(reported, {}, 'a hidden row is not drawn')
   assert.deepEqual(calls, [])
 })
@@ -174,7 +182,7 @@ test('a pause whose run went stale while the link woke never writes, even though
   const { item, calls } = row('b1', () => ({ bot: { paused: true } }), { before: async () => runs.cancel() })
   const tally = await pauseBatch([item], true, run, allShown([item]), words, () => {})
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, unconfirmed: 0, error: 0 })
+  assert.deepEqual(tally, pauseResult(1))
   assert.deepEqual(calls, [])
 })
 
@@ -187,7 +195,7 @@ test('a link that never wakes does not hold the batch once its run is gone', asy
 
   assert.deepEqual(
     await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve('still waiting')))]),
-    { requested: 1, applied: 0, failed: 0, unconfirmed: 0, error: 0 },
+    pauseResult(1),
     'a cancelled run does not wait out the reconnect',
   )
   assert.deepEqual(calls, [])
@@ -202,7 +210,7 @@ test('an apply with the agent default writes the patch without asking a computer
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 1, applied: 1, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(tally, applyResult(1, { applied: 1 }))
   assert.deepEqual(appliedKeys, ['mac/b1'])
   assert.deepEqual(calls.map((c) => c.method), ['updateBot'])
   assert.deepEqual(calls[0]?.body, {
@@ -252,16 +260,9 @@ test('every refused row counts in its own kind, and nothing is written for it', 
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, {
-    requested: 5,
-    applied: 0,
-    failed: 5,
-    modelMissing: 1,
-    catalogUnreadable: 1,
-    settingsRejected: 1,
-    hostGuard: 1,
-    saveError: 1,
-  })
+  assert.deepEqual(tally, applyResult(5, {
+    failed: 5, modelMissing: 1, catalogUnreadable: 1, settingsRejected: 1, hostGuard: 1, saveError: 1,
+  }))
   assert.deepEqual(appliedKeys, [])
   // A refused row is never written; the guard and the failed save are the only ones that reached updateBot.
   assert.deepEqual(guarded.calls.map((c) => c.method), [], 'an older host is asked nothing and refused before a save')
@@ -313,16 +314,7 @@ test('an apply whose computer never woke is a save error for a row still shown',
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, {
-    requested: 1,
-    applied: 0,
-    failed: 1,
-    modelMissing: 0,
-    catalogUnreadable: 0,
-    settingsRejected: 0,
-    hostGuard: 0,
-    saveError: 1,
-  })
+  assert.deepEqual(tally, applyResult(1, { failed: 1, saveError: 1 }))
   assert.deepEqual(appliedKeys, [])
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
   assert.deepEqual(calls, [])
@@ -342,16 +334,7 @@ test('an apply whose patch cannot be built counts that row as a save error and g
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, {
-    requested: 2,
-    applied: 1,
-    failed: 1,
-    modelMissing: 0,
-    catalogUnreadable: 0,
-    settingsRejected: 0,
-    hostGuard: 0,
-    saveError: 1,
-  })
+  assert.deepEqual(tally, applyResult(2, { applied: 1, failed: 1, saveError: 1 }))
   assert.deepEqual(appliedKeys, ['mac/b2'], 'the row after the bad patch is still saved')
   assert.deepEqual(broken.calls, [], 'a row whose patch threw is never sent a write')
   assert.deepEqual(good.calls.map((c) => c.method), ['updateBot'])
@@ -374,16 +357,7 @@ test('an apply whose computer never woke for a row the filter has since hidden i
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, {
-    requested: 1,
-    applied: 0,
-    failed: 0,
-    modelMissing: 0,
-    catalogUnreadable: 0,
-    settingsRejected: 0,
-    hostGuard: 0,
-    saveError: 0,
-  }, 'a hidden row is not a failure')
+  assert.deepEqual(tally, applyResult(1), 'a hidden row is not a failure')
   assert.deepEqual(appliedKeys, [])
   assert.deepEqual(reported, {}, 'a hidden row is not drawn')
   assert.deepEqual(calls, [])
@@ -395,7 +369,7 @@ test('an apply that went stale while the link woke never writes, and its rows ar
   const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
   const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, () => {})
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(tally, applyResult(1))
   assert.deepEqual(appliedKeys, [])
   assert.deepEqual(calls, [])
 })
@@ -438,7 +412,7 @@ test('a bot hidden while its computer was asked, shown again by the save loop, i
     reported[key] = outcome
   })
 
-  assert.deepEqual(tally, { requested: 2, applied: 1, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(tally, applyResult(2, { applied: 1 }))
   assert.deepEqual(appliedKeys, ['c2/b2'], 'only the bot that was asked is applied')
   assert.deepEqual(alpha.calls, [], 'the bot hidden at check time is never asked or written')
   assert.deepEqual(reported, { 'c2/b2': { ok: true, text: 'Applied' } }, 'the re-shown bot is not drawn as a failed read')
@@ -455,7 +429,7 @@ test('a changed pick is not waited out: the in-flight catalog read races the run
   runs.cancel()
   const { tally, appliedKeys } = await batch
 
-  assert.deepEqual(tally, { requested: 1, applied: 0, failed: 0, modelMissing: 0, catalogUnreadable: 0, settingsRejected: 0, hostGuard: 0, saveError: 0 })
+  assert.deepEqual(tally, applyResult(1))
   assert.deepEqual(appliedKeys, [])
   assert.equal(calls.filter((c) => c.method === 'updateBot').length, 0, 'a stale run writes nothing')
 })

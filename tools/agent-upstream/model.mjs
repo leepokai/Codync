@@ -51,7 +51,7 @@ function ownFields(schema) {
 }
 
 /** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
- * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices).
+ * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices or `eval` session tools).
  * Grok's `use_tool` and Antigravity's `call_mcp_tool` aren't followed yet. */
 export function mcpCall(request, server, tool, args) {
   const direct = toolCall(request, new RegExp(`${tool}$`, "u"), args);
@@ -66,6 +66,11 @@ export function mcpCall(request, server, tool, args) {
   const device = system.match(new RegExp(`xd://(mcp__\\w*${tool})`, "u"))?.[1];
   if (device && tools.some((t) => t.name === "write")) {
     return toolCall(request, /^write$/u, { i: `Calling ${tool}`, path: `xd://${device}`, content: JSON.stringify(args) });
+  }
+  // oh-my-pi 19 lists them in `eval`'s description as session tools a cell calls (`await tool.<name>(args)`).
+  const session = tools.find((t) => t.name === "eval")?.description?.match(new RegExp(`Session tool names:.*?\\b(mcp__\\w*${tool})\\b`, "u"))?.[1];
+  if (session) {
+    return toolCall(request, /^eval$/u, { language: "js", title: `Calling ${tool}`, code: `return await tool.${session}(${JSON.stringify(args)});` });
   }
   return direct;
 }

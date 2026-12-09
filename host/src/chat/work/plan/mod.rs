@@ -274,8 +274,9 @@ pub fn instructions(store: &Store, cfg: &BotConfig) -> Option<String> {
 }
 
 /// What a plan's or a working task's row adds on the wire: `kind`, the latest plan (`planDoc`), the links between
-/// them (`started`, `fromPlan`), how its agent is held (`hold`) and, on a copy, the user's folder it plans for.
-pub(super) fn row_fields(store: &Store, task: &Task) -> Map<String, Value> {
+/// them (`started`, `fromPlan`), how its agent is held (`hold`) and, on a copy, the user's folder it plans for. `status`
+/// is the one the row shows: an open plan that needs the user is listed once, as needing them, not also as open.
+pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<String, Value> {
     let mut row = Map::new();
     if let Some(from) = &task.from_plan {
         row.insert("fromPlan".into(), json!({"task": from.task, "version": from.version}));
@@ -306,8 +307,8 @@ pub(super) fn row_fields(store: &Store, task: &Task) -> Map<String, Value> {
     }
     if task.start_card.is_some() {
         row.insert("startCard".into(), true.into());
-    } else if is_open(task) {
-        // With its start card open the row already reads needsYou (`needs_you`): `planOpen` only marks a done one.
+    } else if is_open(task) && status != Status::NeedsYou {
+        // A plan that waits on the user (its start card, a question's card) reads needsYou: `planOpen` only marks a done one.
         row.insert("planOpen".into(), true.into());
     }
     row

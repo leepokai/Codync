@@ -210,7 +210,15 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
             if status == "done"
                 && let Some(retry) = schema_followup(hub, step_id, output)?
             {
-                let _ = hub.send_cmd(&retry, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
+                let sent = hub.pause.generation(&retry);
+                let _ = hub.send_cmd(
+                    &retry,
+                    crate::agent::bot::Cmd::WorkflowStep {
+                        step_id: step_id.to_owned(),
+                        sent_epoch: sent.epoch,
+                        sent_blocked: sent.blocked,
+                    },
+                );
                 keep = true;
             } else {
                 replay = Some(run_id.to_owned());

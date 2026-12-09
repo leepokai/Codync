@@ -24,10 +24,17 @@ impl Actor {
             Cmd::KeeperRestarted => self.keeper_restarted().await,
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::TaskReport(report) => self.enqueue(Queued::TaskReport(report), done_tx).await,
-            Cmd::WorkflowStep { step_id } => {
-                self.enqueue(Queued::WorkflowStep(step_id), done_tx).await;
-                // The step is in `self.queue` and has not started. A later pause can still see it.
-                super::race_gate::wait("workflow_step_queued").await;
+            Cmd::WorkflowStep { step_id, sent_epoch, sent_blocked } => {
+                let current = self.hub.pause.generation(self.cfg.owner());
+                if sent_blocked || current.epoch != sent_epoch {
+                    // Sent before this pause, or while admission was closed. Stop it here so a resume
+                    // cannot start it under the generation read at dequeue time.
+                    self.hub.workflows.finish(&self.hub, &step_id, None, None, true);
+                } else {
+                    self.enqueue(Queued::WorkflowStep(step_id), done_tx).await;
+                    // The step is in `self.queue` and has not started. A later pause can still see it.
+                    super::race_gate::wait("workflow_step_queued").await;
+                }
             }
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
             Cmd::Watchdog(stuck) => {

@@ -534,6 +534,67 @@ async fn a_workflow_step_queued_before_a_pause_ends_cancelled() {
     assert!(!prompt_blob(&host).contains("WORKFLOW_SHOULD_NOT_RUN"), "a cancelled workflow step was sent to the agent");
 }
 
+/// A workflow step the actor reads only after a pause and a resume still ends stopped: the
+/// generation it was sent with has moved, so it is finished as cancelled instead of starting.
+#[tokio::test]
+async fn a_workflow_step_read_after_pause_and_resume_is_cancelled() {
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+
+    let created =
+        host.call("createWorkflow", json!({"title": "Pause step", "graph": {"nodes": [], "edges": []}})).await;
+    let workflow = created["workflow"]["id"].as_str().unwrap();
+    let graph = json!({
+        "nodes": [{
+            "id": "a",
+            "kind": "agent",
+            "at": {"x": 80, "y": 80},
+            "fields": {"botId": bot, "task": "WORKFLOW_SHOULD_NOT_RUN"}
+        }],
+        "edges": []
+    });
+    host.call(
+        "saveWorkflowGraph",
+        json!({"id": workflow, "baseRevision": created["workflow"]["revision"], "graph": graph}),
+    )
+    .await;
+
+    gates.arm("before_cmd");
+    let run = host.call("startWorkflowRun", json!({"id": workflow, "requestId": "pause-step-read"})).await;
+    let run_id = run["run"]["id"].as_str().unwrap().to_owned();
+    gates.entered("before_cmd").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_cmd");
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let detail = loop {
+        let detail = host.call("workflowRun", json!({"runId": run_id})).await;
+        let status = detail["run"]["steps"]
+            .as_array()
+            .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
+            .and_then(|step| step["status"].as_str())
+            .unwrap_or("");
+        if status != "running" || Instant::now() >= deadline {
+            break detail;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let step = detail["run"]["steps"]
+        .as_array()
+        .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(
+        step["status"], "stopped",
+        "a workflow step read after the resume failed at admission instead of being cancelled: {detail}"
+    );
+    assert!(step["error"].is_null(), "a cancelled workflow step carries an error: {step}");
+    assert_eq!(detail["run"]["status"], "stopped", "{detail}");
+    assert!(!prompt_blob(&host).contains("WORKFLOW_SHOULD_NOT_RUN"), "a cancelled workflow step was sent to the agent");
+}
+
 /// The actor was spawned paused and has not reached its startup branch. A resume and a new routine
 /// land in that gap. Startup must not cancel the new run, and it must not resume the cut-off turn.
 #[tokio::test]

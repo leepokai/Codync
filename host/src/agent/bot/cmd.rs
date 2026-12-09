@@ -28,6 +28,10 @@ pub enum Cmd {
     /// One assistant step of a workflow. `step_id` is `workflow_steps.id`.
     WorkflowStep {
         step_id: String,
+        /// The pause generation when the step was handed to the actor.
+        sent_epoch: u64,
+        /// Admission was closed when the step was handed on. A resume does not move the epoch.
+        sent_blocked: bool,
     },
     /// Stop that step if it is the current turn, or drop it if it is still queued.
     WorkflowStop {

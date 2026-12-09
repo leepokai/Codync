@@ -380,7 +380,7 @@ Every client gets the same pieces; layout follows each platform.
 
 A plan lists where the list's grouping puts it, with no section of its own: grouped by bot under its bot, by folder
 under the folder it works in (in its bot's own folder, under Recent), by computer under its computer. Inside a group
-its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans); in a
+its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans) that folds on a tap, a chevron, kept per group on the device with the group's own fold (`plans/<group key>`); in a
 flat part (Recent, a status group, no grouping) a plan keeps its normal place and its row carries a clipboard
 (`list.bullet.clipboard`) that says it is a plan. A plan whose start card is open lists under Needs you until it is
 answered. On a bot's Details an open plan (working, or ended with no work started from it: `planOpen`)

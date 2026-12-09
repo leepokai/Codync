@@ -412,6 +412,8 @@ const val NO_BOT_GROUP = "bot:plain"
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
     /** Its threads that aren't plans. */
     val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
+    /** The key its Plans heading folds under, in the same set as its own. */
+    val plansKey: String get() = "plans/$key"
     /** Its plan threads, which it lists first, apart above its other threads under a small Plans heading. */
     val plans: List<ThreadRow<T>> get() = rows.filter { it.task.kind == TaskKind.Plan }
 }

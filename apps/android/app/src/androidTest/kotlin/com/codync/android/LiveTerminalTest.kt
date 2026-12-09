@@ -121,7 +121,9 @@ class LiveTerminalTest {
             assertTrue(delivered)
             compose.waitUntil(5_000) { terminalText().contains("fixture-answer") }
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER)
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("Finished.").fetchSemanticsNodes().size == 1 }
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("Done").fetchSemanticsNodes().size == 1 }
+            // A clean finish leaves the footer to Done alone, with no "Finished." line beside it.
+            assertTrue(compose.onAllNodesWithText("Finished.").fetchSemanticsNodes().isEmpty())
             assertTrue(terminalText().contains("Fixture answer accepted"))
             compose.onNodeWithText("Done").performClick()
             compose.waitUntil(20_000) { compose.onAllNodesWithText("Signed in.").fetchSemanticsNodes().size == 1 }

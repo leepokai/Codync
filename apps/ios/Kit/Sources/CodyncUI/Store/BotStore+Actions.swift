@@ -201,13 +201,40 @@ extension BotStore {
         }
     }
 
+    /// Edit on a queued message (`recallQueued`): once the computer takes it out of the queue, its words go to the box
+    /// `draftKey` before what was there, its files with the box's (still on the computer, sent again by id), and the
+    /// quote back to the chat's box (`lastRecall`). Too late or gone, the box stays and the reason shows. Its row's
+    /// buttons wait meanwhile. Only this device's box gets it.
+    public func recallQueued(_ entry: Entry, in thread: WorkThread? = nil) {
+        let key = thread?.draftKey ?? entry.botId
+        let merged = !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
+        // Never replayed after a reconnect: the host took it out once, and a second ask answers `gone`.
+        answer(entry, "edit", replay: false) { client in
+            let back = try await client.recallQueued(botId: thread?.botId ?? entry.botId, entryId: entry.id,
+                                                     taskId: thread?.taskId, draftMerged: merged)
+            if let refused = back.refused {
+                self.lastError = refused.message
+                return
+            }
+            // What was pasted stays marked; the recalled words themselves are the user's own.
+            let pasted = self.composerPasted[key] ?? []
+            self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
+            self.composerPasted[key] = pasted + back.pasted
+            let files = back.files(cached: Self.cachedAttachment)
+            // Before the files already in the box, as its words go before the draft.
+            self.addComposerFiles(files, for: key, first: true)
+            Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
+        }
+    }
+
     /// A card's button: `entry` shows `choice` as answering (its spinner) while `op` runs.
-    private func answer(_ entry: Entry, _ choice: String, _ op: @escaping @MainActor (HostClient) async throws -> Void) {
+    private func answer(_ entry: Entry, _ choice: String, replay: Bool = true,
+                        _ op: @escaping @MainActor (HostClient) async throws -> Void) {
         guard answering[entry.id] == nil else { return }
         Motion.animate { answering[entry.id] = choice }
         Task {
             do {
-                try await withLink(replay: true, op)
+                try await withLink(replay: replay, op)
             } catch {
                 lastError = error.localizedDescription
             }

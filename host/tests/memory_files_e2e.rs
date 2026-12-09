@@ -252,6 +252,8 @@ async fn the_apps_read_notes_and_the_bot_writes_them() {
     assert_eq!(listed["files"][0]["file"], "trips.md");
     let found = host.tool(&bot, "search_memory", json!({"query": "tainan"})).await;
     assert_eq!(found["results"][0]["file"], "trips.md");
+    let words = host.tool(&bot, "search_memory", json!({"query": "tainan saturday trip"})).await;
+    assert_eq!(words["results"][0]["text"], "- Tainan, Saturday", "words need not stand together: {words}");
 
     // edit_memory refuses what the checks refuse, and outside the user's turn it only adds.
     let secret = json!({"file": "trips.md", "append": "- my password is hunter2"});

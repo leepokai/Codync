@@ -42,10 +42,10 @@ pub fn tools() -> Value {
     let mut tools = json!([
         {
             "name": "search_memory",
-            "description": "Search your memory files for lines containing the query (case-insensitive). A MEMORY.md line lists the message it was learned from as source: pass it to search_history as from to read it.",
+            "description": "Search your memory files for lines containing the query's words (case-insensitive), the lines with the most of them first. A MEMORY.md line lists the message it was learned from as source: pass it to search_history as from to read it.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"query": {"type": "string"}},
+                "properties": {"query": {"type": "string", "description": "Words to look for, separated by spaces."}},
                 "required": ["query"],
             },
             "annotations": {"readOnlyHint": true},
@@ -87,6 +87,11 @@ pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Res
         "kind": kind(args["file"].as_str()),
         "from": if actor.is_thread() { "thread" } else { "bot" },
     });
+    if let ("search", Ok(answer)) = (op(name, args), &result) {
+        let (words, found) = searched(args, answer);
+        use_["words"] = words;
+        use_["found"] = found;
+    }
     crate::analytics::memory_tool(hub, &mut use_, result.as_ref().map(|_| ()));
     result
 }
@@ -102,6 +107,13 @@ fn op(name: &str, args: &Value) -> &'static str {
         "read_memory" => "list",
         _ => "search",
     }
+}
+
+/// A search as analytics counts it: how many distinct words it looked for, and whether it found anything; never
+/// the words.
+fn searched(args: &Value, answer: &Value) -> (Value, Value) {
+    let words = mf::terms(args["query"].as_str().unwrap_or_default()).len();
+    (words.into(), answer["results"].as_array().is_some_and(|r| !r.is_empty()).into())
 }
 
 /// Which kind of memory file a call names: `MEMORY.md`, a note by its kind (`feedback/`, `decisions.md`,
@@ -246,6 +258,10 @@ mod tests {
         assert_eq!(super::op("edit_memory", &json!({"file": "a.md", "old": "x", "new": "y"})), "replace");
         assert_eq!(super::op("edit_memory", &json!({"file": "a.md", "delete": true})), "delete");
         assert_eq!(super::op("read_memory", &json!({})), "list");
+        let none = json!({"results": []});
+        assert_eq!(super::searched(&json!({"query": "flat search berlin"}), &none), (json!(3), json!(false)));
+        let many = json!({"query": "a A b c d e f g h i j"});
+        assert_eq!(super::searched(&many, &json!({"results": [{}]})), (json!(8), json!(true)));
         assert_eq!(super::kind(Some("MEMORY.md")), "main");
         assert_eq!(super::kind(Some("feedback/testing.md")), "feedback");
         assert_eq!(super::kind(Some("codync/feedback/testing.md")), "feedback");

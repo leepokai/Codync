@@ -1,7 +1,10 @@
 //! A tool call's arguments as its entry keeps them (`input`): what the apps show when the call is opened, with
 //! secrets hidden and long values cut, so the transcript stays small and never holds a key.
 
+use crate::chat::files::digest_hex;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 /// The longest string an argument keeps, in characters.
 const MAX_STRING: usize = 400;
@@ -22,6 +25,25 @@ fn secret(key: &str) -> bool {
     ["token", "secret", "password", "passwd", "apikey", "authorization", "cookie", "credential", "privatekey", "bearer"]
         .iter()
         .any(|word| k.contains(word))
+}
+
+/// A privacy-safe fingerprint of the call's full parsed arguments: SHA-256 of their canonical JSON (object keys
+/// sorted, array order kept), truncated to 16 bytes. The input itself is never persisted for this; display truncation
+/// and redaction are separate.
+pub fn hash(input: &Value) -> String {
+    digest_hex(&Sha256::digest(canonical(input).to_string().as_bytes())[..16])
+}
+
+/// The same JSON however an object's keys were ordered: objects sort recursively, arrays keep their order.
+fn canonical(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map.iter().map(|(k, v)| (k.clone(), canonical(v))).collect();
+            serde_json::to_value(sorted).expect("a map of JSON values serializes")
+        }
+        Value::Array(items) => Value::Array(items.iter().map(canonical).collect()),
+        other => other.clone(),
+    }
 }
 
 /// The arguments to keep, or `None` when there are none worth showing.
@@ -127,5 +149,22 @@ mod tests {
     fn nothing_to_show() {
         assert_eq!(kept(&json!({})), None);
         assert_eq!(kept(&Value::Null), None);
+    }
+
+    #[test]
+    fn an_inputs_hash_is_a_truncated_digest_of_all_of_it() {
+        let input = json!({"command": "pwd"});
+        let hashed = hash(&input);
+        assert_eq!(hashed, "d66a53fedbf412beeadb3868ece33ec9");
+        assert_eq!(hashed.len(), 32);
+        assert!(hashed.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert_eq!(hash(&input), hashed, "deterministic");
+        let forward = json!({"a": 1, "b": {"c": [2, 3], "d": 4}});
+        let backward = json!({"b": {"d": 4, "c": [2, 3]}, "a": 1});
+        assert_eq!(hash(&forward), hash(&backward), "object key order is not semantic");
+        assert_ne!(hash(&json!({"command": "pwd", "shell_id": "s1"})), hashed, "one argument changes it");
+        assert!(!hashed.contains("pwd"), "never the input");
+        assert_eq!(hash(&json!({})).len(), 32, "even parameterless input is meaningful");
+        assert_eq!(kept(&json!({})), None, "though it has nothing to show");
     }
 }

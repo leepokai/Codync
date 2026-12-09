@@ -151,6 +151,14 @@ impl Names for HubNames<'_> {
     }
 }
 
+/// Writes a privacy-safe digest of a tool call's input when the update carries one, for the watchdog to recognize
+/// the same call by its arguments. Only tool entries get it: permission cards share [`merge_label`] but not this.
+pub(super) fn merge_input_hash(data: &mut Value, input: Option<&Value>) {
+    if let Some(input) = input {
+        data["inputHash"] = tool_input::hash(input).into();
+    }
+}
+
 /// Writes a call's `input` (its arguments, secrets hidden and long ones cut) when the update carries them, and its
 /// `tool` label from its title, kind and arguments. `codex`: Codex titles an MCP call `server.tool` and gives it no
 /// kind. Returns the server and tool of a label that newly fell back to the tool's own name, for analytics, once per
@@ -331,5 +339,18 @@ mod tests {
         merge_tool_content(&mut data, Some(&content));
         assert_eq!(data["output"], "ok");
         assert_eq!(data["diffs"][0]["isNew"], true);
+    }
+
+    #[test]
+    fn an_input_hash_is_written_kept_and_replaced_with_its_input() {
+        let mut data = json!({});
+        merge_input_hash(&mut data, Some(&json!({"command": "pwd"})));
+        assert_eq!(data["inputHash"], "d66a53fedbf412beeadb3868ece33ec9");
+        merge_input_hash(&mut data, None);
+        assert_eq!(data["inputHash"], "d66a53fedbf412beeadb3868ece33ec9", "an update without input leaves it");
+        merge_input_hash(&mut data, Some(&json!({})));
+        assert_ne!(data["inputHash"], "d66a53fedbf412beeadb3868ece33ec9", "new input replaces it");
+        assert_eq!(data["inputHash"].as_str().expect("hash").len(), 32, "even empty input hashes");
+        assert!(data.get("input").is_none(), "the display input is merge_label's work");
     }
 }

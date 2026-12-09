@@ -24,7 +24,7 @@ import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { SideChat } from './ChatView'
-import { DetailsPanel, showPanelView } from './DetailsPanel'
+import { DetailsPanel, OpenPanelPlan, showPanelView } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
@@ -51,6 +51,7 @@ import { Folded, Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkTh
 import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { PlanLines } from './PlanLines'
 import { PlanNotice } from './PlanNotice'
+import { lastQueued } from './queued-messages'
 import { OpenThread } from '../NavRail'
 import { Icon } from '../../components/Icon'
 import './chat.css'
@@ -131,7 +132,13 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const plan = isPlan(task)
   // The plan's version the Plan tab shows: null for the latest.
   const [planVersion, setPlanVersion] = useState<number | null>(null)
+  // Shown as a tab of a bot's panel, the thread opens its plan as a tab of that panel, which has no Plan view of its own.
+  const openPanelPlan = useContext(OpenPanelPlan)
   const openPlan = (version: number | null) => {
+    if (openPanelPlan) {
+      openPanelPlan(task.id, version)
+      return
+    }
     setPlanVersion(version)
     setPanelOpen(true)
     if (bot.plain) setPane((p) => showView([p], PLAN_VIEW.id)[0] ?? p)
@@ -178,7 +185,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         <VStack align="flex-end" gap={4} className={cls}>
           {/* A plan opened from the chat: the chat's messages it opened with, folded above its topic. */}
           {e.data.planContext ? <div className="work-thread-from-chat"><Folded label="From the chat" text={e.data.planContext} /></div> : null}
-          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
+          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} draftKey={threadDraftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -269,6 +276,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                     files: task.talkFiles,
                     send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
                     stop: () => setStopping(true),
+                    recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: threadDraftKey }),
                     // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.
                     controls: <>
                       <ThreadRunOptions botId={bot.id} task={task} agent={agent} />

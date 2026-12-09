@@ -1,0 +1,128 @@
+// What a scenario drives one agent's host with (`t` in scenarios.mjs): bots, messages sent and stopped, permission
+// cards answered, and the transcript and bot state read back.
+
+import { textOf } from "./model.mjs";
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const TURN_TIMEOUT_SECONDS = 180;
+// A Stop ends a turn within this, the agent's own process included: past it the host's 15 s CANCEL_GRACE kill is what
+// ended the turn, so the agent ignored or lost the cancel.
+export const STOP_LIMIT_SECONDS = 8;
+
+/** Throws unless the turn `answer` ended as it should, saying the notices of `entries`. */
+export function completed(answer, entries = []) {
+  if (answer.status === "completed") return;
+  const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data));
+  throw new Error(`the turn ended ${answer.status} (${answer.stopReason}): ${answer.reply || answer.error || ""} ${notices.join(" / ")}`);
+}
+
+/** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
+ * callback), `asked` holds every request's mark and model the mock saw. */
+export function driver({ request, send, asked, backend, mode, home }) {
+  const api = async (method, body = {}) => {
+    const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`${method}: ${response.status} ${text}`);
+    return JSON.parse(text || "null");
+  };
+  const t = {
+    api,
+    backend,
+    home,
+    sleep,
+    /** A new bot on the agent, in its asking mode unless `settings` say otherwise. */
+    bot: async (settings = {}) => (await api("createBot", { name: "Upstream check", backend, ...(mode ? { mode } : {}), ...settings })).bot,
+    history: async (botId) => (await api("history", { botId, limit: 500 })).entries,
+    /** Whether a request of `mark`'s turn reached the model. */
+    asked: (mark) => asked.some((r) => r.mark === mark),
+    requests: (mark) => asked.filter((r) => r.mark === mark),
+    /** Waits until `check` holds, polling every `every` ms, for at most a minute. */
+    async until(check, what, every = 500) {
+      for (const end = Date.now() + 60_000; Date.now() < end; await sleep(every)) if (await check()) return;
+      throw new Error(`timed out waiting for ${what}`);
+    },
+    /** Waits until the user message holding `text` is in the chat. */
+    inChat: (botId, text) =>
+      t.until(async () => (await t.history(botId)).some((e) => e.kind === "user" && textOf(e.data.text).includes(text)), "the message in the chat", 100),
+    /** Waits until the entry `entryId` has `status`. */
+    entryStatus: (botId, entryId, status, what) => t.until(async () => (await t.history(botId)).find((e) => e.id === entryId)?.data.status === status, what),
+    /** `text` sent with `codync-host send --wait`: `done` is its JSON answer once the turn ends, `endedAt` when that was. */
+    send(botId, text) {
+      const done = new Promise((resolve) => {
+        send(["--bot", botId, "--wait", "--timeout", String(TURN_TIMEOUT_SECONDS), "--json", text], (stdout) =>
+          resolve({ ...JSON.parse(stdout || "{}"), endedAt: Date.now() }),
+        );
+      });
+      return { done };
+    },
+    /** Waits until the bot works on nothing. */
+    idle: (botId) => t.until(async () => (await t.state(botId))?.status === "idle", "the bot to be idle"),
+    /** The bot as the host's event stream last sent it. */
+    async state(botId) {
+      const controller = new AbortController();
+      const response = await request("/events?since=0", { signal: controller.signal });
+      let text = "";
+      const reader = response.body.getReader();
+      const end = setTimeout(() => controller.abort(), 1500);
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += Buffer.from(value).toString();
+        }
+      } catch {
+        // The stream stays open: aborted once it had time to catch up.
+      }
+      clearTimeout(end);
+      let bot = null;
+      for (const line of text.split("\n").filter((l) => l.startsWith("data:"))) {
+        const event = JSON.parse(line.slice(5));
+        if (event.type === "bot" && (event.bot?.id ?? event.id) === botId) bot = event.bot ?? event;
+      }
+      return bot;
+    },
+    /** Answers each permission card of `botId` with its option of `kind` (allow_once, reject_once), as a user would;
+     * `done` says how many it answered. */
+    answerCards(botId, kind) {
+      let running = true;
+      const answered = new Set();
+      const done = (async () => {
+        while (running) {
+          const entries = await t.history(botId).catch(() => []);
+          for (const card of entries.filter((e) => e.kind === "permission" && e.data.status === "pending" && !answered.has(e.id))) {
+            const option = card.data.options.find((o) => o.kind === kind);
+            if (!option) throw new Error(`the permission card has no ${kind} option: ${JSON.stringify(card.data.options)}`);
+            await api("respondPermission", { entryId: card.id, optionId: option.optionId });
+            answered.add(card.id);
+          }
+          await sleep(300);
+        }
+        return answered.size;
+      })();
+      // Awaited only once the turn is over: a failed answer until then fails the turn, not the whole check.
+      done.catch(() => {});
+      return { stop: () => (running = false), done };
+    },
+    /** Stops the turn `sent` and says how long it took to end; throws unless it ended cancelled within the limit. */
+    async stopTurn(botId, sent) {
+      const at = Date.now();
+      await api("stop", { botId });
+      const answer = await Promise.race([sent.done, sleep(30_000).then(() => null)]);
+      if (!answer) throw new Error("the stopped turn didn't end within 30 s");
+      const seconds = (answer.endedAt - at) / 1000;
+      if (seconds < 0) throw new Error(`the turn ended ${answer.status} (${answer.stopReason}) before the Stop: ${answer.reply ?? ""}`);
+      if (answer.stopReason !== "cancelled") throw new Error(`the stopped turn ended ${answer.status} (${answer.stopReason}), not cancelled: ${answer.reply ?? ""}`);
+      if (seconds > STOP_LIMIT_SECONDS) throw new Error(`the stopped turn took ${seconds.toFixed(1)} s to end (the host's kill, not the agent)`);
+      await t.idle(botId);
+      return `stopped in ${seconds.toFixed(1)} s`;
+    },
+    /** The next turn after a stop gets its answer. */
+    async nextTurn(botId) {
+      const answer = await t.send(botId, "CODYNC-NEXT: are you there?").done;
+      completed(answer);
+      if (answer.reply?.trim() !== "next-ok") throw new Error(`the turn after the stop answered ${JSON.stringify(answer.reply)}`);
+      return "the next turn answered";
+    },
+  };
+  return t;
+}

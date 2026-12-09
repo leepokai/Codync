@@ -21,7 +21,7 @@ use crate::agent::fallback::carry::Change;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::Carried;
-use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -37,6 +37,21 @@ const TOOLS_LISTED: usize = 40;
 /// Deleted with the bot's other `fallback.` records.
 fn agent_window_key(bot: &str, login: &str) -> String {
     format!("fallback.window.{bot}.{login}")
+}
+
+fn window(store: &Store, bot: &str, login: &str) -> Option<u64> {
+    store.kv_get(&agent_window_key(bot, login)).and_then(|v| v.parse().ok())
+}
+
+/// The context window the bot's own agent (its own login, not a fallback's) last reported in its own chat.
+pub(crate) fn context_window(store: &Store, cfg: &BotConfig) -> Option<u64> {
+    window(store, &cfg.id, &fallback::login::of(cfg))
+}
+
+/// Records [`context_window`] as if the bot's own agent had reported it.
+#[cfg(test)]
+pub(crate) fn set_context_window(store: &Store, cfg: &BotConfig, size: u64) {
+    store.kv_set(&agent_window_key(&cfg.id, &fallback::login::of(cfg)), &size.to_string()).expect("a test store");
 }
 
 /// What a turn needs to start again on the next agent.
@@ -490,20 +505,21 @@ impl Actor {
 
     /// The window this agent last reported in the bot's own chat, in tokens.
     fn agent_window(&self) -> Option<u64> {
-        let key = agent_window_key(&self.base.id, &fallback::login::of(&self.cfg));
-        self.hub.store.kv_get(&key).and_then(|v| v.parse().ok())
+        window(&self.hub.store, &self.base.id, &fallback::login::of(&self.cfg))
     }
 
     /// Keeps the window this agent reports, in tokens: what a recap for it may fill a share of (`carry::room`). The
-    /// agent's last, so a model changed since counts from its next turn.
-    pub(super) fn note_agent_window(&self, size: u64) {
+    /// agent's last, so a model changed since counts from its next turn. Returns whether it changed.
+    pub(super) fn note_agent_window(&self, size: u64) -> bool {
         if size == 0 || self.agent_window() == Some(size) {
-            return;
+            return false;
         }
         let key = agent_window_key(&self.base.id, &fallback::login::of(&self.cfg));
         if let Err(error) = self.hub.store.kv_set(&key, &size.to_string()) {
             tracing::warn!(bot = %self.base.id, error = format!("{error:#}"), "couldn't record the agent's window");
+            return false;
         }
+        true
     }
 
     /// What the failing attempt did: its tool calls, the messages it sent, its last words.

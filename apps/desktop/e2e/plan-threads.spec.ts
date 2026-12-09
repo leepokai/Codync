@@ -47,6 +47,23 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(page.locator('.nav-rail-entry[data-page="bots"]')).toHaveAttribute('aria-current', 'page')
     await expect(details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
 
+    // In that tab its `v2` button opens the plan as a tab of the bot's panel, as rendered Markdown (it showed the empty
+    // chooser: the bot's panel has no Plan view), and a saved row opens its version there.
+    const tabThread = details.locator('.thread-chat[data-work-thread]').filter({ visible: true })
+    await expect(tabThread.locator('.chat-plan-notice', { hasText: 'Plan saved · v2' })).toBeVisible()
+    await tabThread.getByRole('button', { name: 'Plan', exact: true }).filter({ hasText: 'v2' }).click()
+    const tabPlan = details.locator('.plan-panel').filter({ visible: true })
+    await expect(tabPlan.locator('h1, .markdown').first()).toContainText('Fix the login')
+    await expect(tabPlan).toHaveAttribute('data-plan-version', '2')
+    await expect(details.getByRole('tab', { name: topic }).and(page.locator('[aria-selected="true"]'))).toHaveCount(1)
+    await details.getByRole('tab', { name: topic }).first().click()
+    await details.locator('.thread-chat[data-work-thread]').filter({ visible: true }).locator('.chat-plan-notice', { hasText: 'Plan saved · v1' }).click()
+    await expect(details.locator('.plan-panel').filter({ visible: true })).toHaveAttribute('data-plan-version', '1')
+    // The plan's tab stays when the chat's notice shows the thread's tab again (it left the stored layout).
+    await notice.click()
+    await expect(details.locator('.plan-panel').filter({ visible: true })).toHaveCount(0)
+    await expect(details.getByRole('tab', { name: topic })).toHaveCount(2)
+
     // On the Threads page: the plan, under Needs you while its start card waits.
     await openPage(page, 'Threads')
     await page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic }).click()
@@ -106,6 +123,17 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
       const above = await plans.evaluate((p, row) => (p.compareDocumentPosition(row as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, await fix.elementHandle())
       expect(above, 'the Plans section comes before the bot\'s other threads').toBe(true)
       await expect(page.locator('section[aria-label="Recent"] .thread-row', { hasText: 'Second PLAN:save' })).toHaveCount(0)
+      // Its Plans label folds the plans (the bot's other threads stay) and unfolds them again.
+      // Folded, it also names the mark of what its plans hold (a working plan), so its name only starts with Plans.
+      const toggle = plans.getByRole('button', { name: /^Plans/ })
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await expect(plans.locator('.computer-roster-content')).toHaveAttribute('aria-hidden', 'true')
+      await expect(fix).toBeVisible()
+      await toggle.click()
+      await expect(plans.locator('.computer-roster-content')).toHaveAttribute('aria-hidden', 'false')
+      await expect(second).toBeVisible()
     } finally {
       await restore()
     }

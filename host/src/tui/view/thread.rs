@@ -2,6 +2,7 @@
 //! drawn as the chat draws it, and the composer that writes to it, or why it takes no message.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
@@ -205,17 +206,17 @@ fn thread_composer(buf: &mut Buffer, inner: Rect, app: &App, s: &ThreadSheet, bo
         set_cursor(Position::new(inner.x + 2 + u(cursor.0), top + u(cursor.1.saturating_sub(first))));
     }
     // Files going with the next message: one row over the field, as in a chat.
-    let top = if s.files.is_empty() {
+    let top = if s.files.is_empty() && s.uploaded.is_empty() {
         top
     } else {
         let row = top.saturating_sub(1);
         let hint = if s.typing && s.draft.text.is_empty() { "⌫ removes" } else { "" };
         let room = rput(buf, inner.right(), row, hint, t.dim.patch(t.panel)).saturating_sub(inner.x + 2);
-        put(buf, inner.x + 2, row, room, &file_names(&s.files), t.secondary.patch(t.panel));
+        put(buf, inner.x + 2, row, room, &file_names(&s.files, &s.uploaded), t.secondary.patch(t.panel));
         row
     };
     let keys = if s.typing { QueueKeys::AfterEsc } else { QueueKeys::Ready };
-    let waiting = queued_rows(&app.thread_entries.queued(&s.thread), keys);
+    let waiting = queued_rows(&app.thread_entries.queued(&s.thread), keys, app.recalls_queued().then_some("E edits"));
     let strip = top.saturating_sub(u(waiting.len()));
     for (i, (text, hint)) in waiting.iter().enumerate() {
         let y = strip + u(i);
@@ -390,8 +391,20 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
         .into_iter()
         .flat_map(|b| app.shared(&s.bot, &s.thread).into_iter().map(move |e| (e, Some(b))));
     let mut entries: Vec<(&Entry, Option<&Bot>)> = own.chain(shared).collect();
+    // The thread's own choice cards still waiting go after the rest of their turn (the desktop's `cardsLast`): the
+    // agent may go on after `request_decision`, and the card the user answers belongs at the bottom.
+    let mut turn_end: HashMap<i64, i64> = HashMap::new();
+    for (e, chat) in &entries {
+        if chat.is_none() {
+            let end = turn_end.entry(e.turn).or_insert(e.created_at);
+            *end = (*end).max(e.created_at);
+        }
+    }
     // Stable: at the same moment the thread's own entry comes first.
-    entries.sort_by_key(|(e, _)| e.created_at);
+    entries.sort_by_key(|(e, chat)| match chat {
+        None if e.kind == Kind::Decision && e.pending() => (turn_end[&e.turn], true),
+        _ => (e.created_at, false),
+    });
     let mut picked = None;
     for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
         if let Some(b) = chat {
@@ -763,7 +776,7 @@ mod tests {
         assert!(at(&lines, "◷ Working · ~/code/app").is_some(), "where it works: {lines:?}");
         assert!(at(&lines, "you").is_some_and(|row| lines[row].contains("use tabs")), "what was sent is a step");
         let waits = at(&lines, "› and the tests").expect("what waits, over the composer");
-        assert!(lines[waits].ends_with("queued · S sends now · D removes"), "{lines:?}");
+        assert!(lines[waits].ends_with("queued · S sends now · D removes · E edits"), "{lines:?}");
         assert!(
             lines[waits + 1].starts_with("› Message this thread") && lines[waits + 1].ends_with("i to type"),
             "{lines:?}"
@@ -775,7 +788,7 @@ mod tests {
         own.draft.insert("one more");
         let lines = draw(&app, &own);
         let composer = at(&lines, "› one more").expect("the draft");
-        assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes"), "{lines:?}");
+        assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
         // Read-only threads: no composer, one quiet line saying why.
@@ -840,6 +853,8 @@ mod tests {
             "question": "Start working on this plan?", "choices": ["Start working", "Not yet"],
             "planStart": {"version": 2}}),
         )));
+        // The agent went on after the card: the card the user answers is still the last of the turn.
+        app.on_msg(Msg::Event(entry(4, "agent", json!({"text": "Proposed it, waiting", "final": true}))));
         let area = Rect::new(0, 0, 160, 40);
         let draw = |app: &App, sheet: &ThreadSheet| {
             let lines = screen(area, |buf| thread_details(buf, area, app, sheet));
@@ -858,6 +873,7 @@ mod tests {
         assert!(at(&lines, "login is broken") > Some(context) && at(&lines, "Plan the login fix") > Some(context));
         assert!(at(&lines, "Plan saved · v2 · Login").is_some(), "{lines:?}");
         assert!(at(&lines, "Start working on this plan?").is_some() && at(&lines, "F2 Not yet").is_some(), "{lines:?}");
+        assert!(at(&lines, "Proposed it, waiting") < at(&lines, "Start working on this plan?"), "card last: {lines:?}");
         plan.link = Some(0);
         let lines = draw(&app, &plan);
         assert!(at(&lines, "▌ Working · Fix login").is_some(), "the picked link: {lines:?}");

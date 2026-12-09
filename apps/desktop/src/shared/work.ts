@@ -540,6 +540,9 @@ export function threadSections<T extends { bot: { work: WorkTask[]; name: string
   return { needsYou, groups: byBot, byStatus, recent }
 }
 
+/** The key a group's Plans heading folds under, in the same set as the group's own. */
+export const plansFoldKey = (group: { key: string }): string => `plans/${group.key}`
+
 /** A Threads group's two parts: its plan threads, which it lists first under a small Plans heading, and its threads. */
 export function groupParts<R extends { task: WorkTask }>(rows: R[]): { threads: R[]; plans: R[] } {
   return { threads: rows.filter((r) => !isPlan(r.task)), plans: rows.filter((r) => isPlan(r.task)) }
@@ -867,7 +870,24 @@ export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '
   const shown = entries.filter((e) => !e.data.removed)
   const told = shown.find(isTold) ?? null
   const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
-  return { told, rest: byTime(shown.filter((e) => e !== told), shared) }
+  return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
+}
+
+/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
+ * the agent may go on after `request_decision` (its words, steps and saved plans come later), and the card the user
+ * answers belongs at the bottom, by the message box. An answered card stays where it is, before what its answer made
+ * (the started notice, the `/start` message). Entries keep their order otherwise. */
+export function cardsLast(entries: Entry[]): Entry[] {
+  const isCard = (e: Entry) => e.kind === 'notice' && !!e.data.decision && e.data.status === 'pending'
+  const out: Entry[] = []
+  for (let i = 0; i < entries.length; ) {
+    let end = i + 1
+    while (end < entries.length && entries[end]!.turn === entries[i]!.turn) end++
+    const turn = entries.slice(i, end)
+    out.push(...turn.filter((e) => !isCard(e)), ...turn.filter(isCard))
+    i = end
+  }
+  return out
 }
 
 /** `own` and `shared`, each kept in its order, as one list in time order (`createdAt`); at the same moment `own` first. */

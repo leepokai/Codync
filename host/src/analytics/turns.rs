@@ -1,6 +1,7 @@
 //! `turn_finished`: how each agent turn ended, never its text or the error's.
 
 use super::{Event, capture};
+use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use serde::Serialize;
@@ -127,6 +128,28 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
         TurnOutcome::Failed => "failed",
         TurnOutcome::Incomplete => "incomplete",
     }
+}
+
+/// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
+/// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart. What the turn was doing then: `tool`, the kind
+/// of a tool call still running (`execute`, `other`, ...); `streaming`, `text` or `thought` when it was writing one;
+/// `silent_secs`, how long the agent had sent nothing (long: it hung before the Stop).
+pub fn stop_forced(
+    hub: &Hub,
+    agent: &str,
+    adapter: Option<&str>,
+    tool: Option<&str>,
+    streaming: Option<SegKind>,
+    silent_secs: u64,
+) {
+    let streaming = streaming.map(SegKind::name);
+    capture(
+        hub,
+        Event::StopForced,
+        obj(
+            json!({"agent": agent, "adapter": adapter, "tool": tool, "streaming": streaming, "silent_secs": silent_secs}),
+        ),
+    );
 }
 
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
@@ -346,18 +369,61 @@ pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
     capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
+/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent.
+pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent::backends::LaunchReport>) {
+    let Some(report) = report else { return };
+    let server = report.server.map_or("none", codync_agent::backends::Server::as_str);
+    let mut p = json!({"agent": agent, "server": server});
+    if let Some(fallback) = report.fallback {
+        p["fallback"] = fallback.as_str().into();
+    }
+    capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `thread_phase_invalid`: a working task's thread was found in no phase (`found_by`: `idle`, `sweep`, `watchdog`).
 pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
     let p = json!({"agent": agent, "found_by": found_by});
     capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
-/// which of the user's thresholds.
-pub fn context_compacted(hub: &Hub, agent: &str, idle: bool, threshold: codync_mem::compaction::Threshold) {
+/// How Codync summarizes a bot's chat (`context_compacted`'s `how`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactBy {
+    /// The agent's own command: Claude's and Codex's `/compact`, the one another agent lists.
+    Command,
+    /// A new conversation from a handoff, as the agent lists no command for it.
+    Rollover,
+}
+
+/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, at which of
+/// the user's thresholds, and how.
+pub fn context_compacted(
+    hub: &Hub,
+    agent: &str,
+    idle: bool,
+    threshold: codync_mem::compaction::Threshold,
+    how: CompactBy,
+) {
     let when = if idle { "idle" } else { "turn_end" };
-    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind()});
+    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind(), "how": how});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Why a compaction Codync ran with the agent's command came to nothing (`context_compaction_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionFailure {
+    /// The command's turn ended in an error.
+    TurnFailed,
+    /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
+    Unconfirmed,
+}
+
+pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
+    let p = json!({"agent": agent, "reason": reason});
+    capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
 }
 
 /// What became of a queued message the user had handled now (`message_steered`).
@@ -380,6 +446,33 @@ pub enum Steer {
 pub fn message_steered(hub: &Hub, agent: &str, how: Steer) {
     let p = json!({"agent": agent, "how": how});
     capture(hub, Event::MessageSteered, p.as_object().cloned().unwrap_or_default());
+}
+
+/// What came of the user's Edit on a queued message (`queued_message_recalled`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recall {
+    /// It came back to the message box.
+    Recalled,
+    /// The agent has it or is taking it.
+    TooLate,
+    /// It isn't there any more, or the bot didn't answer.
+    Failed,
+}
+
+/// `queued_message_recalled`: what came of it, how many files came back with it, whether it waited in a task's
+/// thread and what the user pressed (`via`), and whether a draft was already in the box (`draftMerged`). Never the
+/// text.
+pub fn queued_message_recalled(
+    hub: &Hub,
+    outcome: Recall,
+    files: usize,
+    thread: bool,
+    ask: crate::agent::bot::RecallAsk,
+) {
+    let p =
+        json!({"outcome": outcome, "files": files, "thread": thread, "via": ask.via, "draftMerged": ask.draft_merged});
+    capture(hub, Event::QueuedMessageRecalled, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `skill_command_sent`: the user's message asked for skills by `/<id>`, at its start or later in the text (a

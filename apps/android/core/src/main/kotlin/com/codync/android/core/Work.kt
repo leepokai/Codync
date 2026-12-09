@@ -412,6 +412,8 @@ const val NO_BOT_GROUP = "bot:plain"
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
     /** Its threads that aren't plans. */
     val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
+    /** The key its Plans heading folds under, in the same set as its own. */
+    val plansKey: String get() = "plans/$key"
     /** Its plan threads, which it lists first, apart above its other threads under a small Plans heading. */
     val plans: List<ThreadRow<T>> get() = rows.filter { it.task.kind == TaskKind.Plan }
 }
@@ -620,7 +622,24 @@ val Entry.isToldToThread: Boolean get() = kind == "user" && data.text("from") ==
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
     val kept = entries.filterNot(Entry::isRemoved)
     val told = kept.firstOrNull(Entry::isToldToThread)
-    return ThreadTranscript(told, kept.filterNot { it === told })
+    return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
+}
+
+/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
+ *  the agent may go on after `request_decision`, and the card the user answers belongs at the bottom; an answered card
+ *  stays before what its answer made. Entries keep their order otherwise (the
+ *  desktop's `cardsLast`, iOS `cardsLast`). */
+fun List<Entry>.cardsLast(): List<Entry> {
+    val out = mutableListOf<Entry>()
+    var start = 0
+    while (start < size) {
+        var end = start + 1
+        while (end < size && this[end].turn == this[start].turn) end++
+        val (cards, rest) = subList(start, end).partition { it.isDecision && it.data.text("status") == "pending" }
+        out += rest + cards
+        start = end
+    }
+    return out
 }
 
 /** A message of the user's that waits in the thread: what the host told it, the chat passing words on included, never does. */

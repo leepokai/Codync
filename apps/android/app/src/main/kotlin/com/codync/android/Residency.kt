@@ -95,7 +95,7 @@ internal class StoredRow(
     val resolvedStatus: String? = null,
     /**
      * The last [STUB_MEDIA_CHARS] of an oversized payload. [trailingDataFields] reads `files` and `voiceNote` from it.
-     * The short [tail] is still only the times. Null when the row was not stubbed.
+     * The short [tail] is still only the times. Null when the row is not oversized.
      */
     val mediaSuffix: String? = null,
     /**
@@ -116,7 +116,7 @@ internal class KeptRow(
 
 /**
  * The rows of one chat from stored payloads whose full length is already known. A payload longer than
- * [PER_MESSAGE_CHARS] is not decoded: the window keeps a short entry and counts only that entry's text, so older rows can still load.
+ * [PER_MESSAGE_CHARS] is not decoded: the window keeps a short entry and counts [retainedStubChars], so older rows can still load.
  * A row that does not fit stops the rows the chat shows, but pending approvals older than them still join from
  * [approvalReserve]: a card the computer waits on must not stay out of the snapshot because the rows that fill the
  * budget, or the chat's [target] rows, are newer — and that includes the row that trips the edge itself. Each stub is
@@ -194,6 +194,17 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         decoded += KeptRow(placed, retainedStubChars(placed), placed.routingThreadId(), row.routingAmbiguous)
         return true
     }
+    fun stub(row: StoredRow): Entry? = boundedEntry(
+        row.text.take(PAYLOAD_HEAD_CHARS),
+        row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
+        row.chars,
+        row.routingThread,
+        offerAnswers = !row.routingAmbiguous,
+        controlFlags = row.controlFlags,
+        author = row.author,
+        mediaSuffix = row.mediaSuffix,
+        replyTo = row.replyTo,
+    )
     /**
      * A queued user message that does not fit the transcript window. The stub keeps Send now and Remove, and its
      * characters are not charged to [bytes], so a full budget cannot evict it. Not an approval: it does not take the
@@ -201,17 +212,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
      */
     fun keepQueued(row: StoredRow): Boolean {
         if (!row.isQueuedUser()) return false
-        val entry = boundedEntry(
-            row.text.take(PAYLOAD_HEAD_CHARS),
-            row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
-            row.chars,
-            row.routingThread,
-            offerAnswers = !row.routingAmbiguous,
-            controlFlags = row.controlFlags,
-            author = row.author,
-            mediaSuffix = row.mediaSuffix,
-            replyTo = row.replyTo,
-        ) ?: return false
+        val entry = stub(row) ?: return false
         decoded += KeptRow(
             entry.outsideTranscriptWindow(), retainedStubChars(entry), entry.routingThreadId(), row.routingAmbiguous,
         )
@@ -224,7 +225,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
         // A card the window holds whole is an ordinary row and takes the ordinary path. One it cannot hold whole would
         // be stubbed there, losing `connectionRequest` and with it Sign in, so it is decided here instead: kept as the
         // card, or left out when its own slice is spent. Never a stub with no Sign in on it.
-        if (oversized && row.namesSignIn()) {
+        if (oversized && row.signInRequest() != null) {
             keepSignIn(row)
             continue
         }
@@ -240,7 +241,7 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             // The decoder accepts duplicate object keys and other routing evidence beside the stored route. An approval
             // whose decoded route disagrees keeps a non-actionable stub in the owner chat instead of offering answers
             // under a thread the row does not name; every other row follows the route stored with it.
-            val entry = if (read.isApproval && read.routingThreadId() != row.routingThread) {
+            val entry = if (read.kind == "permission" && read.routingThreadId() != row.routingThread) {
                 boundedEntry(row.text, row.text.takeLast(PAYLOAD_TAIL_CHARS), row.chars, row.routingThread,
                     offerAnswers = false, controlFlags = row.controlFlags, author = row.author,
                     mediaSuffix = row.mediaSuffix, replyTo = row.replyTo) ?: continue
@@ -263,31 +264,11 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
             if (keepSignIn(row)) continue
             if (reserve <= 0 && unproven <= 0) continue
             if (!row.namesPermission() && !row.namesDecision()) continue
-            val entry = boundedEntry(
-                row.text.take(PAYLOAD_HEAD_CHARS),
-                row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
-                row.chars,
-                row.routingThread,
-                offerAnswers = !row.routingAmbiguous,
-                controlFlags = row.controlFlags,
-                author = row.author,
-                mediaSuffix = row.mediaSuffix,
-                replyTo = row.replyTo,
-            ) ?: continue
+            val entry = stub(row) ?: continue
             keepFromReserve(row, entry)
             continue
         }
-        val entry = boundedEntry(
-            row.text.take(PAYLOAD_HEAD_CHARS),
-            row.tail ?: row.text.takeLast(PAYLOAD_TAIL_CHARS),
-            row.chars,
-            row.routingThread,
-            offerAnswers = !row.routingAmbiguous,
-            controlFlags = row.controlFlags,
-            author = row.author,
-            mediaSuffix = row.mediaSuffix,
-            replyTo = row.replyTo,
-        ) ?: continue
+        val entry = stub(row) ?: continue
         val cost = retainedStubChars(entry)
         if (decoded.isNotEmpty() && bytes + cost > budget) {
             // This row is the budget's edge. When it is the card the computer waits on, the rows before it must not
@@ -398,25 +379,15 @@ private fun stubFieldInRequest(slice: String, name: String): String? {
     // A value must still lie inside the request, not in a member written after it.
     val open = slice.indexOf('{', request)
     if (open in 0 until at) {
-        val close = closedObjectEnd(slice, open)
+        val close = skipJsonContainer(slice, open)?.minus(1)
         if (close != null && at > close) return null
     }
     return stubField(slice.substring(at, minOf(slice.length, at + SIGN_IN_FRAGMENT_CHARS)), name)
 }
 
-/** The index of the brace that closes the object open at [start] in [text], or null when the text ends inside it. */
-private fun closedObjectEnd(text: String, start: Int): Int? {
-    if (start < 0 || text.getOrNull(start) != '{') return null
-    val end = skipJsonContainer(text, start) ?: return null
-    return end - 1
-}
-
-/** Whether [this] row holds a pending agent sign-in card, whether or not the window can keep it. */
-private fun StoredRow.namesSignIn(): Boolean = signInRequest() != null
-
 /**
  * A bounded stand-in for an oversized sign-in card's row: the card's small fields, `entryIds` cut to the ids that fit
- * [PER_MESSAGE_CHARS], and its `text`. Built rather than copied so the kept record stays small however long the list
+ * [SIGN_IN_IDS_CHARS], and its `text`. Built rather than copied so the kept record stays small however long the list
  * the host grew is. The card is not a [Entry.isStoredStub]: its data is the card's own, and `storedChars` is never
  * written, so nothing downstream reads it as a large message.
  */
@@ -563,10 +534,6 @@ internal fun Entry.withCheckedThread(thread: String?): Entry {
     }
     return copy(data = routed)
 }
-
-/** An approval row, whose answers must not be offered from a route the strict walk did not establish. */
-private val Entry.isApproval: Boolean
-    get() = kind == "permission"
 
 /**
  * The chats to preview, in order: those the reader opened ([priority]) first, then the rest.
@@ -840,8 +807,8 @@ private fun retainedThreadIdChars(data: JsonObject): Int {
 private fun stubData(head: String, tail: String, fullLength: Long, thread: String?, offerAnswers: Boolean,
     controlFlags: Map<String, Boolean>, author: String? = null, mediaSuffix: String? = null,
     replyTo: JsonObject? = null): JsonObject {
-    // `author` is left to the row's projection (the mirror's query): a head or a tail
-    // cannot tell the row's own name from the one inside its `replyTo`, and a user's message carries only the quote's.
+    // `author` comes only from the row's projection: a head or a tail cannot tell the row's own name from the one
+    // inside its `replyTo`, and a user's message carries only the quote's.
     // `replyTo` is left to [stubReplyTo] the same way: a head copy would keep whatever length the slice holds and could
     // keep a quote with no id, which the bounded rebuild leaves out.
     val copyable = STUB_KEPT_KEYS - "author" - "replyTo"
@@ -1027,7 +994,7 @@ internal fun storedStubText(fullLength: Long) = STORED_STUB_ID.also { check(full
 internal fun Entry.storedStubSentence(): String? {
     if (text != STORED_STUB_ID) return null
     val count = (data["storedChars"] as? JsonPrimitive)?.longOrNull ?: return null
-    return "Large message kept in storage ($count characters)."
+    return STORED_STUB_CAPTION.replace("{count}", count.toString())
 }
 
 /** True only for a row this process built instead of decoding. Never written back to SQLite. */

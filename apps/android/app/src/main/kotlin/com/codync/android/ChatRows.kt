@@ -74,7 +74,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Set by the open chat. A stub tap reads that one SQLite row. Null everywhere else. */
+/** Set by an open chat or thread. A stub tap reads that one SQLite row. */
 internal val LocalShowStoredMessage = staticCompositionLocalOf<((Entry) -> Unit)?> { null }
 
 /** One row of a conversation, as iOS `ChatItem` builds them. */

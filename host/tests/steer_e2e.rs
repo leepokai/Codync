@@ -211,11 +211,10 @@ async fn a_new_session_stops_the_running_turn_and_the_queued_message_opens_it() 
         .iter()
         .position(|e| e["kind"] == "user" && e["data"]["text"] == "second")
         .expect("the queued message is still in the chat");
-    let divider = shown[..moved]
+    shown[..moved]
         .iter()
         .rposition(|e| e["data"]["newSession"] == true)
         .expect("a New session divider above the queued message");
-    assert!(moved > divider, "the queued message reads below the New session divider");
     assert_eq!(shown[moved]["data"]["status"], "sent");
     assert!(gone(&host, &bot, &second).await, "the copy from before the divider was removed");
     host.call("stop", json!({"botId": bot})).await;

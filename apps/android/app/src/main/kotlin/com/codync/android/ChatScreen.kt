@@ -267,13 +267,11 @@ internal fun String.storedChunkRanges(size: Int = STORED_CHUNK_CHARS): List<IntR
         // Search only this piece's second half. Searching the whole string each time rescans every earlier line
         // on one huge line and makes the whole message quadratic.
         val lowestBreak = start + size / 2
-        var lineBreak = -1
         var i = end - 1
         while (i >= lowestBreak) {
-            if (this[i] == '\n') { lineBreak = i; break }
+            if (this[i] == '\n') { end = i + 1; break }
             i--
         }
-        if (lineBreak >= lowestBreak) end = lineBreak + 1
         // Splitting a surrogate pair would break the emoji, so give the whole pair to the next piece.
         if (end < length && this[end - 1].isHighSurrogate() && this[end].isLowSurrogate()) {
             // A piece of one code unit cannot back off without emptying, so it keeps the pair instead.

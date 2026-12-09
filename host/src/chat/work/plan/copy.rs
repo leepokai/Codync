@@ -84,11 +84,14 @@ fn temporary_index(top: &Path) -> Result<PathBuf> {
     let index = git(top, &["rev-parse", "--git-path", "index"])?;
     let source = top.join(index);
     let copy = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
-    if let Err(error) = std::fs::copy(&source, &copy).with_context(|| format!("copying {}", source.display())) {
-        clean_temporary_index(&copy);
-        return Err(error);
+    match std::fs::copy(&source, &copy) {
+        Ok(_) => Ok(copy),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(copy),
+        Err(error) => {
+            clean_temporary_index(&copy);
+            Err(error).with_context(|| format!("copying {}", source.display()))
+        }
     }
-    Ok(copy)
 }
 
 fn clean_temporary_index(index: &Path) {
@@ -221,6 +224,27 @@ mod tests {
         let task = format!("t{}", uuid::Uuid::new_v4().simple());
         let copy = make(&repo.to_string_lossy(), &task).expect("copied while git holds the index");
         assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        remove(&copy);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn a_folder_in_git_without_an_index_is_copied() {
+        if !crate::git::installed() {
+            return;
+        }
+        let repo = tempfile_dir("missing-index");
+        let run = |args: &[&str]| git(&repo, args).expect("git");
+        run(&["init", "-q"]);
+        std::fs::write(repo.join("f.txt"), "one").expect("written");
+        run(&["add", "f.txt"]);
+        run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
+        std::fs::write(repo.join("f.txt"), "two").expect("written");
+        std::fs::remove_file(repo.join(".git/index")).expect("index removed");
+        let task = format!("t{}", uuid::Uuid::new_v4().simple());
+        let copy = make(&repo.to_string_lossy(), &task).expect("copied without an index");
+        assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        assert!(!repo.join(".git/index").exists());
         remove(&copy);
         let _ = std::fs::remove_dir_all(repo);
     }

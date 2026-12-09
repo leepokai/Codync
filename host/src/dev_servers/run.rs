@@ -68,18 +68,24 @@ pub(super) async fn create(
     Ok((id, false))
 }
 
+#[derive(Clone, Copy)]
+enum StartMode {
+    Manual,
+    HostResume,
+}
+
 /// Starts a stopped server: the host's own child in a tree of its own, its output going to its log.
 pub(crate) async fn launch(hub: &Arc<Hub>, id: &str) -> Result<()> {
-    launch_inner(hub, id, true).await
+    launch_inner(hub, id, StartMode::Manual).await
 }
 
 /// A host-start resume doesn't refuse cleanup: marking it starting under the live lock already orders it against a move,
 /// and a wanted server must not be stranded by a transient cleanup.
 pub(super) async fn resume_launch(hub: &Arc<Hub>, id: &str) -> Result<()> {
-    launch_inner(hub, id, false).await
+    launch_inner(hub, id, StartMode::HostResume).await
 }
 
-async fn launch_inner(hub: &Arc<Hub>, id: &str, refuse_during_cleanup: bool) -> Result<()> {
+async fn launch_inner(hub: &Arc<Hub>, id: &str, mode: StartMode) -> Result<()> {
     let saved = {
         let mut live = hub.dev_servers.live.locked();
         let entry = live.get_mut(id).context("unknown dev server")?;
@@ -94,7 +100,7 @@ async fn launch_inner(hub: &Arc<Hub>, id: &str, refuse_during_cleanup: bool) -> 
             return Err(no_room(hub, &bot));
         }
         let entry = live.get_mut(id).expect("found above, under this same lock");
-        if refuse_during_cleanup {
+        if matches!(mode, StartMode::Manual) {
             refuse_cleanup(&entry.saved.folder)?;
         }
         entry.begin(now_ms());

@@ -25,12 +25,27 @@ const posixInfoCommand = (port: number, dev: boolean) => dev
   : `sh -lc 'PATH="${REMOTE_PATH}" codync-host info --json --port ${port}'`
 
 /**
- * A host inside a container or a namespace: `prefix` (`docker exec codync`, `incus exec vm --`) runs before the
+ * A host inside a container or a namespace: `prefix` (`docker exec -i codync`, `incus exec vm --`) runs before the
  * fixed probe inside the POSIX shell, so identity and the loopback token come from inside it. Validated free of
  * single quotes and control characters before it enters this single-quoted command (`validate`). The lookup
  * folders above don't apply: the container carries its host in its own PATH.
  */
-const prefixedInfoCommand = (port: number, prefix: string) => `sh -lc '${prefix} codync-host info --json --port ${port}'`
+const prefixedHostCommand = (port: number, prefix: string, dev: boolean, invocation: string) => {
+  // `sh` inside the container adds the supported user-install folder to its non-login PATH. `\$HOME`
+  // and `\$PATH` survive the SSH computer's shell, so they expand inside the container, not outside it.
+  const path = 'export PATH=\\"\\$HOME/.local/bin:\\$PATH\\"'
+  if (!dev) return `sh -lc '${prefix} sh -c "${path}; exec codync-host ${invocation} --port ${port}"'`
+  // A dev build there may carry either binary name. Prefer the Linux dev install's name; either way
+  // the data identity is the fixed dev folder.
+  const data = 'export CODYNC_HOME=\\"\\$HOME/.codync-dev\\"'
+  return `sh -lc '${prefix} sh -c "${path}; ${data}; if command -v codync-dev-host >/dev/null 2>&1; then exec codync-dev-host ${invocation} --port ${port}; else exec codync-host ${invocation} --port ${port}; fi"'`
+}
+
+const prefixedInfoCommand = (port: number, prefix: string, dev: boolean) => prefixedHostCommand(port, prefix, dev, 'info --json')
+
+/** The stdio side of one container connection. The binary connects to loopback inside its own namespace. */
+export const remoteBridgeCommand = (port: number, folder: string, prefix: string) =>
+  prefixedHostCommand(port, prefix, folder === '.codync-dev', 'bridge')
 
 /** cmd.exe: the app's own folder after the user's PATH, and a missing host exits 127, as a POSIX shell's would. */
 const cmdInfoCommand = (port: number, dev: boolean) => {
@@ -56,7 +71,7 @@ export const remoteInfoCommand = (port: number, folder = '.codync', shell: Remot
     case 'powershell':
       return powershellInfoCommand(port, dev)
     case 'posix':
-      return prefix ? prefixedInfoCommand(port, prefix) : posixInfoCommand(port, dev)
+      return prefix ? prefixedInfoCommand(port, prefix, dev) : posixInfoCommand(port, dev)
   }
 }
 
@@ -104,15 +119,14 @@ export const orphanTunnelPattern = (binary: string, dir: string) => `^${escapeRe
 
 export interface WindowsProcess { ProcessId: number; ExecutablePath: string | null; CommandLine: string | null }
 
-/** Windows' `orphanTunnelPattern`: a native ssh tunnel carrying `dir`'s exact quoted known_hosts file. */
+/** Windows' `orphanTunnelPattern`: a native persistent ssh carrying `dir`'s exact quoted known_hosts file. */
 export function ownsWindowsTunnel(candidate: WindowsProcess, binary: string, dir: string) {
   const { ProcessId: pid, ExecutablePath: path, CommandLine: command } = candidate
   if (!path || !command || !Number.isSafeInteger(pid) || pid <= 0) return false
   if (win32.normalize(path).toLowerCase() !== win32.normalize(binary).toLowerCase()) return false
   const marker = codyncKnownHosts(dir)
   return /\s-N\s+-T\s/.test(command) && command.includes('UserKnownHostsFile=') &&
-    (command.includes(`\\"${marker}\\"`) || command.includes(`"${marker}"`)) &&
-    /\s-L\s+127\.0\.0\.1:\d+:127\.0\.0\.1:\d+(?:\s|$)/.test(command)
+    (command.includes(`\\"${marker}\\"`) || command.includes(`"${marker}"`))
 }
 
 /** ssh's config tokenizer splits `UserKnownHostsFile` on spaces, so each path carries literal quotes. */
@@ -179,6 +193,9 @@ export function resolveArguments(p: SSHProfile) {
 /** One fixed remote command; only the validated port number goes into it. */
 const commandArguments = (p: SSHProfile, h: string, kex: string | null, dir: string | undefined, command: string) => [
   '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
+  // One-shot probes and container bridges must stay in the process Codync spawned: a user's shared
+  // master would survive outside that lifecycle, and killing a bridge child could tear unrelated channels down.
+  '-S', 'none',
   ...kexOptions(kex), ...hostKeyOptions(h, dir), ...targetOptions(p),
   '--', p.host, command,
 ]
@@ -192,13 +209,28 @@ export const infoArguments = (p: SSHProfile, h: string, kex: string | null, fold
 export const installArguments = (p: SSHProfile, step: InstallStep, h: string, kex: string | null, dir?: string) =>
   commandArguments(p, h, kex, dir, remoteInstallCommand(step, p.remotePort))
 
-export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, kex: string | null, dir?: string) => [
+export function bridgeArguments(p: SSHProfile, h: string, kex: string | null, folder = '.codync', dir = `${h}/${folder}`) {
+  if (!p.hostCommandPrefix) throw new Error('bridgeArguments needs a host command prefix')
+  return commandArguments(p, h, kex, dir, remoteBridgeCommand(p.remotePort, folder, p.hostCommandPrefix))
+}
+
+const persistentArguments = (h: string, kex: string | null, dir?: string) => [
   '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
   // A shared master owns the listener and lets this child exit. The app must own
   // its tunnel process to verify the listener and close the forward on disconnect.
   '-S', 'none',
   '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'BatchMode=yes',
   ...kexOptions(kex), ...hostKeyOptions(h, dir),
+]
+
+export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, kex: string | null, dir?: string) => [
+  ...persistentArguments(h, kex, dir),
   '-L', `127.0.0.1:${localPort}:127.0.0.1:${p.remotePort}`,
+  ...targetOptions(p), '--', p.host,
+]
+
+/** The container bridge's liveness owner: no local forward, just the SSH connection whose drop reopens it. */
+export const sentinelArguments = (p: SSHProfile, h: string, kex: string | null, dir?: string) => [
+  ...persistentArguments(h, kex, dir),
   ...targetOptions(p), '--', p.host,
 ]

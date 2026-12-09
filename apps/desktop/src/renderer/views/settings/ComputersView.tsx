@@ -465,7 +465,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
             ) : null}
           </div>
           {field(tr('Codync port'), remotePort, setRemotePort, '')}
-          {field(tr('Container command'), prefix, setPrefix, tr('Optional, like docker exec codync'))}
+          {field(tr('Container command'), prefix, setPrefix, tr('Optional, like docker exec -i codync'))}
         </CardSection>
         <Text size="caption" tone="secondary">
           {tr(`Codync opens an SSH tunnel to codync-host on that computer's loopback. It uses your SSH config and ssh-agent; agent forwarding stays off.`)}

@@ -25,7 +25,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
       case 'connected':
         return `${target} · ${sshStatusDetail(status, attached, tr)}`
       case 'notInstalled':
-        if (profile.hostCommandPrefix) return named("The container command on {name} doesn't answer as codync-host. Is the container running?")
+        if (profile.hostCommandPrefix && !windows) return named("The container command on {name} doesn't answer as codync-host. Is the container running?")
         if (dev) return named('Install Codync Dev on {name} and open it once. On Linux, install the development host as ~/.local/bin/codync-dev-host.')
         if (windows) return named('Install the Codync app on {name} and open it once: it brings codync-host with it.')
         return named(status.failure ? "Couldn't install codync-host on {name}." : "codync-host isn't installed on {name}.")

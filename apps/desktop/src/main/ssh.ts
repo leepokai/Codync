@@ -1,16 +1,16 @@
 import { identity } from './environment'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, promises as fs, readFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { dataDir } from './host-controller'
-import { isWindowsShell, type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
-import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
+import { isWindowsShell, type RemoteShell, type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
+import { bridgeArguments, codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, probeArguments, resolveArguments, sentinelArguments, tunnelArguments } from './ssh-command'
 import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, readInfo, usesProxy } from './ssh-parse'
 import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, resolveConfig, run, scanHostKeys, signInKex, sshListens } from './ssh-process'
-import { validate } from './ssh-profile'
+import { targetComputerChanged, validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
 import type { AnalyticsEvent, SSHProblem } from '../shared/analytics'
@@ -33,6 +33,58 @@ function freeLocalPort(): Promise<number | null> {
     })
   })
 }
+
+/**
+ * The process-shaped owner of a container tunnel: the desktop owns the local listener, while a
+ * long-running SSH connection supplies liveness. Either ending ends every per-connection bridge.
+ */
+class ContainerTunnel {
+  readonly pid = undefined
+  exitCode: number | null = null
+  signalCode: NodeJS.Signals | null = null
+  private finished = false
+  private exitCallbacks: (() => void)[] = []
+
+  constructor(
+    private server: Server,
+    private sentinel: ChildProcess,
+    private connections: Set<ChildProcess>,
+    private sockets: Set<Socket>,
+  ) {
+    sentinel.once('exit', (code, signal) => this.finish(code, signal))
+    // A spawn failure has no exit to wait for.
+    sentinel.once('error', () => this.finish(1, null))
+    server.once('error', () => this.finish(1, null))
+  }
+
+  once(event: 'exit', callback: () => void) {
+    if (event !== 'exit') return
+    // Like a child process whose exit already fired, except the owner can still report it: a tunnel
+    // that dies during the first health check must not become a connected zombie when it is registered.
+    if (this.finished) queueMicrotask(callback)
+    else this.exitCallbacks.push(callback)
+  }
+
+  kill() {
+    this.finish(null, 'SIGTERM')
+  }
+
+  private finish(code: number | null, signal: NodeJS.Signals | null) {
+    if (this.finished) return
+    this.finished = true
+    this.exitCode = code
+    this.signalCode = signal
+    this.server.close()
+    if (this.sentinel.exitCode === null && this.sentinel.signalCode === null && !this.sentinel.killed) this.sentinel.kill()
+    for (const child of this.connections) if (!child.killed) child.kill()
+    for (const socket of this.sockets) socket.destroy()
+    queueMicrotask(() => {
+      for (const callback of this.exitCallbacks.splice(0)) callback()
+    })
+  }
+}
+
+type TunnelProcess = ChildProcess | ContainerTunnel
 
 async function healthOf(baseURL: string): Promise<{ computerId?: string } | null> {
   try {
@@ -60,7 +112,7 @@ class SSHComputers {
   profiles: SSHProfile[] = []
   private status = new Map<string, SSHStatus>()
   private attachments = new Map<string, SSHAttachment>()
-  private tunnels = new Map<string, ChildProcess>()
+  private tunnels = new Map<string, TunnelProcess>()
   private tasks = new Map<string, Token>()
   private backoff = new Map<string, number>()
   private connectedAt = new Map<string, number>()
@@ -102,8 +154,8 @@ class SSHComputers {
 
   save(profile: SSHProfile): string | null {
     const old = this.profiles.find((p) => p.id === profile.id)
-    // A different address may be a different computer: learn its identity again.
-    const p = old && (old.host !== profile.host || old.port !== profile.port) ? { ...profile, computerId: null } : profile
+    // A different address or container command may be a different computer: learn its identity again.
+    const p = old && targetComputerChanged(old, profile) ? { ...profile, computerId: null } : profile
     const problem = validate(p)
     if (problem) return problem
     if (old) {
@@ -305,6 +357,9 @@ class SSHComputers {
         return stop({ kind: 'notInstalled', shell })
       case 'noIdentity':
         this.shells.forget(id)
+        // Container runtimes use their own nonzero status for a missing container or daemon; that is
+        // not evidence that the outer computer needs the stock host installer.
+        if (shell === 'posix' && profile.hostCommandPrefix) return stop({ kind: 'notInstalled', shell })
         return stop({ kind: 'failed', message: sshMessage("codync-host on {name} couldn't report its identity. Run `codync-host install` there.", { name: profile.host }, lastLine(result.stderr)) })
     }
     const info = reply.info
@@ -316,12 +371,13 @@ class SSHComputers {
     if (!info.running) return { kind: 'retry', message: sshMessage('codync-host is installed on {name} but not running. Run `codync-host install` there.', { name: info.name }), problem: 'host_missing' }
 
     // Tunnel: a free loopback port each attempt; a port taken in between just makes ssh exit (ExitOnForwardFailure).
+    const usesBridge = shell === 'posix' && !!profile.hostCommandPrefix
     let tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host })
     for (let attempt = 0; attempt < 3; attempt++) {
       const port = await freeLocalPort()
       if (port === null) return { kind: 'retry', message: sshMessage('No free local port for the tunnel.') }
       show({ kind: 'connecting', step: 'Opening the tunnel…' })
-      const tunnel = this.startTunnel(profile, port, kex)
+      const tunnel = this.startTunnel(profile, port, kex, shell)
       if (!tunnel) return stop({ kind: 'failed', message: sshMessage("Couldn't start ssh.") })
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
@@ -337,8 +393,9 @@ class SSHComputers {
         return idle
       }
       if (!health) {
+        const detail = await tail.lastLine()
         if (alive()) child.kill()
-        else tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
+        tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, detail)
         continue
       }
       if (health.computerId !== info.computerId) {
@@ -346,8 +403,9 @@ class SSHComputers {
         return stop({ kind: 'failed', message: sshMessage('The tunnel to {name} reached a different computer than expected.', { name: profile.host }) })
       }
       // /health is public, so the answer alone doesn't prove it came through ssh: another
-      // local user could have taken the port. Only a listener ssh owns gets the token.
-      const listens = child.pid !== undefined ? await sshListens(child.pid, port) : false
+      // local user could have taken the port. ssh owns a normal forward's listener; the desktop
+      // itself owns a container bridge's bound listener, so no other program can answer there.
+      const listens = usesBridge ? true : child.pid !== undefined ? await sshListens(child.pid, port) : false
       // Disconnected, removed or edited meanwhile: this attempt must not register its tunnel.
       if (token.cancelled) {
         child.kill()
@@ -371,6 +429,12 @@ class SSHComputers {
       show({ kind: 'connected', localPort: port })
       return { kind: 'attached' }
     }
+    if (usesBridge && /unrecognized subcommand ['"]?bridge/.test(tunnelFailure.detail ?? '')) {
+      return stop({
+        kind: 'failed',
+        message: sshMessage('codync-host inside the container on {name} is too old for container access. Update it there so it has the bridge command, then connect again.', { name: profile.host }, tunnelFailure.detail),
+      })
+    }
     if (authRefused(tunnelFailure.detail ?? '')) return stop({ kind: 'failed', message: signInRefused(profile) })
     return unreachable(tunnelFailure)
   }
@@ -386,7 +450,8 @@ class SSHComputers {
   }
 
   /** ssh's stderr is read as it arrives: left unread, the pipe fills and ssh blocks mid-write, freezing the tunnel. */
-  private startTunnel(profile: SSHProfile, localPort: number, kex: string | null) {
+  private startTunnel(profile: SSHProfile, localPort: number, kex: string | null, shell: RemoteShell) {
+    if (shell === 'posix' && profile.hostCommandPrefix) return this.startContainerTunnel(profile, localPort, kex)
     let text = ''
     let done = false
     let child: ChildProcess
@@ -408,8 +473,92 @@ class SSHComputers {
     return { child, tail }
   }
 
+  /**
+   * A container host's loopback API cannot be a remote end of `ssh -L` outside its namespace. The
+   * desktop owns the local listener; each accepted connection is piped through one SSH exec to the
+   * host binary's stdio bridge inside the container. Concurrent requests and `/events` each get an
+   * independent channel, while the sentinel `-N` connection supplies the tunnel lifecycle.
+   */
+  private startContainerTunnel(profile: SSHProfile, localPort: number, kex: string | null) {
+    let text = ''
+    let done = false
+    const remember = (d: Buffer) => (text = (text + d.toString()).slice(-4096))
+    const connections = new Set<ChildProcess>()
+    const sockets = new Set<Socket>()
+    const pending = new Set<Socket>()
+    // Each accepted socket costs an SSH exec and a container process. Keep ordinary parallel API use
+    // fluid, but don't let a local process turn loopback connects into unbounded remote process creation.
+    const pipe = (socket: Socket): void => {
+      let child: ChildProcess
+      try {
+        child = spawn(SSH, bridgeArguments(profile, home, kex, identity.dataFolder, dataDir), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      } catch {
+        socket.destroy()
+        return
+      }
+      if (!child.stdin || !child.stdout) {
+        child.kill()
+        socket.destroy()
+        return
+      }
+      connections.add(child)
+      child.on('error', () => socket.destroy())
+      child.stderr?.on('data', remember)
+      child.stdin.on('error', () => {})
+      child.stdout.on('error', () => socket.destroy())
+      child.once('close', () => {
+        connections.delete(child)
+        socket.destroy()
+        for (const next of pending) {
+          pending.delete(next)
+          if (!next.destroyed) {
+            pipe(next)
+            break
+          }
+        }
+      })
+      socket.pipe(child.stdin)
+      child.stdout.pipe(socket)
+      socket.once('close', () => {
+        child.stdin?.end()
+        if (child.exitCode === null && child.signalCode === null && !child.killed) child.kill()
+      })
+    }
+    const server = createServer((socket) => {
+      sockets.add(socket)
+      socket.once('close', () => {
+        sockets.delete(socket)
+        pending.delete(socket)
+      })
+      socket.on('error', () => {})
+      if (connections.size < 16) pipe(socket)
+      else if (pending.size < 64) pending.add(socket)
+      else socket.destroy()
+    })
+    let sentinel: ChildProcess
+    try {
+      sentinel = spawn(SSH, sentinelArguments(profile, home, kex, dataDir), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+    } catch {
+      server.close()
+      return null
+    }
+    sentinel.on('error', () => {})
+    sentinel.stderr?.on('data', remember)
+    sentinel.stderr?.on('close', () => (done = true))
+    const tunnel = new ContainerTunnel(server, sentinel, connections, sockets)
+    server.listen(localPort, '127.0.0.1')
+    const tail = {
+      /** The sentinel or bridge's bounded stderr, once ssh exited (waits briefly for its pipe to end). */
+      async lastLine() {
+        for (let i = 0; i < 40 && !done; i++) await sleep(25)
+        return text.trim()
+      },
+    }
+    return { child: tunnel, tail }
+  }
+
   /** A tunnel that drops is reopened with backoff (reset once it stayed up a minute). */
-  private watch(child: ChildProcess, id: string, tail: { lastLine(): Promise<string> }) {
+  private watch(child: TunnelProcess, id: string, tail: { lastLine(): Promise<string> }) {
     child.once('exit', () => {
       void tail.lastLine().then((detail) => {
         // Only the current tunnel: a replaced or disconnected one ends without effect.

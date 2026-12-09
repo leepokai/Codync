@@ -12,7 +12,7 @@ export interface SSHProfile {
   remotePort: number
   /**
    * POSIX shells only: words prepended to the fixed host probe, for a host inside a container or a namespace
-   * (`docker exec codync`, `incus exec vm --`). Null or absent probes the SSH computer's own PATH. Install never
+   * (`docker exec -i codync`, `incus exec vm --`). Null or absent probes the SSH computer's own PATH. Install never
    * runs through it: a container carries its host already.
    */
   hostCommandPrefix?: string | null

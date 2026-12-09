@@ -60,6 +60,12 @@ const row = (
 /** Nothing hidden: every checked row the batch captured is still shown. */
 const allShown = (items: RosterItem[]) => () => new Set(items.map((i) => `${i.ref.computerId}/${i.ref.botId}`))
 
+const reports = () => {
+  const reported: Record<string, BatchOutcome> = {}
+  const report = (key: string, outcome: BatchOutcome) => { reported[key] = outcome }
+  return { reported, report }
+}
+
 /** A run already started, for the tests that only need one. */
 const started = () => {
   const runs = createBatchRuns()
@@ -89,10 +95,8 @@ test('one batch at a time: a second begin waits, a cancel goes stale and a close
 test('a pause the computer confirmed is applied, with the patch the pause change sends', async () => {
   const { item, calls } = row('b1', () => ({ bot: { paused: true } }))
   const { run } = started()
-  const reported: Record<string, BatchOutcome> = {}
-  const tally = await pauseBatch([item], true, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, report)
 
   assert.deepEqual(tally, pauseResult(1, { applied: 1 }))
   assert.deepEqual(calls, [{ method: 'updateBot', body: { id: 'b1', paused: true } }])
@@ -102,10 +106,8 @@ test('a pause the computer confirmed is applied, with the patch the pause change
 test('a computer that answers without the flag is unconfirmed, not applied and not an error', async () => {
   const { item } = row('b1', () => ({ bot: {} }))
   const { run } = started()
-  const reported: Record<string, BatchOutcome> = {}
-  const tally = await pauseBatch([item], false, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const tally = await pauseBatch([item], false, run, allShown([item]), words, report)
 
   assert.deepEqual(tally, pauseResult(1, { failed: 1, unconfirmed: 1 }))
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Not applied on this computer' } })
@@ -116,10 +118,8 @@ test('a pause call that failed is its own kind, not the echo failure', async () 
     throw new Error('Your computer is offline.')
   })
   const { run } = started()
-  const reported: Record<string, BatchOutcome> = {}
-  const tally = await pauseBatch([item], true, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, report)
 
   assert.deepEqual(tally, pauseResult(1, { failed: 1, error: 1 }))
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
@@ -147,10 +147,8 @@ test('a pause whose computer never woke is an error for a row still shown', asyn
     },
   })
   const { run } = started()
-  const reported: Record<string, BatchOutcome> = {}
-  const tally = await pauseBatch([item], true, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const tally = await pauseBatch([item], true, run, allShown([item]), words, report)
 
   assert.deepEqual(tally, pauseResult(1, { failed: 1, error: 1 }))
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Your computer is offline.' } })
@@ -167,10 +165,8 @@ test('a pause whose computer never woke for a row the filter has since hidden is
     },
   })
   const { run } = started()
-  const reported: Record<string, BatchOutcome> = {}
-  const tally = await pauseBatch([item], true, run, () => shown, words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const tally = await pauseBatch([item], true, run, () => shown, words, report)
 
   assert.deepEqual(tally, pauseResult(1), 'a hidden row is not a failure')
   assert.deepEqual(reported, {}, 'a hidden row is not drawn')
@@ -205,10 +201,8 @@ test('an apply with the agent default writes the patch without asking a computer
   const { item, calls } = row('b1', () => ({ bot: {} }))
   const { run } = started()
   const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, report)
 
   assert.deepEqual(tally, applyResult(1, { applied: 1 }))
   assert.deepEqual(appliedKeys, ['mac/b1'])
@@ -255,10 +249,8 @@ test('every refused row counts in its own kind, and nothing is written for it', 
   const items = [missing.item, unreadable.item, settings.item, guarded.item, writing.item]
   const { run } = started()
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: { effort: 'high' } }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally, appliedKeys } = await applyBatch(plan, run, allShown(items), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown(items), words, report)
 
   assert.deepEqual(tally, applyResult(5, {
     failed: 5, modelMissing: 1, catalogUnreadable: 1, settingsRejected: 1, hostGuard: 1, saveError: 1,
@@ -279,10 +271,8 @@ test('an older host is refused with the ask to update only once the computer has
   const { item, calls } = row('b1', () => ({ ok: true }), { hello: { modelManagerApplyGuard: false } })
   const { run } = started()
   const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally } = await applyBatch(plan, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally } = await applyBatch(plan, run, allShown([item]), words, report)
 
   assert.equal(tally.hostGuard, 1)
   assert.deepEqual(reported, { 'mac/b1': { ok: false, text: 'Update Codync on mac to apply models safely' } })
@@ -309,10 +299,8 @@ test('an apply whose computer never woke is a save error for a row still shown',
   })
   const { run } = started()
   const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown([item]), words, report)
 
   assert.deepEqual(tally, applyResult(1, { failed: 1, saveError: 1 }))
   assert.deepEqual(appliedKeys, [])
@@ -329,10 +317,8 @@ test('an apply whose patch cannot be built counts that row as a save error and g
   const items = [brokenItem, good.item]
   const { run } = started()
   const plan: ApplyPlan = { items, backend: 'claude', model: null, options: {} }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally, appliedKeys } = await applyBatch(plan, run, allShown(items), words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally, appliedKeys } = await applyBatch(plan, run, allShown(items), words, report)
 
   assert.deepEqual(tally, applyResult(2, { applied: 1, failed: 1, saveError: 1 }))
   assert.deepEqual(appliedKeys, ['mac/b2'], 'the row after the bad patch is still saved')
@@ -352,10 +338,8 @@ test('an apply whose computer never woke for a row the filter has since hidden i
   })
   const { run } = started()
   const plan: ApplyPlan = { items: [item], backend: 'claude', model: null, options: {} }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally, appliedKeys } = await applyBatch(plan, run, () => shown, words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally, appliedKeys } = await applyBatch(plan, run, () => shown, words, report)
 
   assert.deepEqual(tally, applyResult(1), 'a hidden row is not a failure')
   assert.deepEqual(appliedKeys, [])
@@ -407,10 +391,8 @@ test('a bot hidden while its computer was asked, shown again by the save loop, i
   const items = [alpha.item, beta.item]
   const { run } = started()
   const plan: ApplyPlan = { items, backend: 'claude', model: 'opus', options: {} }
-  const reported: Record<string, BatchOutcome> = {}
-  const { tally, appliedKeys } = await applyBatch(plan, run, () => shown, words, (key, outcome) => {
-    reported[key] = outcome
-  })
+  const { reported, report } = reports()
+  const { tally, appliedKeys } = await applyBatch(plan, run, () => shown, words, report)
 
   assert.deepEqual(tally, applyResult(2, { applied: 1 }))
   assert.deepEqual(appliedKeys, ['c2/b2'], 'only the bot that was asked is applied')

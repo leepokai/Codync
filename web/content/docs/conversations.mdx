@@ -191,6 +191,8 @@ The bot whose chat it opened from can see it and talk to it, as with the threads
 - **Codync's check alone:** the agent asks before every edit and command, and Codync answers for you: reading and read-only commands such as `git log`, `rg` or `ls` go through, anything that would change a file is refused.
 - **A throwaway copy:** an agent that can't be held read only works on a copy of the folder, and nothing it changes there reaches your files.
 
+When the agent asks you a question with a choice card, the card is the last thing in the thread, under whatever the agent wrote after asking, so the question to answer is next to the message box.
+
 The thread never shows you approval cards: Codync answers them all. Commands that build, test or install aren't run while planning; the plan says to run them, and the work does.
 
 A plan thread can still look things up: it fetches web pages, browses with ego-browser when it's installed on your computer (opening pages, reading them, clicking and taking screenshots; Codync refuses any browser script that could reach your files), and, when the bot may use your computer, looks at your apps and windows without clicking or typing in them.

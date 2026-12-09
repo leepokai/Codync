@@ -469,9 +469,12 @@ async fn remove(
             };
             {
                 let mut reopen = hub.work.reopen.locked();
-                if let Some(entry) = reopen.get_mut(&task) {
-                    entry.seq = seq.wrapping_add(1);
-                    entry.blocked = false;
+                if let Some(entry) = reopen.get_mut(&task)
+                    && entry.seq == seq
+                {
+                    // This removal owns the generation it guarded. Release it now so a later close does not
+                    // leave a dead entry behind; a concurrent reopen has already moved `seq` and keeps its own.
+                    reopen.remove(&task);
                 }
             }
             drop(boxes);
@@ -631,7 +634,8 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
             })
             .await
             {
-                Ok(Ok(_)) => {
+                Ok(Ok(to)) => {
+                    empty(to);
                     removed += 1;
                     continue;
                 }
@@ -1110,6 +1114,104 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(root().join(&bot));
         let _ = std::fs::remove_dir_all(repo);
+    }
+
+    /// A cut-short removal's folder must be emptied where it is moved, not left in the trash until the next
+    /// host start. The unique marker makes this independent of other tests sharing the trash root.
+    #[tokio::test]
+    async fn a_cut_short_removal_empties_its_folder_in_the_trash() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let uuid = || uuid::Uuid::new_v4().to_string();
+        let (bot, task_id) = (uuid(), uuid());
+        let dir = root().join(&bot).join(&task_id);
+        std::fs::create_dir_all(&dir).expect("a leftover worktree");
+        let marker = format!("marker-{task_id}");
+        std::fs::write(dir.join(&marker), "content").expect("a file in it");
+
+        assert_eq!(tidy_orphans(&hub, dir.parent().expect("its bot folder"), &HashSet::new()).await, 1);
+        assert!(!dir.exists(), "the leftover folder is gone from the worktrees root");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let still = std::fs::read_dir(trash_root())
+                .expect("the trash folder")
+                .flatten()
+                .any(|entry| entry.path().join(&marker).exists());
+            if !still {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "the moved folder is still in the trash");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Each guarded removal releases the generation entry it created: ten tasks removed one after another leave
+    /// `Work::reopen` empty, and a concurrent reopen on a new generation survives the older removal.
+    #[tokio::test]
+    async fn guarded_removals_release_their_reopen_entries() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let bot_id = uuid::Uuid::new_v4().to_string();
+        hub.store.save_bot(&bot(&bot_id, "Mika", "/tmp")).expect("saved");
+        let seq: u64 = 7;
+        for index in 0..10 {
+            let task = format!("00000000-0000-4000-8000-{index:012}");
+            hub.work.reopen_seq_under_boxes(&task);
+            assert_eq!(hub.work.reopen_generation(&task), 0);
+            let guard = crate::chat::work::CloseGuard { hub: hub.clone(), task: task.clone(), seq: 0 };
+            let dir = folder(&bot_id, &task).expect("a worktree folder");
+            std::fs::create_dir_all(&dir).expect("a worktree folder");
+            std::fs::remove_file(dir.join(".git")).ok();
+            assert_eq!(
+                remove(
+                    Some(&hub),
+                    true,
+                    &dir,
+                    None,
+                    &Worktree {
+                        branch: format!("codync/task-{index}"),
+                        path: dir.to_string_lossy().into_owned(),
+                        cwd: dir.to_string_lossy().into_owned(),
+                        base: "abc".into(),
+                        left: Left::Settling,
+                    },
+                    Some(guard)
+                )
+                .await
+                .expect("removed"),
+                Left::Removed
+            );
+            assert_eq!(hub.work.reopen_generation(&task), 0, "the entry was released, {task}");
+        }
+        assert!(hub.work.reopen.locked().is_empty(), "no closed task stays in the reopen map");
+
+        // A later reopen moved the generation while removal held its guard: it must not be removed with the old one.
+        let task = "ffffffff-ffff-4fff-8fff-ffffffffffff".to_owned();
+        hub.work.reopen_seq_under_boxes(&task);
+        {
+            let mut reopen = hub.work.reopen.locked();
+            let entry = reopen.get_mut(&task).expect("the reopen entry");
+            entry.seq = seq.wrapping_add(1);
+        }
+        let guard = crate::chat::work::CloseGuard { hub: hub.clone(), task: task.clone(), seq };
+        let dir = folder(&bot_id, &task).expect("a worktree folder");
+        std::fs::create_dir_all(&dir).expect("a worktree folder");
+        std::fs::remove_file(dir.join(".git")).ok();
+        let _ = remove(
+            Some(&hub),
+            true,
+            &dir,
+            None,
+            &Worktree {
+                branch: "codync/concurrent".into(),
+                path: dir.to_string_lossy().into_owned(),
+                cwd: dir.to_string_lossy().into_owned(),
+                base: "abc".into(),
+                left: Left::Settling,
+            },
+            Some(guard),
+        )
+        .await;
+        assert_eq!(hub.work.reopen_generation(&task), seq.wrapping_add(1), "the newer reopen survives");
     }
 
     #[tokio::test]

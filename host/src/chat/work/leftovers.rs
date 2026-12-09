@@ -255,8 +255,12 @@ fn list_blocking() -> Vec<Proc> {
     let mut procs = parse(&String::from_utf8_lossy(&out.stdout));
     #[cfg(target_os = "linux")]
     let cwds = cwds_blocking();
-    #[cfg(not(target_os = "linux"))]
-    let cwds = HashMap::new();
+    #[cfg(all(unix, not(target_os = "linux")))]
+    let cwds = Command::new("lsof")
+        .args(["-a", "-d", "cwd", "-u", &uid, "-Fpn"])
+        .output()
+        .map(|out| parse_lsof(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or_default();
     for p in &mut procs {
         p.cwd = cwds.get(&p.pid).cloned();
     }
@@ -316,22 +320,31 @@ fn cwds_blocking() -> HashMap<u32, PathBuf> {
         .collect()
 }
 
+#[cfg(unix)]
+#[cfg_attr(
+    all(target_os = "linux", not(test)),
+    expect(dead_code, reason = "Linux reads /proc; on other Unix systems cwds() calls this for lsof")
+)]
+fn parse_lsof(listed: &str) -> HashMap<u32, PathBuf> {
+    let mut found = HashMap::new();
+    let mut pid = None;
+    for line in listed.lines() {
+        if let Some(part) = line.strip_prefix('p') {
+            pid = part.parse().ok();
+        } else if let (Some(path), Some(pid)) = (line.strip_prefix('n'), pid) {
+            found.insert(pid, PathBuf::from(path));
+        }
+    }
+    found
+}
+
 #[cfg(all(unix, not(target_os = "linux")))]
 async fn cwds(uid: &str) -> HashMap<u32, PathBuf> {
     let Ok(out) = within(tokio::process::Command::new("lsof").args(["-a", "-d", "cwd", "-u", uid, "-Fpn"])).await
     else {
         return HashMap::new();
     };
-    let mut found = HashMap::new();
-    let mut pid = None;
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        if let Some(p) = line.strip_prefix('p') {
-            pid = p.parse().ok();
-        } else if let (Some(path), Some(pid)) = (line.strip_prefix('n'), pid) {
-            found.insert(pid, PathBuf::from(path));
-        }
-    }
-    found
+    parse_lsof(&String::from_utf8_lossy(&out.stdout))
 }
 
 #[cfg(test)]
@@ -410,5 +423,20 @@ mod tests {
         let rows = parse("  10     1 /Applications/Some App/run --x\n bad row\n 12 11\n");
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].pid, rows[0].parent, rows[0].command.as_str()), (10, 1, "/Applications/Some App/run --x"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lsof_cwds_identify_a_program_running_in_the_worktree() {
+        let listed = "p101\nn/private/tmp/worktrees/b/t\np102\nn/other\n";
+        let cwds = parse_lsof(listed);
+        let dir = Path::new("/private/tmp/worktrees/b/t");
+        let procs = [p(101, 1, "node server.js", ""), p(102, 1, "node elsewhere.js", "")];
+        let mut resolved = procs;
+        for proc in &mut resolved {
+            proc.cwd = cwds.get(&proc.pid).cloned();
+        }
+        let picked = pick(&resolved, dir, 999, When::Removal);
+        assert_eq!(picked, [101], "the worktree's process is picked, the one elsewhere is not");
     }
 }

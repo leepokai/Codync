@@ -360,10 +360,44 @@ impl Hub {
     }
 
     /// Stops `bot_id`'s actor, and so its agent process; its row and transcript stay.
-    pub(crate) fn stop_actor(&self, bot_id: &str) {
+    pub(crate) fn stop_actor(&self, bot_id: &str) -> Option<tokio::task::JoinHandle<()>> {
         if let Some(handle) = self.bots.locked().remove(bot_id) {
             let _ = handle.tx.send(Cmd::Shutdown);
+            return Some(handle.task);
         }
+        None
+    }
+
+    /// Stands in for actor `id` with a handle that stays alive until `terminate` is notified. Tests hold it in an
+    /// in-flight tool write: a forced close cannot proceed until the test releases this actor.
+    #[cfg(test)]
+    pub fn attach_gated_bot_for_test(
+        &self,
+        id: &str,
+    ) -> (tokio::sync::mpsc::UnboundedSender<Cmd>, Arc<tokio::sync::Notify>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let commands = tx.clone();
+        let terminate = Arc::new(tokio::sync::Notify::new());
+        let wait = terminate.clone();
+        let task = tokio::spawn(async move {
+            let shutdown = wait.notified();
+            futures::pin_mut!(shutdown);
+            loop {
+                tokio::select! {
+                    cmd = rx.recv() => {
+                        // A closed channel does not end this actor: only the test's termination signal does, so it
+                        // can stand in for a tool write that outlives `Cmd::Shutdown`.
+                        if let Some(cmd) = cmd && matches!(cmd, Cmd::Shutdown) {
+                            shutdown.as_mut().await;
+                            break;
+                        }
+                    }
+                    () = shutdown.as_mut() => break,
+                }
+            }
+        });
+        self.bots.locked().insert(id.into(), BotHandle { tx, task });
+        (commands, terminate)
     }
 
     /// A thread's actor is gone: what it was doing goes with it.

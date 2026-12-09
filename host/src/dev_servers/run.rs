@@ -17,6 +17,14 @@ use tokio::sync::watch;
 
 const EXIT_POLL: Duration = Duration::from_millis(200);
 
+/// A start asked for while cleanup empties that worktree's build output is transiently refused.
+pub(super) fn refuse_cleanup(folder: &str) -> Result<()> {
+    if crate::chat::work::cargo_cleanup_in(folder) {
+        bail!("that worktree's build output is being emptied; try again shortly");
+    }
+    Ok(())
+}
+
 /// Adds a new server and starts it, or returns the same one a parallel start already added, saying so with true.
 /// `approved`: someone allowed it on a card.
 pub(super) async fn create(
@@ -50,6 +58,7 @@ pub(super) async fn create(
             drop(live);
             return Err(no_room(hub, bot));
         }
+        refuse_cleanup(&saved.folder)?;
         save(&hub.store, &saved);
         let mut server = Live::stopped(saved.clone());
         server.begin(now_ms());
@@ -60,7 +69,17 @@ pub(super) async fn create(
 }
 
 /// Starts a stopped server: the host's own child in a tree of its own, its output going to its log.
-pub(super) async fn launch(hub: &Arc<Hub>, id: &str) -> Result<()> {
+pub(crate) async fn launch(hub: &Arc<Hub>, id: &str) -> Result<()> {
+    launch_inner(hub, id, true).await
+}
+
+/// A host-start resume doesn't refuse cleanup: marking it starting under the live lock already orders it against a move,
+/// and a wanted server must not be stranded by a transient cleanup.
+pub(super) async fn resume_launch(hub: &Arc<Hub>, id: &str) -> Result<()> {
+    launch_inner(hub, id, false).await
+}
+
+async fn launch_inner(hub: &Arc<Hub>, id: &str, refuse_during_cleanup: bool) -> Result<()> {
     let saved = {
         let mut live = hub.dev_servers.live.locked();
         let entry = live.get_mut(id).context("unknown dev server")?;
@@ -75,6 +94,9 @@ pub(super) async fn launch(hub: &Arc<Hub>, id: &str) -> Result<()> {
             return Err(no_room(hub, &bot));
         }
         let entry = live.get_mut(id).expect("found above, under this same lock");
+        if refuse_during_cleanup {
+            refuse_cleanup(&entry.saved.folder)?;
+        }
         entry.begin(now_ms());
         entry.saved.clone()
     };

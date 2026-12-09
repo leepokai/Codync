@@ -14,6 +14,8 @@ mod tests;
 mod tools;
 
 pub(crate) use platform::process_start;
+#[cfg(test)]
+pub(crate) use run::launch;
 pub use run::{remove, restart, stop};
 pub use scan::scan_loop;
 pub use tools::{BRIEF, START, TOOLS, call, tools};
@@ -267,6 +269,20 @@ impl DevServers {
         self.live.locked().values().any(|live| live.status.active() && Path::new(&live.saved.folder).starts_with(dir))
     }
 
+    /// Runs `action` while no server can begin running in `dir`: the live lock is held from the check through
+    /// `action`, so a server start either makes the check fail or begins only after it is over.
+    pub fn if_none_active_in<T>(
+        &self,
+        dir: &Path,
+        action: impl FnOnce() -> std::io::Result<T>,
+    ) -> std::io::Result<Option<T>> {
+        let live = self.live.locked();
+        if live.values().any(|live| live.status.active() && Path::new(&live.saved.folder).starts_with(dir)) {
+            return Ok(None);
+        }
+        action().map(Some)
+    }
+
     /// The servers that run in `dir` or below it end with it, whoever's they are: a task's worktree that went (its
     /// sandbox app, its watch build) leaves nothing running out of a deleted folder. How many there were.
     pub fn forget_folder(&self, hub: &Hub, dir: &Path) -> usize {
@@ -349,6 +365,12 @@ impl DevServers {
         };
         save(store, &saved);
         self.live.locked().insert(id.into(), Live::stopped(saved));
+    }
+
+    /// A test's active server `id` in `folder`, with no process behind it.
+    pub(crate) fn add_active(&self, store: &Store, id: &str, folder: &str) {
+        self.add_stopped(store, id, folder);
+        self.live.locked().get_mut(id).expect("added above").status = Status::Starting;
     }
 
     /// Whether server `id` is still known, running or saved.

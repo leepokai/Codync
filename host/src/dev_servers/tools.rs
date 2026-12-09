@@ -1,6 +1,6 @@
 //! The bot's side, on the `chat` helper: a separate MCP server would add a process to every session.
 
-use super::run::{create, launch, stop};
+use super::run::{create, launch, refuse_cleanup, stop};
 use super::{View, check_room, logs, report};
 use crate::analytics::Event;
 use crate::chat::own_action::{self, Approved, OwnAction};
@@ -108,6 +108,7 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         // A stopped one comes back, with no second card if someone allowed it; in a mode that asks nothing nobody did.
         if !servers.view(bot, &id)?.status.active() {
             if !servers.approved(&id) {
+                refuse_cleanup(&folder)?;
                 check_room(hub, bot)?;
                 if ask(hub, &cfg, &command, &folder).await? != Approved::Mode {
                     servers.note_approved(&hub.store, &id);
@@ -117,6 +118,7 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         }
         return answer(hub, bot, &id, true).await;
     }
+    refuse_cleanup(&folder)?;
     check_room(hub, bot)?;
     let on_a_card = ask(hub, &cfg, &command, &folder).await? != Approved::Mode;
     let name = args["name"]

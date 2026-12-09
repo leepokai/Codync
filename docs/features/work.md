@@ -981,9 +981,11 @@ another stays in that one's folder, and the bot's own folder never gets one.
   background (`cargo_targets.rs`): a kept worktree is source control, not a build cache, and a Rust debug target can
   hold tens of GB of incremental state. While a dev server the host runs is active there nothing is emptied. A target
   folder Git tracks or doesn't ignore is content and stays; one linked as a shared folder is never emptied. A scan
-  failure is logged and counted, and whatever it couldn't read stays. While the cleanup runs, work tried again or
-  handed on starts in the bot's folder rather than under the deletion. The same folders of a kept worktree no task
-  knows any more go when the orphan is first looked over.
+  failure is logged and counted, and whatever it couldn't read stays. Work that resumes there keeps its worktree: the
+  last safety check and each target's move are one critical section, so a reopen, recall or dev-server start either
+  stops the cleanup before that move or begins only after it. A dev-server start asked for while the cleanup runs
+  fails fast as transient instead of starting under it. The same folders of a kept worktree no task knows any more go when the
+  orphan is first looked over.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
   task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept, removed or gone
   and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, which

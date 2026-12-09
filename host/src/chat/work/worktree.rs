@@ -235,9 +235,10 @@ fn cargo_cleanups() -> &'static Mutex<HashSet<PathBuf>> {
     CLEANUPS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// Whether `path`'s cargo build output is being emptied right now.
-pub(super) fn cargo_cleanup_running(path: &str) -> bool {
-    cargo_cleanups().locked().contains(Path::new(path))
+/// Whether `path` is in a worktree whose cargo build output is being emptied right now.
+pub(crate) fn cargo_cleanup_in(path: &str) -> bool {
+    let path = Path::new(path);
+    cargo_cleanups().locked().iter().any(|root| path.starts_with(root))
 }
 
 /// Holds a worktree's cargo cleanup until the scan and moves are over, however they end.
@@ -249,6 +250,12 @@ impl Drop for CargoCleanup {
     }
 }
 
+/// A test holds a worktree's cleanup marker without running the cleanup.
+#[cfg(test)]
+pub(crate) fn begin_cargo_cleanup_for_test(dir: &Path) -> Option<impl Drop> {
+    begin_cargo_cleanup(dir)
+}
+
 /// Takes `dir` for cargo cleanup, unless another cleanup of it already runs.
 fn begin_cargo_cleanup(dir: &Path) -> Option<CargoCleanup> {
     // The guard must end before the cleanup marker is returned: chaining this keeps the mutex locked into the caller.
@@ -257,12 +264,9 @@ fn begin_cargo_cleanup(dir: &Path) -> Option<CargoCleanup> {
 }
 
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
-/// is done). One whose cargo output is being emptied is not: a new build there would lose the files under it.
+/// is done). Cargo cleanup doesn't make it unusable: using it again stops the cleanup before the next target moves.
 pub fn usable(worktree: &Worktree) -> bool {
-    worktree.left.there()
-        && !cargo_cleanup_running(&worktree.path)
-        && ours(worktree)
-        && Path::new(&worktree.cwd).is_dir()
+    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir()
 }
 
 /// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
@@ -530,8 +534,9 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
         let mut removed = 0;
         let Ok(mut bots) = tokio::fs::read_dir(root()).await else { return };
         while let Ok(Some(bot)) = bots.next_entry().await {
-            let tasks = super::tasks::load(&hub.store, &bot.file_name().to_string_lossy());
-            removed += tidy_orphans(&hub, &bot.path(), &known(&tasks)).await;
+            let name = bot.file_name().to_string_lossy().into_owned();
+            let tasks = super::tasks::load(&hub.store, &name);
+            removed += tidy_orphans(&hub, &name, &bot.path(), &known(&tasks)).await;
         }
         if removed > 0 {
             let properties = serde_json::json!({"removed": removed}).as_object().cloned().unwrap_or_default();
@@ -557,11 +562,12 @@ fn known(tasks: &[Task]) -> HashSet<String> {
 
 /// The worktrees in a bot's folder of them, `dir`, whose task isn't one of `known`: each goes when its commits are
 /// merged, as [`settle`] says, and one that is no checkout any more (its `.git` went) goes at once. How many went.
-async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> usize {
+async fn tidy_orphans(hub: &Arc<Hub>, bot: &str, dir: &Path, known: &HashSet<String>) -> usize {
     let mut removed = 0;
     let Ok(mut tasks) = tokio::fs::read_dir(dir).await else { return 0 };
     while let Ok(Some(task)) = tasks.next_entry().await {
-        if known.contains(&*task.file_name().to_string_lossy()) {
+        let task_id = task.file_name().to_string_lossy().into_owned();
+        if known.contains(&*task_id) {
             continue;
         }
         let dir = task.path();
@@ -584,8 +590,8 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
         if left == Left::Removed {
             end_servers_in(hub, &orphan);
         } else if left == Left::Kept {
-            // No task can pick this worktree up again: its build output has no warm-follow-up value left.
-            empty_cargo_targets(hub, &orphan, None).await;
+            // A recalled task can pick this worktree up again, so each move checks that it is still unclaimed.
+            empty_cargo_targets(hub, &orphan, CleanupSafety::orphan(bot, &task_id)).await;
         }
         removed += usize::from(left == Left::Removed);
     }
@@ -624,12 +630,28 @@ pub(super) fn over(tasks: &mut [Task], busy: impl Fn(&str) -> bool) -> Vec<(Stri
     ids.into_iter().filter_map(|id| claim(tasks, &id).map(|worktree| (id, worktree))).collect()
 }
 
+/// What a cargo cleanup must still be safe against when a target moves.
+#[derive(Clone)]
+enum CleanupSafety {
+    /// An ended task whose settling worktree is still in its bot's box.
+    Ended { bot: String, task: String },
+    /// A worktree no in-box task knows, which an archived task can still be recalled into.
+    Orphan { bot: String, task: String },
+}
+
+impl CleanupSafety {
+    fn ended(bot: &str, task: &str) -> Self {
+        Self::Ended { bot: bot.to_owned(), task: task.to_owned() }
+    }
+
+    fn orphan(bot: &str, task: &str) -> Self {
+        Self::Orphan { bot: bot.to_owned(), task: task.to_owned() }
+    }
+}
+
 /// Whether `bot`'s `task` is still an ended, unfollowed task whose settling worktree has kept its build output long
-/// enough. This is read under the work box's lock after the cleanup mark is taken: a reopen either sees the mark and
-/// stays out, or has already put the task back at work and fails this check. Missing or uncertain task data keeps the
-/// output: deleting a cache must never guess.
-fn build_output_still_safe(hub: &Hub, bot: &str, task: &str) -> bool {
-    let _boxes = hub.work.boxes.locked();
+/// enough. Missing or uncertain task data keeps the output: deleting a cache must never guess.
+fn build_output_still_safe_locked(hub: &Hub, bot: &str, task: &str) -> bool {
     let tasks = super::tasks::load(&hub.store, bot);
     let followed = tasks.iter().any(|i| i.status == Status::Waiting && i.after.as_deref() == Some(task));
     let Some(item) = tasks.iter().find(|i| i.id == task) else { return false };
@@ -639,14 +661,58 @@ fn build_output_still_safe(hub: &Hub, bot: &str, task: &str) -> bool {
         && item.worktree.as_ref().is_some_and(|w| w.left == Left::Settling)
 }
 
+/// Whether no task in `bot`'s box has come back to `dir` (or as its own `task`) since the orphan scan.
+fn orphan_output_still_safe_locked(hub: &Hub, bot: &str, task: &str, dir: &Path) -> bool {
+    let Some(name) = dir.file_name() else { return false };
+    !super::tasks::load(&hub.store, bot).iter().any(|item| {
+        item.id == task
+            || item.worktree.as_ref().and_then(|worktree| Path::new(&worktree.path).file_name()) == Some(name)
+    })
+}
+
+fn cleanup_still_safe_locked(hub: &Hub, check: &CleanupSafety, dir: &Path) -> bool {
+    match check {
+        CleanupSafety::Ended { bot, task } => build_output_still_safe_locked(hub, bot, task),
+        CleanupSafety::Orphan { bot, task } => orphan_output_still_safe_locked(hub, bot, task, dir),
+    }
+}
+
+/// [`cleanup_still_safe_locked`] under the work box's lock, so a reopen or recall is ordered before or after it.
+fn cleanup_still_safe(hub: &Hub, check: &CleanupSafety, dir: &Path) -> bool {
+    let _boxes = hub.work.boxes.locked();
+    cleanup_still_safe_locked(hub, check, dir)
+}
+
+enum TargetMove {
+    Moved(PathBuf),
+    Unsafe,
+    Failed(std::io::Error),
+}
+
+/// The last safety check and the target's rename are one synchronous critical section: the work box lock orders a
+/// reopen or recall, and the dev-server lock orders a server start, so neither can be using the folder while it moves.
+fn move_target(hub: &Hub, dir: &Path, target: &Path, check: &CleanupSafety) -> TargetMove {
+    let destination = trash_root().join(uuid::Uuid::new_v4().to_string());
+    if let Err(error) = std::fs::create_dir_all(trash_root()) {
+        return TargetMove::Failed(error);
+    }
+    let _boxes = hub.work.boxes.locked();
+    if !cleanup_still_safe_locked(hub, check, dir) {
+        return TargetMove::Unsafe;
+    }
+    match hub.dev_servers.if_none_active_in(dir, || std::fs::rename(target, &destination)) {
+        Ok(Some(())) => TargetMove::Moved(destination),
+        Ok(None) => TargetMove::Unsafe,
+        Err(error) => TargetMove::Failed(error),
+    }
+}
+
 /// Moves the cargo target folders of `worktree` to the trash, where they are deleted in the background. Only folders
 /// git ignores count: a `target` directory someone tracks or leaves unignored is content, never a cache to empty.
-async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree, task: Option<(&str, &str)>) {
+async fn empty_cargo_targets(hub: &Arc<Hub>, worktree: &Worktree, check: CleanupSafety) {
     let dir = PathBuf::from(&worktree.path);
     let Some(_cleanup) = begin_cargo_cleanup(&dir) else { return };
-    if let Some((bot, task)) = task
-        && !build_output_still_safe(hub, bot, task)
-    {
+    if !cleanup_still_safe(hub, &check, &dir) {
         return;
     }
     if hub.dev_servers.runs_in(&dir) {
@@ -683,12 +749,25 @@ async fn empty_cargo_targets(hub: &Hub, worktree: &Worktree, task: Option<(&str,
         {
             continue;
         }
-        if hub.dev_servers.runs_in(&dir) {
-            break;
-        }
-        match trash(&target).await {
-            Ok(()) => moved += 1,
-            Err(error) => {
+        let check = check.clone();
+        let outcome = {
+            let (hub, dir, moving) = (Arc::clone(hub), dir.clone(), target.clone());
+            match tokio::task::spawn_blocking(move || move_target(&hub, &dir, &moving, &check)).await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    failed += 1;
+                    tracing::warn!(path = %target.display(), error = format!("{error:#}"), "couldn't empty a worktree's cargo target");
+                    continue;
+                }
+            }
+        };
+        match outcome {
+            TargetMove::Moved(destination) => {
+                moved += 1;
+                empty(destination);
+            }
+            TargetMove::Unsafe => break,
+            TargetMove::Failed(error) => {
                 failed += 1;
                 tracing::warn!(path = %target.display(), error = format!("{error:#}"), "couldn't empty a worktree's cargo target");
             }
@@ -724,7 +803,7 @@ pub(super) fn settle_then(
             if let Some(when) = stop {
                 end_leftovers(&hub, &worktree, when);
             } else if left == Left::Kept {
-                empty_cargo_targets(&hub, &worktree, Some((&bot, &task))).await;
+                empty_cargo_targets(&hub, &worktree, CleanupSafety::ended(&bot, &task)).await;
             }
         } else {
             end_servers_in(&hub, &worktree);
@@ -845,18 +924,16 @@ mod tests {
     }
 
     #[test]
-    fn cargo_cleanup_makes_a_worktree_unusable_only_while_it_runs() {
+    fn cargo_cleanup_marks_its_worktree_only_while_it_runs() {
         let dir = folder(BOT, &task()).expect("a folder");
         std::fs::create_dir_all(&dir).expect("its folder");
-        let path = dir.to_string_lossy().into_owned();
-        let worktree =
-            Worktree { branch: "codync/fix".into(), cwd: path.clone(), path, base: "abc".into(), left: Left::Settling };
-        assert!(usable(&worktree));
+        let nested = dir.join("host").to_string_lossy().into_owned();
+        assert!(!cargo_cleanup_in(&nested));
         let cleanup = begin_cargo_cleanup(&dir).expect("no cleanup yet");
-        assert!(!usable(&worktree), "a new build must not start under the deletion");
+        assert!(cargo_cleanup_in(&nested), "a server start in it fails fast while it runs");
         assert!(begin_cargo_cleanup(&dir).is_none(), "one cleanup at a time");
         drop(cleanup);
-        assert!(usable(&worktree), "the worktree can be used once its output is gone");
+        assert!(!cargo_cleanup_in(&nested));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -880,7 +957,7 @@ mod tests {
             .expect("saved");
         };
         save(serde_json::json!([item("done", worktree("settling"))]));
-        assert!(build_output_still_safe(&hub, BOT, "i1"));
+        assert!(cleanup_still_safe(&hub, &CleanupSafety::ended(BOT, "i1"), &dir));
         for (tasks, why) in [
             (serde_json::json!([item("working", worktree("settling"))]), "back at work"),
             (serde_json::json!([item("done", worktree("inUse"))]), "handed on"),
@@ -893,9 +970,102 @@ mod tests {
             ),
         ] {
             save(tasks);
-            assert!(!build_output_still_safe(&hub, BOT, "i1"), "{why}");
+            assert!(!cleanup_still_safe(&hub, &CleanupSafety::ended(BOT, "i1"), &dir), "{why}");
         }
-        assert!(!build_output_still_safe(&hub, BOT, "missing"), "missing data keeps the output");
+        assert!(
+            !cleanup_still_safe(&hub, &CleanupSafety::ended(BOT, "missing"), &dir),
+            "missing data keeps the output"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_target_move_rechecks_work_and_dev_servers_in_its_critical_section() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let dir = folder(BOT, &task()).expect("a folder");
+        let target = dir.join("host/target");
+        std::fs::create_dir_all(&target).expect("a target");
+        let path = dir.to_string_lossy().into_owned();
+
+        // An active dev server in the worktree is seen under its own lock: the target stays where it is.
+        hub.dev_servers.add_active(&hub.store, "server1", &path);
+        assert!(matches!(move_target(&hub, &dir, &target, &CleanupSafety::orphan(BOT, "missing")), TargetMove::Unsafe));
+        assert!(target.exists(), "a server start and the move can't overlap");
+        hub.dev_servers.forget_bot(&hub.store, "b");
+
+        // A task reopened before the critical section is working under the box's lock: its output stays too.
+        let worktree =
+            serde_json::json!({"branch": "codync/t", "path": path, "cwd": path, "base": "abc", "left": "settling"});
+        let item = |status| {
+            serde_json::json!({"id": "i1", "title": "t", "brief": "x", "status": status, "order": 1,
+                "createdAt": 0, "endedAt": now_ms() - BUILD_OUTPUT_KEEP_MS, "worktree": worktree})
+        };
+        let save = |status| {
+            super::super::tasks::change(&hub, BOT, |saved| {
+                *saved = serde_json::from_value(serde_json::json!([item(status)])).expect("tasks");
+                Ok(())
+            })
+            .expect("saved");
+        };
+        save("working");
+        let task_data = CleanupSafety::ended(BOT, "i1");
+        assert!(matches!(move_target(&hub, &dir, &target, &task_data), TargetMove::Unsafe));
+        assert!(target.exists(), "a reopen and the move can't overlap");
+
+        // Once it is ended and unfollowed again, the same critical section moves the cache atomically.
+        save("done");
+        let TargetMove::Moved(destination) = move_target(&hub, &dir, &target, &task_data) else {
+            panic!("safe to move")
+        };
+        assert!(!target.exists());
+        std::fs::remove_dir_all(destination).ok();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_orphan_target_move_rechecks_a_returned_task_in_its_critical_section() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let dir = folder(BOT, &task()).expect("a folder");
+        let target = dir.join("host/target");
+        std::fs::create_dir_all(&target).expect("a target");
+        let path = dir.to_string_lossy().into_owned();
+        let check = CleanupSafety::orphan(BOT, "i1");
+
+        // Nothing in the box knows the orphan: its cache can move.
+        let TargetMove::Moved(destination) = move_target(&hub, &dir, &target, &check) else {
+            panic!("unclaimed orphan")
+        };
+        std::fs::remove_dir_all(destination).ok();
+        std::fs::create_dir_all(&target).expect("another target");
+
+        // A task that comes back under the box lock and uses this worktree blocks the next move.
+        let worktree =
+            serde_json::json!({"branch": "codync/t", "path": path, "cwd": path, "base": "abc", "left": "inUse"});
+        super::super::tasks::change(&hub, BOT, |saved| {
+            *saved = serde_json::from_value(serde_json::json!([
+                {"id": "i2", "title": "next", "brief": "x", "status": "working", "order": 1,
+                 "createdAt": 0, "worktree": worktree}
+            ]))
+            .expect("tasks");
+            Ok(())
+        })
+        .expect("saved");
+        assert!(matches!(move_target(&hub, &dir, &target, &check), TargetMove::Unsafe));
+        assert!(target.exists(), "a recall and the move can't overlap");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_dev_server_start_during_cleanup_fails_fast() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let dir = folder(BOT, &task()).expect("a folder");
+        std::fs::create_dir_all(&dir).expect("its folder");
+        let path = dir.to_string_lossy().into_owned();
+        hub.dev_servers.add_stopped(&hub.store, "server1", &path);
+        let cleanup = begin_cargo_cleanup(&dir).expect("no cleanup yet");
+        let error = crate::dev_servers::launch(&hub, "server1").await.expect_err("cleanup holds the start");
+        assert!(format!("{error:#}").contains("try again shortly"), "{error:#}");
+        drop(cleanup);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1136,7 +1306,7 @@ mod tests {
         for (id, worktree) in [("merged", &orphans[0]), ("kept", &orphans[1])] {
             servers.add_stopped(&hub.store, id, &worktree.cwd);
         }
-        assert_eq!(tidy_orphans(&hub, &root().join(&bot), &HashSet::from([known])).await, 2);
+        assert_eq!(tidy_orphans(&hub, &bot, &root().join(&bot), &HashSet::from([known])).await, 2);
         let there = |w: &Worktree| Path::new(&w.path).exists();
         assert!(!there(&orphans[0]) && there(&orphans[1]) && there(&working) && !there(&cut));
         assert!(!servers.knows(&hub.store, "merged") && servers.knows(&hub.store, "kept"), "its dev servers with it");

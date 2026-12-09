@@ -68,6 +68,9 @@ pub use thread::{
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
+#[cfg(test)]
+pub(crate) use worktree::begin_cargo_cleanup_for_test;
+pub(crate) use worktree::cargo_cleanup_in;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
 
 use crate::LockExt;

@@ -537,13 +537,21 @@ def lock_free(name, now=None, busy=lambda owner: False):
     return False, f"held by {owner or 'a session'} for {age * 60:.0f} min"
 
 
-def with_lock(name, action):
-    """Takes the lock `name` (a stale one is taken over), does `action`, gives it back."""
+def with_lock(name, action, busy=lambda owner: False):
+    """Takes the lock `name`, does `action`, gives it back. Taken with `mkdir`, which fails while a session holds it; a
+    lock still stale now ([`lock_free`]) is first moved aside in one step, so one taken since the caller looked stays."""
     lock = LOCKS / name
     LOCKS.mkdir(parents=True, exist_ok=True)
-    if lock.exists():
-        shutil.rmtree(lock)  # stale: lock_free said so
-    lock.mkdir()
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        free, why = lock_free(name, busy=busy)
+        if not free:
+            raise RuntimeError(f"{name} was taken meanwhile: {why}") from None
+        aside = LOCKS / f"{name}.stale-{os.getpid()}"
+        lock.rename(aside)
+        shutil.rmtree(aside, ignore_errors=True)
+        lock.mkdir()  # fails if another session took it in between: theirs stays
     (lock / "owner").write_text(str(HERE))
     try:
         action()
@@ -579,7 +587,7 @@ def clean_emulator(r, busy):
             print(f"keep the emulator {avd} ({serial}): its lock is {why}")
             continue
         r.do(f"stop the emulator {avd} ({serial}): no session holds its lock",
-             lambda s=serial: with_lock("android-emulator.lock", lambda: run([tool, "-s", s, "emu", "kill"])))
+             lambda s=serial: with_lock("android-emulator.lock", lambda: run([tool, "-s", s, "emu", "kill"]), busy))
 
 
 def clean_lima(r, busy):
@@ -595,7 +603,7 @@ def clean_lima(r, busy):
         return
     # Its CPU and memory stay as they were set.
     r.do(f"stop the Lima VM {LIMA_VM}: no session holds its lock",
-         lambda: with_lock("lima-codync-linux.lock", lambda: run(["limactl", "stop", LIMA_VM])))
+         lambda: with_lock("lima-codync-linux.lock", lambda: run(["limactl", "stop", LIMA_VM]), busy))
 
 
 def answers(port):

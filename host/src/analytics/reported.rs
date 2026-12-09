@@ -749,6 +749,8 @@ pub enum CloudImportOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum CloudMoveOutcome {
     Moved,
+    /// Some of the bots or group chats didn't import: the rest moved and the export stays.
+    Partial,
     ExportFailed,
     ImportFailed,
     #[serde(other)]

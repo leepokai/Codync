@@ -953,9 +953,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   the thread can't use is taken back at once, with its branch (`git worktree remove --force`, `git branch -D`):
   nothing has worked there.
 - **When the task is over** and nothing waits to follow it (a task the hourly look or a host restart ended
-  included): a worktree with nothing in `git status --porcelain --untracked-files=all` but tracked files deleted
-  (untracked files count whatever the user's `status.showUntrackedFiles` says; tracked files deleted and not staged are what a removal cut
-  short leaves, their content is in the commit; a staged deletion, `git rm`, is work), on
+  included): a worktree with nothing in `git status --porcelain --untracked-files=all` (untracked files count whatever
+  the user's `status.showUntrackedFiles` says; a tracked file deleted, staged or not, is work), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
   (`git merge-base --is-ancestor <tip> HEAD`), and not locked (`git worktree lock`), is removed, and the report says
   so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what

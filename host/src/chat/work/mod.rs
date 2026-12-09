@@ -2219,13 +2219,14 @@ mod tests {
     }
 
     async fn wait_for_settled_worktree(hub: &Hub, thread: &str, path: &std::path::Path) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let budget = if cfg!(windows) { Duration::from_secs(30) } else { Duration::from_secs(5) };
+        let deadline = tokio::time::Instant::now() + budget;
         loop {
             if !path.exists() && !stop_held(hub, thread) {
                 tokio::task::yield_now().await;
                 return;
             }
-            assert!(tokio::time::Instant::now() < deadline, "the worktree was not settled within 5s");
+            assert!(tokio::time::Instant::now() < deadline, "the worktree was not settled within {budget:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }

@@ -730,7 +730,7 @@ fn close_or_wait_for_stop(
         // stream of stops can't hold a worktree forever. The lock is released before `close`.
         close(hub, &bot, over, then);
     }
-    if hub.send_cmd(thread, Cmd::Stop).is_err() {
+    if !send_stop(hub, thread) {
         // Only take our own entry: a `finished` that raced the send may have consumed it already.
         let rollback = {
             let mut stopping = hub.work.stopping.locked();
@@ -744,10 +744,17 @@ fn close_or_wait_for_stop(
             close(hub, &bot, over, then);
         }
     }
+}
+
+/// Asks `thread`'s actor to stop. The test hook runs where the actor's `finished` can: inside the send, not as a
+/// separate statement after it, so moving the send in a test moves the hook with it. False: the actor wasn't asked.
+fn send_stop(hub: &Arc<Hub>, thread: &str) -> bool {
+    let sent = hub.send_cmd(thread, Cmd::Stop).is_ok();
     #[cfg(test)]
     if let Some(hook) = hub.work.stop_race.locked().take() {
         hook();
     }
+    sent
 }
 
 /// Watches `thread`'s held close for `STOP_CLOSE_TIMEOUT` on its own, not on the watchdog's five-minute look. The
@@ -1912,10 +1919,19 @@ mod tests {
         };
 
         fire_stop_timeout(&hub, &thread_id, id);
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(path.exists(), "the continued turn's worktree was settled by the racing stop");
-        assert!(stop_held(&hub, &thread_id), "the guarded close waits for the continued turn");
-        assert_eq!(tasks::load(&hub.store, &bot_id).len(), 1, "the task still owns its worktree");
+        // `settle_then` runs on a spawned task: a guard that misses removes the close on the send and settles the
+        // worktree afterwards. Watch the three outcomes for a bounded two seconds instead of sleeping once: the
+        // first poll sees a removed close, and a settled worktree or cleared row fails on the poll that sees it.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            assert!(path.exists(), "the continued turn's worktree was settled by the racing stop");
+            assert!(stop_held(&hub, &thread_id), "the guarded close waits for the continued turn");
+            assert_eq!(tasks::load(&hub.store, &bot_id).len(), 1, "the task still owns its worktree");
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let _timer = timer;
     }
 

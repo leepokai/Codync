@@ -62,7 +62,14 @@ pub fn make(folder: &str, task: &str) -> Result<String> {
 /// A detached worktree of `top`'s checkout at a commit of its files as they are now.
 fn git_copy(top: &Path, dest: &Path) -> Result<()> {
     // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
-    let state = git(top, &["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"])?;
+    let index = temporary_index(top)?;
+    let state = git_with_index(
+        top,
+        &["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"],
+        &index,
+    );
+    clean_temporary_index(&index);
+    let state = state?;
     let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
     // A clone of its own (refs, stash, config), reading the user's objects in place and with no remote: nothing the
     // agent does to the copy's repository reaches theirs.
@@ -73,9 +80,35 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+fn temporary_index(top: &Path) -> Result<PathBuf> {
+    let index = git(top, &["rev-parse", "--git-path", "index"])?;
+    let source = top.join(index);
+    let copy = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
+    if let Err(error) = std::fs::copy(&source, &copy).with_context(|| format!("copying {}", source.display())) {
+        clean_temporary_index(&copy);
+        return Err(error);
+    }
+    Ok(copy)
+}
+
+fn clean_temporary_index(index: &Path) {
+    let _ = std::fs::remove_file(index);
+    let _ = std::fs::remove_file(index.with_extension("lock"));
+}
+
 /// Runs git in `dir`; its trimmed output.
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::git::blocking_command(dir).args(args).output().context("running git")?;
+    run(crate::git::blocking_command(dir), args)
+}
+
+fn git_with_index(dir: &Path, args: &[&str], index: &Path) -> Result<String> {
+    let mut command = crate::git::blocking_command(dir);
+    command.env("GIT_INDEX_FILE", index);
+    run(command, args)
+}
+
+fn run(mut command: std::process::Command, args: &[&str]) -> Result<String> {
+    let out = command.args(args).output().context("running git")?;
     if !out.status.success() {
         bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -169,6 +202,26 @@ mod tests {
         assert!(!run(&["worktree", "list"]).contains(&task), "no worktree of the user's repository");
         remove(&copy);
         assert!(!Path::new(&copy).exists());
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn a_folder_in_git_is_copied_while_its_index_is_locked() {
+        if !crate::git::installed() {
+            return;
+        }
+        let repo = tempfile_dir("locked-index");
+        let run = |args: &[&str]| git(&repo, args).expect("git");
+        run(&["init", "-q"]);
+        std::fs::write(repo.join("f.txt"), "one").expect("written");
+        run(&["add", "f.txt"]);
+        run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
+        std::fs::write(repo.join("f.txt"), "two").expect("written");
+        std::fs::write(repo.join(".git/index.lock"), "").expect("a lock");
+        let task = format!("t{}", uuid::Uuid::new_v4().simple());
+        let copy = make(&repo.to_string_lossy(), &task).expect("copied while git holds the index");
+        assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        remove(&copy);
         let _ = std::fs::remove_dir_all(repo);
     }
 

@@ -1,28 +1,70 @@
-# After-change tiers
+# Code change
 
-How much of the [after-change](clean-code.md#after-every-change-review-e2e-cleanup) workflow a change gets, and which end-to-end tests it runs. A script picks both from the diff, so the same change always gets the same checks and no agent argues itself into more or fewer: `tools/after-change/plan.mjs`.
+Every code change of our own goes through this, from the moment it is written. A change to docs alone skips it and just opens a [pull request](clean-code.md#into-dev-through-a-pull-request). Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them.
 
-```sh
-node tools/after-change/plan.mjs                       # this worktree against origin/dev
-node tools/after-change/plan.mjs --base <ref> --tier standard   # force a tier
-node tools/after-change/plan.mjs --at-least standard   # raise a lower tier, never lower one
-node tools/after-change/plan.mjs --dir <worktree>      # another worktree
-node tools/after-change/plan.mjs --commit <sha>        # replay a past commit: its own diff and the history before it
+1. **Write it and make it work.** Walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A flow `dev` already fails is noted and left alone.
+2. **One review.** One reviewer reads the diff once, and fixes the bugs, gaps and refactors it can prove. A big problem it leaves for you.
+3. **Walk it again**, only if the reviewer changed code. Fix what fails and go on: it doesn't go back to the reviewer.
+4. **Docs**, last, on the final code.
+5. **Pull request into `dev`.** The full tests and Greptile run in the cloud; it merges when [the gate](clean-code.md#into-dev-through-a-pull-request) passes.
+
+## Running it
+
+In Claude Code the `code-change` workflow (`.claude/workflows/code-change.js`) runs steps 1 to 4 once the change is written and its tests pass. Start it from the change's worktree:
+
+```json
+{"change": "<what changed, what it is for, and which flows to walk>"}
 ```
 
-The script refuses any other flag.
+`"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, `blocked` (why the change can't merge yet, or null) and `next` (the handoff to follow). The worktree's `npm run dev` keeps running through it.
 
-The diff is the worktree's change since its fork point (`git merge-base <base> HEAD`, committed and uncommitted, plus untracked files), so commits other agents push to `dev` meanwhile never count as this change. It prints the tier, the reasons, and the e2e plan: whether there is anything to walk, the platforms, the Playwright specs (or the whole suite) and the Maestro tags, and `docsOnly` when only Markdown docs changed (the docs step then has nothing to do). The workflow runs it first, through a small agent, and follows it; `{"tier": …}` or `{"atLeast": …}` in the workflow's args reach the script as `--tier` and `--at-least`. `review-issue-pr` runs other people's standard and full-tier PRs at least standard (`full` when it was asked for full e2e), so they get the review panel, and leaves a lite PR's and an issue fix's tier to the plan ([its tiers](issue-pr-review.md#tiers)); `release-pr` leaves its gate fixes' tier to the plan. A forced or raised tier above light always walks the apps, on the flows the change names even when no test was picked, and a full tier asked for runs on every platform.
+In Codex, use the repository's [code-change skill](../../.agents/skills/code-change/SKILL.md) (`$code-change change="…"`). Keep the two in step.
 
-## The tiers
+The e2e and docs agents run on Opus; only the reviewer runs on Fable, and Opus redoes the review from the same commit when Fable fails (out of tokens or rate-limited).
 
-| Tier | When | Review | Fix pass | E2E | Docs |
-| --- | --- | --- | --- | --- | --- |
-| **light** | Only paths that never run (docs, CI, `.claude/`, `.agents/` and `.githooks/`, lint settings, `web/`; Markdown under `host/src`, `host/crates` or an app's `src/` is code, not docs), a version bump alone, or a small change: at most 40 changed lines in at most 3 files in one area (a file's own unit test doesn't count as another area). `tools/` and the Cloudflare Workers in `relay/`, `private-relay/` and `discord/` count like code, so a larger change there is standard, but walk no app | One reviewer with all three lenses, then the verifier when it found something | Only for a confirmed finding (the change's tests already passed before the workflow) | The specs and flows that name the change plus the smoke spec; nothing at all for paths that never run in an app, `tools/` or the Cloudflare Workers | One agent on Sonnet (low effort); none when only Markdown docs changed (`docsOnly`) |
-| **standard** | Everything else that is not full: one client, a host area, or a feature ported to several clients | Correctness, completeness and refactor reviewers, then the verifier | Always: findings, refactors worth their diff, cleanup, one rebuild | The picked specs and Maestro tags, plus `smoke` when a phone or host path changed; the whole Playwright suite when a changed path names no spec or reaches every view (below) | One agent on the session's model |
-| **full** | Packaging (`packaging/`, `apps/project.yml`, the desktop's `package.json`, `electron-builder*`, `native/`, `resources/`), the desktop main process and preload, platform code (`host/src/service/`, `host/src/screen/`, `crates/agent/src/shell.rs`, `apps/screen-*`), or the wire every client speaks (`host/src/compat.rs`, `api/mod.rs`, `api/events.rs`, `hub/sync.rs`, `remote/channel*`, `remote/relay*`, `remote/crypto.rs`, `remote/identity.rs`, `remote/push.rs`, the desktop's `shared/ipc.ts` and `renderer/client/`, CodyncKit's `Client/`, Android's `HostClient`, `ChannelSocket`, `EncryptedChannel`, `Handshake`, `Frames`, `Compatibility`, `RelayCrypto` and `XWing`) | As standard | As standard | The whole Playwright suite and `smoke` plus the picked Maestro tags; Linux and Windows too for packaging, main process and platform code, or when the full tier was asked for | As standard |
+## The reviewer
 
-A file of `tools/bump-version.py`'s whose changed lines are all its version line (`MARKETING_VERSION`, the package's `version = "X.Y.Z"` or `"version": "X.Y.Z"`) doesn't count: a version bump in a change never makes it full. A dependency's `version` in `Cargo.toml` is a real change.
+It sees the change's description, the diff and the e2e results, not the writer's conversation. It looks, in this order, for:
+
+1. **Bugs**: regressions, edge cases, error handling, data loss, security, [compatibility](../reference/compatibility.md) with older clients and hosts.
+2. **Gaps**: a client the change should reach, a missing test, missing [PostHog events](../features/analytics.md#adding-a-feature), a missing version bump, a lint exception that breaks the [lint rules](clean-code.md#lint-rules).
+3. **Refactors**, only in code the change touched, with identical behavior.
+
+It leaves alone whatever CI fails on by itself, style preferences, and docs.
+
+| What it found | What it does |
+| --- | --- |
+| A proven problem with a small fix | Fixes it, one commit each (`fix:`, `refactor:` apart) |
+| Something it can't prove, a bug the diff didn't touch, a large refactor idea | One line in the pull request, no code change |
+| A proven problem whose fix is big | Doesn't fix it: the pull request opens with it at the top and **waits for the user** |
+
+**Proven** means a test that fails before the fix, or, when a test is impractical, the input, the lines it goes through and the wrong result. **Big** means any of: it changes what the wire means, the database schema or `MIN_APP`; it touches more than 3 files the diff didn't (porting to other clients doesn't count); it replaces the design; it needs a product choice.
+
+On another person's pull request the reviewer also checks again each finding of its [security check](security-check.md).
+
+## Tiers
+
+`tools/code-change/plan.mjs` picks the tier and the e2e tests from the diff by fixed rules, so no agent argues itself into more or fewer.
+
+```sh
+node tools/code-change/plan.mjs                       # this worktree against origin/dev
+node tools/code-change/plan.mjs --base <ref> --tier standard   # force a tier
+node tools/code-change/plan.mjs --at-least standard   # raise a lower tier, never lower one
+node tools/code-change/plan.mjs --dir <worktree>      # another worktree
+node tools/code-change/plan.mjs --commit <sha>        # replay a past commit: its own diff and the history before it
+```
+
+The diff is the worktree's change since its fork point (`git merge-base <base> HEAD`, committed and uncommitted, plus untracked files), so commits others push to `dev` meanwhile never count.
+
+| Tier | When | Reviewer's subagents | E2E on this computer |
+| --- | --- | --- | --- |
+| **light** | Only paths that never run (docs, CI, `.claude/`, `.agents/`, `.githooks/`, lint settings, `web/`; Markdown under `host/src`, `host/crates` or an app's `src/` is code), a version bump alone, or at most 40 changed lines in at most 3 files of one area | none | The specs and flows that name the change, plus the smoke spec; nothing for paths that never run in an app, `tools/` or the Cloudflare Workers |
+| **standard** | Everything else that isn't full | up to 2 | The picked specs and Maestro tags, plus `smoke` when a phone or host path changed |
+| **full** | Packaging (`packaging/`, `apps/project.yml`, the desktop's `package.json`, `electron-builder*`, `native/`, `resources/`), the desktop main process and preload, platform code (`host/src/service/`, `host/src/screen/`, `crates/agent/src/shell.rs`, `apps/screen-*`), or the wire every client speaks (`RULES` in the script lists its files) | up to 4 | The whole Playwright suite, `smoke` and the picked Maestro tags; Linux and Windows too for packaging, the main process and platform code, or when full was asked for; what CI can't run (the packaged app, system permissions, computer use) |
+
+The tier is the most subagents the reviewer may start; it decides how many, and none is fine. They only read and report (`claude -p --tools "Read,Grep,Glob"`, since a workflow's agent can't start one any other way), and never run on Fable.
+
+A file of `tools/bump-version.py`'s whose changed lines are all its version line doesn't count: a version bump never makes a change full.
 
 ## How tests are picked
 
@@ -31,34 +73,18 @@ The script reads the diff, sorts each path by the first rule it matches (`RULES`
 - **By name.** A path's words (`views/marketplace/ConnectorDetail.tsx` → marketplace, connector, detail) pick every Playwright spec and Maestro flow or tag whose first word, or two of whose words, are among them. Words too common to tie a path to a test (bot, agent, chat, work, host) don't count: a path named only by them is unmapped.
 - **By history.** The specs and flows edited in the same commit as the path, over the last 2000 commits that touched at most 30 files. A test that was changed alongside a file before is the one that covers it.
 
-A picked list always has the smoke spec. A changed spec runs itself; a changed Maestro flow runs its tags. A changed e2e helper (`sandbox.ts`, `phone.ts`, `overlay.tsx`, the Playwright config), a shared renderer path (`components/`, `store/`, `lib/`, styles), `apps/desktop/tools/` (the sandbox), and the host paths every chat goes through (`Cargo.toml`/`Cargo.lock`, `main.rs`, `hub.rs` and `hub/`, `store/`, `agent/mod.rs` and `agent/bot/`, `crates/agent/`) reach every spec: the whole suite in the standard and full tiers. In the standard tier a path that neither way maps also runs the whole suite (the plan names it under `unmapped`); a light change runs the smoke spec instead. Phone-only paths run no Playwright spec, desktop-only paths no Maestro flow, unit tests no app test (the fix pass runs them), and `host/src/tui/` neither (its own tests run in the fix pass).
+A picked list always has the smoke spec. A changed spec runs itself; a changed Maestro flow runs its tags. A changed e2e helper (`sandbox.ts`, `phone.ts`, `overlay.tsx`, the Playwright config), a shared renderer path (`components/`, `store/`, `lib/`, styles), `apps/desktop/tools/` (the sandbox), and the host paths every chat goes through (`Cargo.toml`/`Cargo.lock`, `main.rs`, `hub.rs` and `hub/`, `store/`, `agent/mod.rs` and `agent/bot/`, `crates/agent/`) reach every view. Only the full tier runs the whole Playwright suite here: below it a change runs the specs that name it plus the smoke spec (a path neither way maps is listed under `unmapped`, for the agent to walk by hand), and the suite is CI's (*Desktop e2e*: on pull requests that change the desktop app, and nightly on `dev`). Phone-only paths run no Playwright spec, desktop-only paths no Maestro flow, and unit tests and `host/src/tui/` no app test (their own tests are the check).
 
-**Keeping it right.** A new spec or flow named after its feature is picked by name with no edit here. When a test should cover files whose names don't share its words, commit it together with them once and history picks it up. Change `RULES` when a new directory appears whose changes need a different tier, and give a rule `tags` when its paths' words can't name their Maestro flow (the remote screen's files say only `screen`, a stop word); `tools/after-change/plan-test.mjs` (run by CI on every PR) checks the rules (each one must match a tracked path, every Maestro flow must have a tag), the diff reading against a scratch repository, and the workflow's routing on each tier. Replay a past commit with `node tools/after-change/plan.mjs --commit <sha>` to see what it would have run.
+**Keeping it right.** A new spec or flow named after its feature is picked by name with no edit here. When a test should cover files whose names don't share its words, commit it together with them once and history picks it up. Change `RULES` when a new directory appears whose changes need a different tier, and give a rule `tags` when its paths' words can't name their Maestro flow (the remote screen's files say only `screen`, a stop word); `tools/code-change/plan-test.mjs` (run by CI on every PR) checks the rules (each one must match a tracked path, every Maestro flow must have a tag), the diff reading against a scratch repository, and the workflow's routing on each tier. Replay a past commit with `node tools/code-change/plan.mjs --commit <sha>` to see what it would have run.
 
 ## Skipped and known failing tests
 
-The workflow keeps no list of its own. A spec that can't run in an agent session (one that needs macOS Accessibility, for example) skips itself in the spec with `test.skip(<condition>, '<reason>')`; the e2e agent reports a skip as `not_run` with that reason and never reruns it or argues about it. The desktop specs that drive the app through System Events (`find.spec.ts`'s three and `smoke.spec.ts`'s headless window check) carry `test.skip(!systemEventsAllowed(), ACCESSIBILITY_SKIP)`, both from `apps/desktop/e2e/system-events.ts`: they skip where the process running Playwright lacks Accessibility or Automation of System Events, and run (and fail without the grants) in CI. A spec with no marker that fails in every agent session is handled as `preexisting` below, on its one piece of evidence. A failure the change didn't cause is `preexisting` on one piece of evidence: the same spec failing in the latest `desktop-e2e` run on `dev`, or one rerun. Never more reruns, a checkout of the base or a second sandbox to prove it.
+The workflow keeps no list of its own. A spec that can't run in an agent session (one that needs macOS Accessibility, for example) skips itself in the spec with `test.skip(<condition>, '<reason>')`; the e2e agent reports a skip as `not_run` with that reason and never reruns it or argues about it. The desktop specs that drive the app through System Events (`find.spec.ts`'s three and `smoke.spec.ts`'s headless window check) carry `test.skip(!systemEventsAllowed(), ACCESSIBILITY_SKIP)`, both from `apps/desktop/e2e/system-events.ts`: they skip where the process running Playwright lacks Accessibility or Automation of System Events, and run (and fail without the grants) in CI. A failure the change didn't cause is `preexisting` on one piece of evidence: the same spec failing in the latest `desktop-e2e` run on `dev`, or one rerun. Never more reruns, a checkout of the base or a second sandbox to prove it.
 
 ## Time limits
 
-Every step has one, in its prompt and in the script: the plan 3 minutes, each reviewer 25, the verifier 15, each fix pass 30, the e2e walk 20 (light), 40 (standard) or 90 (full), and at least 60 when it runs the whole Playwright suite, the docs step 15. A step 5 minutes past its limit is left behind: the report lists it under `unfinished` (a review there means its findings are missing, not zero), `review-issue-pr` and `release-pr` treat such a run as unfinished (except a docs step alone: the change still ships, with its docs left stale and the report saying so), and no e2e walk starts after a fix pass that didn't finish, since it may still be editing. A plan step that doesn't answer isn't listed: the full flow runs instead and its reason says so. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer, set 10 minutes inside the step's limit (picked specs and a Maestro run at most 20 and 30 minutes, the whole suite 50 in the standard tier).
+Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the review 15, 30 or 45 (its subagents 10 each); the docs 15. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`, which holds the merge; only an unfinished docs step doesn't. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
 
 ## Stopping processes
 
 By port or PID only: `node tools/stop-port.mjs <port>` stops what listens on a port (SIGTERM, then SIGKILL after 10 s; never itself or its parents), `node tools/stop-port.mjs --sandbox` stops this worktree's `npm run dev` (its host, whose exit takes the app and the local cloud with it, and the app's DevTools port). `pkill -f <pattern>` is out: the pattern is also in the command line of the shell running it, so it kills that shell and the tool call never returns (one agent waited 7.7 hours on `pkill -f "serve --port 19398"`). `.claude/settings.json` runs `tools/hooks/bash-guard.mjs` before every Bash command in Claude Code, which refuses `pkill -f` and `pgrep -f … | kill` where a command starts (a commit message or an `echo` that only mentions them passes) and names these fixes; a pattern whose first letter is bracketed (`pkill -f "[s]erve --port 19398"`) can't match itself and passes. The same guard refuses `git commit --no-verify` and Apple builds outside `tools/xcodebuild.sh` and `build/dd` ([lint rules](clean-code.md#lint-rules)).
-
-## Measured
-
-On 2026-12-03, on this Mac (M-series Mac mini), headless sandbox, host built from `dev`:
-
-| Change | Tier and e2e it gets | Before: whole suite | After: picked specs |
-| --- | --- | --- | --- |
-| One-file host fix (`10a5a4c6d`, 31 lines in `chat/work/dispatch.rs`) | light: one reviewer, no fix pass without a finding; `smoke`, `work` | 716 s (197 tests) | 93 s (31 tests) |
-| Single-client UI fix (`7a993434d`, desktop `WorkMark`, 4 files) | standard; `loading-orb`, `smoke`, `work-row-overflow`, `work` | 716 s | 111 s (36 tests) |
-| Host change (`4be1cb3ae`, 3 host files) | standard; 8 specs the history ties to them, Maestro `smoke` | 716 s | 111 s (7 of the 8 specs; `smoke` adds about 1 s) |
-
-The whole suite also had 5 failures in the agent session, all not the change's: `find.spec.ts` (3) and the headless check in `smoke.spec.ts` need macOS Accessibility, and `command-capsules.spec.ts` waited for the 2.57.1 version bump. Before the tiers each of them was rerun and argued about; now they skip themselves or count as preexisting on one piece of evidence.
-
-The review stage, from the run of this workflow on its own change (standard, forced): plan 8 s (Haiku), three reviewers in parallel 62 to 192 s, verifier 102 s, fix pass 341 s. A light change skips two reviewers and, with no confirmed finding, the fix pass and the verifier: about 3 minutes of review instead of about 11.
-
-Replaying the last 40 commits on `dev` before this change (`--commit`): 7 light, 26 standard, 7 full. Of the 26 standard, 13 run picked specs (3 to 24 spec files of 114) or no app test, and 13 the whole suite (a shared component or host path, an e2e helper, or a path no spec maps to). Before the tiers every code change among them ran the whole suite (114 spec files, 197 tests) and the three-reviewer panel.

@@ -23,7 +23,6 @@ mod cmd;
 mod codex_section;
 mod commands;
 mod compaction;
-mod context_usage;
 mod decisions;
 mod elicitations;
 mod fallback;

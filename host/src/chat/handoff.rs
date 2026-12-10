@@ -196,7 +196,9 @@ pub fn automatic_sent(store: &Store, bot: &str, session: &str) {
 
 /// The user started over themselves, so no automatic rollover handoff belongs in their new conversation.
 pub fn clear_automatic(store: &Store, bot: &str) {
-    let _ = store.kv_delete(&automatic_key(bot));
+    if let Err(error) = store.kv_delete(&automatic_key(bot)) {
+        tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't clear the automatic handoff");
+    }
 }
 
 fn build(store: &Store, bot: &str, session: &str) -> Result<String> {

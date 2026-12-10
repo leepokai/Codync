@@ -1,4 +1,5 @@
-//! What an agent says about a session (ACP `session/update`), as typed events an app builds its own view from.
+//! What an agent says about a session (ACP `session/update`, or a vendor session notification this crate knows), as
+//! typed events an app builds its own view from.
 //!
 //! Each [`Event`] is one fact the agent reported, in the agent's own terms: what to make of it (defaults, filters,
 //! where it shows) is the app's. An update this crate doesn't know yet is still delivered, as [`Event::Other`] with
@@ -8,11 +9,12 @@ use crate::acp::content_text;
 use serde_json::Value;
 
 pub(crate) mod claude;
+mod grok;
 mod task;
 pub use claude::Subagent;
 pub use task::{Task, TaskChange, TaskEnd, TaskKind};
 
-/// One `session/update`: the session it is about and what it says.
+/// One session fact: a `session/update`, or a vendor session notification this crate recognizes, and what it says.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Update {
@@ -25,6 +27,13 @@ impl Update {
     /// The update in a `session/update`'s `params`.
     pub fn parse(params: &Value) -> Self {
         Self { session: params["sessionId"].as_str().map(str::to_owned), event: Event::parse(&params["update"]) }
+    }
+
+    /// A vendor session notification as the typed fact it reports; anything else stays a raw notification.
+    pub(crate) fn parse_notification(method: &str, params: &Value) -> Option<Self> {
+        let usage = grok::usage(method, params)?;
+        let session = params["sessionId"].as_str()?.to_owned();
+        Some(Self { session: Some(session), event: Event::Usage(usage) })
     }
 }
 

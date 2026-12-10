@@ -478,7 +478,7 @@ so its next, lower report settles that compaction instead of reading as a second
 command (Gemini CLI, whose `/compress` works only in its terminal; Antigravity; Droid) gets a handoff card when the
 end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
 setting changes, and the idle and cold rollovers as usual. Grok Build reports use in its own extension: its model metadata carries the window and its response-completion
-notification the response's use, which the host reads as the same per-session evidence. Agents that report no usable
+notification the response's use, which `codync-agent` reads as the same per-session evidence. Agents that report no usable
 usage at all (Cursor, Auggie, DeepSeek TUI) have no setting. Checked against each agent's source on 2026-12-08.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another

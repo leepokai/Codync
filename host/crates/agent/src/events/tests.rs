@@ -69,6 +69,27 @@ fn usage_carries_claudes_rate_limit() {
 }
 
 #[test]
+fn a_grok_response_completion_is_end_of_turn_context_evidence() {
+    let params = json!({"sessionId": "s", "update": {"sessionUpdate": "response_completed",
+        "usage": {"input_tokens": 1000, "output_tokens": 20}}});
+    assert_eq!(
+        Update::parse_notification("_x.ai/session_notification", &params),
+        Some(Update {
+            session: Some("s".into()),
+            event: Event::Usage(Usage { used: Some(1020), size: None, claude_rate_limit: None }),
+        })
+    );
+    let turn = json!({"sessionId": "s", "update": {"sessionUpdate": "turn_completed",
+        "usage": {"inputTokens": 1000, "outputTokens": 20}}});
+    assert_eq!(
+        Update::parse_notification("_x.ai/session_notification", &turn),
+        None,
+        "aggregate turn usage double-counts"
+    );
+    assert_eq!(Update::parse_notification("session/update", &params), None);
+}
+
+#[test]
 fn a_compaction_says_when_it_is_done_and_its_summary() {
     let going = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "in_progress"}));
     assert_eq!(going, Event::Compaction(Compaction { id: "c1".into(), done: false, summary: None }));

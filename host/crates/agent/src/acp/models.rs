@@ -98,6 +98,16 @@ pub fn model_ids(session: &Value) -> Vec<String> {
     catalog["models"].as_array().into_iter().flatten().filter_map(|m| text(&m["id"])).collect()
 }
 
+/// The current model's context window in a `session/new`/`load` answer, where the agent puts it in model metadata
+/// (Grok Build's `_meta.totalContextTokens`). None is never guessed from another model.
+pub fn session_context_window(session: &Value) -> Option<u64> {
+    let current = session["models"]["currentModelId"].as_str()?;
+    session["models"]["availableModels"].as_array()?.iter().find(|m| m["modelId"] == current)?["_meta"]
+        ["totalContextTokens"]
+        .as_u64()
+        .filter(|size| *size > 0)
+}
+
 /// `{models: [{id, name, description, options}], currentModelId, fastMode}`; `options` is
 /// Cursor's `cursor/list_available_models` answer (`Null` for other agents).
 fn model_catalog(session: &Value, options: &Value) -> Value {
@@ -230,6 +240,22 @@ mod tests {
         assert_eq!(catalog["models"][1]["options"], json!([]));
         assert_eq!(catalog["models"][2]["options"][0]["default"], "high");
         assert_eq!(catalog["defaultModelOptions"], true);
+    }
+
+    #[test]
+    fn grok_model_metadata_gives_only_the_current_models_window() {
+        let session = json!({"models": {"currentModelId": "grok-4.6", "availableModels": [
+            {"modelId": "grok-4.5", "_meta": {"totalContextTokens": 500000}},
+            {"modelId": "grok-4.6", "_meta": {"totalContextTokens": 500000}},
+            {"modelId": "small", "_meta": {"totalContextTokens": 128000}}
+        ]}});
+        assert_eq!(session_context_window(&session), Some(500_000));
+        let small = json!({"models": {"currentModelId": "small", "availableModels": session["models"]["availableModels"].clone()}});
+        assert_eq!(session_context_window(&small), Some(128_000));
+        assert_eq!(
+            session_context_window(&json!({"models": {"currentModelId": "unknown", "availableModels": []}})),
+            None
+        );
     }
 
     #[test]

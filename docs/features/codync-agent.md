@@ -222,8 +222,8 @@ a channel of `Incoming`:
 
 | `Incoming` | What it is |
 |---|---|
-| `Update` | a `session/update`, as a typed event ([events](#events)) |
-| `Notification` | any other notification, as sent |
+| `Update` | a `session/update`, or a vendor session notification the crate recognizes, as a typed event ([events](#events)) |
+| `Notification` | a notification the crate does not recognize, as sent |
 | `Request` | a request from the agent: a permission, a question |
 | `Closed { stderr_tail }` | the process ended |
 
@@ -284,17 +284,18 @@ which the host calls before it exits (`main.rs`). The same `Process` runs the ho
 
 ## Events
 
-`events.rs`: each `session/update` becomes an `Update { session, event }`. An `Event` is one fact in the agent's own
-terms; defaults, filters and where it shows are the host's (`agent/bot/updates.rs`).
+`events.rs`: each `session/update` becomes an `Update { session, event }`, and a vendor session notification the crate
+knows becomes the same kind of fact. An `Event` is one fact in the agent's own terms; defaults, filters and where it
+shows are the host's (`agent/bot/updates.rs`).
 
-| `Event` | ACP update | Carries |
+| `Event` | Agent report | Carries |
 |---|---|---|
 | `Text` | `agent_message_chunk` | reply text; `notice` when the adapter passed a notification on as text (pi-acp) |
 | `Thought` | `agent_thought_chunk` | reasoning |
 | `UserText` | `user_message_chunk` | the user's words, replayed with a session's history |
 | `ToolStarted`, `ToolUpdated` | `tool_call`, `tool_call_update` | a `ToolCall`: title, kind, status, content (text, a file's before and after, a terminal), locations; only what was sent is `Some` |
 | `Plan` | `plan` | the plan's entries |
-| `Usage` | `usage_update` | tokens in the context, the window, Claude's rate-limit reading |
+| `Usage` | `usage_update`; Grok Build's `_x.ai/session_notification` `response_completed` | tokens in the context, the window, Claude's rate-limit reading |
 | `Compaction` | `compaction_update` | under way or done, with the summary where the agent says it |
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |

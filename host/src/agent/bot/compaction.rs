@@ -278,7 +278,7 @@ impl Actor {
     /// The context window the session answer's model metadata reports, kept per session until usage carries one.
     pub(super) fn note_context_window(&mut self, sid: &str, session: &Value) {
         if let Some(conn) = self.conn.as_mut() {
-            match super::context_usage::window_from_session(session) {
+            match codync_agent::acp::models::session_context_window(session) {
                 Some(size) => conn.context_windows.insert(sid.to_owned(), size),
                 None => conn.context_windows.remove(sid),
             };

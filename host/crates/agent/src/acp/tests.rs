@@ -1,3 +1,4 @@
+use super::calls::Calls;
 use super::*;
 
 async fn descendant_agent() -> (Arc<Acp>, mpsc::UnboundedReceiver<Incoming>) {
@@ -133,6 +134,38 @@ async fn a_first_session_turn_passes_on_once_the_session_request_is_answered() {
     drop(session);
     assert!(lock.try_lock().is_ok(), "the turn stayed after the session request");
     acp.kill().await;
+}
+
+#[test]
+fn a_grok_response_completion_dispatches_as_usage() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let writer = Weak::<Writer>::new();
+    let line = json!({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": {
+        "sessionId": "s", "update": {"sessionUpdate": "response_completed",
+            "usage": {"input_tokens": 1000, "output_tokens": 20}}
+    }})
+    .to_string();
+    assert!(dispatch(&line, &mut Calls::default(), &tx, &Pending::default(), &writer));
+    let incoming = rx.try_recv().expect("the notification is delivered");
+    let Incoming::Update(update) = incoming else { panic!("the notification becomes an update") };
+    assert_eq!(update.session.as_deref(), Some("s"));
+    assert!(
+        matches!(update.event, crate::events::Event::Usage(ref usage) if usage.used == Some(1020) && usage.size.is_none())
+    );
+}
+
+#[test]
+fn an_unrecognized_vendor_notification_stays_raw() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let writer = Weak::<Writer>::new();
+    let params = json!({"sessionId": "s", "update": {"sessionUpdate": "turn_completed",
+        "usage": {"inputTokens": 1000, "outputTokens": 20}}});
+    let line = json!({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": params}).to_string();
+    assert!(dispatch(&line, &mut Calls::default(), &tx, &Pending::default(), &writer));
+    let incoming = rx.try_recv().expect("the notification is delivered");
+    let Incoming::Notification { method, params } = incoming else { panic!("the notification stays raw") };
+    assert_eq!(method, "_x.ai/session_notification");
+    assert_eq!(params["update"]["sessionUpdate"], "turn_completed");
 }
 
 #[test]

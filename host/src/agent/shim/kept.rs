@@ -56,6 +56,9 @@ pub(crate) struct Kept {
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     #[serde(default)]
     pub background: Vec<crate::hub::BackgroundTask>,
+    /// Whether this turn's own prompt carries the durable automatic handoff its session is receiving.
+    #[serde(default)]
+    pub automatic_handoff_carried: bool,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -296,6 +299,7 @@ mod tests {
             message: None,
             renamed: None,
             background: Vec::new(),
+            automatic_handoff_carried: false,
         }
     }
 
@@ -315,11 +319,21 @@ mod tests {
     }
 
     #[test]
+    fn the_handoffs_carriage_survives_the_record() {
+        let mut kept = kept(None);
+        kept.automatic_handoff_carried = true;
+        let read: Kept = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+        assert!(read.automatic_handoff_carried);
+    }
+
+    #[test]
     fn a_turn_record_from_before_idle_agents_still_reads() {
         let mut saved = serde_json::to_value(kept(None)).unwrap();
         saved.as_object_mut().unwrap().remove("background");
+        saved.as_object_mut().unwrap().remove("automatic_handoff_carried");
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
         assert_eq!(read.background, Vec::new());
+        assert!(!read.automatic_handoff_carried);
     }
 }

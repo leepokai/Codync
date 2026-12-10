@@ -19,6 +19,17 @@ use tokio::sync::mpsc;
 /// Leads a `<bot-profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
 const PROFILE_AGAIN: &str = "Your context was summarized. This is your full, current profile and memory; it replaces any earlier bot profile in this conversation.";
 
+/// How the running prompt is linked to the durable automatic handoff.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AutomaticLink {
+    /// No automatic handoff's outcome is this turn's.
+    None,
+    /// This prompt carries the handoff.
+    Carried,
+    /// This prompt doesn't repeat it: the session already received it in the prompt whose outcome is still out.
+    AlreadyReceived,
+}
+
 impl Actor {
     /// This session's frozen instructions (reads memory files when re-rendering).
     pub(super) async fn snapshot(&self, session: &str) -> Result<Snapshot> {
@@ -26,24 +37,38 @@ impl Actor {
         tokio::task::spawn_blocking(move || context::resolve(&hub.store, &cfg, &session)).await?
     }
 
+    /// The automatic rollover handoff this turn is linked to, and its text unless `sid` already received it.
+    /// Workflow and routine slots never take the main conversation's handoff.
+    fn automatic_for(&self, sid: &str) -> (Option<String>, AutomaticLink) {
+        if self.active_workflow.is_some() || self.in_routine() {
+            return (None, AutomaticLink::None);
+        }
+        let Some(kept) = handoff::automatic_pending(&self.hub.store, &self.cfg.id) else {
+            return (None, AutomaticLink::None);
+        };
+        if kept.receiving.as_deref() == Some(sid) {
+            (None, AutomaticLink::AlreadyReceived)
+        } else {
+            (Some(kept.text), AutomaticLink::Carried)
+        }
+    }
+
     /// The prompt for `text` in session `sid`: what the agent should hear first (its profile, a handoff, a memory
-    /// change) and after (a profile update, how to share files).
-    async fn compose(&mut self, sid: &str, text: &str) -> Result<(String, bool)> {
+    /// change) and after (a profile update, how to share files). With it, how the prompt is linked to an automatic
+    /// handoff.
+    async fn compose(&mut self, sid: &str, text: &str) -> Result<(String, AutomaticLink)> {
         // An agent on its own (`BotConfig::plain`) hears the user's words alone, after what a new session carries in
         // (a recap after a switch of model or agent).
         if self.cfg.plain {
             self.session_fresh = false;
-            let automatic = (self.active_workflow.is_none() && !self.in_routine())
-                .then(|| handoff::automatic_pending(&self.hub.store, &self.cfg.id).map(|kept| kept.text))
-                .flatten();
-            let used_automatic = automatic.is_some();
+            let (automatic, link) = self.automatic_for(sid);
             let first = [self.relay.carried.take(), automatic, self.handoff.take()]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join("\n\n");
             let prompt = if first.is_empty() { text.to_owned() } else { format!("{first}\n\n{text}") };
-            return Ok((prompt, used_automatic));
+            return Ok((prompt, link));
         }
         let instructions = self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions);
         let mut snapshot = self.snapshot(sid).await?;
@@ -52,10 +77,7 @@ impl Actor {
         let known = codync_agent::backends::harness(&self.cfg.backend).is_some();
         let (missing, reminders) = reminders(&snapshot.system, &snapshot.told, own_chat, known);
         let mut prompt = text.to_owned();
-        let automatic = (self.active_workflow.is_none() && !self.in_routine())
-            .then(|| handoff::automatic_pending(&self.hub.store, &self.cfg.id).map(|kept| kept.text))
-            .flatten();
-        let used_automatic = automatic.is_some();
+        let (automatic, link) = self.automatic_for(sid);
         // The user's handoff first, then an automatic rollover's, then what the fallback chain carries in.
         for first in [self.relay.carried.take(), automatic, self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
@@ -111,7 +133,7 @@ impl Actor {
         {
             prompt = format!("{prompt}\n\n[Codync: {lines}]");
         }
-        Ok((prompt, used_automatic))
+        Ok((prompt, link))
     }
 
     /// The turn beginning works on the bot's task (`work::source_of`): a thread's turn under its ceiling and, for a
@@ -290,8 +312,8 @@ impl Actor {
         } else {
             text.to_owned()
         };
-        let (prompt, used_automatic_handoff) = if std::mem::take(&mut self.raw_prompt) || agent_command {
-            (text.to_owned(), false)
+        let (prompt, handoff_link) = if std::mem::take(&mut self.raw_prompt) || agent_command {
+            (text.to_owned(), AutomaticLink::None)
         } else {
             self.compose(&sid, text).await?
         };
@@ -309,11 +331,16 @@ impl Actor {
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
         // Written before this returns, so a Stop right after is sent after the prompt.
-        if used_automatic_handoff {
+        if handoff_link != AutomaticLink::None {
             handoff::automatic_receiving(&self.hub.store, &self.cfg.id, &sid);
             self.automatic_handoff = Some(sid.clone());
+            self.automatic_handoff_carried = handoff_link == AutomaticLink::Carried;
         }
-        let answer = acp.session(&sid).prompt(prompt).await?;
+        let written = acp.session(&sid).prompt(prompt).await;
+        if written.is_err() && handoff_link == AutomaticLink::Carried {
+            handoff::automatic_rejected(&self.hub.store, &self.cfg.id, &sid);
+        }
+        let answer = written?;
         self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
@@ -413,6 +440,7 @@ impl Actor {
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
         self.automatic_handoff = None;
+        self.automatic_handoff_carried = false;
         self.turn_memory_revision.clear();
         self.told = None;
         self.turn_reminders = 0;
@@ -440,6 +468,19 @@ impl Actor {
         self.refusal_mentions_limit = false;
     }
 
+    /// An error answer rejects the prompt before the model takes it in: its retry carries the handoff again, even
+    /// in the same session. Transport failures don't: the prompt reached the agent, and repeating it would duplicate
+    /// the conversation it already has.
+    pub(super) fn note_automatic_rejection(&self, done: &Done) {
+        let rejected = done.as_ref().is_err_and(|e| e.chain().any(|c| c.downcast_ref::<acp::RpcError>().is_some()));
+        if rejected
+            && self.automatic_handoff_carried
+            && let Some(sid) = &self.turn_session
+        {
+            handoff::automatic_rejected(&self.hub.store, &self.cfg.id, sid);
+        }
+    }
+
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
     /// ([`Self::left_running`]). Whether the thread's task goes on in this session: with that, or asked for its report
     /// ([`Held::Background`]).
@@ -447,7 +488,8 @@ impl Actor {
         if self.turn.is_none() {
             return false;
         }
-        // A rejected prompt never took the handoff in: it stays durable for the retry. One the model answered did.
+        // A rejected prompt never took the handoff in: `on_turn_done` re-arms it before any retry. One the model
+        // answered did.
         if let Some(sid) = self.automatic_handoff.take()
             && done.is_ok()
         {

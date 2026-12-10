@@ -133,6 +133,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         raw_prompt: false,
         handoff: None,
         automatic_handoff: None,
+        automatic_handoff_carried: false,
         compaction_notice: HashMap::new(),
         applied_system: HashMap::new(),
         dreamer,
@@ -362,8 +363,10 @@ struct Actor {
     raw_prompt: bool,
     /// What the next prompt carries from the conversation it starts over from.
     handoff: Option<String>,
-    /// The session whose running turn carries the durable automatic handoff, settled when its outcome is known.
+    /// The session whose running turn settles the durable automatic handoff when its outcome is known.
     automatic_handoff: Option<String>,
+    /// Whether that turn's own prompt carries the handoff (a resumed one doesn't: the session already heard it).
+    automatic_handoff_carried: bool,
     /// Session -> its compaction's chat line, which a late summary fills in.
     compaction_notice: HashMap<String, String>,
     /// Session -> the instructions this process last handed Claude as its system prompt.
@@ -518,6 +521,9 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
+        // Whether the chain retries here or the turn ends failed, an error answer means the retry composes the
+        // handoff again; a restart before that answer leaves `receiving` intact instead.
+        self.note_automatic_rejection(&done);
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await
         {

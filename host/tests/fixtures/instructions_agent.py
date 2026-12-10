@@ -5,7 +5,8 @@ shows them in `usage_update`; `listing` lists a `/compress` command (as Qwen Cod
 them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
-never gets one). Every request is appended to `requests.jsonl` in the working directory.
+never gets one). One containing REJECT_ONCE is refused with a rate-limit error the first time. Control tokens inside
+a handoff are conversation it quotes, not commands. Every request is appended to `requests.jsonl` in the working directory.
 """
 import json
 import os
@@ -87,40 +88,45 @@ for line in sys.stdin:
     elif method == "session/prompt":
         session = params["sessionId"]
         text = params["prompt"][0]["text"]
+        commands = re.sub(r"<handoff>.*?</handoff>", "", text, flags=re.S)
         if mode == "flaky" and not os.path.exists("failed"):
             open("failed", "w").close()
             send({"id": request["id"], "error": {"code": -32000, "message": "rate limited"}})
             continue
-        if mode in ("listing", "quiet") and text.startswith("/compress"):
+        if "REJECT_ONCE" in commands and not os.path.exists("rejected"):
+            open("rejected", "w").close()
+            send({"id": request["id"], "error": {"code": -32000, "message": "rate limited"}})
+            continue
+        if mode in ("listing", "quiet") and commands.startswith("/compress"):
             if mode == "listing":
                 update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             continue
-        if text.startswith("/compact") or ("COMPACT_NOW" in text and mode != "silent"):
+        if commands.startswith("/compact") or ("COMPACT_NOW" in commands and mode != "silent"):
             compact(session)
-            if text.startswith("/compact"):
+            if commands.startswith("/compact"):
                 send({"id": request["id"], "result": {"stopReason": "end_turn"}})
                 continue
-        late_usage = re.search(r"LATE_USAGE (\d+)", text)
+        late_usage = re.search(r"LATE_USAGE (\d+)", commands)
         if late_usage:
             update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             if not os.path.exists("late_usage_done"):
                 open("late_usage_done", "w").close()
-                size = re.search(r"SIZE (\d+)", text)
+                size = re.search(r"SIZE (\d+)", commands)
                 used = int(late_usage.group(1))
                 size = int(size.group(1)) if size else 200000
-                if "LATE_USAGE_FILE" in text:
+                if "LATE_USAGE_FILE" in commands:
                     threading.Thread(target=delayed_usage, args=(session, used, size), daemon=True).start()
                 else:
                     update(session, {"sessionUpdate": "usage_update", "used": used, "size": size})
             continue
-        usage = re.search(r"USAGE (\d+)", text)
+        usage = re.search(r"USAGE (\d+)", commands)
         if usage:
-            size = re.search(r"SIZE (\d+)", text)
+            size = re.search(r"SIZE (\d+)", commands)
             update(session, {"sessionUpdate": "usage_update", "used": int(usage.group(1)),
                              "size": int(size.group(1)) if size else 200000})
-        if "HOLD" in text:
+        if "HOLD" in commands:
             while not os.path.exists("release"):
                 if os.getppid() != parent:
                     sys.exit()

@@ -112,6 +112,7 @@ impl Actor {
             .is_some_and(|kept_handoff| kept_handoff.receiving.as_deref() == Some(kept.session.as_str()))
         {
             self.automatic_handoff = Some(kept.session.clone());
+            self.automatic_handoff_carried = kept.automatic_handoff_carried;
         }
         self.hidden_turn();
         self.tools.clone_from(&kept.tools);
@@ -278,6 +279,7 @@ impl Actor {
             message: self.hub.runtime(&self.cfg.id).message,
             renamed: conn.renamed.get(&session).cloned(),
             background: self.hub.runtime(&self.cfg.id).background,
+            automatic_handoff_carried: self.automatic_handoff_carried,
             session,
         };
         let idle = turn.is_none();

@@ -156,7 +156,23 @@ pub fn automatic_receiving(store: &Store, bot: &str, session: &str) {
         return;
     }
     kept.receiving = Some(session.to_owned());
-    let stored = match serde_json::to_string(&kept) {
+    save_automatic(store, bot, &kept);
+}
+
+/// The prompt carrying the handoff was rejected before the model took it in: the retry must carry it again, even in
+/// the same session. A restart before either outcome leaves `receiving` in place, so resuming that session doesn't
+/// repeat it.
+pub fn automatic_rejected(store: &Store, bot: &str, session: &str) {
+    let Some(mut kept) = automatic_pending(store, bot) else { return };
+    if kept.receiving.as_deref() != Some(session) {
+        return;
+    }
+    kept.receiving = None;
+    save_automatic(store, bot, &kept);
+}
+
+fn save_automatic(store: &Store, bot: &str, kept: &Automatic) {
+    let stored = match serde_json::to_string(kept) {
         Ok(stored) => stored,
         Err(error) => {
             tracing::warn!(bot = %bot, error = format!("{error:#}"), "couldn't record the handoff's session");
@@ -335,6 +351,15 @@ mod tests {
         automatic_receiving(&hub.store, "b", "s2");
         automatic_sent(&hub.store, "b", "s3");
         assert!(automatic_pending(&hub.store, "b").is_some(), "only the receiving session settles it");
+        automatic_rejected(&hub.store, "b", "s3");
+        assert_eq!(
+            automatic_pending(&hub.store, "b").unwrap().receiving.as_deref(),
+            Some("s2"),
+            "another session's failure is not its rejection"
+        );
+        automatic_rejected(&hub.store, "b", "s2");
+        assert_eq!(automatic_pending(&hub.store, "b").unwrap().receiving, None, "a rejection sends it again");
+        automatic_receiving(&hub.store, "b", "s2");
         automatic_sent(&hub.store, "b", "s2");
         assert_eq!(automatic_pending(&hub.store, "b"), None, "accepted once, it is not carried again");
         drop(hub);

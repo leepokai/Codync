@@ -344,6 +344,66 @@ async fn late_usage_rolls_over_once_after_a_restart() {
     assert_eq!(host.prompts(&bot).iter().filter(|p| p.contains("<handoff>")).count(), 1, "not carried twice");
 }
 
+/// A host can stop after the fresh session's prompt reached its agent but before that turn ended. Resuming it must
+/// not write the handoff into that session a second time.
+#[tokio::test]
+async fn a_resumed_handoff_prompt_is_not_written_again() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Restart", "instructions_agent.py", "resumable").await;
+    host.reply(&bot, "USAGE 810000 SIZE 1000000").await;
+    notice(&host, &bot, "handoff").await;
+
+    host.call("send", json!({"botId": bot, "text": "carry on HOLD"})).await;
+    common::eventually("the handoff prompt reached the agent", Duration::from_secs(10), async || {
+        host.prompts(&bot).len() == 2
+    })
+    .await;
+    assert!(host.prompts(&bot)[1].contains("<handoff>"), "the fresh session received it");
+    let before = host.call("history", json!({"botId": bot})).await;
+    let finals = before["entries"].as_array().unwrap().iter().filter(|e| e["data"]["final"] == true).count();
+    assert_eq!(finals, 1, "the handoff prompt must still be running when the host stops");
+
+    host.crash();
+    host.restart(|_| {}).await;
+    common::eventually("the interrupted turn resumed", Duration::from_secs(30), async || host.prompts(&bot).len() == 3)
+        .await;
+    let prompts = host.prompts(&bot);
+    assert!(!prompts[2].contains("<handoff>"), "the resume must not repeat it: {}", prompts[2]);
+    assert_eq!(prompts.iter().filter(|p| p.contains("<handoff>")).count(), 1, "it was written exactly once");
+    host.reply(&bot, "after the resume").await;
+    let prompts = host.prompts(&bot);
+    assert_eq!(prompts.len(), 4, "{prompts:?}");
+    assert!(!prompts[3].contains("<handoff>"), "a settled handoff is not carried again: {}", prompts[3]);
+}
+
+/// A prompt the agent rejects before taking it in never received the handoff it carried: the next prompt in that
+/// same session carries it again.
+#[tokio::test]
+async fn a_rejected_handoff_prompt_carries_it_again() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Rejected", "instructions_agent.py", "resumable").await;
+    host.reply(&bot, "USAGE 810000 SIZE 1000000").await;
+    notice(&host, &bot, "handoff").await;
+
+    host.call("send", json!({"botId": bot, "text": "carry on REJECT_ONCE"})).await;
+    common::eventually("the handoff prompt reached the agent", Duration::from_secs(10), async || {
+        host.prompts(&bot).len() == 2
+    })
+    .await;
+    assert!(host.prompts(&bot)[1].contains("<handoff>"), "the fresh session received it");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !host.call("history", json!({"botId": bot})).await.to_string().contains("The agent failed") {
+        assert!(Instant::now() < deadline, "the handoff prompt was never rejected");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    host.reply(&bot, "after the rejection").await;
+    let prompts = host.prompts(&bot);
+    assert_eq!(prompts.len(), 3, "{prompts:?}");
+    assert!(prompts[2].contains("<handoff>"), "the retry carries it again: {}", prompts[2]);
+    assert_eq!(prompts.iter().filter(|p| p.contains("<handoff>")).count(), 2, "carried once per accepted prompt");
+}
+
 /// The crash window of an automatic rollover is handoff recorded but old session not forgotten yet. On the next
 /// turn the host must forget that session before composing, never carry the handoff backward into the full one.
 #[tokio::test]

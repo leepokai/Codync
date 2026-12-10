@@ -103,7 +103,7 @@ What made specs fail on CI and pass here, and what now stands in its way (counts
 - **Reloading before a save is written.** `page.reload()` drops an IndexedDB write still in flight, so a chip removed just before "reopening" came back (`draft-files.spec.ts`). Wait until the saved state holds what the screen shows (its `savedFiles`) before reloading.
 - **Typing into a sheet still opening.** A key pressed in the stand-in's sign-in terminal as its prompt first showed was lost while the sheet still opened. `finishStandInSignIn` waits for the sheet to settle with the terminal focused (`animationsDone`, which counts an animation cancelled on the way as done).
 
-A retry is never the fix. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then `gh run view <id> --log-failed` and count the `✘` lines per spec; the failing shard's uploaded `desktop-e2e-report-<shard>` holds each failure's trace.
+A retry is never the fix: CI runs a failed spec once more (`retries` in `playwright.config.ts`) so one hiccup doesn't hold a pull request, and the run's summary lists a spec that passed then as `flaky`. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then count the `✘` lines per spec in `gh run view <id> --log`; a failing shard's uploaded `desktop-e2e-report-<shard>` holds each failure's trace.
 
 ### In CI
 

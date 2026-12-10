@@ -19,15 +19,6 @@ async fn wait<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
     }
 }
 
-/// Removes `folder` once nothing holds it: Windows refuses while the run's agent still has it open (#603).
-async fn remove(folder: &Path) {
-    wait("the folder to go", async || {
-        let _ = std::fs::remove_dir_all(folder);
-        (!folder.exists()).then_some(())
-    })
-    .await;
-}
-
 async fn history(host: &Host, bot: &str) -> Vec<Value> {
     host.call("history", json!({"botId": bot})).await["entries"].as_array().expect("entries is a list").clone()
 }
@@ -172,6 +163,8 @@ async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_
 async fn a_watchdog_turn_that_passes_leaves_nothing_in_the_chat() {
     let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    // One wake: unlimited, every one-second look starts another turn and a slow machine's chat is never seen idle.
+    host.call("updateBot", json!({"id": bot, "limits": {"watchdogWakes": {"on": true, "at": 60}}})).await;
     host.reply(&bot, "ADD Tail PASS|LOOP HOLD:tail").await;
     let replies = || async {
         let entries = history(&host, &bot).await;
@@ -1307,7 +1300,7 @@ async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
     let there = logged(&folder, "prompts.jsonl");
     assert!(there.iter().any(|p| p["text"].as_str().unwrap().contains("<routine name=\"Elsewhere\">")), "{there:?}");
 
-    remove(&folder).await;
+    common::remove_dir(&folder);
     host.call("runRoutine", json!({"botId": bot, "id": id})).await;
     let failed = run(&host, &bot, &id, "failed").await;
     assert!(failed["detail"].as_str().unwrap().contains("is gone"), "{failed}");

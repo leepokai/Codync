@@ -62,7 +62,8 @@ What exists and is reused (file refs are the starting points, not the whole chan
 
 Two traps the research turned up:
 
-- **The host doesn't hold a mode once set.** `sync_mode` sets it once per session; an agent that leaves it (Claude
+- **The host doesn't hold a mode once set.** `sync_mode` sets it once per session (and again after the session is loaded again,
+  `Actor::mode_reopened`); an agent that leaves it (Claude
   leaves Plan when ExitPlanMode is approved) stays out until the next session. Only a ceiling re-checks, and only
   before each turn.
 - **`plan` is already a wire name.** `work[].plan` is the usage ring (`PlanRing`, `plan_ring.rs`: the account's

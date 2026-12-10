@@ -44,7 +44,8 @@ its own context and compacts it itself.
   never sent one, so does its `usage_update.used` falling below half of a previous value of at least 20k (a
   stream's start reports zero use before the model has answered, which is not a reading, issue #496). The
   next turn re-renders the snapshot, and Claude's session is loaded again with the new system prompt. The adapter
-  rebuilds its query and resumes the same conversation.
+  rebuilds its query and resumes the same conversation, in Claude Code's Default mode, so the bot's mode is set
+  again before that turn (`Actor::mode_reopened`, [modes](marketplace.md)).
 - **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as an
   `<agent_profile_update>` block appended to the next message, holding only the parts that changed. After that turn
   reaches the agent, the change is recorded in `snapshot.announced`. The next compaction folds it into the snapshot.

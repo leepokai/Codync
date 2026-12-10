@@ -4,7 +4,7 @@ import { fixtureCommand } from './fixture-command.ts'
 import { api, attach } from './sandbox.ts'
 
 // Publish through the real host/MCP path, so the viewer has the same card and reply target as a real artifact.
-test('artifact keyboard navigation preserves renaming, menus and the message box', async () => {
+test('artifact navigation preserves reply drafts and keeps the footer reachable', async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
   const oldViewer = page.locator('.artifact-layer')
@@ -61,7 +61,20 @@ test('artifact keyboard navigation preserves renaming, menus and the message box
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menuitem', { name: 'Save as HTML' })).toBeHidden()
     await expect(layer).toBeVisible()
-    await layer.locator('iframe').contentFrame().locator('h1').click()
+    const frame = layer.locator('iframe').contentFrame()
+    await frame.locator('h1').click()
+    await frame.locator('body').evaluate(body => {
+      const footer = body.ownerDocument.createElement('footer')
+      footer.style.cssText = 'margin-top: 1100px; text-align: center'
+      const button = body.ownerDocument.createElement('button')
+      button.style.height = '40px'
+      button.textContent = 'Bottom button'
+      button.addEventListener('click', () => { button.textContent = 'Clicked' })
+      footer.append(button)
+      body.append(footer)
+    })
+    await frame.getByRole('button', { name: 'Bottom button' }).click({ timeout: 5000 })
+    await expect(frame.getByRole('button', { name: 'Clicked' })).toBeVisible()
     await layer.getByRole('button', { name: 'Close artifact', exact: true }).click()
     await expect(layer).toBeHidden()
   } finally {

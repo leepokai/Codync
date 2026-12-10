@@ -70,6 +70,19 @@ From that computer's card you can also show its pairing code, turn the relay on 
 
 On Windows, enable **OpenSSH Client** in **Windows Settings → Optional features** if it is missing. Codync uses the Windows SSH config, keys and agent; keys stay on that computer.
 
+## Several people on one server
+
+When a few people use the same server's bots from their own desktop app or terminal UI, the bots can be told who wrote each message. Create `~/.codync/senders.json` on the server, mapping each person's login to a name and optional notes:
+
+```json
+{
+  "alice": { "name": "Alice Martin", "notes": "Backend lead; prefers short answers" },
+  "bob": { "name": "Bob" }
+}
+```
+
+Each message then reaches the bot with who sent it. The desktop app sends the login of the user running it on their own computer; the terminal UI sends `$USER`. Anyone can override it by setting `CODYNC_USER` (for example `CODYNC_USER=alice codync-host tui`), which people sharing one account on the server need to do. A login missing from the file is still passed on as is. Delete the file to turn this off. This names people for the bots; it doesn't restrict what anyone can do. Messages from the phone apps aren't labeled.
+
 ## Reach it from your phone
 
 You have three options, and you can combine them:

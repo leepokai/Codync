@@ -60,6 +60,12 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+    /// and "Created routine" (no `runId`) name a routine too.
+    public var routineRun: String? {
+        kind == "notice" && data.runId != nil && data.retry == nil && data.style != "error" ? data.routineId : nil
+    }
+
     /// A message a reply can quote: the user's or a final bot reply, once the computer has it.
     public var isReplyable: Bool {
         (kind == "user" || (kind == "agent" && data.final == true)) && !id.hasPrefix("local-")

@@ -180,7 +180,7 @@ impl App {
                     Some((e.id.clone(), e.is_message()))
                 }
                 Item::Group(g) => Some((g.first.id.clone(), false)),
-                Item::Entry(_) => None,
+                Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();
         if picks.is_empty() {

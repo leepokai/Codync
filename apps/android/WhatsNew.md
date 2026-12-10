@@ -7,6 +7,13 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.0
+### zh-Hant
+- 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+
+### en-US
+- A routine that runs again and again now takes one line in the chat, with a count.
+
 ## 2.60.0
 ### zh-Hant
 - Extensions 的 Login profiles：Claude Code 與 Codex 的「MCP servers」卡，列出所選登入帳號帶進來的 connector 與連線狀態（已連線、需登入、失敗）。

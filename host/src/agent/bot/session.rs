@@ -15,6 +15,7 @@ use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::mcp_names::{self, Renamed};
+use codync_agent::readonly;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -266,13 +267,12 @@ impl Actor {
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
             // A plan thread's own config wins over one saved for the agent: it holds the session read only.
-            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == "CODEX_CONFIG")) {
-                env.retain(|(k, _)| k != "CODEX_CONFIG");
-                env.push(("CODEX_CONFIG".into(), codex_config(&self.cfg).to_string()));
+            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG)) {
+                env.retain(|(k, _)| k != readonly::CODEX_CONFIG);
+                env.push((readonly::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
-            if self.cfg.plan && self.cfg.backend == "opencode" {
-                env.retain(|(k, _)| k != "OPENCODE_CONFIG_CONTENT");
-                env.push(("OPENCODE_CONFIG_CONTENT".into(), codync_agent::readonly::opencode_config().to_string()));
+            if self.cfg.plan {
+                readonly::launch_env(&self.cfg.backend, &mut env);
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");

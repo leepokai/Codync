@@ -19,6 +19,9 @@ permission = threading.Event()
 permission_reply = None
 servers = []
 session_params = {}
+# The mode the session is in, and how many times the host switched it.
+current_mode = None
+switches = 0
 
 
 def send(value):
@@ -97,6 +100,15 @@ def prompt(request):
         except Exception:
             pass
         reply = f"tools: {'none' if offered == [] else offered} servers: {len(session_params.get('mcpServers') or [])} attempted: {attempted}"
+        if "--no-claude" in sys.argv:
+            # An agent with tools of its own asks before one: the answer and the mode it was held in.
+            send({"id": "permission", "method": "session/request_permission", "params": {
+                "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
+                "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
+            }})
+            permission.wait(10)
+            allowed = (permission_reply or {}).get("outcome", {}).get("optionId") == "allow"
+            reply += f" asked: {'allowed' if allowed else 'refused'} mode: {current_mode} switches: {switches}"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
@@ -294,7 +306,7 @@ for line in sys.stdin:
     method = request.get("method")
     if method == "initialize":
         caps = {"loadSession": True}
-        # `--no-claude`: an agent that isn't Claude Code, whose sessions can't be opened without tools.
+        # `--no-claude`: an agent that isn't Claude Code, whose sessions keep their own tools.
         if "--no-claude" not in sys.argv:
             caps["_meta"] = {"claudeCode": {}}
         send({"id": request["id"], "result": {"agentCapabilities": caps}})
@@ -307,6 +319,18 @@ for line in sys.stdin:
         # modes.json in the bot's folder: the session modes this agent lists (none without it).
         listed = pathlib.Path("modes.json")
         modes = json.loads(listed.read_text()) if listed.exists() else {}
+        # `--modes`: an Auto and a read-only mode, opening in Auto, wherever the agent runs; `--modes=plan` opens in
+        # the read-only one, `--modes=auto` lists only Auto, `--modes=config` lists them as a mode config option.
+        listing = next((a for a in sys.argv if a.startswith("--modes")), None)
+        if listing:
+            pair = [{"id": "auto", "name": "Auto"}, {"id": "plan", "name": "Plan"}]
+            current_mode = "plan" if listing == "--modes=plan" else "auto"
+            if listing == "--modes=config":
+                modes = {"configOptions": [{"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+                    "currentValue": current_mode, "options": [{"value": m["id"], "name": m["name"]} for m in pair]}]}
+            else:
+                listed = pair[:1] if listing == "--modes=auto" else pair
+                modes = {"modes": {"currentModeId": current_mode, "availableModes": listed}}
         send({"id": request["id"], "result": {"sessionId": "session", **modes}})
     elif method == "session/prompt":
         cancel = threading.Event()
@@ -314,7 +338,13 @@ for line in sys.stdin:
         threading.Thread(target=prompt, args=(request,), daemon=True).start()
     elif method == "session/cancel":
         cancel.set()
+    elif method == "session/set_config_option":
+        current_mode = request["params"]["value"]
+        switches += 1
+        send({"id": request["id"], "result": {}})
     elif method == "session/set_mode":
+        current_mode = request["params"]["modeId"]
+        switches += 1
         with open("modes.jsonl", "a") as log:
             log.write(json.dumps(request["params"]["modeId"]) + "\n")
         send({"id": request["id"], "result": {}})

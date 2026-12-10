@@ -1314,7 +1314,7 @@
   "Try again on this computer": "Riprova su questo computer",
   "Trying it again": "Nuovo tentativo",
   "Side question": "Domanda a parte",
-  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Fai una domanda sulla chat finora, senza strumenti né un nuovo turno (bot Claude Code)",
+  "Ask one question about the chat so far, without tools or a new turn": "Fai una domanda sulla chat finora, senza strumenti né un nuovo turno",
   "Start over with a fresh context; the messages above stay in the chat": "Ricomincia con un contesto nuovo; i messaggi sopra restano nella chat",
   "Turn off to keep the image's original colors.": "Disattiva per mantenere i colori originali dell'immagine.",
   "Turn on": "Attiva",

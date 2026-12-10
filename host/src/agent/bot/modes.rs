@@ -81,10 +81,7 @@ impl Actor {
         }
         let Some(conn) = self.conn.as_ref() else { return Ok(()) };
         let listed = conn.modes.get(sid);
-        let mode = listed
-            .and_then(|m| m.under(None, Ceiling::ReadOnly))
-            .or_else(|| listed.and_then(|m| m.under(None, Ceiling::Ask)))
-            .cloned();
+        let mode = listed.and_then(Modes::careful).cloned();
         let Some(mode) = mode else {
             // An agent with no mode careful enough works only on a copy (`codync_agent::readonly`); in place, the
             // agent crate's table says it asks before everything in the mode it opens in.
@@ -190,12 +187,7 @@ impl Actor {
 
     /// Asks the agent to put session `sid` in `mode` (through the `config` option where it has one) and records it.
     async fn set_session_mode(&mut self, sid: &str, config: Option<String>, mode: &Mode) -> Result<()> {
-        let (method, params) = match config {
-            Some(config) => {
-                ("session/set_config_option", json!({"sessionId": sid, "configId": config, "value": mode.id}))
-            }
-            None => ("session/set_mode", json!({"sessionId": sid, "modeId": mode.id})),
-        };
+        let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
         let answer = self.session_request(method, params).await?;
         self.note_current_mode(sid, Some(&mode.id));
         self.note_options(sid, &answer, Listing::Update);
@@ -273,6 +265,14 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
             crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
+    }
+}
+
+/// The request that puts session `sid` in mode `id`: through the `config` option where the agent has one.
+pub(crate) fn mode_request(sid: &str, config: Option<&str>, id: &str) -> (&'static str, Value) {
+    match config {
+        Some(config) => ("session/set_config_option", json!({"sessionId": sid, "configId": config, "value": id})),
+        None => ("session/set_mode", json!({"sessionId": sid, "modeId": id})),
     }
 }
 

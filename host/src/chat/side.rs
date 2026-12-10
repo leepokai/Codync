@@ -2,13 +2,15 @@
 //!
 //! The bot's room may be busy for an hour on the user's last request, and a question about what it has found so far
 //! shouldn't wait in that queue or talk the bot into a new turn. `/side` takes the chat's recent messages as a
-//! snapshot and asks a throwaway agent of the bot's harness (see [`crate::chat::oneshot`]) — its own session, no
-//! tools, nothing kept: the answer lands in the chat as a notice, and the bot's own turn, session and memory never
-//! see it. Only a Claude Code bot can run this way — its session can be opened with no tools at all — so a bot on
-//! another harness says so instead of answering with tools it can't put down. The same text without the command is
-//! an ordinary message, and a group has no single bot to ask.
+//! snapshot and asks a throwaway agent of the bot's harness (see [`crate::chat::oneshot`]) — its own session in an
+//! empty folder, no tools (Claude Code), or on every other agent held read only with each request it sends refused,
+//! nothing kept: the answer lands in the chat as a notice, and the bot's own turn, session and memory never see it.
+//! An agent nothing holds read only says so instead of answering. The same text without the command is an ordinary
+//! message, and a group has no single bot to ask.
 
 use crate::agent::bot::NoticeStyle;
+use crate::analytics::SideEnd;
+use crate::chat::oneshot::{Held, Unheld};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use anyhow::Result;
@@ -81,16 +83,11 @@ fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
     format!("Conversation so far, oldest first:\n\n{conversation}\n\n{quote}Question: {question}")
 }
 
-/// Asks the throwaway agent `question` about the chat's snapshot and returns its answer.
-async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) -> Result<String> {
+/// Asks the throwaway agent `question` about the chat's snapshot and returns its answer and what held it.
+async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) -> Result<(String, Held)> {
     let snapshot = snapshot(&hub.store, &cfg.id)?;
-    let tools = crate::chat::oneshot::Tools::Off;
-    crate::chat::oneshot::one_shot_with(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), tools).await
+    crate::chat::oneshot::tool_less(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote)).await
 }
-
-/// What the user is told when the bot's harness can't open a session without tools.
-const NEEDS_CLAUDE: &str =
-    "Side questions need a bot on Claude Code: it is the only agent Codync can open without tools.";
 
 /// Answers `question` (a reply to `quote`) in the background, as a notice in `cfg`'s chat: the bot's own turn never sees it.
 fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
@@ -101,29 +98,24 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
-        let (text, style, outcome) = match ask(&hub, &cfg, &question, quote.as_deref()).await {
-            Ok(answer) if !answer.trim().is_empty() => {
-                (answer.trim().to_owned(), NoticeStyle::Info, crate::analytics::SideOutcome::Answered)
+        let answer = ask(&hub, &cfg, &question, quote.as_deref()).await;
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let (text, style, end) = match &answer {
+            Ok((answer, held)) if !answer.trim().is_empty() => {
+                (answer.trim().to_owned(), NoticeStyle::Info, SideEnd::Answered(*held))
             }
-            Ok(_) => (
-                "The side question got no answer.".to_owned(),
-                NoticeStyle::Error,
-                crate::analytics::SideOutcome::Failed,
-            ),
-            Err(error) if error.downcast_ref::<crate::chat::oneshot::ToolsCannotBeOff>().is_some() => {
-                (NEEDS_CLAUDE.to_owned(), NoticeStyle::Info, crate::analytics::SideOutcome::Unsupported)
+            Ok((_, held)) => {
+                ("The side question got no answer.".to_owned(), NoticeStyle::Error, SideEnd::NoAnswer(*held))
+            }
+            Err(error) if error.downcast_ref::<Unheld>().is_some() => {
+                (error.to_string(), NoticeStyle::Info, SideEnd::Unheld)
             }
             Err(error) => {
                 tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "side question failed");
-                (
-                    format!("The side question failed: {error:#}"),
-                    NoticeStyle::Error,
-                    crate::analytics::SideOutcome::Failed,
-                )
+                (format!("The side question failed: {error:#}"), NoticeStyle::Error, SideEnd::Failed(error))
             }
         };
-        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        crate::analytics::side_answered(&hub, &cfg.backend, outcome, ms);
+        crate::analytics::side_answered(&hub, &cfg.backend, &end, ms);
         // The bot (or its chat) may be gone by the time the answer lands.
         if hub.store.bot(&cfg.id).ok().flatten().is_none_or(|r| r.deleted) {
             return;

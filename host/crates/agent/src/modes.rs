@@ -177,6 +177,12 @@ impl Modes {
         own.filter(|m| self.rank_of(m) <= limit).or_else(|| self.freest_within(limit))
     }
 
+    /// The mode an agent is held read only in, whatever the bot's: its read-only mode, else its asking mode. `None`
+    /// when it has neither, so nothing in the session holds it.
+    pub fn careful(&self) -> Option<&Mode> {
+        self.under(None, Ceiling::ReadOnly).or_else(|| self.under(None, Ceiling::Ask))
+    }
+
     /// How freely `mode` lets this agent act: its Auto mode ranks as Auto; any other the higher of what its id and
     /// name say, [`UNKNOWN`] when neither says.
     fn rank_of(&self, mode: &Mode) -> u8 {
@@ -501,6 +507,14 @@ mod tests {
         let goose = Modes::from_session(&goose(), "goose").unwrap();
         assert_eq!(under(&goose, None, Ceiling::Ask), None);
         assert_eq!(under(&goose, Some("auto"), Ceiling::Auto), None);
+        // Held read only: the read-only mode, else the asking one, else nothing.
+        assert_eq!(claude.careful().map(|m| m.id.as_str()), Some("plan"));
+        assert_eq!(codex.careful().map(|m| m.id.as_str()), Some("read-only"));
+        assert_eq!(goose.careful(), None);
+        let ask = json!({"modes": {"currentModeId": "auto", "availableModes": [
+            {"id": "auto", "name": "Auto"}, {"id": "default", "name": "Default"}]}});
+        let ask = Modes::from_session(&ask, "claude").unwrap();
+        assert_eq!(ask.careful().map(|m| m.id.as_str()), Some("default"));
         // An agent without Auto keeps its mode for a bot that wants Auto: a ceiling never frees it.
         let gemini = json!({"modes": {"currentModeId": "default", "availableModes": [
             {"id": "default", "name": "Default"}, {"id": "autoEdit", "name": "Auto Edit"}, {"id": "yolo", "name": "YOLO"},

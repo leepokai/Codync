@@ -436,7 +436,7 @@
   "Faster replies for more usage, on models that offer it.": "Более быстрые ответы при большем расходе, на моделях, которые это поддерживают.",
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "Более быстрые ответы при большем расходе на моделях, которые это поддерживают (Claude Code, Codex)",
   "Side question": "Вопрос в сторону",
-  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Задайте один вопрос о чате на данный момент, без инструментов и нового хода (боты Claude Code)",
+  "Ask one question about the chat so far, without tools or a new turn": "Задайте один вопрос о чате на данный момент, без инструментов и нового хода",
   "Start over with a fresh context; the messages above stay in the chat": "Начать заново с чистым контекстом; сообщения выше останутся в чате",
   "Let the bot change its fallbacks": "Разрешить боту менять запасных агентов",
   "It can set this list itself, for example when you ask it to.": "Он сам может задать этот список, например по вашей просьбе.",

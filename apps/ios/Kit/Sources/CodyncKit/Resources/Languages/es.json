@@ -436,7 +436,7 @@
   "Faster replies for more usage, on models that offer it.": "Respuestas más rápidas con mayor consumo, en modelos compatibles.",
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "Respuestas más rápidas con mayor consumo, en modelos compatibles (Claude Code, Codex)",
   "Side question": "Pregunta aparte",
-  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "Haz una pregunta sobre la conversación hasta ahora, sin herramientas ni un turno nuevo (bots de Claude Code)",
+  "Ask one question about the chat so far, without tools or a new turn": "Haz una pregunta sobre la conversación hasta ahora, sin herramientas ni un turno nuevo",
   "Start over with a fresh context; the messages above stay in the chat": "Empezar de cero con un contexto nuevo; los mensajes de arriba siguen en el chat",
   "Let the bot change its fallbacks": "Permitir que el bot cambie sus agentes de respaldo",
   "It can set this list itself, for example when you ask it to.": "Puede definir esta lista por sí mismo, por ejemplo, cuando se lo pidas.",

@@ -436,7 +436,7 @@
   "Faster replies for more usage, on models that offer it.": "回复更快，用量也更高。仅部分模型支持。",
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "回复更快，用量也更高。仅部分模型支持（Claude Code、Codex）。",
   "Side question": "旁问",
-  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "就目前的对话问一个问题，不用工具、不开新回合（Claude Code bot）",
+  "Ask one question about the chat so far, without tools or a new turn": "就目前的对话问一个问题，不用工具、不开新回合",
   "Start over with a fresh context; the messages above stay in the chat": "以全新的上下文重新开始；上面的消息仍留在聊天中",
   "Let the bot change its fallbacks": "让 Bot 自己改备用列表",
   "It can set this list itself, for example when you ask it to.": "它可以自己改这份列表，比如你让它改的时候。",

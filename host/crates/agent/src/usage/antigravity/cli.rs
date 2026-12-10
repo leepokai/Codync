@@ -130,6 +130,7 @@ fn parse_cli_json(doc: &Value) -> Option<Vec<Window>> {
         None if says_no_limits(data) => return Some(Vec::new()),
         _ => return None,
     };
+    let text = doc["response"].as_str().unwrap_or_default();
     let mut windows = Vec::new();
     let mut malformed = false;
     for group in groups {
@@ -137,7 +138,7 @@ fn parse_cli_json(doc: &Value) -> Option<Vec<Window>> {
         match group.get("buckets") {
             Some(Value::Array(buckets)) => {
                 for bucket in buckets {
-                    match cli_window(name, bucket) {
+                    match cli_window(text, name, bucket) {
                         Bucket::Window(window) => windows.push(window),
                         Bucket::Skipped => {}
                         Bucket::Malformed => malformed = true,
@@ -165,7 +166,7 @@ enum Bucket {
     Malformed,
 }
 
-fn cli_window(group: &str, bucket: &Value) -> Bucket {
+fn cli_window(text: &str, group: &str, bucket: &Value) -> Bucket {
     if bucket["disabled"].as_bool() == Some(true) {
         return Bucket::Skipped;
     }
@@ -173,12 +174,23 @@ fn cli_window(group: &str, bucket: &Value) -> Bucket {
     let left = match bucket["remaining_fraction"].as_f64() {
         Some(left) => left,
         None if bucket["remaining_amount"].as_i64().is_some_and(|amount| amount > 0) => return Bucket::Skipped,
-        // `printmode.bucketJSON` tags `remaining_fraction` with `omitempty`, so 0.0 remaining can be omitted.
-        None if resets_at.is_some() => 0.0,
+        // `printmode.bucketJSON` tags `remaining_fraction` with `omitempty`, so 0.0 remaining is omitted. With a
+        // reset time that's the only reading; without one, the plain `response` text beside it must say 0%, so a
+        // renamed field never reads as a used-up limit.
+        None if resets_at.is_some() || used_up_in(text, group, bucket) => 0.0,
         None => return Bucket::Malformed,
     };
     let (id, label) = cli_bucket_names(group, bucket);
     Bucket::Window(Window::new(id, label, ((1.0 - left) * 100.0).clamp(0.0, 100.0), resets_at))
+}
+
+/// Whether the `response` text (`<group>\t<bucket name>\t<remaining>%\t<reset>` lines) says `bucket` has 0% left.
+fn used_up_in(text: &str, group: &str, bucket: &Value) -> bool {
+    let Some(name) = bucket["name"].as_str() else { return false };
+    text.lines().any(|line| {
+        let mut cols = line.split('\t');
+        cols.next() == Some(group) && cols.next() == Some(name) && cols.next().map(str::trim) == Some("0%")
+    })
 }
 
 fn cli_bucket_names(group_name: &str, bucket: &Value) -> (String, String) {
@@ -220,6 +232,22 @@ fn cli_bucket_names(group_name: &str, bucket: &Value) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exhausted_limit_without_a_reset_time_is_used_up() {
+        let doc = serde_json::json!({"response": "Claude and GPT models\tWeekly Limit Remaining\t0%\t\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n", "command": {"name": "usage", "data": {"groups": [{
+            "name": "Claude and GPT models",
+            "buckets": [
+                {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly"},
+                {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 1}
+            ]
+        }]}}});
+        let windows = parse_cli_json(&doc).expect("a reading");
+        assert_eq!(windows.len(), 2, "the exhausted limit is kept");
+        assert_eq!(windows[0].id, "claude_seven_day");
+        assert!((windows[0].percent - 100.0).abs() < 1e-9);
+        assert_eq!(windows[0].resets_at, None);
+    }
     use serde_json::json;
 
     #[test]

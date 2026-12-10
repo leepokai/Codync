@@ -582,6 +582,7 @@ async fn an_approval_opened_at_the_refusal_is_spendable_at_the_send() {
     assert!(refused.contains("the most one can have"), "{refused}");
 
     let refusal = f.hub.team.refusal_for("w").expect("the refusal opened a review");
+    let unrelated = f.hub.team.open_review_if_on("other", 8, "unrelated letter", "to").unwrap();
     f.hub.team.approve(refusal).unwrap();
 
     // Same letter, same ticket: the approval is spent. A bare address (the old format, which the open site used to
@@ -596,6 +597,8 @@ async fn an_approval_opened_at_the_refusal_is_spendable_at_the_send() {
         requests::Claimed::Ready(refusal),
         "the destination the refusal stored is the one the send compares"
     );
+    assert!(f.hub.team.refusal_open(unrelated), "an unrelated eight-hop chain stays under review");
+    assert_eq!(f.hub.team.take_permit("other"), None, "one approved send lifts no unrelated chain");
     f.shutdown().await;
 }
 

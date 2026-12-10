@@ -309,10 +309,15 @@ pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
     }
 }
 
-/// `agent`'s downloaded binary build is fully installed (its `.installed` marker is there), checked without
-/// asking npm anything, for the agent list.
+/// `agent` has a downloaded binary build fully installed (any version's `.installed` marker is there), checked
+/// without asking npm anything, for the agent list.
 pub fn download_installed(agent: &Value) -> bool {
-    launch_kind(agent) == Some(Launch::Download) && binary_dir(agent).is_ok_and(|dir| dir.join(".installed").is_file())
+    if launch_kind(agent) != Some(Launch::Download) {
+        return false;
+    }
+    let Some(id) = agent["id"].as_str().and_then(safe_component) else { return false };
+    let dir = super::setup::get().data_dir.join("agents").join(id);
+    std::fs::read_dir(&dir).is_ok_and(|entries| entries.flatten().any(|e| e.path().join(".installed").is_file()))
 }
 
 /// Removes every downloaded binary build of `agent` (all versions under `~/.codync/agents/<id>`): whether
@@ -335,13 +340,19 @@ pub async fn remove_download(agent: &Value) -> Result<bool> {
     Ok(true)
 }
 
-/// npm's cache directory, asked once: the synchronous twin of [`npm_cache`], for checks that can't await.
+/// npm's cache directory without asking npm (asking would run a process on whatever thread builds the agent
+/// list): the `NPM_CONFIG_CACHE` override, else npm's default (`~/.npm`, `%APPDATA%\npm-cache` on Windows).
+/// A cache set only in `.npmrc` is missed here; [`npm_cache`] still finds it when a run actually needs it.
 fn npm_cache_sync() -> Option<&'static Path> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
-        let out = std::process::Command::new(shell::program("npm")).args(["config", "get", "cache"]).output().ok()?;
-        let dir = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        (out.status.success() && !dir.is_empty()).then(|| PathBuf::from(dir))
+        if let Some(cache) = std::env::var_os("NPM_CONFIG_CACHE").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(cache));
+        }
+        if cfg!(windows) {
+            return std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join("npm-cache"));
+        }
+        std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join(".npm"))
     })
     .as_deref()
 }

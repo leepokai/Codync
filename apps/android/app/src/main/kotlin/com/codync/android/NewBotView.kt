@@ -118,5 +118,5 @@ private fun fillDefaults(draft: BotDraft, state: AppState): BotDraft {
     // An agent an older host lists says nothing (offered); an explicit false is turned off there.
     fun kotlinx.serialization.json.JsonObject.enabled() = this["enabled"]?.jsonPrimitive?.booleanOrNull != false
     if (backends.any { it.text("id") == draft.backend && it.available && it.enabled() }) return draft
-    return backends.firstOrNull { it.available && it.curated && it.enabled() }?.text("id")?.let { draft.copy(backend = it) } ?: draft
+    return backends.firstOrNull { it.available && it.curated && it.enabled() }?.text("id")?.let { draft.copy(backend = it) } ?: draft.copy(backend = "")
 }

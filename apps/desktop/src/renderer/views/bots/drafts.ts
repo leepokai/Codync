@@ -54,7 +54,7 @@ export function fillDefaults(store: BotStore, draft: BotDraft): BotDraft {
   const backends = store.hello?.backends ?? []
   const first = backends.find((b) => b.available && b.curated === true && agentEnabled(b))
   const current = backends.find((b) => b.id === next.backend)
-  if ((current?.available !== true || (current && !agentEnabled(current))) && first) next.backend = first.id
+  if (current?.available !== true || (current && !agentEnabled(current))) next.backend = first?.id ?? ''
   return next
 }
 

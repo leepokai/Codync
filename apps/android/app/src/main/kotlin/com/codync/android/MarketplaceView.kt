@@ -235,7 +235,7 @@ import kotlinx.coroutines.launch
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
     CodyncSheet(writingSkill, { writingSkill = false }) { NewSkillSheet(store) }
-    CodyncSheet(agent, { agent = null }) { AgentSheet(it.backend, state, store, opensInstall = it.opensInstall) }
+    CodyncSheet(agent, { agent = null; pinnedIds = AgentPins.load(context, state.computer.id) }) { AgentSheet(it.backend, state, store, opensInstall = it.opensInstall) }
     CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
 

@@ -21,6 +21,10 @@ const MANAGED_KV: &str = "agents.managed";
 /// Read, change and save happen under this, so two changes can't lose each other.
 static CHANGING: Mutex<()> = Mutex::new(());
 
+/// One uninstall at a time: a removal holds this from its checks to its last file, so a second uninstall
+/// re-checks the agent as the first left it instead of racing it.
+static UNINSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// What Codync installed for one agent through a setup terminal, recorded when that install finished: an npm
 /// package with the prefix it landed in, or a vendor script's CLI paths. Nothing is recorded for an agent the
 /// user installed themselves, or one Codync only downloaded as a registry build (its marker is the record).
@@ -42,7 +46,7 @@ fn known(backend: &str) -> bool {
     backends::harness_of(backend).is_some() || codync_agent::registry::agent(backend).is_some()
 }
 
-fn disabled_set(store: &Store) -> BTreeSet<String> {
+pub(crate) fn disabled_set(store: &Store) -> BTreeSet<String> {
     store.kv_get_json::<Vec<String>>(DISABLED_KV).unwrap_or_default().into_iter().collect()
 }
 
@@ -77,22 +81,17 @@ fn forget_managed(store: &Store, canonical: &str) {
     }
 }
 
-/// The npm prefix a CLI at `cli` was installed into: commands sit in `<prefix>/bin` (the prefix itself on
-/// Windows), so the prefix is the bin folder's parent (itself on Windows).
-fn npm_prefix_of(cli: &Path) -> PathBuf {
-    let bin = cli.parent().map(Path::to_path_buf).unwrap_or_default();
-    if cfg!(windows) { bin } else { bin.parent().map(Path::to_path_buf).unwrap_or(bin) }
-}
-
 /// Records what an install Codync ran for `backend` left on this computer, so it can uninstall exactly that
-/// later. Called when an install step ends well; the PATH has been read again by then.
+/// later. Called when an install step ends well; the PATH has been read again by then. An npm install runs
+/// through Codync's own npm (`node::uninstall_global`'s twin), so its prefix is Codync's global prefix --
+/// never inferred from whichever CLI `PATH` resolves now, which may be an older install elsewhere.
 pub fn record_install(store: &Store, backend: &str) {
     let (Some(h), Some(cli)) = (backends::harness_of(backend), backends::cli_path(backend)) else { return };
     let managed = match h.install {
         Some(Install::Npm(pkg)) => Managed {
             kind: "npm".into(),
             package: Some(pkg.to_owned()),
-            prefix: Some(npm_prefix_of(&cli).to_string_lossy().into_owned()),
+            prefix: Some(crate::service::data_dir().join("node").join("global").to_string_lossy().into_owned()),
             paths: Vec::new(),
         },
         Some(Install::Script(_) | Install::Scripts { .. }) => Managed {
@@ -276,6 +275,8 @@ pub async fn uninstall(hub: &Arc<Hub>, backend: &str) -> Result<()> {
     if !known(backend) {
         bail!("unknown agent {backend}");
     }
+    // Held through the checks and the removals: another uninstall waits, then re-checks as this one left it.
+    let _removing = UNINSTALLING.lock().await;
     let canonical = backends::agent_id(backend).to_owned();
     let name = backends::harness_of(backend).map_or(backend, |h| h.name).to_owned();
     if live(hub, &canonical) {

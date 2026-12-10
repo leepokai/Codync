@@ -1,14 +1,16 @@
-import { useMemo, useRef, useState, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import {
+  localMinute,
   nextSheetGeneration,
   savedTime,
   scheduleFinalFocus,
   scheduleRowConflict,
+  scheduleTimeError,
   sheetAfter,
   sheetDialogTitle,
   sheetEscapeAction,
@@ -21,8 +23,8 @@ import type { Entry, ReplyQuote } from '@shared/models'
 /**
  * Pick a time for "Schedule send…": a new message's, a waiting one's (a time holds it out of the live
  * queue), or the schedule of one already held (`entry`). The input is the browser's local-time picker; the
- * store keeps UTC epoch-ms, so a zone change or DST can't move a message by accident. A time must be at
- * least half a minute out — anything closer is a send, not a schedule.
+ * store keeps UTC epoch-ms. New or changed times must be more than half a minute out. A text edit keeps
+ * the stored instant right up until delivery.
  */
 export function ScheduleSheet({
   open,
@@ -119,23 +121,21 @@ function ScheduleForm({
   const baseRev = useRef<number | undefined>(undefined)
   const [conflict, setConflict] = useState(false)
   const held = entry !== null && entry.data.status === 'scheduled'
+  const original = held ? entry.data.notBefore : undefined
   const [text, setText] = useState(entry?.data.text ?? draft)
-  const [time, setTime] = useState(() => defaultTime(entry?.data.notBefore))
-  // A held message's own time is already a pick; a new or waiting one asks for one.
-  const [touched, setTouched] = useState(entry?.data.notBefore !== undefined)
+  const [picked, setPicked] = useState<string | null>(null)
+  // Check on open, picker changes and Save. The deadline can pass while the sheet stays open.
+  const [checkedAt, setCheckedAt] = useState(Date.now)
+  const time = picked ?? localMinute(original ?? checkedAt + 60 * 60_000)
+  const at = savedTime(time, original)
   // The host's answer to the last Save, Clear the time or Schedule send: the sheet waits for it, and a refusal
   // leaves the sheet and its words where they are instead of closing over them.
   const [answer, setAnswer] = useState<SheetAnswer>({ pending: false, accepted: null })
   const busy = sheetInputsLocked(answer)
   busyRef.current = busy
-  const invalid = useMemo(() => {
-    // A held message's own time is judged as it is stored, not as the minute-rounded picker shows it.
-    const at = savedTime(touched, time, entry?.data.notBefore)
-    if (at === null) return tr('Pick a time')
-    if (at <= Date.now() + 30_000) return tr('Pick a time at least 30 seconds out')
-    return null
-  }, [time, touched, entry?.data.notBefore, tr])
-  const ready = text.trim().length > 0 && touched && invalid === null && !store.answering.has(entry?.id ?? '')
+  const invalid = scheduleTimeError(at, original, checkedAt)
+  const hasTime = picked !== null || original !== undefined
+  const ready = text.trim().length > 0 && hasTime && !invalid && !store.answering.has(entry?.id ?? '')
   /** Hands `action` to the host: the sheet closes only once the host took it, and stays - words intact - when
    *  it refused (a stale revision, the link down). */
   const settle = (action: Promise<boolean>) => {
@@ -173,11 +173,11 @@ function ScheduleForm({
           value={time}
           disabled={busy}
           onChange={(e) => {
-            setTouched(true)
-            setTime(e.target.value)
+            setPicked(e.target.value)
+            setCheckedAt(Date.now())
           }}
         />
-        {invalid ? <Text size="caption" tone="danger">{invalid}</Text> : null}
+        {invalid ? <Text size="caption" tone="danger">{tr(invalid)}</Text> : null}
         {conflict ? <Text size="caption" tone="danger">{tr('Already scheduled with different words')}</Text> : null}
         <div className="schedule-actions">
           {held ? (
@@ -200,13 +200,16 @@ function ScheduleForm({
             className="press schedule-confirm"
             disabled={!ready || busy}
             onClick={() => {
-              const at = savedTime(touched, time, entry?.data.notBefore)
-              if (at === null) return
+              const now = Date.now()
+              setCheckedAt(now)
+              if (at === null || scheduleTimeError(at, original, now)) return
               // An existing row is named by its id. A new send reuses this sheet's nonce, so a retry cannot
               // schedule a second message when the first ask had already landed. A draft changed after that
               // answer was lost is written onto the same row by the store, not sent as a second nonce.
               if (entry) {
-                settle(store.updateScheduled(entry, { text: text.trim(), notBefore: at, pasted: pastedRef.current }))
+                settle(store.updateScheduled(entry, {
+                  text: text.trim(), pasted: pastedRef.current, ...(at === original ? {} : { notBefore: at }),
+                }))
                 return
               }
               const nonce = sheetNonce(attemptNonce.current, () => crypto.randomUUID())
@@ -230,16 +233,4 @@ function ScheduleForm({
       </VStack>
     </SheetPage>
   )
-}
-
-/** `now + 1h`, in the `datetime-local` shape, minutes rounded so a fire lands on a clean time. */
-function defaultTime(atMs?: number): string {
-  const at = atMs !== undefined ? new Date(atMs) : new Date(Date.now() + 60 * 60_000)
-  return toLocalInput(at)
-}
-
-/** The `datetime-local` value of `at`, to the minute: the picker has no seconds. */
-function toLocalInput(at: Date): string {
-  const pad = (n: number, w = 2) => String(n).padStart(w, '0')
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
 }

@@ -39,14 +39,23 @@ export function parseLocal(value: string): number | null {
   return Number.isFinite(at) ? at : null
 }
 
-/**
- * The instant a save is made for. A message already held for a time keeps that exact instant unless the user
- * moved the picker: `datetime-local` holds whole minutes, so reading it back would move a 14:30:50 schedule to
- * 14:30:00 - up to 59 seconds early, or under the 30-second floor on Save.
- */
-export function savedTime(touched: boolean, picked: string, original?: number): number | null {
-  if (!touched && original !== undefined) return original
+/** The local minute shown by the desktop time picker. */
+export function localMinute(atMs: number): string {
+  const at = new Date(atMs)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
+
+/** Keeping or returning to the original picker minute preserves the exact stored instant. */
+export function savedTime(picked: string, original?: number): number | null {
+  if (original !== undefined && picked === localMinute(original)) return original
   return parseLocal(picked)
+}
+
+export function scheduleTimeError(at: number | null, original: number | undefined, now: number) {
+  if (at === null) return 'Pick a time'
+  const lead = at === original ? 0 : 30_000
+  return at <= now + lead ? 'Pick a time at least 30 seconds out' : null
 }
 
 /**

@@ -136,8 +136,8 @@ The capsule above the composer isn't an entry: it is the bot's `work`.
 
 *Schedule send…* holds a typed message for a later time: the composer's clock button (a draft, no
 files, a 1:1 chat, the host online — an ordinary send still queues offline, the clock doesn't) opens a
-local-time picker, and the message waits until then. The time must be at least 30 seconds out; a
-nearer pick is refused — send the message now instead. A scheduled message carries the active reply
+local-time picker, and the message waits until then. A new delivery time must be more than 30 seconds
+away. A scheduled message carries the active reply
 quote, exactly as a send. There is no second
 queue and no second scheduler: a scheduled message is an ordinary user Entry whose `data.status` is
 `scheduled` with a `notBefore` epoch-ms UTC (`chat/messages::save_scheduled`); a sweep
@@ -155,7 +155,8 @@ woken (the pause gate lands with its own change; the sweep will hold due message
 On desktop, the tray above the composer lists live queued messages while the bot works, followed by
 scheduled messages in fire-time order. Click a preview to read the whole message, or use *Copy*.
 On a scheduled row, *Edit*, the clock, and a double-click on the preview open the same sheet with
-the full message and its local fire time. *Save* updates both together. *Cancel* discards the edits.
+the full message and its local fire time. *Save* applies the edits. Changing only the text keeps the
+exact fire time, even in the last 30 seconds before delivery. *Cancel* discards the edits.
 When the row is still in the tray, closing the sheet returns focus to its opener. After a preview
 double-click, focus goes to that row’s *Edit* button. On a live queued row, *Edit* recalls the message to the composer and the
 clock gives it a time. *Send now* and *Remove* work on both kinds. Clearing a scheduled message’s

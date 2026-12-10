@@ -8,6 +8,7 @@ import {
   scheduleCloseFocus,
   scheduleFinalFocus,
   scheduleRowConflict,
+  scheduleTimeError,
   sheetAfter,
   sheetDialogTitle,
   sheetDismiss,
@@ -158,21 +159,35 @@ test('a picker value is epoch milliseconds in this zone, and an incomplete one i
 })
 
 test('a save keeps a held message’s own instant unless the user moves the picker', () => {
-  const stored = new Date(2026, 5, 15, 14, 30, 50, 0).getTime()
-  // The picker shows 14:30; reading that back would lose the 50 seconds.
+  const stored = new Date(2026, 5, 15, 14, 30, 50, 321).getTime()
   const picked = '2026-06-15T14:30'
-  assert.equal(savedTime(false, picked, stored), stored, 'an edit to the words keeps the seconds')
+  assert.equal(savedTime(picked, stored), stored, 'the original picker minute keeps the exact instant')
   assert.equal(
-    savedTime(true, picked, stored),
-    new Date(2026, 5, 15, 14, 30, 0, 0).getTime(),
+    savedTime('2026-06-15T14:32', stored),
+    new Date(2026, 5, 15, 14, 32).getTime(),
     'moving the picker takes the minute it names',
   )
   assert.equal(
-    savedTime(false, '2026-06-16T09:00', undefined),
+    savedTime('2026-06-16T09:00'),
     new Date(2026, 5, 16, 9, 0, 0, 0).getTime(),
     'a new schedule has no earlier instant to keep',
   )
-  assert.equal(savedTime(true, '', stored), null, 'an incomplete pick is not a time, even over a held one')
+  assert.equal(savedTime('', stored), null, 'an incomplete pick is not a time, even over a held one')
+})
+
+test('only new or changed fire times need 30 seconds of lead time', () => {
+  const now = new Date(2026, 5, 15, 14, 29, 45).getTime()
+  const original = now + 21_321
+  const later = now + 600_000
+  const tooSoon = savedTime('2026-06-15T14:30', later)
+  assert.equal(scheduleTimeError(original, original, now), null, 'a pending message can still change its text')
+  assert.equal(scheduleTimeError(original, original, original), 'Pick a time at least 30 seconds out', 'already due')
+  assert.equal(scheduleTimeError(original, original, original + 1), 'Pick a time at least 30 seconds out', 'past due')
+  assert.equal(scheduleTimeError(null, original, now), 'Pick a time')
+  assert.equal(scheduleTimeError(tooSoon, later, now), 'Pick a time at least 30 seconds out', 'a different minute only 15 seconds away')
+  assert.equal(scheduleTimeError(now + 30_000, undefined, now), 'Pick a time at least 30 seconds out', 'the host refuses the boundary')
+  assert.equal(scheduleTimeError(now + 30_001, undefined, now), null)
+  assert.equal(scheduleTimeError(savedTime('2026-06-15T14:31', original), original, now), null, 'a valid reschedule')
 })
 
 test('an empty draft or an attachment neither opens the sheet nor stops dictation', () => {

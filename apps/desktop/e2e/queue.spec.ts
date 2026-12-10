@@ -255,7 +255,17 @@ test('editing a stacked schedule from its preview or pencil preserves the draft 
     await expect(prompt).toHaveValue(original)
     await expect(picker).toHaveValue(originalTime)
     await prompt.fill('discard these words')
-    await picker.fill(newTime)
+    // Put only the renderer's clock 15 seconds before a different picker minute.
+    const realNow = await page.evaluateHandle(() => Date.now)
+    try {
+      await page.evaluate((now) => { Date.now = () => now }, Date.parse(newTime) - 15_000)
+      await picker.fill(newTime)
+      await expect(save).toBeDisabled()
+      await expect(sheet.getByText('Pick a time at least 30 seconds out')).toBeVisible()
+    } finally {
+      await realNow.evaluate((now) => { Date.now = now })
+      await realNow.dispose()
+    }
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(pencil).toBeFocused()
 
@@ -291,6 +301,53 @@ test('editing a stacked schedule from its preview or pencil preserves the draft 
     await browser.close()
   }
 })
+
+for (const timing of ['later', 'imminent'] as const) {
+  test(`pencil and preview text edits keep the ${timing} schedule's exact fire time`, async () => {
+    const { browser, page } = await attach()
+    const name = `Schedule precision e2e ${Date.now()}`
+    let botId: string | undefined
+    try {
+      const bot = await echoBot(page, name)
+      botId = bot.id
+      await page.locator('.roster-row', { hasText: name }).click()
+      const fire = new Date(Date.now() + (timing === 'imminent' ? 40_000 : 300_000))
+      fire.setSeconds(fire.getSeconds() || 1, 321)
+      const notBefore = fire.getTime()
+      const { entry } = await api<{ entry: { id: string } }>(page, 'scheduleSend', {
+        botId, text: 'Original words', notBefore, clientNonce: crypto.randomUUID(),
+      })
+      const row = page.locator('.queued-row')
+      const pencil = row.getByRole('button', { name: 'Edit', exact: true })
+      const sheet = page.getByRole('dialog', { name: 'Edit schedule', exact: true })
+      const save = sheet.getByRole('button', { name: 'Save', exact: true })
+      await expect(row).toContainText('Original words')
+      if (timing === 'imminent') {
+        // Let the real host enter the last 30 seconds of a schedule it accepted through its API.
+        await expect.poll(() => notBefore - Date.now(), { timeout: 20_000 }).toBeLessThan(28_000)
+      }
+      for (const opener of ['pencil', 'preview']) {
+        if (opener === 'pencil') await pencil.click()
+        else await row.locator('.queued-preview').dblclick()
+        const text = `Edited from the ${opener}\nSecond paragraph.`
+        await sheet.locator('.schedule-text').fill(text)
+        await expect(save).toBeEnabled()
+        if (timing === 'imminent') expect(notBefore - Date.now()).toBeGreaterThan(0)
+        await save.click()
+        await expect(sheet).toBeHidden()
+        await expect(pencil).toBeFocused()
+        const { entries } = await api<History>(page, 'history', { botId })
+        expect(entries.find((e) => e.id === entry.id)?.data).toMatchObject({ status: 'scheduled', text, notBefore })
+      }
+    } finally {
+      if (botId) {
+        await api(page, 'stop', { botId }).catch(() => {})
+        await api(page, 'deleteBot', { botId }).catch(() => {})
+      }
+      await browser.close()
+    }
+  })
+}
 
 test('a delivered schedule moves behind the chat written after it was scheduled', async () => {
   const { browser, page } = await attach()

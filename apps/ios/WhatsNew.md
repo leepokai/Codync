@@ -8,20 +8,20 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.61.0
 ### zh-Hant
+- 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
 
 ### en-US
+- Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A routine that runs again and again now takes one line in the chat, with a count.
 
 ## 2.60.0
 ### zh-Hant
-- 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
 - 登入設定頁（Claude Code、Codex）新增「MCP servers」卡：選一個登入，看它帶進來的帳號連接器和共用設定的連線狀態（已連線、需要驗證、失敗），唯讀。
 - /side 側問不再限 Claude Code：能以唯讀方式執行的 agent 都能回答，不會改動任何東西；無法保持唯讀的 agent 會直接告訴你。
 
 ### en-US
-- Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
 - Login profiles (Claude Code, Codex) gets an MCP servers card: pick a login to see the account connectors it brings and how the shared setup stands (connected, needs auth, failed), read only.
 - /side side questions no longer need Claude Code: any agent that can be held read only answers, changing nothing; one that can't says so.

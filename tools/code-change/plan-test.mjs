@@ -228,7 +228,16 @@ check(w.calls.includes('docs') && w.r.blocked.includes('stale rings') && w.r.nex
 w = await flow({ change: 'x' }, bigger, { review: { ...nothing, unchecked: ['the tui'] } })
 check(w.r.blocked.includes('the tui'), `an unfinished review holds the merge: ${w.r.blocked}`)
 w = await flow({ change: 'x' }, bigger, { docs: null })
-check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished' && w.r.blocked === null, `docs that ran out don't hold the merge: ${w.r.blocked}`)
+check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished' && w.r.blocked === 'docs did not finish' && w.r.next.startsWith('Do not open'), `docs that ran out may still be writing, so nothing ships: ${w.r.blocked}`)
+const skippedAll = { ...passed, checks: [{ platform: 'iOS', flow: 'x', result: 'not_run', detail: 'no simulator' }] }
+for (const walked of [skippedAll, { ...passed, checks: [] }]) {
+  w = await flow({ change: 'x', ship: true }, bigger, { 'e2e:1': walked })
+  check(w.r.blocked === 'no end-to-end check ran' && !w.calls.includes('merge') && w.r.next.includes('is not merged'), `a walk that tested nothing never merges: ${w.calls} ${w.r.blocked}`)
+}
+w = await flow({ change: 'x' }, bigger, { 'e2e:1': { ...passed, checks: [{ ...skippedAll.checks[0], result: 'preexisting' }] } })
+check(w.r.blocked === null, `a flow dev already breaks was still walked: ${w.r.blocked}`)
+w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))
+check(w.r.blocked === null, `a change with nothing to walk needs no check: ${w.r.blocked}`)
 // The last stage: pull request, gate, fixes, merge.
 const go = (answers, planned = bigger) => flow({ change: 'x', ship: true }, planned, answers)
 w = await go({})
@@ -247,6 +256,8 @@ w = await go({ 'gate:1': { ...ready, findings: ['nit'] }, 'gate-fix:1': { ...gat
 check(w.calls.includes('merge'), `a passing gate whose findings don't hold merges: ${w.calls}`)
 w = await go({ review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
 check(w.calls.includes('gate:1') && !w.calls.includes('merge') && w.r.next.includes('is not merged') && w.r.next.includes('stale rings'), `a question for the user: a green pull request that waits: ${w.r.next}`)
+w = await go({ docs: null })
+check(!w.calls.some((c) => c.startsWith('gate')), `no pull request while the docs step may still be running: ${w.calls}`)
 w = await go({ 'e2e:1': failing })
 check(!w.calls.some((c) => c.startsWith('gate')), `a failing walk opens no pull request: ${w.calls}`)
 const queued = { ...ready, status: 'timed_out' }

@@ -336,13 +336,16 @@ let review = null
 let docs = { status: 'skipped', why: 'the change did not get that far' }
 
 
+// A step left behind at its limit is still running and may still write, so nothing ships after it. The plan step
+// only reads, and a plan that didn't answer ran the full tier.
+const stuck = () => unfinished.filter((label) => label !== 'plan')
+
 // The one thing that holds this change back from merging, or null.
 const blocker = () => {
   const failed = checks.filter((c) => c.result === 'fail')
   if (failed.length) return `e2e still fails: ${failed.map((c) => `${c.platform}: ${c.flow}`).join('; ')}`
-  // A Docs step that ran out leaves the docs stale, not the change unshipped; a plan that didn't answer ran the full tier.
-  const stuck = unfinished.filter((label) => label !== 'plan' && label !== 'docs')
-  if (stuck.length) return `${stuck.join(', ')} did not finish`
+  if (stuck().length) return `${stuck().join(', ')} did not finish`
+  if (e2e.walk && !checks.some((c) => c.result === 'pass' || c.result === 'preexisting')) return 'no end-to-end check ran'
   if (review.needsUser.length) return `needs a decision: ${review.needsUser.map((n) => n.summary).join('; ')}`
   if (review.unchecked.length) return `the review did not get to: ${review.unchecked.join('; ')}`
   return null
@@ -350,13 +353,13 @@ const blocker = () => {
 
 const report = () => {
   const blocked = blocker()
-  const asks = blocked && !unfinished.some((label) => label !== 'plan' && label !== 'docs') && !checks.some((c) => c.result === 'fail')
+  const asks = blocked && !stuck().length && !checks.some((c) => c.result === 'fail')
   const result = {
     plan: { tier, reasons: planned.reasons, code: true, subagents, e2e },
     e2e: { checks, fixes: e2eFixes },
     review,
     docs,
-    unfinished: unfinished.filter((label) => label !== 'plan'),
+    unfinished: stuck(),
     blocked,
     next: !blocked ? HANDOFF
       : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.`
@@ -379,7 +382,7 @@ if (e2e.walk) {
   head = committed?.head ?? null
 }
 // The reviewer starts from a commit it didn't make, so a reviewer that dies halfway can be thrown away.
-if (unfinished.some((label) => label !== 'plan') || checks.some((c) => c.result === 'fail')) return report()
+if (stuck().length || checks.some((c) => c.result === 'fail')) return report()
 if (!/^[0-9a-f]{40}$/.test(head ?? '')) {
   unfinished.push('commit')
   return report()

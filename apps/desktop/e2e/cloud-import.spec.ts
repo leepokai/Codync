@@ -46,7 +46,7 @@ test('New cloud computer adds a machine already in the provider account', async 
     // Every provider on its logo tile, E2B among them.
     await section.getByRole('button', { name: 'New cloud computer' }).click()
     await expect(newSheet.locator('button.cloud-provider-pick', { hasText: 'E2B' })).toBeVisible()
-    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(3)
+    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(4)
 
     // InstaBox's name step lists its machines with their state.
     await newSheet.locator('button.cloud-provider-pick', { hasText: 'InstaBox' }).click()

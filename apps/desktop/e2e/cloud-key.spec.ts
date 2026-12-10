@@ -68,11 +68,12 @@ test('Codync Cloud keeps a Boat key only once Boat takes it, from Boat in New cl
     const { newSheet, heading, providerRow, providerMenu, keySheet, back, create } = await openNewComputer(page)
     const boatRow = providerRow('Boat')
 
-    // No key: every provider on its logo tile with what it costs, and without a ⋯ (Boat, InstaBox and E2B).
+    // No key: every provider on its logo tile with what it costs, and without a ⋯ (Boat, InstaBox, E2B and boxd).
     await expect(heading('New cloud computer')).toBeVisible()
-    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(3)
+    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(4)
     await expect(boatRow).toContainText('EU · From $20 a month')
     await expect(providerRow('InstaBox')).toContainText('US · Free plan available')
+    await expect(providerRow('boxd')).toContainText('EU · €30 free to start')
     await expect(newSheet.getByRole('button', { name: 'More' })).toHaveCount(0)
 
     // Boat's row walks on to Boat's key alone: its steps on its site first, no free plan, and its CLI folded away.

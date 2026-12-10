@@ -3241,5 +3241,9 @@
   "From this size on, a summary costs less than reading the chat again.": "从这个大小开始，压缩比重读整个对话便宜。",
   "The cache is gone by then, so the summary costs more.": "那时缓存已经过期，压缩会比较贵。",
   "The cache may be gone, so the summary may cost more.": "那时缓存可能已经过期，压缩可能会比较贵。",
-  "Below {size}, a summary costs more than it saves.": "低于 {size} 时，压缩花的比省下的多。"
+  "Below {size}, a summary costs more than it saves.": "低于 {size} 时，压缩花的比省下的多。",
+  "€30 free to start": "起步免费 €30",
+  "Sign in, or sign up to get €30 of free usage.": "登录，或注册以获得 €30 的免费用量。",
+  "Create an organization named codync, then an API key in it named codync.": "创建一个名为 codync 的组织，再在其中创建一个名为 codync 的 API 密钥。",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "boxd 为你提供 €30 的免费用量起步。你的 bot 闲置时机器会休眠，发消息时会唤醒。"
 }

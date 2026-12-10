@@ -2,13 +2,15 @@
 // The library decides and describes; the caller sends the requests and keeps the state.
 
 import { boat } from "./boat";
+import { boxd } from "./boxd";
 import { e2b } from "./e2b";
 import { instabox } from "./instabox";
 import type { Driver, ProviderId } from "./types";
 
 export { connectMessages } from "./connect";
+export { type GrpcAnswer, grpcWebAnswer } from "./grpc-web";
 export * from "./types";
-export { boat, e2b, instabox };
+export { boat, boxd, e2b, instabox };
 
 /** Every provider's driver, by its id. */
-export const drivers: Record<ProviderId, Driver> = { boat, instabox, e2b };
+export const drivers: Record<ProviderId, Driver> = { boat, instabox, e2b, boxd };

@@ -3241,5 +3241,9 @@
   "From this size on, a summary costs less than reading the chat again.": "Начиная с этого размера, сжатие обходится дешевле, чем повторное чтение чата.",
   "The cache is gone by then, so the summary costs more.": "Кэш истечёт, и сжатие обойдётся дороже.",
   "The cache may be gone, so the summary may cost more.": "Кэш может истечь, и сжатие обойдётся дороже.",
-  "Below {size}, a summary costs more than it saves.": "Ниже {size} сжатие стоит больше, чем экономит."
+  "Below {size}, a summary costs more than it saves.": "Ниже {size} сжатие стоит больше, чем экономит.",
+  "€30 free to start": "€30 бесплатно для начала",
+  "Sign in, or sign up to get €30 of free usage.": "Войдите или зарегистрируйтесь, чтобы получить €30 на бесплатное использование.",
+  "Create an organization named codync, then an API key in it named codync.": "Создайте организацию с именем codync, а в ней — API-ключ с именем codync.",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "В boxd вы начинаете с €30 на бесплатное использование. Пока ваши боты простаивают, машина в режиме гибернации и просыпается, когда вы пишете."
 }

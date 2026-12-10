@@ -4,14 +4,14 @@ description: Read before you test Codync Cloud, in a worktree or on the persiste
 
 # Testing cloud computers (Codync Cloud)
 
-Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat or
-InstaBox; [plan](../plans/codync-cloud.md)).
+Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat,
+InstaBox, E2B or boxd; [plan](../plans/codync-cloud.md)).
 Testing it touches real machines, a `cloud/` Cloudflare Worker and accounts, so it runs on two levels, like the rest of the
 project ([Dev app isolation](dev-app.md)):
 
 | Level | What it is for | Cloud | Accounts | Apps | Machines |
 |---|---|---|---|---|---|
-| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat, InstaBox or E2B, named `codync-e2e-…`, deleted at the end of every run |
+| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat, InstaBox, E2B or boxd, named `codync-e2e-…`, deleted at the end of every run |
 | **Dev** (persistent) | the remote side as it is on `dev`, always on | `dev-api.codync.dev` | real dev accounts (Codync Dev) | Codync Dev on a physical iPhone, Android and the shared desktop Codync Dev | Boat, named `codync-dev-…`, kept |
 
 Production uses neither: its sealing keys, machines and accounts are separate.
@@ -96,6 +96,14 @@ metadata), never the account's others. E2B sandboxes are x86_64: `cargo zigbuild
 x86_64-unknown-linux-gnu.2.31` (with `CODYNC_ENV=main`) on the Mac builds a `CODYNC_HOST_LINUX_BIN` for both. Adding a
 machine already in the account (*Existing on …* in New cloud computer) lists every InstaBox machine of the key's
 workspace, the dev cloud's `codync-dev-…` too: add only a machine of your own test.
+
+### boxd
+
+`BOXD_API_KEY_FILE=~/.codync-e2e/boxd-key npm run cloud:stack` adds boxd: its machines reach the local cloud through the
+same quick tunnel as InstaBox's, and `cloud:stack` deletes only the test machines it made (named `codync-e2e-…`), never
+the organization's others. Make the key in an organization used only for these tests (`boxd auth org new`, then
+`boxd auth keys create codync-e2e --org <it>`): it reaches every machine there. boxd machines are x86_64 Ubuntu 24.04,
+so the `CODYNC_HOST_LINUX_BIN` built for E2B runs there too. The setup and `exec` run as `boxd`, which has sudo.
 
 ### The keeper and the agents' user
 

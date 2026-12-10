@@ -3241,5 +3241,9 @@
   "From this size on, a summary costs less than reading the chat again.": "Ab dieser Größe kostet eine Zusammenfassung weniger, als den Chat neu zu lesen.",
   "The cache is gone by then, so the summary costs more.": "Dann ist der Cache abgelaufen und es kostet mehr.",
   "The cache may be gone, so the summary may cost more.": "Dann ist der Cache vielleicht abgelaufen und es kostet mehr.",
-  "Below {size}, a summary costs more than it saves.": "Unter {size} kostet eine Zusammenfassung mehr, als sie spart."
+  "Below {size}, a summary costs more than it saves.": "Unter {size} kostet eine Zusammenfassung mehr, als sie spart.",
+  "€30 free to start": "30 € gratis zum Start",
+  "Sign in, or sign up to get €30 of free usage.": "Melde dich an oder registriere dich und erhalte Nutzung im Wert von 30 € gratis.",
+  "Create an organization named codync, then an API key in it named codync.": "Erstelle eine Organisation namens codync und darin einen API-Schlüssel namens codync.",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "Bei boxd startest du mit Nutzung im Wert von 30 € gratis. Eine Maschine geht in den Ruhezustand, während deine Bots untätig sind, und wacht auf, wenn du schreibst."
 }

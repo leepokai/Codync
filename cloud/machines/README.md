@@ -18,6 +18,7 @@ starts no timers: the caller adds the base URL and its key, sends the request, a
 |---|---|---|
 | [Boat](https://boat.dev) | `boat` | Ubuntu VMs; a stop snapshots the disk (kept 14 days, so a backup before then); a resume restores it, warm or cold; files and setup script at create |
 | [InstaBox](https://instabox.sh) | `instabox` | Firecracker machines; sleep is a pause that keeps memory; a stopped or paused disk stays until deleted; files and setup script by `exec` once it runs; keys reach the whole workspace |
+| [boxd](https://boxd.sh/?ref=Codync) | `boxd` | Ubuntu VMs, made isolated; sleep is a hibernate that keeps memory and processes; the disk stays until deleted; files and setup script by `Exec` once it runs, over gRPC-Web (`grpc-web.ts`); keys reach the whole organization |
 
 ## Use
 

@@ -28,7 +28,7 @@ secrets.
   ends (a sender and a verifier), it is one key stored twice, and the table says so.
 - **A key leaves with the code that used it.** The change that stops using a key also deletes it everywhere it is
   stored (Cloudflare Worker or GitHub secret, provider console, local copy) and removes its row here. Keys made for tests
-  (Boat, InstaBox, E2B) are scoped to what the test needs, short-lived, and deleted once expired or replaced.
+  (Boat, InstaBox, E2B, boxd) are scoped to what the test needs, short-lived, and deleted once expired or replaced.
 - **Keys that can't be reissued keep one copy outside their service** (marked *no reissue*): a Cloudflare Worker or GitHub
   secret can't be read back, so the copy lives in `.env.development` / `.env.production`. Keys that can be reissued
   keep no copy: losing one means making a new one.
@@ -51,7 +51,7 @@ Bindings and plain vars: [cloud/README.md](../../cloud/README.md#deploy).
 | `CLERK_SECRET_KEY` | dev, main | Verifies session tokens (Clerk's JWKS); on dev also lists and deletes [idle dev accounts](../guides/dev-app.md#idle-dev-accounts) (only an `sk_test_` key is accepted for that) | Roll it in Clerk, put the new one |
 | `CLERK_WEBHOOK_SECRET` | dev, main | Verifies Clerk's `user.deleted` webhook | Roll it on the Clerk webhook endpoint |
 | `DEVICE_CERT_KEY` | dev, main | Signs device certificates; hosts compile in its public half (`host/src/environment.rs`) | *No reissue*: a new key needs a host release with the new public half. Copy: `CODYNC_DEVICE_CERT_KEY` |
-| `CLOUD_SECRET_KEYS` | dev, main (since 2026-11-09) | Seals the provider keys (Boat, InstaBox, E2B) users give Codync Cloud and each cloud computer's keeper vault key (`src/secrets.ts`, `src/cloud-machines.ts`); the first entry seals, any entry opens | *No reissue*: without it every saved provider key is unreadable (users paste theirs again) and every existing cloud computer's vault is locked (delete and recreate those machines, then enter their secrets again). Rotate by putting a new entry first; keep an old one until every machine created under it is deleted and every provider key sealed with it has been saved again. Copy: `CODYNC_CLOUD_SECRET_KEYS` |
+| `CLOUD_SECRET_KEYS` | dev, main (since 2026-11-09) | Seals the provider keys (Boat, InstaBox, E2B, boxd) users give Codync Cloud and each cloud computer's keeper vault key (`src/secrets.ts`, `src/cloud-machines.ts`); the first entry seals, any entry opens | *No reissue*: without it every saved provider key is unreadable (users paste theirs again) and every existing cloud computer's vault is locked (delete and recreate those machines, then enter their secrets again). Rotate by putting a new entry first; keep an old one until every machine created under it is deleted and every provider key sealed with it has been saved again. Copy: `CODYNC_CLOUD_SECRET_KEYS` |
 | `RELEASE_GATE_TOKEN` | main | GitHub token (*Actions: write*) that dispatches the release gate | Make a new fine-grained token |
 | `TURN_KEY_ID`, `TURN_KEY_API_TOKEN` | dev, main | Issue Cloudflare Realtime TURN credentials for remote screen | Make a new TURN key in Cloudflare |
 

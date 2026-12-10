@@ -1310,6 +1310,7 @@ pub enum CloudProvider {
     Boat,
     Instabox,
     E2b,
+    Boxd,
     #[default]
     #[serde(other)]
     Other,
@@ -1547,6 +1548,12 @@ mod tests {
             Some((Event::CloudKeyRemoved, json!({"app": "desktop", "outcome": "other", "provider": "other"})))
         );
         assert!(read(&json!({"event": "cloud_computer_deleted", "outcome": "deleted"})).is_err(), "missing `provider`");
+        let boxd =
+            json!({"event": "cloud_computer_created", "app": "desktop", "outcome": "created", "provider": "boxd"});
+        assert_eq!(
+            read_json(&boxd),
+            Some((Event::CloudComputerCreated, json!({"app": "desktop", "outcome": "created", "provider": "boxd"})))
+        );
 
         // Extra keys, content above all, never reach the event.
         let noisy = json!({"event": "link_opened", "link": "discord", "url": "https://example.com/secret",

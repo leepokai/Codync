@@ -3241,5 +3241,9 @@
   "From this size on, a summary costs less than reading the chat again.": "このサイズからは、チャットを読み直すより要約のほうが安くなります。",
   "The cache is gone by then, so the summary costs more.": "その頃にはキャッシュが切れているため、要約の費用が高くなります。",
   "The cache may be gone, so the summary may cost more.": "キャッシュが切れて、要約の費用が高くなることがあります。",
-  "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。"
+  "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。",
+  "€30 free to start": "開始時に €30 分無料",
+  "Sign in, or sign up to get €30 of free usage.": "サインインするか、登録して €30 分の無料利用枠を受け取ります。",
+  "Create an organization named codync, then an API key in it named codync.": "codync という名前の組織を作成し、その中に codync という名前の API キーを作成します。",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "boxd では €30 分の無料利用枠から始められます。ボットがアイドルの間マシンは休止状態になり、メッセージを送ると起動します。"
 }

@@ -6,6 +6,8 @@
 //!   the bot's passes it by (`tasks::own_of`).
 //! - **Thread settings on**: they are the bot's threads' (`threadMode`, `threadFastMode`, `threadCompaction`, saved
 //!   with `updateBot`), so every thread that keeps none of its own, this one included, and every new one takes them.
+//!   Fast mode picked in a thread on another agent than the threads' stays that thread's own: the threads' Fast mode
+//!   never reaches it.
 //!
 //! **Follow the bot** (`follow`) drops what the thread keeps of its own. The thread switches at once (`work::follow` and
 //! `Cmd::Reconfigure`, as a change of the bot's reaches it: a running turn from its next tool call where the agent can).
@@ -61,18 +63,25 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
     // Refused before anything is saved: a task there is none of, work the user can't write to, and a plan thread
     // (one in the archive stays there).
     archive::bring_back_if(hub, bot, id, check)?;
-    check(tasks::find(&mut tasks::load(&hub.store, bot), id)?)?;
-    let applied = if owner.thread_agent.is_some() && !options.follow {
-        let mut patch = json!({"id": bot});
+    let mut saved = tasks::load(&hub.store, bot);
+    let task = tasks::find(&mut saved, id)?;
+    check(task)?;
+    let settings = owner.thread_agent.is_some() && !options.follow;
+    let whose = Whose { mine: !settings, fast_mine: !settings || !on_threads_agent(hub, &owner, task)? };
+    let mut patch = json!({"id": bot});
+    if settings {
         if let Some(mode) = &options.mode {
             patch["threadMode"] = mode.clone().into();
         }
-        if let Some(fast) = options.fast_mode {
+        if let Some(fast) = options.fast_mode.filter(|_| !whose.fast_mine) {
             patch["threadFastMode"] = fast.into();
         }
         if let Some(compaction) = options.compaction {
             patch["threadCompaction"] = json!(compaction);
         }
+    }
+    // Fast mode alone, picked in a thread on another agent, changes that thread only.
+    let applied = if patch.as_object().is_some_and(|patch| patch.len() > 1) {
         hub.update_bot(&patch)?;
         Applied::ThreadSettings
     } else {
@@ -84,7 +93,7 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
         let task = tasks::find(tasks, id)?;
         check(task)?;
         let thread = task.thread.clone();
-        put(tasks, id, thread.as_deref(), |setup| own(setup, options, applied));
+        put(tasks, id, thread.as_deref(), |setup| own(setup, options, whose));
         let Some(thread) = thread else { return Ok(()) };
         let Some(mut row) = hub.store.bot(&thread)?.filter(|row| !row.deleted) else { return Ok(()) };
         // Saved and sent under one lock, as `work::bot_changed` does, so a later change reaches it after this one.
@@ -109,22 +118,41 @@ fn check(task: &Task) -> Result<()> {
     Ok(())
 }
 
-/// `setup` as `options` leave it: what they name becomes its own (`Applied::Thread`), or stops being its own so the
-/// thread follows Thread settings (`Applied::ThreadSettings`); everything of its own goes with `follow`.
-fn own(setup: &mut Setup, options: &Options, applied: Applied) {
+/// Whether a change is the thread's own or, with Thread settings on, its bot's threads'.
+#[derive(Clone, Copy)]
+struct Whose {
+    /// Permissions and compaction.
+    mine: bool,
+    /// Fast mode: the threads' reaches only threads on the threads' agent (`work::follow`), so picked in a thread on
+    /// another agent it is that thread's own, where it works.
+    fast_mine: bool,
+}
+
+/// Whether `task`'s thread runs (or, waiting, will run) on the agent `owner`'s threads run on.
+fn on_threads_agent(hub: &Hub, owner: &crate::store::BotConfig, task: &Task) -> Result<bool> {
+    let threads = crate::agent::fallback::threads(owner);
+    let thread = match &task.thread {
+        Some(thread) => hub.store.bot(thread)?.filter(|row| !row.deleted).map(|row| row.config),
+        None => None,
+    };
+    Ok(thread.unwrap_or_else(|| task.setup.over(&threads)).backend == threads.backend)
+}
+
+/// `setup` as `options` leave it: what they name becomes its own, or stops being its own so the thread follows Thread
+/// settings (`whose`); everything of its own goes with `follow`.
+fn own(setup: &mut Setup, options: &Options, whose: Whose) {
     if options.follow {
         (setup.approval, setup.fast_mode, setup.compaction) = (None, None, None);
         return;
     }
-    let mine = applied == Applied::Thread;
     if let Some(mode) = &options.mode {
-        setup.approval = mine.then(|| tasks::Approval { mode: Some(mode.clone()) });
+        setup.approval = whose.mine.then(|| tasks::Approval { mode: Some(mode.clone()) });
     }
     if options.fast_mode.is_some() {
-        setup.fast_mode = options.fast_mode.filter(|_| mine);
+        setup.fast_mode = options.fast_mode.filter(|_| whose.fast_mine);
     }
     if options.compaction.is_some() {
-        setup.compaction = options.compaction.filter(|_| mine);
+        setup.compaction = options.compaction.filter(|_| whose.mine);
     }
 }
 

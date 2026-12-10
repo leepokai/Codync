@@ -162,3 +162,25 @@ async fn a_refused_change_leaves_thread_settings_as_they_were() {
 
     assert_eq!(owner(&hub).thread_mode, None, "nothing was saved for the bot's threads");
 }
+
+#[tokio::test]
+async fn with_thread_settings_fast_mode_picked_in_a_thread_on_another_agent_is_that_threads_own() {
+    let hub = setup();
+    let on = BotConfig {
+        thread_agent: Some(Fallback { backend: "claude".into(), model: Some("sonnet".into()), ..Fallback::default() }),
+        ..owner(&hub)
+    };
+    hub.store.save_bot(&on).expect("saved");
+    // The user put the thread on an agent the threads' chain lacks: it is the thread's own.
+    hub.store.save_bot(&BotConfig { backend: "codex".into(), ..thread(&hub) }).expect("saved");
+    tasks::change(&hub, "b1", |tasks| {
+        tasks[1].setup.backend = Some("codex".into());
+        Ok(())
+    })
+    .expect("saved");
+
+    set_options(&hub, "b1", "i2", &Options { fast_mode: Some(true), ..Options::default() }).expect("set");
+
+    assert!(thread(&hub).fast_mode, "the thread the user turned it on in asks for it");
+    assert_eq!(owner(&hub).thread_fast_mode, None, "the threads on the threads' agent stay");
+}

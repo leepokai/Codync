@@ -112,6 +112,7 @@ impl Actor {
         self.plan_entry.clone_from(&kept.plan_entry);
         self.sent.clone_from(&kept.sent);
         self.last_text.clone_from(&kept.last_text);
+        self.turn_notes.clone_from(&kept.turn_notes);
         self.agent_text.clone_from(&kept.agent_text);
         if let Some(open) = kept.seg.clone() {
             self.seg = Seg::Open {
@@ -267,6 +268,7 @@ impl Actor {
             plan_entry: self.plan_entry.clone(),
             sent: self.sent.clone(),
             last_text: self.last_text.clone(),
+            turn_notes: self.turn_notes.clone(),
             agent_text: self.agent_text.clone(),
             seg,
             message: self.hub.runtime(&self.cfg.id).message,

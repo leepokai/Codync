@@ -178,6 +178,9 @@ pub enum Event {
     UsageReadFailed,
     /// An agent's model list read from the agent (`agent::auth::model_cache`): `background` when a kept list answered.
     ModelListFetched,
+    /// An agent login's MCP servers read from the agent (`agent::mcp_status`): `outcome`, `reason` when it failed
+    /// (`unavailable` / `failed`), `servers`, `account_servers`, `background`, `seconds`.
+    AgentMcpRead,
     SessionReset,
     /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
@@ -611,6 +614,7 @@ impl Event {
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::UsageReadFailed => "usage_read_failed",
             Self::ModelListFetched => "model_list_fetched",
+            Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",

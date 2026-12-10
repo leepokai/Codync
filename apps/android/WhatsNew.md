@@ -7,6 +7,17 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.60.0
+### zh-Hant
+- Extensions 的 Login profiles：Claude Code 與 Codex 的「MCP servers」卡，列出所選登入帳號帶進來的 connector 與連線狀態（已連線、需登入、失敗）。
+- 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
+- /side 側問不再限 Claude Code：能以唯讀方式執行的 agent 都能回答，不會改動任何東西；無法保持唯讀的 agent 會直接告訴你。
+
+### en-US
+- Extensions › Login profiles: Claude Code and Codex get an MCP servers card that lists the connectors the picked login brings and their state (connected, needs auth, failed).
+- A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
+- /side side questions no longer need Claude Code: any agent that can be held read only answers, changing nothing; one that can't says so.
+
 ## 2.59.1
 ### zh-Hant
 - 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。

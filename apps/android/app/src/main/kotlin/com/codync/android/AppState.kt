@@ -137,6 +137,8 @@ data class AppState(
     val artifacts: ArtifactCache = ArtifactCache(),
     /** The agents' model lists this computer gave, by [modelListKey]: a model panel opens on one at once. */
     val modelLists: Map<String, AgentModels> = emptyMap(),
+    /** Each agent login's MCP servers as last read, by [modelListKey] (this computer's own, like [modelLists]). */
+    val mcpStatus: Map<String, McpStatus> = emptyMap(),
     /** Each chat's Library as last fetched, by chat ID (its artifacts as `artifacts` has them). */
     val library: Map<String, List<LibraryItem>> = emptyMap(),
     /** The transcripts of the threads that are open, by thread id; never part of [entries]. */

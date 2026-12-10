@@ -371,7 +371,7 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> 
     let status = git(&["status", "--porcelain", "--untracked-files=all"]).await?;
     let on = git(&["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     // On another branch: it did something there.
-    if !only_deleted(&status) || on != worktree.branch {
+    if !status.is_empty() || on != worktree.branch {
         return Ok(Left::Kept);
     }
     let tip = git(&["rev-parse", "HEAD"]).await?;
@@ -399,16 +399,6 @@ async fn finish_cut_short(hub: Option<&Hub>, dir: &Path) -> Result<bool> {
     super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
     trash(dir).await.context(NotRemoved::Move)?;
     Ok(true)
-}
-
-/// Whether `git status --porcelain` lists nothing but tracked files deleted from the folder and not staged (` D`):
-/// nothing, or the rest of a removal that stopped halfway (their content is in the commit it is on). A deletion staged
-/// (`git rm`, `D `) is someone's work. [`crate::git::run`] trims the first line's leading space.
-fn only_deleted(status: &str) -> bool {
-    status
-        .lines()
-        .enumerate()
-        .all(|(i, line)| line.starts_with(" D ") || (i == 0 && line.starts_with("D ") && !line.starts_with("D  ")))
 }
 
 /// Removes `worktree`, in `dir`, from the repository `repo` (its common git dir), with its branch when it is merged.
@@ -894,21 +884,19 @@ mod tests {
     async fn a_removal_that_stopped_halfway_is_finished() {
         let Some(repo) = repo().await else { return };
         let web = repo.join("web").to_string_lossy().into_owned();
-        // Tracked files deleted, nothing else: the rest of a removal cut short.
-        let half = create(&web, BOT, &task(), "Half").await.expect("a worktree");
-        std::fs::remove_file(Path::new(&half.cwd).join("index.html")).expect("deleted");
-        // A program its thread left running there stops with it.
-        #[cfg(unix)]
-        let mut left = std::process::Command::new("sleep").arg("60").current_dir(&half.cwd).spawn().expect("a program");
-        assert_eq!(settle(None, &half).await, Left::Removed);
-        assert!(!Path::new(&half.path).exists());
-        #[cfg(unix)]
-        assert!(left.try_wait().expect("its state").is_some(), "stopped before its folder went");
-        // Its `.git` file went too: no checkout is left, only files.
+        // Its `.git` file went: no checkout is left, only files. A program its thread left running there stops with it.
         let bare = create(&web, BOT, &task(), "Bare").await.expect("a worktree");
         std::fs::remove_file(Path::new(&bare.path).join(".git")).expect("deleted");
+        #[cfg(unix)]
+        let mut left = std::process::Command::new("sleep").arg("60").current_dir(&bare.cwd).spawn().expect("a program");
         assert_eq!(settle(None, &bare).await, Left::Removed);
         assert!(!Path::new(&bare.path).exists());
+        #[cfg(unix)]
+        assert!(left.try_wait().expect("its state").is_some(), "stopped before its folder went");
+        // Tracked files deleted and nothing else is a task's work (`rm`), never taken for a removal cut short: it stays.
+        let deleted = create(&web, BOT, &task(), "Deleted").await.expect("a worktree");
+        std::fs::remove_file(Path::new(&deleted.cwd).join("index.html")).expect("deleted");
+        assert_eq!(settle(None, &deleted).await, Left::Kept);
         // A deletion beside a change is work: it stays.
         let work = create(&web, BOT, &task(), "Work").await.expect("a worktree");
         std::fs::remove_file(Path::new(&work.cwd).join("index.html")).expect("deleted");
@@ -920,9 +908,10 @@ mod tests {
         assert_eq!(settle(None, &staged).await, Left::Kept);
         assert_eq!(
             branches(&repo).await,
-            "codync/bare\ncodync/staged\ncodync/work",
-            "the half removed one's branch went"
+            "codync/bare\ncodync/deleted\ncodync/staged\ncodync/work",
+            "the kept ones' branches stay"
         );
+        let _ = std::fs::remove_dir_all(&deleted.path);
         let _ = std::fs::remove_dir_all(&work.path);
         let _ = std::fs::remove_dir_all(&staged.path);
         let _ = std::fs::remove_dir_all(repo);

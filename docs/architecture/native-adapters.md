@@ -50,7 +50,10 @@ turns (with no prompt waiting, to answer what background work reported) go out a
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
 for sure; [work](../features/work.md#background-work-its-agent-reports)); a background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction
-summary (the `isCompactSummary` user line) as the compaction's `summary`. Codex's command output streams as
+summary (the `isCompactSummary` user line) as the compaction's `summary`. The assistant message Claude Code writes
+for an API error or a usage limit just before `result` (one with an `error` category) isn't streamed as the agent's
+text: its category, and its text when `result` has none, become the turn's error; only a turn that still succeeds
+sends that text as the agent's. Codex's command output streams as
 `tool_call_update` content, at most every 250 ms. Tested with Claude Code 2.1.337 and Codex 0.174.0; older CLIs
 may lack `--replay-user-messages` or protocol v2 requests.
 

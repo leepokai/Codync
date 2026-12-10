@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -625,4 +625,15 @@ test("a thread on a fallback reads its step, head and the head's rest; a pick of
   assert.equal('pinned' in plain!, false)
   assert.equal(threadFallback(plain!), null)
   assert.equal('fallback' in broken!, false, 'one without its head is left out')
+})
+
+test("a plan thread's choice card goes after the other entries of its turn, and each turn keeps its place", () => {
+  const entry = (id: string, kind: Entry['kind'], turn: number, data: Entry['data'] = {}): Entry => ({ id, seq: 1, botId: 'thread-1', rev: 1, kind, turn, data, createdAt: 0, updatedAt: 0 })
+  const card = (id: string, turn: number) => entry(id, 'notice', turn, { decision: true, status: 'pending' })
+  const order = (entries: Entry[]) => cardsLast(entries).map((e) => e.id)
+  assert.deepEqual(order([entry('u1', 'user', 1), card('c1', 1), entry('a1', 'agent', 1), entry('plan', 'notice', 1, { planDoc: { version: 1, title: 'Plan' } })]), ['u1', 'a1', 'plan', 'c1'])
+  assert.deepEqual(order([entry('u1', 'user', 1), card('c1', 1), entry('a1', 'agent', 1), entry('u2', 'user', 2), card('c2', 2), entry('a2', 'agent', 2)]), ['u1', 'a1', 'c1', 'u2', 'a2', 'c2'])
+  const answered = entry('c1', 'notice', 1, { decision: true, status: 'answered' })
+  assert.deepEqual(order([answered, entry('n1', 'notice', 1, { planWork: ['w1'] }), entry('a1', 'agent', 1)]), ['c1', 'n1', 'a1'], 'an answered card stays before what its answer made')
+  assert.deepEqual(order([card('c1', 1), card('c2', 1), entry('a1', 'agent', 1)]), ['a1', 'c1', 'c2'], 'cards keep their order')
 })

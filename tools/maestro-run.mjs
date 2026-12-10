@@ -76,6 +76,12 @@ export function failedFlows(report) {
  * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
  * all of them). Returns whether everything passed in the end.
  */
+/** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
+export function retryCount(value = '0') {
+  if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
+  return Number(value)
+}
+
 function maestro(args, files, retries) {
   const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
   for (let left = retries; ; left -= 1) {
@@ -196,6 +202,7 @@ function main() {
   if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
   if (!named.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
   const flows = narrow(named, values)
+  const retries = retryCount(values.retries)
   if (!flows.length) return console.log('No flow left to run here.')
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
@@ -217,7 +224,7 @@ function main() {
       for (const args of commands) {
         console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
         if (values['dry-run']) continue
-        if (!maestro(args, files, Number(values.retries ?? 0))) failed += 1
+        if (!maestro(args, files, retries)) failed += 1
       }
     }
   } finally {

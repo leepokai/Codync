@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, planRuns, readFlow } from './maestro-run.mjs'
+import { failedFlows, narrow, planRuns, readFlow, retryCount } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -48,6 +48,9 @@ assert.deepEqual(names({ ci: true, state: 'keeping' }), ['a', 'c', 'd'])
 assert.deepEqual(names({ ci: true, state: 'keeping', shard: '2/2' }), ['c'])
 assert.deepEqual(names({ state: 'clearing' }), ['e'])
 // A mistyped choice stops the run instead of passing with nothing run.
+assert.equal(retryCount(), 0)
+assert.equal(retryCount('2'), 2)
+for (const bad of ['-1', '1.5', 'x', '']) assert.throws(() => retryCount(bad))
 for (const options of [{ shard: '7/6' }, { shard: '0/6' }, { shard: 'x' }, { state: 'clear' }]) assert.throws(() => narrow(many, options))
 
 // A retry runs only what the report says failed.

@@ -118,7 +118,7 @@ A shard that fails prints the sandbox log and the host log's last 200 lines and 
 
 ### macOS only on release pull requests
 
-macOS runners cost more and wait longer than Linux, so only a release pull request into `main` (the `release-pr` workflow's PR, [GitHub releases](development.md#github-releases)) runs the macOS jobs. A pull request into `dev`, ours or a contributor's, runs the same checks on Linux and Windows. These run on macOS only on release pull requests (and, where noted, on the `dev` and tag runs that need them):
+macOS runners are scarce (five at once, queues of an hour or more) and [code change](code-change.md) already walks a change on a Mac, so a pull request into `dev`, ours or a contributor's, runs Linux and Windows jobs only. A release pull request into `main` (the `release-pr` workflow's, [GitHub releases](development.md#github-releases)) runs everything, macOS included, so some macOS breakage shows only there. No label turns it on earlier. What a pull request into `dev` no longer runs:
 
 - `kit.yml` (iPhone Kit tests), `screen-macos.yml` (the macOS screen helper) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
 - `host.yml`: the `test` matrix adds `macos-latest` only when the base is `main`. The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.

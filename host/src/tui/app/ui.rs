@@ -516,7 +516,6 @@ pub enum Overlay {
     },
     Pair(PairCode),
     Memory(MemorySheet),
-    /// A read-only conversation between two bots.
     /// The transcript of the thread working a task, read-only.
     Thread(ThreadSheet),
     /// A plan thread's plan, over its thread.
@@ -565,7 +564,6 @@ pub enum Click {
     Composer,
     /// The working line: unfolds or folds the turn's steps.
     Steps,
-    /// A bot-message row (entry id): opens the conversation.
     /// A conversation of two bots, by its id.
     Conversation(String),
     /// The port in the chat's header: opens the bot's dev servers.

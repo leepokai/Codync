@@ -331,9 +331,10 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
 }
 
 /// A task that goes on in a thread works in the project of the work before it there (`before`'s setup), and runs as
-/// the user set that thread up (its agent, login, model and approvals), unless it was given its own: work that follows
-/// it keeps them too, the thread keeps its approvals once the task it started with leaves the box
-/// (`tasks::approval_of`), and the task tried again in a thread of its own still runs its mode on the agent it is for.
+/// the user set that thread up (its agent, login, model, approvals, and the Fast mode and compaction picked in its model
+/// panel), unless it was given its own: work that follows it keeps them too, the thread keeps what is its own once the
+/// task it started with leaves the box (`tasks::own_of`), and the task tried again in a thread of its own still runs its
+/// mode on the agent it is for.
 fn keep_setup(task: &mut Task, before: Option<&Setup>) {
     let Some(before) = before else { return };
     let setup = &mut task.setup;
@@ -345,6 +346,8 @@ fn keep_setup(task: &mut Task, before: Option<&Setup>) {
         setup.login_profile.clone_from(&before.login_profile);
         setup.model.clone_from(&before.model);
         setup.approval.clone_from(&before.approval);
+        setup.fast_mode = setup.fast_mode.or(before.fast_mode);
+        setup.compaction = setup.compaction.or(before.compaction);
     }
 }
 
@@ -950,6 +953,8 @@ mod tests {
                 cwd: Some("/projects/api".into()),
                 backend: Some("codex".into()),
                 approval: Some(plan.clone()),
+                fast_mode: Some(true),
+                compaction: Some(codync_mem::compaction::Threshold::Early),
                 ..Setup::default()
             },
             ..task("a", Status::Done, 0)
@@ -962,6 +967,11 @@ mod tests {
         // The thread keeps the approvals the user started it with once the first task leaves the box, with the agent
         // they are for, should the task be tried again in a thread of its own.
         assert_eq!((third.setup.approval, third.setup.backend.as_deref()), (Some(plan), Some("codex")));
+        // And the Fast mode and compaction picked in its model panel (`setThreadOptions`), as `tasks::own_of` reads them.
+        assert_eq!(
+            (third.setup.fast_mode, third.setup.compaction),
+            (Some(true), Some(codync_mem::compaction::Threshold::Early))
+        );
         let mut own = Task {
             setup: Setup { cwd: Some("/projects/web".into()), ..Setup::default() },
             ..task("d", Status::Waiting, 3)

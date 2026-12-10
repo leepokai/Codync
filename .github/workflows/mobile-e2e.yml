@@ -1,14 +1,26 @@
 name: Mobile e2e
 
 # The phone apps' Maestro flows (apps/maestro) on a GitHub emulator and simulator, each job with a host of its own
-# (docs/guides/test-stack.md#in-ci). A trial for now: it runs only when it or its runner changes, until it has
-# passed five times in a row.
+# (docs/guides/test-stack.md#phones-in-ci). A pull request runs smoke plus the tags its change picks; every night runs
+# every flow CI can on `dev`, and the iPhone's reconnect test. A schedule only runs once this file is on `main`.
 on:
   pull_request:
-    paths: [".github/workflows/mobile-e2e.yml", "tools/maestro-run.mjs", "tools/ci-e2e-*.sh"]
+    paths:
+      - ".github/workflows/mobile-e2e.yml"
+      - "apps/android/**"
+      - "apps/ios/**"
+      - "apps/maestro/**"
+      - "apps/shared/**"
+      - "host/**"
+      - "tools/maestro-run.mjs"
+      - "tools/ci-e2e-*.sh"
+  schedule:
+    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
   workflow_dispatch:
 
-# No `concurrency` while it is a trial: a push would cancel a macOS job that has queued for hours.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,18 +31,49 @@ env:
   MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      flows: ${{ steps.pick.outputs.flows }}
+      shards: ${{ steps.pick.outputs.shards }}
+      total: ${{ steps.pick.outputs.total }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # The tags come from the diff and from which tests changed with which files before.
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pick the flows
+        id: pick
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ -n "" ]; then # TEMPORARY: the whole suite while proving it
+            tags=$(node tools/code-change/plan.mjs --base "origin/$BASE" | jq -r '.e2e.maestro + ["smoke"] | unique | join(",")')
+            { echo "flows=--tags $tags"; echo "shards=[1,2]"; echo "total=2"; } | tee -a "$GITHUB_OUTPUT"
+          else
+            { echo "flows=--all"; echo "shards=[1,2,3,4,5,6]"; echo "total=6"; } | tee -a "$GITHUB_OUTPUT"
+          fi
+
   android:
+    needs: plan
     # Linux has KVM for the emulator; GitHub's arm64 macOS runners have no nested virtualization.
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -45,7 +88,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Build the app
         working-directory: apps/android
-        run: ./gradlew :app:assembleDebug
+        # Twice: a plugin repository that doesn't answer once fails the whole build.
+        run: ./gradlew :app:assembleDebug || ./gradlew :app:assembleDebug
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
@@ -67,7 +111,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Smoke, pairing and task flows on an emulator
+      - name: Flows on an emulator
+        env:
+          FLOWS: ${{ needs.plan.outputs.flows }} --shard ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
+          # Empty on a fork's pull request, which skips the flow that needs an account.
+          CODYNC_CLERK_SECRET_KEY: ${{ matrix.shard == 1 && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -78,11 +126,14 @@ jobs:
           # that one swipe lasted 22 s, past Maestro's 20 s wait. swangle, not swiftshader: on swiftshader the
           # emulator died within a minute of showing the paired app.
           cores: 4
+          # More than the default, with which Android was already killing services during the first flow.
+          ram-size: 4096M
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
           script: |
             adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
-            tools/ci-e2e-flows.sh --all --shard ${{ matrix.shard }}/6
+            tools/ci-e2e-flows.sh $FLOWS
+            if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -95,17 +146,19 @@ jobs:
           retention-days: 14
 
   ios:
-    # macOS only on release pull requests, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+    # macOS only on release pull requests and at night, as every macOS job (docs/guides/test-stack.md#in-ci).
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
     runs-on: xcode-27
-    timeout-minutes: 60
+    # The app builds in about 25 minutes and the host, without a cache, in 20.
+    timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -122,7 +175,7 @@ jobs:
           xcodegen generate --spec apps/project.yml
           xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
             -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
-            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
           app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
           xcrun simctl install "$DEVICE" "$app"
       - name: Install Rust (host/rust-toolchain.toml)
@@ -131,8 +184,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: host
-          shared-key: host-test
-          save-if: false
+          shared-key: mobile-e2e-macos
+          # Saved at night, on the default branch, where a release pull request can read it.
+          save-if: ${{ github.event_name == 'schedule' }}
       - name: Start a host
         run: tools/ci-e2e-host.sh
       - name: Install Maestro
@@ -141,12 +195,8 @@ jobs:
           echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      - name: Smoke flows on the simulator
-        run: node tools/maestro-run.mjs --tags smoke
-      - name: Pair, then some task flows
-        run: |
-          tools/ci-e2e-pair.sh
-          node tools/maestro-run.mjs --flows group-task.yaml,outside-limit.yaml,task-seat.yaml,threads-unlimited.yaml
+      - name: Smoke, pairing and task flows on the simulator
+        run: tools/ci-e2e-flows.sh --tags smoke --flows group-task.yaml,outside-limit.yaml,task-seat.yaml,threads-unlimited.yaml
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -156,3 +206,37 @@ jobs:
             ~/.codync-dev-*/host.log
           include-hidden-files: true
           retention-days: 14
+
+  iphone-reconnect:
+    # The iPhone catching up through a relay after the host restarts (host/tests/iphone_reconnect_e2e.rs).
+    if: github.event_name != 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the relay
+        working-directory: private-relay
+        run: npm ci
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: host
+          shared-key: mobile-e2e-macos
+          save-if: false
+      - name: Restart the host under a connected iPhone
+        working-directory: host
+        run: |
+          CODYNC_IOS_SIMULATOR=$(xcrun simctl create "Codync reconnect" "iPhone 17")
+          export CODYNC_IOS_SIMULATOR
+          xcrun simctl bootstatus "$CODYNC_IOS_SIMULATOR" -b
+          cargo test --locked --test iphone_reconnect_e2e -- --ignored

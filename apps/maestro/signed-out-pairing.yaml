@@ -26,7 +26,10 @@ tags:
 - tapOn: "Continue without an account"
 - tapOn: "Continue"
 - tapOn: "Pairing link or code"
-- inputText: ${PAIRING_URL}
+# In three parts: Maestro gives one `inputText` 120 s, which the whole link overran on a slow CI emulator.
+- inputText: ${PAIRING_URL.substring(0, 60)}
+- inputText: ${PAIRING_URL.substring(60, 120)}
+- inputText: ${PAIRING_URL.substring(120)}
 - tapOn: "Pair"
 - assertVisible: "If the computer asks, check it shows.*"
 # Up to the 90 seconds the computer has to answer.

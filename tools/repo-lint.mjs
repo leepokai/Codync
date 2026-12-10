@@ -53,50 +53,19 @@ const PROMPT_LEGACY = String.raw`\[Codync[: ]|\[Task\]( [A-Za-z"\\{]|["\\]|$)|«
 /** Where prompt text is written: the host, its crates and the fake agents that read it. */
 const PROMPT_PATHS = ['host/src/*.rs', 'host/crates/*.rs', 'host/tests/fixtures/*.py']
 /** Where tags may be written. `host/src/prompt` is the builder; `codync-mem` is published on its own and can't depend
- * on the host, so its compaction frames its own `<handoff>`. */
-const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs']
+ * on the host, so its compaction frames its own `<handoff>`; `prompt_tags.py` is how the fake agents read the tags
+ * (and fail a prompt in the old format). */
+const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs', 'host/tests/fixtures/prompt_tags.py']
 /** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
 const PROMPT_TAGS = 'host/src/prompt/tag.rs'
 const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
 /**
  * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
  * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
- * A count may only go down, so no file adds another. PR 2 is the text injected each turn, PR 3 the system prompt and
- * the crates.
+ * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
  */
 const PROMPT_PENDING = {
   'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
-  'host/src/agent/bot/decisions.rs': { lines: 2, until: 'PR 2' },
-  'host/src/agent/bot/turn.rs': { lines: 3, until: 'PR 2' },
-  'host/src/agent/fallback/carry.rs': { lines: 3, until: 'PR 2' },
-  'host/src/agent/versions.rs': { lines: 2, until: 'PR 2' },
-  'host/src/chat/artifacts.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/calls/mod.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/calls/tools.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/context.rs': { lines: 3, until: 'PR 2' },
-  'host/src/chat/context/missing.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/group.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/group/tests.rs': { lines: 3, until: 'PR 2' },
-  'host/src/chat/lead.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/outbox.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/prompt.rs': { lines: 5, until: 'PR 2' },
-  'host/src/chat/replies.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/team.rs': { lines: 3, until: 'PR 2' },
-  'host/src/chat/team/tests.rs': { lines: 4, until: 'PR 2' },
-  'host/src/chat/uploads.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/work/external.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/work/prompts.rs': { lines: 42, until: 'PR 2' },
-  'host/src/chat/work/thread.rs': { lines: 5, until: 'PR 2' },
-  'host/src/chat/work/watch.rs': { lines: 1, until: 'PR 2' },
-  'host/src/chat/work/worktree.rs': { lines: 5, until: 'PR 2' },
-  'host/src/market/asked.rs': { lines: 6, until: 'PR 2' },
-  'host/src/market/requests.rs': { lines: 2, until: 'PR 2' },
-  'host/src/mcp/push.rs': { lines: 1, until: 'PR 2' },
-  'host/src/tui/manage/threads.rs': { lines: 1, until: 'PR 2' },
-  'host/tests/fixtures/file_agent.py': { lines: 1, until: 'PR 2' },
-  'host/tests/fixtures/mode_agent.py': { lines: 1, until: 'PR 2' },
-  'host/tests/fixtures/team_agent.py': { lines: 5, until: 'PR 2' },
-  'host/tests/fixtures/work_agent.py': { lines: 16, until: 'PR 2' },
 }
 
 /** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */

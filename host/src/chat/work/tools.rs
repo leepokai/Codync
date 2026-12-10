@@ -398,7 +398,8 @@ fn checked_folder(folder: &str) -> Result<String, Refusal> {
 /// The user's own typed message the bot's running turn answers.
 fn users_words(hub: &Hub, bot: &str) -> Option<String> {
     let entry = hub.store.entry(&hub.runtime(bot).message?)?;
-    entry.data["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned)
+    let words = crate::chat::calls::words_of(&entry.data);
+    Some(words.trim()).filter(|t| !t.is_empty()).map(str::to_owned)
 }
 
 /// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to (a plan thread aside,

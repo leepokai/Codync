@@ -9,6 +9,7 @@ use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
+use crate::prompt::{NoteKind, note};
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
@@ -105,7 +106,8 @@ impl Actor {
             && known
             && let Some(lines) = work::lines(&self.hub, &self.cfg, "Your")
         {
-            prompt = format!("{prompt}\n\n[Codync: {lines}]");
+            // Task titles are the bot's words: the box goes in as outside words.
+            prompt = format!("{prompt}\n\n{}", NoteKind::EventBox.element().data(&lines));
         }
         Ok(prompt)
     }
@@ -785,7 +787,7 @@ fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Ve
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
     let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
-        texts.push(format!("[Codync: {}]", work::EACH_TURN));
+        texts.push(note(NoteKind::EachTurn, work::EACH_TURN));
     }
     (owed, texts)
 }
@@ -852,11 +854,11 @@ mod tests {
         let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         let current = context::render(&hub.store, &bot);
         let precedence = Missing::Precedence.text();
-        let each_turn = format!("[Codync: {}]", work::EACH_TURN);
+        let each_turn = note(NoteKind::EachTurn, work::EACH_TURN);
         // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
         assert_eq!(reminders("", &[], false, true).1, std::slice::from_ref(&precedence));
         let (owed, own) = reminders("", &[], true, true);
-        assert_eq!((own.first(), own.len()), (Some(&precedence), 4), "{own:?}");
+        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
         assert!(!own.contains(&each_turn), "the whole box brief goes instead");
         // Told once: the next turns carry the box's line alone, as a current session's do.
         assert_eq!(reminders("", &owed, true, true), (Vec::new(), vec![each_turn.clone()]));

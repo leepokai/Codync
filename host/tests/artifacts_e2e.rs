@@ -107,7 +107,7 @@ async fn bots_publish_update_and_the_apps_read_and_rename_artifacts() {
     host.call("send", json!({"botId": bot, "text": "update-artifact", "replyTo": card["id"]})).await;
     let update = cards(&host, bot, 2, 2).await.remove(1);
     let prompt = std::fs::read_to_string(cwd.join("last-prompt.txt")).unwrap();
-    assert!(prompt.contains(&format!("this is about your artifact \"Weekly report\" (id {id})")), "{prompt}");
+    assert!(prompt.contains(&format!("This is about your artifact \"Weekly report\" (id {id})")), "{prompt}");
     assert_eq!(update["data"]["artifact"]["id"], id, "the same artifact, not a second one");
     assert_eq!(html(&host, bot, id).await, "<h1>Weekly report</h1><p>Updated</p>");
     let artifacts = library(&host, bot).await;
@@ -206,7 +206,7 @@ async fn a_group_chat_posts_its_artifact_card_in_the_room() {
     // The viewer's message box in the group: the member's room line says which artifact it is about.
     let in_room = host.call("send", json!({"botId": group, "text": "looks good", "replyTo": card["id"]})).await;
     assert_eq!(in_room["entry"]["data"]["replyTo"]["artifact"], id, "{in_room}");
-    let about = format!("this is about your artifact \"Room report\" (id {id})");
+    let about = format!("This is about your artifact \"Room report\" (id {id})");
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         while !std::fs::read_to_string(cwd.join("last-prompt.txt")).is_ok_and(|prompt| prompt.contains(&about)) {
             tokio::time::sleep(Duration::from_millis(50)).await;

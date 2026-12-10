@@ -26,7 +26,7 @@ for line in sys.stdin:
         servers=m["params"]["mcpServers"]; send({"jsonrpc":"2.0","id":m["id"],"result":{"sessionId":"s1"}})
     elif meth=="session/prompt":
         text=m["params"]["prompt"][0]["text"]; last=next((l for l in text.splitlines() if l.startswith("ASK ")),"")
-        if "[Codync: these are bot replies" in text: say("Relayed: "+text)
+        if '<codync_note kind="bot_replies">' in text: say("Relayed: "+text)
         elif last.startswith("ASK "):
             _,to,msg=last.split(" ",2)
             listed,sent=team([("list_bots",{"kind":"codex","query":to}),("message_bot",{"botId":to,"message":msg})])

@@ -90,8 +90,8 @@ pub fn written(data: &Value) -> String {
         data["attachments"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
     match (text.is_empty(), names.is_empty()) {
         (_, true) => text.to_owned(),
-        (true, false) => format!("[sent files: {}]", names.join(", ")),
-        (false, false) => format!("{text} [sent files: {}]", names.join(", ")),
+        (true, false) => format!("(sent files: {})", names.join(", ")),
+        (false, false) => format!("{text} (sent files: {})", names.join(", ")),
     }
 }
 
@@ -346,11 +346,11 @@ mod tests {
     #[test]
     fn a_message_of_files_alone_is_told_by_their_names() {
         let files = json!([{"name": "shot.png"}, {"name": "log.txt"}]);
-        assert_eq!(written(&json!({"text": "", "attachments": files})), "[sent files: shot.png, log.txt]");
-        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see [sent files: shot.png, log.txt]");
+        assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
+        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
         let carried_files = carried(&json!({"text": "see", "attachments": files}));
-        assert_eq!(carried_files, "see [sent files: shot.png, log.txt] (those files stayed behind)");
+        assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
         assert_eq!(carried(&json!({"text": "see"})), "see");
     }
 
@@ -405,7 +405,7 @@ mod tests {
         };
         box_of(vec![earlier.clone(), next(&json!({}))]);
         let told = went_on(&hub.store, &cfg).expect("the earlier work");
-        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        assert!(told.contains("You worked on \"Merge it\" in this thread before") && told.contains("Merged."));
         // A thread's first task, or one the user wrote to, has nothing before it to tell of.
         box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
         assert_eq!(went_on(&hub.store, &cfg), None);

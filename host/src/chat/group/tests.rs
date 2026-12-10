@@ -1,5 +1,17 @@
 use super::*;
+use crate::prompt::{Element, NoteKind, Tag};
 use serde_json::json;
+
+/// `text` as the fake agents log a prompt holding it (a JSON string), for looking it up in `prompts.jsonl`.
+fn logged(text: &str) -> String {
+    let json = serde_json::to_string(text).expect("a string");
+    json[1..json.len() - 1].to_owned()
+}
+
+/// How a room line by `from` that says `text` is logged, past its id.
+fn room_line(from: &str, text: &str) -> String {
+    logged(&format!("from=\"{from}\">\n{text}"))
+}
 
 fn bot(id: &str, name: &str) -> BotConfig {
     serde_json::from_value(json!({"id": id, "name": name, "backend": "claude", "cwd": "/tmp"})).expect("valid bot")
@@ -242,7 +254,10 @@ async fn room_turns_follow_mentions_and_end_when_everyone_passes() {
     room.send("@a PING", None).await;
     room.settle().await;
     assert_eq!(room.replies(&main).last().unwrap(), &("a".to_owned(), "@b over to you".to_owned()));
-    assert!(prompts("b").lines().last().unwrap().contains(r"a: @b over to you"), "b is asked in round two");
+    assert!(
+        prompts("b").lines().last().unwrap().contains(&room_line("a", "@b over to you")),
+        "b is asked in round two"
+    );
     assert_eq!(prompts("b").lines().count(), 3);
     let prompts = prompts("a");
     assert!(prompts.contains("Ship the release) with the user"), "members are told what the room is for: {prompts}");
@@ -265,9 +280,10 @@ async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
     room.send("/pdf merge these", None).await;
     room.settle().await;
     let prompts = |id: &str| std::fs::read_to_string(room.dir.join(id).join("prompts.jsonl")).unwrap();
-    assert!(prompts("a").contains(r#"User: [Codync: the user picked the \"PDF\" skill"#), "{}", prompts("a"));
+    let picked = room_line("user", &format!("{}\nThe user picked the \"PDF\" skill", NoteKind::Skill.open()));
+    assert!(prompts("a").contains(&picked), "{}", prompts("a"));
     assert!(
-        prompts("b").contains("User: /pdf merge these"),
+        prompts("b").contains(&room_line("user", "/pdf merge these")),
         "a member without it reads what was typed: {}",
         prompts("b")
     );
@@ -286,8 +302,9 @@ async fn replies_quote_the_message_they_answer() {
     assert_eq!(reply.data["replyTo"], json!({"id": answer.id, "author": "a", "text": "reply: group"}));
     room.settle().await;
     let prompts = |id: &str| std::fs::read_to_string(room.dir.join(id).join("prompts.jsonl")).unwrap();
+    let replying = Element::new(Tag::ReplyingTo).data("This replies to your message:").data("reply: group");
     assert!(
-        prompts("a").contains(r#"User: [Codync: this replies to your message: \"reply: group\"] @a about that"#),
+        prompts("a").contains(&room_line("user", &format!("{replying}\n@a about that"))),
         "the room line carries the quote: {}",
         prompts("a")
     );
@@ -318,11 +335,10 @@ async fn replies_quote_the_message_they_answer() {
     send(json!({"botId": "b", "text": "aside", "replyTo": dm["entry"]["id"]})).await.unwrap();
     room.settle().await;
     assert!(
-        prompts("b")
-            .lines()
-            .last()
-            .unwrap()
-            .contains(r#"[Codync: this replies to the user's earlier message: \"main\"]\naside"#),
+        prompts("b").lines().last().unwrap().contains(&logged(&format!(
+            "{}\n\naside",
+            Element::new(Tag::ReplyingTo).data("This replies to the user's earlier message:").data("main")
+        ))),
         "{}",
         prompts("b")
     );
@@ -412,7 +428,10 @@ async fn a_group_chat_keeps_its_session_and_goes_with_the_member() {
     assert_eq!(begun(), 1);
     let prompt = ask("@a second").await;
     assert_eq!(begun(), 1, "the same session");
-    assert!(prompt.contains("User: @a second") && !prompt.contains("@a first"), "only what's new: {prompt}");
+    assert!(
+        prompt.contains(&room_line("user", "@a second")) && !prompt.contains("@a first"),
+        "only what's new: {prompt}"
+    );
     // What the user said in the room reaches the member's dreaming as the user's words.
     let read = room.hub.store.conversation_since("a", std::slice::from_ref(&room.group), 0, 100).unwrap();
     assert!(read.iter().any(|e| e.data["text"] == "@a second"));
@@ -464,7 +483,7 @@ async fn a_member_that_outlives_the_room_still_has_its_mentions_asked() {
     room.send("@a PING take your time", None).await;
     room.until(|| room.asked("b"), "b is asked after the overdue answer").await;
     let prompts = std::fs::read_to_string(room.dir.join("b/prompts.jsonl")).unwrap();
-    assert!(prompts.contains("a: @b over to you"), "b sees what named it: {prompts}");
+    assert!(prompts.contains(&room_line("a", "@b over to you")), "b sees what named it: {prompts}");
     assert_eq!(room.replies(&main), [("a".to_owned(), "@b over to you".to_owned())]);
     room.shutdown().await;
 }
@@ -669,7 +688,7 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     assert_eq!(said.len(), 2, "b naming c pulls nobody in: {said:?}");
     assert!(!room.asked("c"), "c was never asked");
     let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
-    assert!(prompts.contains("your task \\\"Ship the fix\\\" (t1) finished"), "the report reached it: {prompts}");
+    assert!(prompts.contains("Your task \\\"Ship the fix\\\" (t1) finished"), "the report reached it: {prompts}");
     // Its own chat got neither the report nor a word of it.
     assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty());
     assert!(room.replies(&main).iter().all(|(_, t)| !t.starts_with("Finished")), "no host line when it spoke");

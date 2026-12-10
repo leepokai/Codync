@@ -33,8 +33,8 @@ artifact is the bot's: in the bot's Library, its `entryId` its newest card (in t
 update refreshes the artifact's existing card from any chat and answers `quiet: true`, with no such hint.
 
 A message about an artifact is a reply to its card: `replyTo` carries the artifact id and quotes it under its current
-title (`replies::quote`), and the bot reads `[Codync: this is about your artifact "<title>" (id …). Its current HTML is
-<path>; …]` instead of the quoted text (`artifacts::note`).
+title (`replies::quote`), and the bot reads a `<codync_note kind="artifact">` (`This is about your artifact "<title>" (id …). Its current HTML
+is <path>; …`) instead of the quoted text (`artifacts::note`).
 
 ## Host
 

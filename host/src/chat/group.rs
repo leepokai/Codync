@@ -23,6 +23,7 @@ pub mod work;
 
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
@@ -571,8 +572,8 @@ fn member_prompt(
          {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". Never \
          reveal private one-on-one context. Reactions are rare: react(emoji, to) only where a person would, \
          never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
-         nothing to add, a reaction and \"{PASS}\" agrees without a message. A line starts with its message's \
-         [id]: reply_to takes it to quote that message."
+         nothing to add, a reaction and \"{PASS}\" agrees without a message. Each room_message carries its \
+         message's id: reply_to takes it to quote that message."
     ));
     out.push(String::new());
 
@@ -583,18 +584,15 @@ fn member_prompt(
     }
     // A new session knows nothing of the room yet: it reads the recent lines, said by it or not.
     let seen = if fresh { 0 } else { spoke };
-    let mut lines: Vec<String> = vec![];
-    let header = format!("[Group chat: \"{}\" - with {peer_names}]", group.name);
-    for e in hub.store.messages_after(lane, seen, HISTORY_LINES)? {
-        lines.push(line(hub, group, &e, me));
-    }
-    out.push(header);
-    if lines.is_empty() {
-        out.push("No new messages in the room since your last turn.".into());
+    let lines = hub.store.messages_after(lane, seen, HISTORY_LINES)?;
+    let room = Element::new(Tag::GroupChat).attr("name", &group.name).attr("with", &peer_names);
+    let room = if lines.is_empty() {
+        room.ours("No new messages in the room since your last turn.")
     } else {
-        out.push("New messages in the room (oldest first):".into());
-        out.extend(lines);
-    }
+        let room = room.ours("New messages in the room (oldest first):");
+        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me)))
+    };
+    out.push(room.to_string());
     out.push(String::new());
     match lead {
         Some(lead) if group.conversation.is_some() => {
@@ -620,33 +618,31 @@ fn member_prompt(
     Ok(out.join("\n"))
 }
 
-/// A room line, led by its message's id (`[<id>]`), which `send_message` and `send_file` take as `reply_to`.
-fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
-    format!("[{}] {}", e.id, said(hub, group, e, me))
-}
-
-fn said(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> String {
+/// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
+/// and who said it (`user`, a participant, or `… (you)`).
+fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> Element {
     let text = e.data["text"].as_str().unwrap_or_default();
     let reacted = crate::chat::reactions::describe(hub, e);
+    let message = Element::new(Tag::RoomMessage).attr("id", &e.id);
     if e.kind == EntryKind::User.as_str() {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
-        let reply = crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).map(|n| format!("{n} "));
-        return format!(
-            "User: {}{}{reacted}",
-            reply.unwrap_or_default(),
-            crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data)
-        );
+        let message = message.attr("from", "user");
+        let message = message.children(crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).as_ref());
+        let mut asked =
+            crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
+        asked.words.push_str(&reacted);
+        return asked.within(message);
     }
     let author = e.data["author"].as_str().unwrap_or_default();
     let text = codync_agent::acp::truncate(text, LINE_CHARS);
-    if author == me.id {
-        format!("{} (you): {text}{reacted}", me.name)
+    let from = if author == me.id {
+        format!("{} (you)", me.name)
     } else {
         let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|p| p.id == author);
-        let name = away.map_or_else(|| hub.bot_name(author), |p| p.name.clone());
-        format!("{name}: {text}{reacted}")
-    }
+        away.map_or_else(|| hub.bot_name(author), |p| p.name.clone())
+    };
+    message.attr("from", from).data(&format!("{text}{reacted}"))
 }
 
 /// A member's final text is a pass (the room doesn't see it). The clients' step filters mirror this exact set

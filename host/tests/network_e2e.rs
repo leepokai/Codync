@@ -458,7 +458,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert_eq!(switched(&laptop, "Lead"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
-    assert!(told.contains("these are bot replies") && told.contains("a computer the user trusts less"), "{told}");
+    assert!(told.contains("These are bot replies") && told.contains("a computer the user trusts less"), "{told}");
     // The ceiling stands past that turn's end: background work would run without it.
     let work = json!({"botId": lead, "name": "add_task", "arguments": {"title": "More", "brief": "More"}});
     let refused = laptop.refused("chatCall", work).await;

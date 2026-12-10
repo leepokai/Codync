@@ -8,6 +8,7 @@
 
 use super::tasks::{Status, Task};
 use crate::hub::Hub;
+use crate::prompt::NoteKind;
 use crate::store::{BotConfig, WorktreeMode};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -94,45 +95,48 @@ impl Worktree {
         self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
     }
 
-    /// What its task's report says of it, for the bot to tell the user.
-    pub fn line(&self) -> String {
+    /// What its task's report says of it, for the bot to tell the user: a `<codync_note kind="worktree">`.
+    pub fn line(&self) -> crate::prompt::Element {
         let Self { branch, path, .. } = self;
-        match self.left {
-            Left::Removed => "[Codync: it worked in a git worktree of its own, which had no changes and no commits \
-                              your folder doesn't have, and was removed with its branch.]"
+        let said = match self.left {
+            Left::Removed => "It worked in a git worktree of its own, which had no changes and no commits your \
+                              folder doesn't have, and was removed with its branch."
                 .to_owned(),
             Left::Gone => format!(
-                "[Codync: it worked in a git worktree of its own on branch {branch}, whose folder is gone now: \
-                 commits it made are still on that branch unless it was deleted, and its report says what, if \
-                 anything, was merged.]"
+                "It worked in a git worktree of its own on branch {branch}, whose folder is gone now: commits it made \
+                 are still on that branch unless it was deleted, and its report says what, if anything, was merged."
             ),
             Left::Kept | Left::Settling => format!(
-                "[Codync: it worked in a git worktree of its own, away from the user's checkout: branch {branch}, \
-                 in {path}, started from the project's last commit (without the user's uncommitted changes). Its \
-                 changes are there, not in the project folder, unless its report says it merged them as the project's \
-                 own rules ask: tell the user the branch, and merge it when they ask.]"
+                "It worked in a git worktree of its own, away from the user's checkout: branch {branch}, in {path}, \
+                 started from the project's last commit (without the user's uncommitted changes). Its changes are \
+                 there, not in the project folder, unless its report says it merged them as the project's own rules \
+                 ask: tell the user the branch, and merge it when they ask."
             ),
             Left::InUse => format!(
-                "[Codync: it worked in a git worktree of its own: branch {branch}, in {path}, started from the \
-                 project's last commit (without the user's uncommitted changes). The work that follows it goes on \
-                 there.]"
+                "It worked in a git worktree of its own: branch {branch}, in {path}, started from the project's last \
+                 commit (without the user's uncommitted changes). The work that follows it goes on there."
             ),
-        }
+        };
+        // The branch and path hold the task's title: the sentence goes in as outside words.
+        NoteKind::Worktree.element().data(&said)
     }
 
-    /// What a thread that starts in it is told.
+    /// What a thread that starts in it is told: a `<codync_note kind="worktree">`.
     pub fn brief(&self) -> String {
-        format!(
-            "[Codync: you work in a git worktree of your own, away from the user's checkout: {}, on branch {}, \
-             started from the project's last commit: the user's uncommitted changes aren't here. Commit \
-             what you want kept, but never the shared folders linked in from the main folder (like node_modules). \
-             By default don't merge, and leave this worktree and its branch in place (Codync removes them once \
-             their commits are merged), unless the project's own rules or the user say otherwise. Whatever they \
-             say, never merge in the main folder, move the branch it has checked out or change its branch: a step \
-             that needs that waits for the user, so report it as one that couldn't run. Your report tells where the \
-             work is and what, if anything, was merged.]",
-            self.cwd, self.branch
-        )
+        NoteKind::Worktree
+            .element()
+            .data(&format!(
+                "You work in a git worktree of your own, away from the user's checkout: {}, on branch {}, started \
+                 from the project's last commit: the user's uncommitted changes aren't here. Commit what you want \
+                 kept, but never the shared folders linked in from the main folder (like node_modules). By default \
+                 don't merge, and leave this worktree and its branch in place (Codync removes them once their \
+                 commits are merged), unless the project's own rules or the user say otherwise. Whatever they say, \
+                 never merge in the main folder, move the branch it has checked out or change its branch: a step \
+                 that needs that waits for the user, so report it as one that couldn't run. Your report tells where \
+                 the work is and what, if anything, was merged.",
+                self.cwd, self.branch
+            ))
+            .to_string()
     }
 }
 
@@ -772,11 +776,11 @@ mod tests {
         assert!(brief.contains("unless the project's own rules or the user say otherwise"), "{brief}");
         assert!(brief.contains("never merge in the main folder, move the branch it has checked out"), "{brief}");
         assert!(brief.contains("report it as one that couldn't run"), "{brief}");
-        let kept = worktree.line();
+        let kept = worktree.line().to_string();
         assert!(kept.contains("unless its report says it merged them") && !kept.contains("nothing was merged"));
         assert!(worktree.wire().is_some());
         let gone = Worktree { left: Left::Gone, ..worktree };
-        assert!(gone.line().contains("whose folder is gone now: commits it made are still on that branch"));
+        assert!(gone.line().to_string().contains("whose folder is gone now: commits it made are still on that branch"));
         assert!(gone.wire().is_none() && !usable(&gone), "nothing is left to go to");
     }
 

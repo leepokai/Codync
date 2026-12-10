@@ -1,4 +1,4 @@
-use super::{Element, Nonce, NoteKind, Tag, escape, note};
+use super::{Element, Nonce, NoteKind, Tag, escape, first_words, note};
 use std::collections::HashSet;
 
 /// Tags the harnesses read themselves (Claude Code, Codex) or that are too general to be Codync's: a Codync tag by
@@ -119,4 +119,16 @@ fn a_guarded_tag_closes_only_with_its_nonce() {
 #[test]
 fn a_note_names_its_kind() {
     assert_eq!(note(NoteKind::Restart, "Go on."), "<codync_note kind=\"restart\">\nGo on.\n</codync_note>");
+}
+
+#[test]
+fn the_first_words_are_past_codyncs_tags_and_notes() {
+    assert_eq!(first_words("\n  Fix the login page \nand more"), Some("Fix the login page"));
+    let reply = Element::new(Tag::ReplyingTo).data("This replies to your message:").data("Plan");
+    let asked = Element::new(Tag::UserMessage).attr("id", "m1").child(&reply).data("Ship it\nnow").to_string();
+    assert_eq!(first_words(&asked), Some("Ship it"));
+    let reported = Element::new(Tag::TaskReport).attr("task", "i1").data("Ada replied").to_string();
+    assert_eq!(first_words(&reported), Some("Ada replied"), "a tag's words");
+    assert_eq!(first_words(&note(NoteKind::EachTurn, "Go on.")), Some("Go on."), "nothing but a note");
+    assert_eq!(first_words(""), None);
 }

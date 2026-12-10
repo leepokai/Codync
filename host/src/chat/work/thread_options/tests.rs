@@ -12,6 +12,11 @@ fn put_task(hub: &Hub, task: &Value) {
     .expect("saved");
 }
 
+/// A folder that exists on every OS (`updateBot` validates the bot's workspace folder).
+fn folder() -> String {
+    std::env::temp_dir().to_string_lossy().into_owned()
+}
+
 fn thread(hub: &Hub) -> BotConfig {
     hub.store.bot("thread-1").expect("read").expect("there").config
 }
@@ -27,10 +32,10 @@ fn mode(mode: &str) -> Options {
 /// Bot b1 (in `default` mode) with thread-1, which worked on task i1 and works on i2.
 fn setup() -> Arc<Hub> {
     let hub = hub();
-    let owner = BotConfig { mode: Some("default".into()), ..bot("b1", "Mika", "/tmp") };
+    let owner = BotConfig { mode: Some("default".into()), ..bot("b1", "Mika", &folder()) };
     hub.store.save_bot(&owner).expect("saved");
     let thread =
-        BotConfig { thread_of: Some("b1".into()), mode: Some("default".into()), ..bot("thread-1", "Mika", "/tmp") };
+        BotConfig { thread_of: Some("b1".into()), mode: Some("default".into()), ..bot("thread-1", "Mika", &folder()) };
     hub.store.save_bot(&thread).expect("saved");
     put_task(
         &hub,

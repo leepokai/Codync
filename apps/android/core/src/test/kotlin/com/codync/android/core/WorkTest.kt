@@ -575,6 +575,13 @@ class WorkTest {
         assertEquals(ThreadTranscript(null, emptyList()), threadTranscript(emptyList()))
     }
 
+    @Test fun `another thread's message names its sender and is never what the thread was told`() {
+        val sibling = Entry("e1", 1, "thread-1", 1, "user", data = Json.parseToJsonElement(
+            """{"text":"I split auth.rs.","from":"host","fromThread":{"taskId":"t7","title":"Refactor"}}""").jsonObject)
+        assertEquals("Refactor", sibling.fromThreadTitle)
+        assertEquals(ThreadTranscript(null, listOf(sibling)), threadTranscript(listOf(sibling)))
+    }
+
     @Test fun `what the chat passed on is quoted in the thread, never queued over its composer`() {
         fun entry(id: String, data: String) =
             Entry(id, id.drop(1).toLong(), "thread-1", 1, "user", data = Json.parseToJsonElement(data).jsonObject)

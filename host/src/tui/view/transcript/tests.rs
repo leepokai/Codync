@@ -191,6 +191,7 @@ fn a_run_of_exchanges_is_one_counted_line() {
                     let lead = format!("{} messages with ", g.count);
                     bot_message_line(&mut out, &app, g.first, (&g.peer, g.peer_name.as_deref()), &lead, g.failed, 0);
                 }
+                Item::Runs { .. } => unreachable!("no routine ran"),
             }
         }
         out
@@ -203,6 +204,60 @@ fn a_run_of_exchanges_is_one_counted_line() {
     assert!(matches!(out.buttons.as_slice(), [(_, 3, _, Click::BotChat(id))] if id == "n0"));
     assert_eq!(out.messages.len(), 1);
     assert!(build(&refs[..1]).lines[0].to_string().contains("Messaged"));
+}
+
+#[test]
+fn a_routines_runs_in_a_row_are_one_counted_line() {
+    use serde_json::json;
+    let mut app = app_with_bots();
+    let run = |routine: &str, name: &str| {
+        ("notice", json!({"text": format!("Routine · {name}"), "routineId": routine, "runId": "r"}))
+    };
+    let mut chat = vec![run("a", "Scout"); 12];
+    chat.push(run("a", "Scout triage"));
+    chat.push(("notice", json!({"text": "Created memory", "memory": {}})));
+    chat.push(run("a", "Scout triage"));
+    chat.push(run("b", "Digest"));
+    chat.push(run("a", "Scout"));
+    chat.push(run("a", "Scout"));
+    let failure = "Routine could not finish: no. Trying again in 1 minute.";
+    chat.push(("notice", json!({"text": failure, "routineId": "a", "runId": "r", "retry": false})));
+    chat.push(run("a", "Scout"));
+    chat.push(("notice", json!({"text": "Updated routine: Scout", "routineId": "a"})));
+    // An older host's failure notice has no retry key.
+    let old = json!({"text": "Routine could not finish: old", "routineId": "a", "runId": "r", "style": "error"});
+    chat.push(("notice", old));
+    chat.push(run("a", "Scout"));
+    for (i, (kind, data)) in chat.iter().enumerate() {
+        let seq = i + 1;
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {
+            "id": format!("n{seq}"), "botId": "a", "seq": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})));
+    }
+    // A moment over an hour after the one before it (an hourly routine), then well over.
+    for (seq, at) in [(98, 3_600_500), (99, 8_000_000)] {
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {"id": format!("n{seq}"),
+            "botId": "a", "seq": seq, "kind": "notice", "turn": 1, "createdAt": at, "data": run("a", "Scout").1}})));
+    }
+    let lines: Vec<String> = build_chat(&app, &app.bots["a"], 200)
+        .lines
+        .iter()
+        .map(|l| l.to_string().trim().to_owned())
+        .filter(|l| !l.is_empty() && !l.starts_with('↑'))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "· Routine · Scout triage (14)",
+            "· Routine · Digest",
+            "· Routine · Scout (2)",
+            "· Routine could not finish: no. Trying again in 1 minute.",
+            "· Routine · Scout",
+            "· Updated routine: Scout",
+            "× Routine could not finish: old",
+            "· Routine · Scout (2)",
+            "· Routine · Scout",
+        ]
+    );
 }
 
 #[test]

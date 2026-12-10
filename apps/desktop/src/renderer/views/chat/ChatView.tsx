@@ -375,10 +375,10 @@ function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent,
   if (item.kind === 'exchanges') return <BotMessageRow exchanges={item.exchanges} open={openBotChat} />
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
   const e = item.entry
-  if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} open={() => openRoutine(e.data.routineId!)} />
+  if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
-  return <ChatRow entry={e} groupStart={item.groupStart} chat={chat} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
+  return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
 }
 
 /** The start of an empty group chat: who's in it and how the room works. */

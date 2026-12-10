@@ -224,6 +224,21 @@ def elsewhere(kind, text):
     return "(pass)" if "PASS" in text else f"{kind} done: " + "; ".join(notes)
 
 
+def tell_sibling(thread, words, reply=False):
+    result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
+    log("peer.jsonl", result)
+    return said(result, "Sent: ")[:60]
+
+
+def heard_sibling(text):
+    """A turn on another thread's message: a question is answered."""
+    message = first(text, "thread_message")
+    words = message.lines()[-1]
+    if "It waits for your answer" in message.body:
+        return f"Answered {words}: " + tell_sibling(message.get("thread"), "only new files")
+    return "Heard thread: " + words
+
+
 def work(text, session):
     """A thread's turn on its task."""
     task = next(b for b in find(text, "task_brief") if b.get("turn") in ("first", "next"))
@@ -238,6 +253,11 @@ def work(text, session):
         result = chat_tool("ask_chat", {"question": asked.group(1)})
         log("ask_chat.jsonl", result)
         notes.append(said(result, "Chat said: ")[:120])
+    sibling = re.search(r"PEERQ:([^;]+);", brief)
+    if sibling:
+        listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
+        thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
+        notes.append(tell_sibling(thread, "what will you change?", reply=True))
     if "ASK" in brief:
         notes.append(ask())
     if "SHARE" in brief:
@@ -266,8 +286,8 @@ def work(text, session):
         for update in (
             {"sessionUpdate": "tool_call", "toolCallId": "workflow", "title": "Workflow", "kind": "other",
              "status": "completed", "_meta": {"claudeCode": {"toolName": "Workflow"}}},
-            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "after-change", "taskType": "workflow",
-             "description": "after-change", "toolCallId": "workflow"},
+            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "code-change", "taskType": "workflow",
+             "description": "code-change", "toolCallId": "workflow"},
             {"sessionUpdate": "async_task_progress", "asyncTaskId": "w1", "description": "Review: diff"},
         ):
             send({"method": "session/update", "params": {"sessionId": session, "update": update}})
@@ -368,7 +388,7 @@ def workflow_end(title, state, fails=False):
     if state == "completed":
         updates += [
             {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-1", "name": "Claude is working",
-             "taskType": "turn", "description": 'Dynamic workflow "after-change" completed'},
+             "taskType": "turn", "description": 'Dynamic workflow "code-change" completed'},
             {"sessionUpdate": "tool_call", "toolCallId": "merge", "title": "git merge", "kind": "execute",
              "status": "completed"},
             {"sessionUpdate": "agent_message_chunk",
@@ -504,6 +524,8 @@ def answer(text, session):
         return chat_answer(text)
     if note(text, "task_reports") is not None:
         return relayed(text)
+    if has(text, "thread_message"):
+        return heard_sibling(text)
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
         return "Heard " + words_of(text)[-1]

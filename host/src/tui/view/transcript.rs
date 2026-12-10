@@ -92,6 +92,10 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
                 let lead = format!("{} messages with ", g.count);
                 bot_message_line(&mut out, app, g.first, (&g.peer, g.peer_name.as_deref()), &lead, g.failed, from);
             }
+            Item::Runs { last, count } => {
+                gap(&mut out);
+                notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
+            }
         }
     }
     // A turn in flight: who's on it and what they're doing.
@@ -303,13 +307,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             }
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
-        // Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
-        // summary keeps the same conversation going, and a kept handoff changed nothing.
-        Kind::Notice
-            if e.data["memory"].is_object()
-                || e.data["memoryFile"].is_object()
-                || e.data["compaction"].is_object()
-                || e.data["handoff"]["status"] == "kept" => {}
+        Kind::Notice if e.is_silent_notice() => {}
         // Where the user started a new session: the lines above it stay, but its agent heard none of them.
         Kind::Notice if e.data["newSession"] == true => {
             gap(out);
@@ -372,12 +370,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                     &[Span::styled(" × ", t.red)],
                     &[Span::raw("   ")],
                 )),
-                _ => out.lines.extend(md::wrap(
-                    &[Span::styled(text, t.dim)],
-                    width,
-                    &[Span::styled(" · ", t.dim)],
-                    &[Span::raw("   ")],
-                )),
+                _ => notice_line(out, text, width),
             }
             // What a background thread asks of the user here (a sign-in, a fallback) says where it comes from.
             if let Some(from) = background_line(e) {
@@ -408,6 +401,12 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         _ => {}
     }
+}
+
+/// A quiet line from the computer.
+fn notice_line(out: &mut Built, text: String, width: usize) {
+    let t = theme();
+    out.lines.extend(md::wrap(&[Span::styled(text, t.dim)], width, &[Span::styled(" · ", t.dim)], &[Span::raw("   ")]));
 }
 
 /// `label` centered on a rule as wide as `width`: `──── New session ────`.

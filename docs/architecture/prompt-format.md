@@ -75,6 +75,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question`, `thread_answer` `task title` | A thread asking its chat, or answering it | data |
+| `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot | data |
 | `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request (`via="workflow"` through a workflow) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |

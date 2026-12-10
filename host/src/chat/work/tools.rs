@@ -676,7 +676,7 @@ mod tests {
 
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
-        assert!(refuse_chat_only(&hub, "thread-1", TELL).is_err(), "a thread can't tell its siblings");
+        assert!(refuse_chat_only(&hub, "thread-1", TELL).is_err(), "a thread has its own, for its siblings (`peer`)");
         hub.ceilings.set("b1", codync_network::Access::Ask);
         assert!(hub.ceilings.check_tool("b1", TELL).is_err(), "it acts later: held under a ceiling");
     }

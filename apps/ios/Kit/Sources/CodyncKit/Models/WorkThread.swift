@@ -125,7 +125,8 @@ public extension Array where Element == Entry {
     /// A message the user took back is in neither part.
     var threadTranscript: ThreadTranscript {
         let shown = filter { $0.data.removed != true }
-        let told = shown.first(where: \.isToldToThread)
+        // Another thread's message is never what it was told first, even where the transcript starts with one.
+        let told = shown.first { $0.isToldToThread && $0.data.fromThread == nil }
         return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id }.cardsLast)
     }
 

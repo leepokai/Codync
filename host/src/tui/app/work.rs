@@ -172,6 +172,7 @@ fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
         ("background", _) => Some("In the background"),
         ("awaiting", Some("user")) => Some("Needs you"),
         ("awaiting", Some("chat")) => Some("Waiting for the chat's answer"),
+        ("awaiting", Some("thread")) => Some("Waiting for another thread"),
         ("awaiting", Some("resend")) => Some("Waiting to resend"),
         ("settling", _) => Some("Writing its report"),
         _ => None,

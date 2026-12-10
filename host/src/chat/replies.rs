@@ -4,6 +4,7 @@
 //! A reply can answer one part of the message, the text the user selected in it: the quote is then that part.
 
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{EntryKind, Store, message_text};
 use anyhow::{Result, anyhow, ensure};
 use codync_agent::acp;
@@ -65,11 +66,11 @@ pub fn with_quote(mut data: Value, quote: Option<Value>) -> Value {
     data
 }
 
-/// The note `me` reads before a reply's text: `[Codync: this replies to your message: "…"]` (`… to this part of your
-/// message: "…"]` when the user selected a part), or for its own artifact's
-/// card, where that artifact is (`artifacts::note`). Coming from Codync, it stands even when the quoted message is no longer
-/// in the agent's session.
-pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<String> {
+/// The note `me` reads before a reply's text: a `<replying_to>` saying whose message it quotes ("This replies to your
+/// message:", "… to this part of your message:" when the user selected a part) and the quote, or for its own
+/// artifact's card, where that artifact is (`artifacts::note`). Coming from Codync, it stands even when the quoted
+/// message is no longer in the agent's session.
+pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<Element> {
     if reply["author"] == me
         && let Some(note) =
             reply["artifact"].as_str().and_then(|artifact| crate::chat::artifacts::note(&hub.store, me, artifact))
@@ -83,7 +84,8 @@ pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<String> {
         author => format!("{}'s message", hub.bot_name(author)),
     };
     let part = if reply["part"] == true { "this part of " } else { "" };
-    Some(format!("[Codync: this replies to {part}{whose}: \"{text}\"]"))
+    // A bot's name is the user's to choose: the sentence goes in as outside words.
+    Some(Element::new(Tag::ReplyingTo).data(&format!("This replies to {part}{whose}:")).data(&text))
 }
 
 #[cfg(test)]

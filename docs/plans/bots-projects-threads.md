@@ -406,7 +406,7 @@ Besides the agent's own tools (files, shell, web) and what the agent loads from 
 
 | Server | A thread lists | A thread doesn't list |
 | --- | --- | --- |
-| `chat` | `ask_chat` (a thread on the bot's own task), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `tell_thread`, `work_status`, `recall_task`, the profile and fallback tools |
+| `chat` | `ask_chat` (a thread on the bot's own task), its own `tell_thread` and `work_status` ([to its siblings](../features/work.md#threads-talking-to-each-other)), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, the chat's `tell_thread` and `work_status`, `recall_task`, the profile and fallback tools |
 | `memory` | `search_memory`, `read_memory`, `search_history`, `edit_memory` (writes the bot's memory as the thread's own turn, as today) | |
 | connectors, Composio, `workflows` | as the bot has them | |
 | `routines`, `team` | only on a routine's run or a request (table above) | otherwise |

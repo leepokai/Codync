@@ -16,7 +16,7 @@ phone / desktop (audio only)        host (all logic)                     the bot
 
 ## Stages
 
-Each stage ships on its own (after-change, merged into `dev`), all clients together.
+Each stage ships on its own (reviewed, then merged into `dev`), all clients together.
 
 ### 1. The call on the host (shipped)
 

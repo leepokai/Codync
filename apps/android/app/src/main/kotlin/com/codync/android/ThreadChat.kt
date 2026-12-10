@@ -71,6 +71,7 @@ import com.codync.android.core.planContext
 import com.codync.android.core.planLinks
 import com.codync.android.core.savedPlan
 import com.codync.android.core.fill
+import com.codync.android.core.fromThreadTitle
 import com.codync.android.core.hidingQueue
 import com.codync.android.core.isToldToThread
 import com.codync.android.core.queue
@@ -305,8 +306,15 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         // A plan thread's save: one compact row that opens that version.
         own && saved != null -> PlanNotice(entry.text, "doc.text") { openPlan(saved.version) }
         // What the host told it later (a new brief) reads as a quote, not as something the user typed.
-        own && entry.isToldToThread -> SelectionContainer {
-            Text("“${entry.text}”", Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), style = Type.subheadline, color = Palette.secondary)
+        own && entry.isToldToThread -> Column(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Another thread's message says whose it is above its words.
+            entry.fromThreadTitle?.let { title ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Symbol("arrow.turn.down.right", size = 11.dp, tint = Palette.tertiary)
+                    Text(fill(tr("From thread {name}"), "name" to title), style = Type.footnote, color = Palette.tertiary)
+                }
+            }
+            SelectionContainer { Text("“${entry.text}”", style = Type.subheadline, color = Palette.secondary) }
         }
         own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
             // A plan opened from the chat: the chat's last messages, folded above its topic.

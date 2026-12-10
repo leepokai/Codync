@@ -178,7 +178,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
     let prompts = host.fixture_log("lead", "prompts.jsonl");
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].as_str().unwrap().contains("[Codync: reviewer replied to your message_bot request"));
+    assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
 }
 
 #[tokio::test]

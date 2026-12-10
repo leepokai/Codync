@@ -282,7 +282,7 @@ impl Actor {
         let Some(entry) = self.hub.store.entry(entry_id) else { return false };
         // Host notes and voice relays are not the user's typed answer; a host note leaves a card waiting. A thread
         // hears its bot and apps too: only the user's own message there touches its card.
-        if entry.data["from"] == "host" || (self.cfg.cards_in_chat() && !written_by_user(&entry)) {
+        if entry.data["from"] == "host" || (self.cfg.is_thread() && !written_by_user(&entry)) {
             return false;
         }
         if let Some(prompt) = self.close_open_card(&entry) {

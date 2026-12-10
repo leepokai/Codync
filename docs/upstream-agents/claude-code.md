@@ -100,6 +100,15 @@ host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adap
 (2.1.90, 2.1.97, 2.1.248, …): when the first turn after a reopen inside the hour writes the whole context again
 (`turn usage` in `host.log`), add a defect row above and turn `resume_reads_cache` off for Claude until it is fixed.
 
+## Fork
+
+Checked 2026-12-11 on Claude Code 2.1.340, [documented](https://code.claude.com/docs/en/agent-sdk/sessions) as "a new
+session that starts with a copy of the original's history. The original stays unchanged." `--resume <source>
+--fork-session --session-id <new>` takes the chosen id. Forked while the source ran a shell command in the foreground:
+the fork knew everything said up to then, saw that call as interrupted (and said so when asked what was unfinished),
+and the command and the source's turn finished as usual. The fork's first turn read 42,054 of 42,381 input tokens from
+the cache through Codync's adapter. A source Claude Code doesn't have fails with `No conversation found`.
+
 ## Read only (plan threads)
 
 Checked 2026-12-05 through claude-agent-acp 0.114.0 (Claude Code behavior, not the adapter's) for [plan threads](../plans/plan-threads.md#what-each-agent-gets) (`hold: mode`).

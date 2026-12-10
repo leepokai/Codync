@@ -802,7 +802,7 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
 }
 
 /// A tool call the agent hasn't closed out yet.
-fn tool_open(data: &Value) -> bool {
+pub(super) fn tool_open(data: &Value) -> bool {
     matches!(data["status"].as_str(), Some("pending" | "in_progress"))
 }
 

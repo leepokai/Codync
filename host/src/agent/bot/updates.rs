@@ -1,7 +1,10 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
 use super::fast_mode::Listing;
-use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::tool_entry::{
+    HubNames, activity, mark_bookkeeping, merge_label, merge_parent_agent, merge_subagent, merge_tool_content,
+};
+use super::turn::tool_open;
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::chat::work::plan::gate;
@@ -9,7 +12,7 @@ use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, SubagentEnd, Update};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -116,6 +119,7 @@ impl Actor {
                 });
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
+                merge_parent_agent(&mut data, call.parent_agent);
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -127,6 +131,11 @@ impl Actor {
             }
             Event::ToolUpdated(call) => {
                 let call = *call;
+                // A mirrored subagent's end arrives on the subagent's agent id, which no tool entry has:
+                // handle it before the lookup below drops the update.
+                if let Some(end) = &call.subagent_end {
+                    self.close_mirrored_steps(&call.id, end);
+                }
                 let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
                 let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
                 for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
@@ -139,6 +148,7 @@ impl Actor {
                 }
                 merge_tool_content(&mut e.data, call.content.as_deref());
                 merge_subagent(&mut e.data, call.parent, call.subagent);
+                merge_parent_agent(&mut e.data, call.parent_agent);
                 self.label_tool(&mut e.data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut e.data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
@@ -180,6 +190,23 @@ impl Actor {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Closes the calls mirrored from the subagent whose end `end` reports (Devin's adapter): the mirror
+    /// never closes a subagent's call itself, so they would spin until the turn's end closes everything.
+    /// A subagent's calls cannot outlive it, so every one still open closes with it. Calls of the turn's own
+    /// agent keep running: they name no `parentAgent`.
+    fn close_mirrored_steps(&mut self, agent_id: &str, end: &SubagentEnd) {
+        let status = if end.success == Some(false) { "failed" } else { "completed" };
+        let entry_ids: Vec<String> = self.tools.values().cloned().collect();
+        for entry_id in entry_ids {
+            let Some(mut e) = self.hub.store.entry(&entry_id) else { continue };
+            if e.data["parentAgent"] != agent_id || !tool_open(&e.data) {
+                continue;
+            }
+            e.data["status"] = status.into();
+            self.hub.set_entry(&entry_id, &e.data);
         }
     }
 

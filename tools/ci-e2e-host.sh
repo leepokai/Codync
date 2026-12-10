@@ -7,7 +7,12 @@ home="$HOME/.codync-dev-$(basename "$root")"
 port=19300
 (cd "$root/host" && cargo build --locked)
 mkdir -p "$home"
-CODYNC_HOME="$home" nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &
+# As `npm run dev -- --cdp` starts a sandbox's host (apps/desktop/tools/dev.mjs): the credential key in the data folder
+# (a Linux runner has no keyring), stand-in agent CLIs, always online, no usage read from real logins. And no cloud, so
+# a run never registers a computer there.
+CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD=off CODYNC_PATH_FIRST="$root/host/tests/fixtures/bin" \
+    CODYNC_NET_PROBE="127.0.0.1:$port" CODYNC_DEFAULT_LOGIN_USAGE=off \
+    nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &
 for _ in $(seq 1 60); do
     if curl -sf "http://127.0.0.1:$port/health" > /dev/null; then
         printf '{"port":%s}\n' "$port" > "$home/sandbox.json"

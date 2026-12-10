@@ -66,15 +66,15 @@ jobs:
       - name: Smoke, pairing and task flows on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          # Not 36: its emulator died within a minute of showing the paired app.
-          api-level: 34
+          api-level: 36
           arch: x86_64
           target: google_apis
           profile: pixel_7
           # All the runner's cores, and no virtual camera: drawing its scene on the scan page took so much CPU
-          # that one swipe lasted 22 s, past Maestro's 20 s wait.
+          # that one swipe lasted 22 s, past Maestro's 20 s wait. swangle, not swiftshader: on swiftshader the
+          # emulator died within a minute of showing the paired app.
           cores: 4
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
           script: |
             adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &

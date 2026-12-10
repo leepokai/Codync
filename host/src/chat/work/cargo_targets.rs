@@ -100,7 +100,7 @@ mod tests {
         assert!(scan.targets.contains(&nested_target), "{:?}", scan.targets);
         assert!(!scan.targets.iter().any(|p| p.ends_with("notes/target")), "no Cargo.toml beside it");
         assert!(!scan.targets.iter().any(|p| p.ends_with("debug")), "a target folder is never entered");
-        std::fs::remove_dir_all(root).ok();
+        std::fs::remove_dir_all(root).expect("cleaned up");
     }
 
     #[test]

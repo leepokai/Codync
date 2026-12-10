@@ -934,7 +934,7 @@ mod tests {
         assert!(begin_cargo_cleanup(&dir).is_none(), "one cleanup at a time");
         drop(cleanup);
         assert!(!cargo_cleanup_in(&nested));
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[test]
@@ -976,7 +976,7 @@ mod tests {
             !cleanup_still_safe(&hub, &CleanupSafety::ended(BOT, "missing"), &dir),
             "missing data keeps the output"
         );
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[test]
@@ -1018,8 +1018,8 @@ mod tests {
             panic!("safe to move")
         };
         assert!(!target.exists());
-        std::fs::remove_dir_all(destination).ok();
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(destination).expect("cleaned up");
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[test]
@@ -1035,7 +1035,7 @@ mod tests {
         let TargetMove::Moved(destination) = move_target(&hub, &dir, &target, &check) else {
             panic!("unclaimed orphan")
         };
-        std::fs::remove_dir_all(destination).ok();
+        std::fs::remove_dir_all(destination).expect("cleaned up");
         std::fs::create_dir_all(&target).expect("another target");
 
         // A task that comes back under the box lock and uses this worktree blocks the next move.
@@ -1052,7 +1052,7 @@ mod tests {
         .expect("saved");
         assert!(matches!(move_target(&hub, &dir, &target, &check), TargetMove::Unsafe));
         assert!(target.exists(), "a recall and the move can't overlap");
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[tokio::test]
@@ -1066,7 +1066,7 @@ mod tests {
         let error = crate::dev_servers::launch(&hub, "server1").await.expect_err("cleanup holds the start");
         assert!(format!("{error:#}").contains("try again shortly"), "{error:#}");
         drop(cleanup);
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[test]

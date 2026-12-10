@@ -47,6 +47,7 @@ field (a `sender` already in the body wins):
 | --- | --- |
 | Desktop app (this computer or one over SSH) | `CODYNC_USER` in the app's environment, else the OS user running the app |
 | Terminal UI (`codync-host tui`) | `CODYNC_USER`, else `USER` / `USERNAME` |
+| `codync-host send` and other scripts | none: their messages carry no sender (an agent on the host may run them) |
 
 Clients that reach the host over the E2E channel (the iPhone and Android apps, a desktop app using a Codync Cloud computer
 through the relay) declare nothing: `send` looks up the device by the key its channel proved, and takes the profile

@@ -404,7 +404,7 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
         }
         for profile in listed_profiles(hub, reader) {
             readings.push(Box::pin(async move {
-                let guard_key = format!("{}:{profile}", reader.id);
+                let guard_key = usage::profile_key(reader.id, &profile);
                 let Some(reading) = profile_reading(hub, reader, &profile, &guard_key).await else {
                     return;
                 };
@@ -461,15 +461,12 @@ async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<W
     let ready = || {
         // Held while the CLI runs, so the profile isn't removed under it.
         let running = login_profiles::hold(&hub.store, reader.id, Some(profile))?.context("another agent's profile")?;
-        anyhow::Ok(running)
+        anyhow::Ok((running, login_profiles::env(&hub.store, reader.id, Some(profile))?.0))
     };
     match ready() {
-        Ok(_running) => match read {
-            ProfileRead::Cli(read) => {
-                let env = login_profiles::env(&hub.store, reader.id, Some(profile)).ok()?.0;
-                read(env).await
-            }
-            ProfileRead::App(read) => read(hub, profile).await,
+        Ok((_running, env)) => match read {
+            ProfileRead::Cli(read) => read(env).await,
+            ProfileRead::App(read) => read(hub, profile, env).await,
         },
         Err(error) => {
             tracing::debug!(agent = reader.id, error = format!("{error:#}"), "couldn't read a login profile's usage");
@@ -488,6 +485,12 @@ mod tests {
         services::reader(id).expect("a reader")
     }
 
+    /// Login profile ids are UUIDs: the profile's folder is named after its id.
+    const BUSY: &str = "00000000-0000-0000-0000-0000000000b1";
+    const FREE: &str = "00000000-0000-0000-0000-0000000000b2";
+    const GOOD: &str = "00000000-0000-0000-0000-0000000000b3";
+    const BAD: &str = "00000000-0000-0000-0000-0000000000b4";
+
     #[tokio::test]
     async fn a_busy_profile_reading_is_left_to_the_reader_in_flight() {
         use services::ProfileRead;
@@ -496,28 +499,28 @@ mod tests {
             source: "antigravity",
             found_without_cli: None,
             read: |_| Box::pin(async { Outcome::Failed }),
-            read_profile: Some(ProfileRead::App(|_hub, profile| {
+            read_profile: Some(ProfileRead::App(|_hub, profile, _env| {
                 let profile = profile.to_owned();
-                Box::pin(async move {
-                    (profile == "antigravity").then(|| vec![Window::new("seven_day", "Weekly", 10.0, None)])
-                })
+                Box::pin(async move { (profile == FREE).then(|| vec![Window::new("seven_day", "Weekly", 10.0, None)]) })
             })),
         };
         let hub = services::tests::hub();
-        login_profiles::tests::insert(&hub.store, &[("busy", "antigravity"), ("antigravity", "antigravity")]);
-        login_profiles::note_signed_in(&hub.store, "busy", true);
-        login_profiles::note_signed_in(&hub.store, "antigravity", true);
+        login_profiles::tests::insert(&hub.store, &[(BUSY, "antigravity"), (FREE, "antigravity")]);
+        login_profiles::note_signed_in(&hub.store, BUSY, true);
+        login_profiles::note_signed_in(&hub.store, FREE, true);
         set_shown(&hub, "antigravity", true).expect("the agent is wanted");
         services::sync(&hub);
-        let busy = |key: &str| key == "antigravity:busy" || usage::busy(key);
-        assert!(profile_reading_with(&hub, &SAME_NAME, "busy", &busy, "antigravity:busy").await.is_none());
+        let busy_key = usage::profile_key("antigravity", BUSY);
+        let free_key = usage::profile_key("antigravity", FREE);
+        let busy = |key: &str| key == busy_key || usage::busy(key);
+        assert!(profile_reading_with(&hub, &SAME_NAME, BUSY, &busy, &busy_key).await.is_none());
         assert!(matches!(
-            profile_reading_with(&hub, &SAME_NAME, "antigravity", &busy, "antigravity:antigravity").await,
+            profile_reading_with(&hub, &SAME_NAME, FREE, &busy, &free_key).await,
             Some(Reading::All(windows)) if windows == vec![Window::new("seven_day", "Weekly", 10.0, None)]
         ));
         let no_busy = |_: &str| false;
         assert!(matches!(
-            profile_reading_with(&hub, &SAME_NAME, "busy", no_busy, "antigravity:busy").await,
+            profile_reading_with(&hub, &SAME_NAME, BUSY, no_busy, &busy_key).await,
             Some(Reading::Unknown)
         ));
     }
@@ -530,27 +533,25 @@ mod tests {
             source: "antigravity",
             found_without_cli: None,
             read: |_| Box::pin(async { Outcome::Failed }),
-            read_profile: Some(ProfileRead::App(|_hub, profile| {
+            read_profile: Some(ProfileRead::App(|_hub, profile, _env| {
                 let profile = profile.to_owned();
-                Box::pin(
-                    async move { (profile != "bad").then(|| vec![Window::new("seven_day", "Weekly", 10.0, None)]) },
-                )
+                Box::pin(async move { (profile != BAD).then(|| vec![Window::new("seven_day", "Weekly", 10.0, None)]) })
             })),
         };
         let hub = services::tests::hub();
-        login_profiles::tests::insert(&hub.store, &[("one", "antigravity"), ("bad", "antigravity")]);
-        login_profiles::note_signed_in(&hub.store, "one", true);
-        login_profiles::note_signed_in(&hub.store, "bad", true);
+        login_profiles::tests::insert(&hub.store, &[(GOOD, "antigravity"), (BAD, "antigravity")]);
+        login_profiles::note_signed_in(&hub.store, GOOD, true);
+        login_profiles::note_signed_in(&hub.store, BAD, true);
         set_shown(&hub, "antigravity", true).expect("the agent is wanted");
         services::sync(&hub);
         let rows = listed_profiles(&hub, &MULTI);
-        assert_eq!(rows, ["one", "bad"]);
+        assert_eq!(rows, [GOOD, BAD]);
 
         read(&hub, vec![&MULTI]).await;
         let usage = hub.usage.locked();
         let profiles = &usage.providers.iter().find(|p| p.id == "antigravity").unwrap().login_profiles;
-        let one = profiles.iter().find(|row| row.id == "one").unwrap();
-        let bad = profiles.iter().find(|row| row.id == "bad").unwrap();
+        let one = profiles.iter().find(|row| row.id == GOOD).unwrap();
+        let bad = profiles.iter().find(|row| row.id == BAD).unwrap();
         assert_eq!(one.windows.len(), 1, "a good login still lands");
         assert!(one.checked.updated_at > 0);
         assert_eq!(bad.windows, Vec::new(), "a failed login has no numbers");

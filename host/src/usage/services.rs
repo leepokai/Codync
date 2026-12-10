@@ -6,6 +6,7 @@
 //! being read, because background work and fallbacks go by its limits.
 
 use super::Window;
+use super::reading::ProfileApp;
 use crate::LockExt;
 use crate::agent::CODEX_CLIENT;
 use crate::agent::login_profiles;
@@ -34,7 +35,7 @@ pub struct Service {
 }
 
 type ReadFromCli = fn(Vec<(String, String)>) -> BoxFuture<'static, Option<Vec<Window>>>;
-type ReadFromApp = for<'a> fn(&'a Hub, &'a str) -> BoxFuture<'a, Option<Vec<Window>>>;
+type ReadFromApp = for<'a> fn(&'a Hub, &'a str, Vec<(String, String)>) -> BoxFuture<'a, Option<Vec<Window>>>;
 
 #[derive(Clone, Copy)]
 pub(super) enum ProfileRead {
@@ -82,9 +83,7 @@ pub(super) const READERS: &[Reader] = &[
             let gemini_home = antigravity_gemini_home(hub);
             Box::pin(async move { antigravity::collect(hub, gemini_home.as_deref()).await.into() })
         },
-        read_profile: Some(ProfileRead::App(|hub, profile| {
-            Box::pin(super::reading::read_antigravity_profile(hub, profile))
-        })),
+        read_profile: Some(ProfileRead::App(|hub, profile, env| Box::pin(antigravity_profile(hub, profile, env)))),
     },
     Reader {
         id: "cursor",
@@ -186,9 +185,19 @@ impl Reader {
     }
 }
 
+/// `profile`'s quota, read with the agent started on that profile; `env` points the agent at the profile's folder.
+async fn antigravity_profile(hub: &Hub, profile: &str, env: Vec<(String, String)>) -> Option<Vec<Window>> {
+    let slot =
+        env.into_iter().find(|(name, _)| name == "GEMINI_HOME").map(|(_, value)| std::path::PathBuf::from(value));
+    antigravity::collect_profile(&ProfileApp::new(hub, profile), profile, slot.as_deref()).await
+}
+
+/// The `GEMINI_HOME` saved for the agent, if any.
 fn antigravity_gemini_home(hub: &Hub) -> Option<std::path::PathBuf> {
     crate::agent::auth::saved_value(&hub.store, "antigravity", "GEMINI_HOME")
-        .unwrap_or(None)
+        .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't read Antigravity's saved GEMINI_HOME"))
+        .ok()
+        .flatten()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)

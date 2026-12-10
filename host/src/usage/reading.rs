@@ -41,20 +41,20 @@ impl App for Hub {
 }
 
 impl Hub {
-    fn report_profile(&self, agent: &str, profile: &str, check: Result<(), Stage>) {
-        self.report_failure(&format!("{agent}:{profile}"), agent, check);
-    }
-
-    fn report_failure(&self, key: &str, agent: &str, check: Result<(), Stage>) {
+    /// Reports a failure under `key` (the agent, or one of its login profiles) once, as `agent`'s; whether it was
+    /// sent now.
+    fn report_failure(&self, key: &str, agent: &str, check: Result<(), Stage>) -> bool {
         let Err(stage) = check else {
             FAILING.locked().remove(key);
-            return;
+            return false;
         };
         tracing::debug!(agent, key, ?stage, "couldn't read the agent's usage");
-        if FAILING.locked().insert(key.to_owned()) {
+        let first = FAILING.locked().insert(key.to_owned());
+        if first {
             let properties = json!({"agent": agent, "stage": stage});
             analytics::capture(self, Event::UsageReadFailed, properties.as_object().cloned().unwrap_or_default());
         }
+        first
     }
 }
 
@@ -68,8 +68,14 @@ fn profile_session_key(backend: &str, profile: &str) -> String {
 
 /// An agent started on one login profile: its own environment, session and failure report.
 pub(super) struct ProfileApp<'a> {
-    pub hub: &'a Hub,
-    pub profile: &'a str,
+    hub: &'a Hub,
+    profile: &'a str,
+}
+
+impl<'a> ProfileApp<'a> {
+    pub(super) fn new(hub: &'a Hub, profile: &'a str) -> Self {
+        Self { hub, profile }
+    }
 }
 
 impl App for ProfileApp<'_> {
@@ -95,17 +101,8 @@ impl App for ProfileApp<'_> {
     }
 
     fn report(&self, agent: &str, check: Result<(), Stage>) {
-        self.hub.report_profile(agent, self.profile, check);
+        self.hub.report_failure(&codync_agent::usage::profile_key(agent, self.profile), agent, check);
     }
-}
-
-pub(super) async fn read_antigravity_profile(hub: &Hub, profile: &str) -> Option<Vec<codync_agent::usage::Window>> {
-    let app = ProfileApp { hub, profile };
-    let slot = crate::agent::login_profiles::env(&hub.store, "antigravity", Some(profile))
-        .ok()
-        .and_then(|(env, _)| env.into_iter().find(|(name, _)| name == "GEMINI_HOME").map(|(_, value)| value))
-        .map(std::path::PathBuf::from);
-    codync_agent::usage::antigravity::collect_profile(&app, profile, slot.as_deref()).await
 }
 
 #[cfg(test)]
@@ -122,19 +119,19 @@ mod tests {
 
     #[test]
     fn a_profile_failure_reports_the_backend_and_profile_once() {
-        FAILING.locked().clear();
         let hub = crate::usage::services::tests::hub();
-        let app = ProfileApp { hub: &hub, profile: "one" };
-        app.report("antigravity", Err(Stage::Parse));
-        assert!(FAILING.locked().contains("antigravity:one"), "the key keeps the backend and the profile");
-        assert!(!FAILING.locked().contains("one:one"), "the profile isn't joined twice");
-        hub.report("antigravity", Ok(()));
-        assert!(
-            FAILING.locked().contains("antigravity:one"),
-            "a later default reading does not clear the profile's failure"
-        );
-        FAILING.locked().clear();
-        hub.report("antigravity", Ok(()));
-        assert!(FAILING.locked().is_empty(), "a later default reading clears its own key");
+        let (agent, profile) = ("usage-test-797", "one");
+        let key = codync_agent::usage::profile_key(agent, profile);
+        assert!(hub.report_failure(&key, agent, Err(Stage::Parse)), "the first failure is sent");
+        assert!(!hub.report_failure(&key, agent, Err(Stage::Parse)), "not again on the next poll");
+        ProfileApp::new(&hub, profile).report(agent, Err(Stage::Parse));
+        assert!(FAILING.locked().contains(&key), "the key keeps the backend and the profile");
+
+        hub.report(agent, Err(Stage::Parse));
+        hub.report(agent, Ok(()));
+        assert!(!FAILING.locked().contains(agent), "a default reading clears its own key");
+        assert!(FAILING.locked().contains(&key), "and leaves the profile's");
+        ProfileApp::new(&hub, profile).report(agent, Ok(()));
+        assert!(!FAILING.locked().contains(&key), "the profile's reading clears its own key");
     }
 }

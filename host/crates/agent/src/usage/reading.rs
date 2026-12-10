@@ -45,6 +45,12 @@ impl Drop for Reading {
     }
 }
 
+/// The key one login profile of `agent` is read, guarded and reported under: profiles read apart from the default
+/// login and from each other.
+pub fn profile_key(agent: &str, profile: &str) -> String {
+    format!("{agent}:{profile}")
+}
+
 /// Whether `agent` is being read now, by a reader that starts it: a failure meanwhile is that reading's to tell.
 pub fn busy(agent: &str) -> bool {
     READING.locked().contains(agent)

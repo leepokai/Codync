@@ -1459,12 +1459,20 @@ async fn a_routine_run_cut_off_by_a_host_restart_picks_up_and_posts_once() {
 
     host.restart(|_| {}).await;
     // Its thread resumes the turn; what that turn says is the routine's message, once.
-    let result = reply(&host, &bot, "reply: [Codync restarted").await;
+    let result = reply(&host, &bot, "reply: Codync restarted").await;
     assert!(result.contains("interrupted you mid-turn"), "{result}");
     assert_eq!(task(&host, &bot, "Held", "done").await["thread"], working["thread"]);
     run(&host, &bot, &held, "succeeded").await;
-    assert_eq!(said(&host, &bot, "agent", "reply: [Codync restarted").await.len(), 1);
+    assert_eq!(said(&host, &bot, "agent", "reply: Codync restarted").await.len(), 1);
     assert_eq!(said(&host, &bot, "notice", "Routine could not finish").await.len(), 0);
+    // The agent heard it as Codync's restart note, after the thread's instructions.
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let resumed = prompts.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("Codync restarted")).unwrap();
+    let note = &resumed[resumed.rfind("<codync_note").unwrap()..];
+    assert!(
+        note.starts_with("<codync_note kind=\"restart\">\nCodync restarted") && note.ends_with("\n</codync_note>"),
+        "{note}"
+    );
 }
 
 #[tokio::test]

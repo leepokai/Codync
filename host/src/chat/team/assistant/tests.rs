@@ -410,7 +410,7 @@ async fn sessions_mail_each_other_and_read_it_once() {
     );
     // Not acknowledged (its MCP server never wrote the result): it comes back once, marked.
     let again = local_call(hub, &codex, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
-    assert!(again["letters"].as_str().unwrap().contains("again=true"), "{again}");
+    assert!(again["letters"].as_str().unwrap().contains("again=\"true\""), "{again}");
     let ack = json!({"cursor": again["cursor"]});
     assert_eq!(
         local_call(hub, &codex, None, super::super::mailbox::ACK_TOOL, &ack, Shape::Result).await.unwrap()["acked"],
@@ -756,7 +756,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     let cursor = inbox["cursor"].as_str().unwrap().to_owned();
     // A read whose answer was lost: the next one names another cursor, and the letter comes back once.
     let again = call(hub, "user_1", "check_inbox", &json!({"cursor": "lost"})).await["result"].clone();
-    assert!(again["letters"].as_str().unwrap().contains("again=true"), "{again}");
+    assert!(again["letters"].as_str().unwrap().contains("again=\"true\""), "{again}");
     let acked = call(
         hub,
         "user_1",

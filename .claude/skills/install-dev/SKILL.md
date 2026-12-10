@@ -7,7 +7,7 @@ description: Install the current Codync Dev build on this Mac, the connected iPh
 
 "install" means three targets, every time: this Mac's Codync Dev, the real iPhone, and the Mac mini. The iPhone is best-effort: the user may be out with it, so it is tried once and is never required.
 
-1. Sync first: `git pull --rebase --autostash origin dev` in the checkout you install from (normally the main checkout on `dev`; a worktree installs its own branch).
+1. Sync first: in the main checkout on `dev` (normally the one you install from), `git pull --ff-only origin dev`; if it refuses, leave the checkout as it is and say so. A worktree installs its own branch as it is.
 2. Run `tools/install-dev.sh` from that checkout, awaited with a 20-minute timeout (`IPHONE_UDID=<udid>` picks the phone when more than one is connected); what it does is in the script's header and the development guide below.
 3. Report its last lines per target: the `/health` JSON of this Mac and the Mac mini (version, `environment: dev`, binary hash), and the iPhone's one line. A Mac or Mac mini target that failed is reported with its log path, never left out. Run on the Mac mini itself (a Mac mini with no `Host mac-mini` ssh entry), this Mac is the Mac mini: it is installed once and the Mac mini line says so, with no ssh.
 

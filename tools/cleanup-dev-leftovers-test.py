@@ -177,7 +177,7 @@ with tempfile.TemporaryDirectory() as scratch:
 
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
-    # The script's own git: without git's hook variables (the pre-commit hook runs this), which would point it here.
+    # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
     git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")

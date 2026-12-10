@@ -28,7 +28,7 @@ export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tool
 // any folder or file name counts.
 const TRUST = /^(cloud|relay|private-relay|discord)\/|^host\/src\/(remote|vault)\/|^host\/crates\/network\/|(^|\/)[^/]*(device|vault|pair|crypto|approval|permission|auth|token|keychain|signing|secret|oauth|login|account|credential|(?<![a-z])key(s|store)?(?![a-z]))[^/]*(\/|$)/i
 // Tests add no behavior, nor do the end-to-end specs and flows: none of them count toward the size. Only a unit test
-// shows a fix without an app run.
+// (hasTest) proves a problem without an app run.
 const isUnitTest = (path) => classify(path).area === 'unit-tests'
 const isTest = (path) => isUnitTest(path) || classify(path).area === 'desktop-e2e' || /^apps\/maestro\//.test(path)
 // code-change counts the website as inert (it ships on its own), but its code is code someone else wrote.
@@ -60,7 +60,7 @@ const SHAPE = {
   standard: { security: 'two', codeChangeAtLeast: 'standard' },
   full: { security: 'two', codeChangeAtLeast: 'standard' },
 }
-const shaped = (base, tier, confirm, reasons) => ({ ...base, tier, ...SHAPE[tier], confirm, reasons })
+const shaped = (base, tier, reasons) => ({ ...base, tier, ...SHAPE[tier], reasons })
 
 /**
  * One item's plan. `meta`: for a PR {state, isDraft, headRefOid, files: [{path, additions, deletions}], additions, deletions, changedFiles}, for an issue
@@ -71,7 +71,7 @@ export const planItem = (kind, number, meta) => {
   if (meta.state !== 'OPEN') return { ...item, skip: `${kind} is ${String(meta.state).toLowerCase()}`, reasons: [] }
   if (kind === 'issue') {
     const linked = (meta.closedByPullRequestsReferences ?? []).map((p) => `#${Number(p.number)} (${String(p.state).toLowerCase()})`)
-    return shaped({ ...item, linked }, 'lite', 'auto',
+    return shaped({ ...item, linked }, 'lite',
       ['issue: its text is checked by one lens, and its fix is our own code, so code-change runs at the tier its diff picks'])
   }
   if (meta.isDraft) return { ...item, skip: 'pr is a draft: not ready for review', reasons: [] }
@@ -89,12 +89,11 @@ export const planItem = (kind, number, meta) => {
   if (codeLines > FULL_CODE_LINES || total > FULL_TOTAL_LINES) why.push(`large: ${size}`)
   if ((meta.changedFiles ?? 0) > files.length) why.push(`${meta.changedFiles} files, more than GitHub lists`)
   const base = { ...item, head_sha: meta.headRefOid, size, hasTest }
-  if (why.length) return shaped(base, 'full', 'auto', why.map((w) => `full: ${w}`))
+  if (why.length) return shaped(base, 'full', why.map((w) => `full: ${w}`))
   if (codeLines <= LITE_CODE_LINES && total <= LITE_TOTAL_LINES && files.length <= LITE_FILES && areas.length <= 1) {
-    return shaped(base, 'lite', hasTest ? 'test' : 'auto',
-      [`lite: ${size}${hasTest ? '; it brings a unit test, which shows the fix without an app run' : ''}`])
+    return shaped(base, 'lite', [`lite: ${size}`])
   }
-  return shaped(base, 'standard', 'auto', [`standard: ${size}`])
+  return shaped(base, 'standard', [`standard: ${size}`])
 }
 
 /** "pr 748, issue 763" → [{kind, number}]. */

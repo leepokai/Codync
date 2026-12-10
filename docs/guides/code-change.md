@@ -16,7 +16,7 @@ In Claude Code the `code-change` workflow (`.claude/workflows/code-change.js`) r
 {"change": "<what changed, what it is for, and which flows to walk>"}
 ```
 
-`"ship": false` stops after step 4 (`review-issue-pr` and `release-pr` have pull requests of their own: another person's fixes are pushed back to their branch), `"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, the pull request, `blocked` (why it didn't merge, or null) and `next` (what is left to do). The worktree's `npm run dev` keeps running through it.
+`"ship": false` stops after step 4 (`release-pr` has a pull request of its own), `"pr": {"number", "headRef", "head"}` makes step 5 work on someone else's pull request (our commits are pushed to their branch, on top of the security-checked `head` only, and it is squash-merged; no pull request of ours, and their branch is never deleted), `"check": [...]` lists findings the reviewer must settle (`review-issue-pr` sets both), `"tier" forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, the pull request, `blocked` (why it didn't merge, or null) and `next` (what is left to do). The worktree's `npm run dev` keeps running through it.
 
 In Codex, use the repository's [code-change skill](../../.agents/skills/code-change/SKILL.md) (`$code-change change="…"`). Keep the two in step.
 
@@ -40,7 +40,7 @@ It leaves alone whatever CI fails on by itself, style preferences, and docs.
 
 **Proven** means a test that fails before the fix, or, when a test is impractical, the input, the lines it goes through and the wrong result. **Big** means any of: it changes what the wire means, the database schema or `MIN_APP`; it touches more than 3 files the diff didn't (porting to other clients doesn't count); it replaces the design; it needs a product choice.
 
-On another person's pull request the reviewer also checks again each finding of its [security check](security-check.md).
+On another person's pull request the reviewer first settles the `check` list: what the [security check](security-check.md) and the review's judge found. A security finding it doesn't fix, even one it thinks doesn't hold, holds the merge; so does the whole list on a diff of docs alone, which has no reviewer.
 
 ## Tiers
 

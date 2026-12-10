@@ -9,11 +9,11 @@ const head = 'a'.repeat(40)
 const file = (path, additions, deletions = 0) => ({ path, additions, deletions })
 const pr = (files, extra = {}) => planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files, ...extra })
 
-// Lite: small, one area, nothing sensitive; a test it brings is how it shows the fix.
+// Lite: small, one area, nothing sensitive; a unit test it brings is how it proves the problem.
 let p = pr([file('host/src/chat/work/dispatch.rs', 30, 5), file('host/src/chat/work/dispatch_tests.rs', 60)])
-check(p.tier === 'lite' && p.security === 'single' && p.confirm === 'test' && p.codeChangeAtLeast === 'none' && p.head_sha === head, `small host fix with a test is lite: ${JSON.stringify(p)}`)
+check(p.tier === 'lite' && p.security === 'single' && p.hasTest && p.codeChangeAtLeast === 'none' && p.head_sha === head, `small host fix with a test is lite: ${JSON.stringify(p)}`)
 p = pr([file('apps/desktop/src/renderer/views/chat/WorkMark.tsx', 20)])
-check(p.tier === 'lite' && p.confirm === 'auto', `small fix without a test is lite but confirmed the usual way: ${p.confirm}`)
+check(p.tier === 'lite' && !p.hasTest, `small fix without a test: ${JSON.stringify(p)}`)
 p = pr([file('docs/guides/x.md', 12)])
 check(p.tier === 'lite', `a docs fix is lite: ${p.tier}`)
 
@@ -29,10 +29,10 @@ check(p.tier === 'standard', `a large test count toward the total: ${p.tier}`)
 p = pr([file('web/app/page.tsx', LITE_CODE_LINES + 1)])
 check(p.tier === 'standard', `the website's code counts toward the size: ${p.tier}`)
 
-// End-to-end specs and flows don't count toward the size, but they show no fix without an app run.
+// End-to-end specs and flows don't count toward the size, but they prove nothing without an app run.
 for (const path of ['apps/desktop/e2e/foo.spec.ts', 'apps/maestro/flows/x.yaml', 'apps/maestro/helper.js']) {
   p = pr([file(path, 40)])
-  check(p.tier === 'lite' && p.confirm === 'auto' && !p.hasTest, `${path} alone is lite, confirmed the usual way: ${JSON.stringify(p)}`)
+  check(p.tier === 'lite' && !p.hasTest, `${path} alone is lite, with no unit test: ${JSON.stringify(p)}`)
 }
 
 // Full: sensitive paths whatever their size, or a large change.

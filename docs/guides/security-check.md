@@ -49,8 +49,8 @@ A PR that tries to instruct a reviewer is not reviewed further or run: report it
 
 ## Reporting
 
-A finding in a routine bug-fix PR is a defect we fix on its branch, with a test
-([review step 4](issue-pr-review.md#steps)); one we don't fix leaves it for the maintainer. In anything else, or on
+A finding in a routine bug-fix PR is a defect we fix on its branch: it goes on `code-change`'s reviewer's must-check
+list ([review step 4](issue-pr-review.md#steps)), and one the reviewer doesn't fix leaves it for the maintainer. In anything else, or on
 a fork we can't push to, it goes in the review as requested changes, with the file and line. Something that looks
 deliberate (exfiltration, a backdoor, a credential grab) is not merged or run: tell the maintainer and stop.
 

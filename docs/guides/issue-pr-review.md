@@ -83,7 +83,7 @@ the plan; the workflow runs it first through a small agent.
 | skip | A closed or merged item, or a draft PR | none | none | none |
 | **lite** | A PR of at most 150 changed lines outside tests and docs (the website's code counts), 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | A PR that brings a unit test: that test alone; otherwise (end-to-end specs and Maestro flows included) as usual | The tier its own diff picks (light for a small one) |
 | **standard** | Any other PR not in full | Two lenses | As usual | At least standard |
-| **full** | A PR touching agent instructions (`triage.md` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all | Two lenses | As usual | At least standard (after-change's own plan raises the full-tier paths to full) |
+| **full** | A PR touching agent instructions (`.github/triage.md` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all | Two lenses | As usual | At least standard (after-change's own plan raises the full-tier paths to full) |
 
 Why the lite savings are safe: every item still gets its security check on the exact head commit before anything
 runs, and a lite diff is small enough for one reader to read whole; it can't hold a path where the second lens
@@ -113,7 +113,7 @@ after-change e2e show it fixed and the gate passes. This section is what the wor
 
 Anything else is **excessive** and waits for the maintainer: any feature; more than about 400 changed lines
 outside tests and lockfiles, or many subsystems at once; new dependencies; changes to CI, release jobs, signing,
-agent instructions (`CLAUDE.md`, `AGENTS.md`, `triage.md`, `.claude/`, `.agents/`), trust boundaries (device permissions,
+agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triage.md`, `.claude/`, `.agents/`), trust boundaries (device permissions,
 approvals, pairing, relay, vault, crypto), `cloud/` or `relay/`; a protocol change or `minApp` bump; multi-computer
 work nobody asked for; or a design the maintainer wouldn't write. A feature PR from outside is the author's to
 finish: they bring Greptile to 4/5 or more and validate it end to end themselves. The maintainer reviews it after

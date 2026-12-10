@@ -58,9 +58,11 @@ export function readFlow(text) {
 
 /** `flows` narrowed as `--ci`, `--state` and `--shard i/n` ask. */
 export function narrow(flows, { ci, state, shard }) {
+  if (state && state !== 'clearing' && state !== 'keeping') throw new Error(`--state is clearing or keeping, not ${state}.`)
   const kept = flows.filter((f) => !(ci && f.notInCI) && (!state || f.clearsState === (state === 'clearing')))
   if (!shard) return kept
   const [index, count] = shard.split('/').map(Number)
+  if (!(Number.isInteger(index) && Number.isInteger(count) && index >= 1 && index <= count)) throw new Error(`--shard is <i>/<n> with i from 1 to n, not ${shard}.`)
   return kept.filter((_, at) => at % count === index - 1)
 }
 

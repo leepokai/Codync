@@ -47,6 +47,8 @@ assert.deepEqual(names({}), ['a', 'b', 'c', 'd', 'e'])
 assert.deepEqual(names({ ci: true, state: 'keeping' }), ['a', 'c', 'd'])
 assert.deepEqual(names({ ci: true, state: 'keeping', shard: '2/2' }), ['c'])
 assert.deepEqual(names({ state: 'clearing' }), ['e'])
+// A mistyped choice stops the run instead of passing with nothing run.
+for (const options of [{ shard: '7/6' }, { shard: '0/6' }, { shard: 'x' }, { state: 'clear' }]) assert.throws(() => narrow(many, options))
 
 // A retry runs only what the report says failed.
 assert.deepEqual(failedFlows('<testsuite><testcase id="a" name="a" status="SUCCESS"/><testcase id="b" name="b" status="ERROR"><failure>no</failure></testcase><testcase id="c" name="c" status="SUCCESS"></testcase></testsuite>'), ['b'])

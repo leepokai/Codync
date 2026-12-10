@@ -37,6 +37,9 @@ const MAX_TITLE_CHARS: usize = 60;
 pub const UNTITLED: &str = "Voice chat";
 /// The most of a call's messages the host reads or hands an app (`callEntries`), newest first.
 pub const CALL_ENTRIES: i64 = 500;
+/// A voice message's field with what the user said on the call since the bot last heard from it, word for word,
+/// which the bot reads after the voice's words (`chat::prompt::of_message`).
+pub const CALL_WORDS: &str = "callWords";
 
 /// One read-modify-write of a call's state at a time (lines and hand-offs arrive together).
 static STATE: Mutex<()> = Mutex::new(());
@@ -473,8 +476,8 @@ mod tests {
         let relayed = hub.store.call_entries(&id, "c1", CALL_ENTRIES).unwrap();
         assert_eq!(relayed.len(), 1);
         assert_eq!(relayed[0].data["from"], "voice");
-        let text = relayed[0].data["text"].as_str().unwrap();
-        assert!(text.starts_with("Make the home page blue") && text.contains("«首頁 改成藍色»"), "{text}");
+        assert_eq!(relayed[0].data["text"], "Make the home page blue");
+        assert_eq!(relayed[0].data[CALL_WORDS], "首頁 改成藍色", "the user's own words, beside the voice's");
         assert_eq!(take_said(&hub.store, "c1").unwrap(), "", "the bot already heard it");
 
         let last = json!([{"from": "voice", "text": "Done."}]);

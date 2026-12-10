@@ -54,10 +54,10 @@ try {
   }
   rmSync(join(repo, 'host/tests/fixtures/g.py'))
   // A file waiting for the migration keeps its count of old lines, no more, and is told to lower a count it beat.
-  const pending = 'host/src/chat/lead.rs'
-  write(pending, 'const A: &str = "[Codync: a]";\n')
-  check(names().length === 0, `a pending file within its count passes: ${names()}`)
+  const pending = 'host/crates/network/src/reach.rs'
   write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\n')
+  check(names().length === 0, `a pending file within its count passes: ${names()}`)
+  write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\nconst C: &str = "[Codync: c]";\n')
   check(names().join() === 'prompt-format', `one more line fails: ${names()}`)
   write(pending, 'const A: &str = "a";\n')
   check(names().join() === 'prompt-format', `a count left too high fails: ${names()}`)

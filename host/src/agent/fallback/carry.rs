@@ -231,21 +231,26 @@ pub struct Failed {
     pub done: Option<String>,
 }
 
-/// Before the retried turn: who stopped last and why, and what each agent before already did. `None` before any
-/// agent failed.
+/// Before the retried turn: a `<takeover>` naming who stopped last and why, and what each agent before already did
+/// (a `<done_so_far>`). `None` before any agent failed.
 pub fn takeover(failed: &[Failed]) -> Option<String> {
     let last = failed.last()?;
     let why = format!("{} {}", last.agent, last.reason.phrase());
     let done: Vec<String> =
         failed.iter().filter_map(|f| f.done.as_ref().map(|d| format!("{}:\n{d}", f.agent))).collect();
-    Some(if done.is_empty() {
-        format!("[Codync: {why} before it could answer, so you're answering instead.]")
-    } else {
-        format!(
-            "[Codync: {why} partway through this turn, so you're taking over. What was already done:\n{}\nCheck what's already done before you redo any step, and don't repeat what the user was already told.]",
-            done.join("\n")
-        )
-    })
+    // What the user calls an agent is theirs to name: a sentence with it goes in as outside words.
+    let takeover = Element::new(Tag::Takeover).attr("agent", &last.agent);
+    Some(
+        if done.is_empty() {
+            takeover.data(&format!("{why} before it could answer, so you're answering instead."))
+        } else {
+            takeover
+                .data(&format!("{why} partway through this turn, so you're taking over. What was already done:"))
+                .child(&Element::new(Tag::DoneSoFar).data(&done.join("\n")))
+                .ours("Check what's already done before you redo any step, and don't repeat what the user was already told.")
+        }
+        .to_string(),
+    )
 }
 
 /// What an agent was told, for a chat line to unfold: all of it in `most` bytes, otherwise its start and its end. A
@@ -461,6 +466,12 @@ mod tests {
         assert!(catch_up(&[], Some(&ledger)).is_some_and(|c| !c.contains("What was said")));
     }
 
+    /// The opening of a `<takeover>` by `agent`.
+    fn takeover_opening(agent: &str) -> String {
+        let text = Element::new(Tag::Takeover).attr("agent", agent).to_string();
+        text.lines().next().expect("an opening").to_owned()
+    }
+
     #[test]
     fn a_turn_that_acted_hands_over_what_each_agent_did() {
         let failed = |agent: &str, reason, done: Option<String>| Failed { agent: agent.into(), reason, done };
@@ -474,13 +485,16 @@ mod tests {
         let mut chain =
             vec![failed("Claude Code", Reason::UsageLimit, None), failed("Codex", Reason::RateLimited, done)];
         let text = takeover(&chain).expect("a note");
-        assert!(text.starts_with("[Codync: Codex is rate limited partway"), "names the agent that failed last");
+        assert!(
+            text.starts_with(&format!("{}\nCodex is rate limited partway", takeover_opening("Codex"))),
+            "names the agent that failed last: {text}"
+        );
         assert!(text.contains("Codex:\nFiles changed:\n- src/auth.ts (modified)"), "{text}");
         assert!(text.contains("Told the user:\n- \"On it\""), "{text}");
         assert!(text.contains("Last progress note:\n- \"Tests next\""), "{text}");
         assert!(!text.contains("Claude Code:"), "it did nothing");
         chain.truncate(1);
-        assert!(takeover(&chain).is_some_and(|t| t.ends_with("so you're answering instead.]")));
+        assert!(takeover(&chain).is_some_and(|t| t.contains("so you're answering instead.\n")));
         assert_eq!(takeover(&[]), None);
         assert_eq!(so_far(&[], &[], &[]), None);
     }
@@ -502,7 +516,8 @@ mod tests {
         assert!(line.len() <= 8_000 + "\n…\n".len(), "{}", line.len());
         assert!(line.starts_with(&(Tag::Handoff.open() + "\nThis chat has been going on with Codex")), "{line}");
         assert!(
-            line.contains(&ledger.to_string()) && line.ends_with("don't repeat what the user was already told.]"),
+            line.contains(&ledger.to_string())
+                && line.ends_with(&format!("don't repeat what the user was already told.\n{}", Tag::Takeover.close())),
             "{line}"
         );
         assert_eq!(excerpt("short", 8_000), "short");

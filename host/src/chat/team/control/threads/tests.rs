@@ -140,7 +140,9 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     by.mark(&mut data, "fix it");
     let e = hub.add_entry(&Lane::main("thread-a"), EntryKind::User, 1, &data).unwrap();
     let prompt = crate::chat::prompt::of_entry(&hub, &thread, &e);
-    assert!(prompt.contains("a message from App a, an outside app") && prompt.ends_with("fix it"), "{prompt}");
+    let app = external::element("App a").attr("id", &e.id).data("fix it");
+    assert_eq!(prompt, app.to_string(), "the app's words, never the user's");
+    assert!(prompt.contains("A message from App a, an outside app"), "{prompt}");
     assert_eq!(data["pasted"], json!(["fix it"]));
     let told = crate::chat::context::render(&hub.store, &thread);
     assert!(told.contains("started by App a") && told.contains("not the user's own words"), "{told}");

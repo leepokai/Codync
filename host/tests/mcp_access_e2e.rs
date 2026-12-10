@@ -91,7 +91,7 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
     let again =
         task(&host, &bot, &id, |t| t["status"] == "done" && t["result"].as_str().unwrap().contains("the docs")).await;
     let result = again["result"].as_str().unwrap();
-    assert!(result.contains("a message from Editor, an outside app"), "{result}");
+    assert!(result.contains("A message from Editor, an outside app"), "{result}");
     let steps = tool("thread_read", with(&thread, json!({"view": "steps", "limit": 100}))).await;
     let written = steps.to_string().matches("and the docs").count();
     assert!(written >= 1, "{steps}");

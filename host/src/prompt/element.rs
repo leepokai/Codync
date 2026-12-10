@@ -7,7 +7,7 @@ use std::fmt;
 /// A tag being built. Codync's own sentences go in with [`Element::ours`], anything that came from outside Codync
 /// (a user, another bot or agent, an app, an email, a file) with [`Element::data`], which escapes it; a tag inside
 /// goes in with [`Element::child`]. Rendered with `to_string()`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Element {
     tag: Tag,
     attrs: Vec<(&'static str, String)>,
@@ -47,6 +47,13 @@ impl Element {
     /// A tag inside this one.
     pub fn child(mut self, child: &Self) -> Self {
         self.lines.push(child.to_string());
+        self
+    }
+
+    /// The sentence that tells the agent how the `tag`s guarded by `nonce` end ([`Nonce::rule`]), as a line of ours
+    /// before them.
+    pub fn rule(mut self, nonce: &Nonce, tag: Tag) -> Self {
+        self.lines.push(nonce.rule(tag));
         self
     }
 

@@ -43,7 +43,7 @@ data class McpStatus(val supported: Boolean, val checkedAt: Long, val servers: L
  */
 internal suspend fun AppStore.agentMcp(backend: String, loginProfile: String?, refresh: Boolean = false): McpStatus {
     val request = body("backend" to backend, "loginProfile" to loginProfile).let { if (refresh) JsonObject(it + ("refresh" to JsonPrimitive(true))) else it }
-    val status = McpStatus.parse(hostQuery("agentMcp", request, timeoutMillis = 120_000) as? JsonObject ?: JsonObject(emptyMap()))
+    val status = McpStatus.parse(hostQuery("agentMcp", request, timeoutMillis = 150_000) as? JsonObject ?: JsonObject(emptyMap()))
     mutableState.update { it.copy(mcpStatus = it.mcpStatus + (modelListKey(backend, loginProfile) to status)) }
     return status
 }

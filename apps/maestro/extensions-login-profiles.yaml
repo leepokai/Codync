@@ -48,6 +48,13 @@ tags:
       - tapOn: ".*besides the default one.*"
       - scrollUntilVisible:
           element: "Brought in by default"
+      - runFlow:
+          when:
+            true: ${output.agentMcp}
+          commands:
+            - scrollUntilVisible:
+                element: "MCP servers"
+            - assertVisible: "MCP servers"
       - tapOn: "Back"
       - assertVisible: ".*besides the default one.*"
       - assertNotVisible: "Brought in by default"

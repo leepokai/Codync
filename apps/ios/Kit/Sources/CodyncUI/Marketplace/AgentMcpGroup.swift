@@ -43,10 +43,15 @@ struct AgentMcpGroup: View {
     }
 
     private func row(_ server: AgentMcpServer) -> some View {
-        let reason = server.state == .failed ? server.reason.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let reason = server.reason.flatMap { $0.isEmpty ? nil : $0 }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(verbatim: server.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: server.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                    if !server.detail.isEmpty {
+                        Text(verbatim: server.detail).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 8)
                 Text(L10n.tr(server.state.label)).font(.subheadline).foregroundStyle(server.state.ink).lineLimit(1)
             }

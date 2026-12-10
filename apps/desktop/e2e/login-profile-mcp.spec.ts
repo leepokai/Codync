@@ -6,9 +6,10 @@ import { agents, attach, openLoginProfiles } from './sandbox.ts'
 test('an agent that has MCP servers per login shows its MCP card, and its picker switches the login', async () => {
   const { browser, page } = await attach()
   try {
-    const agent = (await agents(page)).find((b) => b.installed && ['claude', 'codex'].includes(b.id))
+    const agent = (await agents(page)).find((b) => b.installed && b.agentMcp)
     test.skip(!agent, 'Needs Claude Code or Codex installed on this computer.')
     if (!agent) return
+    const defaultLabel = agent.defaultLoginProfile?.name ?? 'Default login'
     const logins = await openLoginProfiles(page, agent)
     const card = logins.locator('section.card-section', { hasText: 'MCP servers' })
     await expect(card).toBeVisible({ timeout: 30_000 })
@@ -16,9 +17,9 @@ test('an agent that has MCP servers per login shows its MCP card, and its picker
     await expect(card.getByRole('button', { name: 'Refresh' })).toBeVisible({ timeout: 90_000 })
     // The picker lists the default login first, then the agent's login profiles.
     await card.locator('.choice-picker').click()
-    await expect(page.getByRole('menuitemradio', { name: 'Default login' })).toBeVisible()
-    await page.getByRole('menuitemradio', { name: 'Default login' }).click()
-    await expect(card.locator('.choice-picker')).toContainText('Default login')
+    await expect(page.getByRole('menuitemradio', { name: defaultLabel })).toBeVisible()
+    await page.getByRole('menuitemradio', { name: defaultLabel }).click()
+    await expect(card.locator('.choice-picker')).toContainText(defaultLabel)
     // The old Connectors row is replaced by the card for this agent.
     await expect(logins.locator('.agent-brings-row', { hasText: 'Connectors' })).toHaveCount(0)
     await card.getByRole('button', { name: 'Refresh' }).click()

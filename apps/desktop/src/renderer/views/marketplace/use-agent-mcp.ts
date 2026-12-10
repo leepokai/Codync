@@ -28,10 +28,16 @@ export function useAgentMcp(backendId: string, loginProfile: string, enabled: bo
   }, [store, backendId, loginProfile])
 
   useEffect(() => {
-    if (!online) return
+    if (!online) {
+      setLoading(false)
+      return
+    }
     setMcp(store.cachedMcp(backendId, loginProfile) ?? null)
     load(false)
-    return () => { latest.current++ }
+    return () => {
+      latest.current++
+      setLoading(false)
+    }
   }, [store, backendId, loginProfile, online, load])
 
   return { mcp, loading, failed, refresh: () => load(true) }

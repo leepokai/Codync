@@ -9,6 +9,8 @@ struct AgentBrings: View {
     var title = "What the agent brings"
     /// The login the MCP card opens on (a bot's own); nil: the default login.
     var loginProfile: String?
+    /// True on Login profiles, where a supported agent shows `AgentMcpCard` in place of the Connectors row.
+    var showsMcp = false
     @Environment(BotStore.self) private var model
     @State private var gear: AgentGear?
     @State private var failed = false
@@ -36,7 +38,9 @@ struct AgentBrings: View {
                     }
                 }
             }
-            AgentMcpCard(backend: backend, initialLoginProfile: loginProfile)
+            if hasMcp {
+                AgentMcpCard(backend: backend, initialLoginProfile: loginProfile)
+            }
         }
         // Loaded again when the computer comes back online, so a failed load doesn't stay.
         .task(id: [backend.id, model.connection == .online ? "online" : "waiting"]) { await load() }
@@ -86,8 +90,10 @@ struct AgentBrings: View {
         }
     }
 
-    /// The Connectors row stays until the host says it lists the agent's MCP servers itself.
-    private var listsConnectors: Bool { model.agentMcpSupported(backend.id) == false }
+    private var hasMcp: Bool { showsMcp && backend.supportsAgentMcp }
+
+    /// The Connectors row stays unless the host lists the agent's MCP servers per login here.
+    private var listsConnectors: Bool { !hasMcp }
 
     private func icon(_ title: String) -> String {
         switch title {

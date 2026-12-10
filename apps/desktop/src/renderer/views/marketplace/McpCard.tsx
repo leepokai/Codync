@@ -1,32 +1,16 @@
 import { useState } from 'react'
 import type { Backend } from '@shared/models'
+import { fill } from '@shared/fill'
 import { CardSection, ChoicePicker } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
-import { fill } from '@shared/fill'
-import { Text, type Tone } from '../../components/Text'
+import { Text } from '../../components/Text'
 import { useIntlLocale, useTr } from '../../lib/use-language'
 import type { AgentMcp, AgentMcpServer } from '../../store/bot-store'
+import { loginOptions, stateMeta } from './mcp-helpers'
 import './marketplace.css'
 
 /** Account rows shown before "Show all". */
 const FIRST = 4
-
-const STATE: Record<AgentMcpServer['state'], { label: string; tone: Tone }> = {
-  connected: { label: 'Connected', tone: 'tertiary' },
-  needsAuth: { label: 'Needs authentication', tone: 'attention' },
-  failed: { label: 'Failed', tone: 'danger' },
-  unchecked: { label: 'Not checked', tone: 'tertiary' },
-  disabled: { label: 'Disabled', tone: 'tertiary' },
-}
-
-/** The login profiles the picker lists: the default login, then the agent's own, an API key one marked as sharing the setup only. */
-function loginOptions(backend: Backend, tr: (t: string) => string) {
-  const named = (p: NonNullable<Backend['loginProfiles']>[number]) => {
-    const name = p.name ?? p.label ?? p.email ?? p.id
-    return p.kind === 'apiKey' ? `${name} · ${tr('Shared setup only')}` : name
-  }
-  return [{ id: '', label: 'Default login' }, ...(backend.loginProfiles ?? []).map((p) => ({ id: p.id, label: named(p) }))]
-}
 
 function checkedAgo(at: number, locale: string) {
   const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000))
@@ -37,7 +21,7 @@ function checkedAgo(at: number, locale: string) {
 function McpRow({ server }: { server: AgentMcpServer }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
-  const { label, tone } = STATE[server.state]
+  const { label, tone } = stateMeta(server.state)
   const body = (
     <HStack gap={10} align="center">
       <VStack gap={1} grow shrink>
@@ -47,7 +31,7 @@ function McpRow({ server }: { server: AgentMcpServer }) {
       <Text size="footnote" tone={tone}>{tr(label)}</Text>
     </HStack>
   )
-  // Only a state with a reason opens: its why shows on click.
+  // Only a server with a reason opens: its why shows on click.
   if (!server.reason) return <div className="mcp-row">{body}</div>
   return (
     <div className="mcp-row">
@@ -74,10 +58,37 @@ function Skeleton() {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   const tr = useTr()
   return (
-    <VStack gap={4} className="mcp-group">
+    <VStack gap={8} className="mcp-group">
       <Text size="caption" weight="semibold" tone="secondary">{tr(title)}</Text>
       {children}
     </VStack>
+  )
+}
+
+function AccountServers({ title, servers, signedIn, all, onToggleAll }: {
+  title: string
+  servers: AgentMcpServer[]
+  signedIn: boolean
+  all: boolean
+  onToggleAll: () => void
+}) {
+  const tr = useTr()
+  const hidden = all ? 0 : Math.max(0, servers.length - FIRST)
+  return (
+    <Group title={title}>
+      {!signedIn ? <Text size="footnote" tone="tertiary">{tr("Sign in to see this login's connectors")}</Text>
+        : servers.length === 0 ? <Text size="footnote" tone="tertiary">{tr('No account connectors on this login')}</Text>
+        : (
+          <>
+            {servers.slice(0, all ? servers.length : FIRST).map((s, i) => <McpRow key={`${s.group}/${s.name}/${i}`} server={s} />)}
+            {servers.length > FIRST ? (
+              <button className="mcp-more" aria-expanded={all} onClick={onToggleAll}>
+                <Text size="footnote" tone="accent">{all ? tr('Show less') : fill(tr('+ {count} more'), { count: String(hidden) })}</Text>
+              </button>
+            ) : null}
+          </>
+        )}
+    </Group>
   )
 }
 
@@ -102,7 +113,6 @@ export function McpCard({ backend, profile, onProfile, signedIn, mcp, loading, f
   const account = (mcp?.servers ?? []).filter((s) => s.group === 'account')
   const shared = (mcp?.servers ?? []).filter((s) => s.group === 'shared')
   const accountTitle = backend.id === 'codex' ? "This login's account · ChatGPT apps" : "This login's account"
-  const hidden = all ? 0 : Math.max(0, account.length - FIRST)
 
   const refreshButton = (
     <button className="mcp-refresh" onClick={refresh} disabled={loading}>
@@ -122,23 +132,10 @@ export function McpCard({ backend, profile, onProfile, signedIn, mcp, loading, f
   } else {
     content = (
       <VStack gap={12}>
-        <Group title={accountTitle}>
-          {!signedIn ? <Text size="footnote" tone="tertiary">{tr("Sign in to see this login's connectors")}</Text>
-            : account.length === 0 ? <Text size="footnote" tone="tertiary">{tr('No account connectors on this login')}</Text>
-            : (
-              <>
-                {account.slice(0, all ? account.length : FIRST).map((s) => <McpRow key={s.name} server={s} />)}
-                {account.length > FIRST ? (
-                  <button className="mcp-more" aria-expanded={all} onClick={() => setAll(!all)}>
-                    <Text size="footnote" tone="accent">{all ? tr('Show less') : fill(tr('+ {count} more'), { count: String(hidden) })}</Text>
-                  </button>
-                ) : null}
-              </>
-            )}
-        </Group>
-        {shared.length > 0 ? <Group title="From shared setup">{shared.map((s) => <McpRow key={s.name} server={s} />)}</Group> : null}
+        <AccountServers title={accountTitle} servers={account} signedIn={signedIn} all={all} onToggleAll={() => setAll(!all)} />
+        {shared.length > 0 ? <Group title="From shared setup">{shared.map((s, i) => <McpRow key={`${s.group}/${s.name}/${i}`} server={s} />)}</Group> : null}
         <HStack gap={6} align="center" className={loading ? 'mcp-footer loading' : 'mcp-footer'}>
-          <Text size="caption" tone="tertiary">{fill(tr('Checked {time}'), { time: checkedAgo(mcp.checkedAt, locale) })} ·</Text>
+          {mcp.checkedAt > 0 ? <Text size="caption" tone="tertiary">{fill(tr('Checked {time}'), { time: checkedAgo(mcp.checkedAt, locale) })} ·</Text> : null}
           {refreshButton}
           {failed ? <Text size="caption" tone="danger">{tr("Couldn't load this login's connectors.")}</Text> : null}
         </HStack>

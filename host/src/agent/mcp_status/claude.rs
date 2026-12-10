@@ -1,7 +1,7 @@
 //! Claude Code's MCP servers on one login, from `claude mcp list` run on it: the account's `claude.ai *` connectors
 //! come with the login, so another login lists others.
 
-use super::{Failure, Group, Server, State, public_detail};
+use super::{Failure, Group, Server, State, public_detail, public_reason};
 use anyhow::anyhow;
 use std::time::Duration;
 
@@ -35,8 +35,8 @@ fn line(line: &str) -> Option<Server> {
     let (name, address) = line[..at].split_once(": ")?;
     let status = line[at + marker.len()..].trim();
     let reason = match state {
-        State::Failed => status.split_once('—').map(|(_, why)| why.trim().to_owned()).filter(|w| !w.is_empty()),
-        State::Unchecked => Some(status.to_owned()).filter(|w| !w.is_empty()),
+        State::Failed => status.split_once('—').map(|(_, why)| public_reason(why)).filter(|w| !w.is_empty()),
+        State::Unchecked => Some(public_reason(status)).filter(|w| !w.is_empty()),
         _ => None,
     };
     let group = if name.starts_with(ACCOUNT_PREFIX) { Group::Account } else { Group::Shared };

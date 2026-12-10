@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::super::app::{App, Overlay};
 use super::Reply;
-use super::gear_mcp::{Mcp, McpServer};
+use super::gear_mcp::{GearLogin, Mcp, McpServer};
 
 /// One skill, connector, rule or plugin the agent keeps for itself.
 #[derive(Clone, Debug)]
@@ -33,8 +33,12 @@ pub struct Gear {
     /// The servers the picked login brings (`agentMcp`).
     pub mcp: Mcp,
     /// The logins ←/→ steps through (`None`: the computer's default), and the one picked.
-    pub logins: Vec<(Option<String>, String)>,
+    pub logins: Vec<GearLogin>,
     pub login: usize,
+    /// Monotonic id of the latest in-flight `agentMcp` request, so stale replies are ignored.
+    pub ask_id: u64,
+    /// Server index whose failure/status reason is expanded inline.
+    pub opened: Option<usize>,
 }
 
 pub enum GearRow {
@@ -44,6 +48,7 @@ pub enum GearRow {
     McpHeading(&'static str),
     McpNote,
     McpServer(usize),
+    McpReason(usize),
 }
 
 impl Gear {
@@ -80,9 +85,15 @@ impl Gear {
         let Mcp::Loaded { servers, .. } = &self.mcp else {
             return if matches!(self.mcp, Mcp::Unsupported) { Vec::new() } else { vec![GearRow::McpNote] };
         };
+        let account_heading =
+            if self.backend == "codex" { "This login's account · ChatGPT apps" } else { "This login's account" };
         let mut rows = Vec::new();
-        for (account, heading) in [(true, "MCP · this login's account"), (false, "MCP · from shared setup")] {
-            let of_group: Vec<usize> = (0..servers.len()).filter(|&i| servers[i].account == account).collect();
+        for (account, heading) in [(true, account_heading), (false, "From shared setup")] {
+            let of_group: Vec<usize> = if account && !self.login_signed_in() {
+                Vec::new()
+            } else {
+                (0..servers.len()).filter(|&i| servers[i].account == account).collect()
+            };
             if of_group.is_empty() && !account {
                 continue;
             }
@@ -90,7 +101,12 @@ impl Gear {
             if of_group.is_empty() {
                 rows.push(GearRow::McpNote);
             }
-            rows.extend(of_group.into_iter().map(GearRow::McpServer));
+            for index in of_group {
+                rows.push(GearRow::McpServer(index));
+                if self.opened == Some(index) && servers[index].reason.is_some() {
+                    rows.push(GearRow::McpReason(index));
+                }
+            }
         }
         rows
     }
@@ -141,16 +157,21 @@ pub(super) fn items(value: &Value) -> Vec<GearItem> {
 impl App {
     pub(in crate::tui) fn open_agent_gear(&mut self, backend: &str) {
         let logins = self.gear_logins(backend);
-        let gear = Gear {
+        let supported = self.backends.iter().any(|b| b["id"] == backend && b["agentMcp"] == true);
+        let mut gear = Gear {
             backend: backend.to_owned(),
             lists: None,
             failed: false,
             cursor: 0,
-            mcp: Mcp::Loading,
+            mcp: if supported { Mcp::Loading } else { Mcp::Unsupported },
             logins,
             login: 0,
+            ask_id: 0,
+            opened: None,
         };
-        self.ask_mcp(&gear, false);
+        if supported {
+            self.ask_mcp(&mut gear, false);
+        }
         self.overlays.push(Overlay::Gear(gear));
         self.sheet("agentGear", json!({"backend": backend}), Reply::Gear(backend.to_owned()));
     }
@@ -161,6 +182,13 @@ impl App {
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Down | KeyCode::Char('j') => gear.cursor = (gear.cursor + 1).min(rows.len().saturating_sub(1)),
             KeyCode::Up | KeyCode::Char('k') => gear.cursor = gear.cursor.saturating_sub(1),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if let Some(GearRow::McpServer(index)) = rows.get(gear.cursor)
+                    && gear.server(*index).is_some_and(|s| s.reason.is_some())
+                {
+                    gear.opened = if gear.opened == Some(*index) { None } else { Some(*index) };
+                }
+            }
             code => {
                 self.gear_mcp_key(&mut gear, code);
             }

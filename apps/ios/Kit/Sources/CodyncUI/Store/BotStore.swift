@@ -115,8 +115,8 @@ public final class BotStore {
     public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
-    /// The last `agentMcp` answer per agent and login (`AgentMcpKey`), so a reopened card shows at once.
-    var agentMcpCache: [AgentMcpKey: AgentMcp] = [:]
+    /// The last `agentMcp` answer per agent and login (`agentMcp(for:)`), so a reopened card shows at once.
+    private var agentMcpCache: [AgentLogin: AgentMcp] = [:]
     public internal(set) var installedSkills: [InstalledSkill] = []
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
@@ -431,6 +431,11 @@ public final class BotStore {
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
 
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
+
+    /// The MCP servers `login` reaches as this computer gave them last.
+    func agentMcp(for login: AgentLogin) -> AgentMcp? { agentMcpCache[Self.listed(login)] }
+
+    func keepAgentMcp(_ answer: AgentMcp, for login: AgentLogin) { agentMcpCache[Self.listed(login)] = answer }
 
     /// An empty login profile is the default login.
     private static func listed(_ login: AgentLogin) -> AgentLogin {

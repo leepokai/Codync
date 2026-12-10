@@ -92,12 +92,12 @@ pub async fn agent_mcp(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str
             tokio::spawn(async move { fetch(&hub, &backend, profile.as_deref(), true).await });
             Ok(kept.answer())
         }
-        None => fetch(hub, backend, login_profile, false).await.map(|kept| kept.answer()),
+        None => fetch(hub, backend, login_profile, false).await,
     }
 }
 
 /// One read, shared with the asks for the same agent and login meanwhile, kept when it worked.
-async fn fetch(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, background: bool) -> Result<Kept> {
+async fn fetch(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, background: bool) -> Result<Value> {
     let read = async {
         let started = Instant::now();
         let read = read_agent(hub, backend, login_profile).await;
@@ -105,10 +105,9 @@ async fn fetch(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, backg
         let servers = read.map_err(|(_, error)| error)?;
         let kept = Kept { at: now_ms(), servers };
         kept.save(&hub.store, backend, login_profile);
-        Ok(json!(kept))
+        Ok(kept.answer())
     };
-    let kept = Box::pin(hub.mcp_views.get(backend, login_profile, Box::pin(read))).await?;
-    Ok(serde_json::from_value(kept)?)
+    Box::pin(hub.mcp_views.get(backend, login_profile, Box::pin(read))).await
 }
 
 async fn read_agent(
@@ -117,14 +116,23 @@ async fn read_agent(
     login_profile: Option<&str>,
 ) -> Result<Vec<Server>, (Failure, anyhow::Error)> {
     let failed = |e| (Failure::Failed, e);
+    let is_api_key = crate::agent::login_profiles::reads_vault(&hub.store, backend, login_profile);
+    if is_api_key {
+        crate::market::vault::unlock(hub.clone()).await.map_err(failed)?;
+    }
     let env = crate::agent::login_profiles::env(&hub.store, backend, login_profile).map_err(failed)?;
     // The slot gets the user's setup first, as an agent's start would give it, and can't be removed meanwhile.
     let _running = crate::agent::login_profiles::prepare(hub, backend, login_profile).await.map_err(failed)?;
     let mut servers = match backend {
         "claude" => claude::read(env.0).await,
-        "codex" => codex::read(env.0).await,
+        "codex" => codex::read(env.0, !is_api_key).await,
         _ => Err((Failure::Failed, anyhow::anyhow!("no MCP view for `{backend}`"))),
     }?;
+    // An API key profile runs on the user's home with no account slot of its own: never attribute the default
+    // account's cloud connectors to it.
+    if is_api_key {
+        servers.retain(|s| s.group != Group::Account);
+    }
     servers.truncate(MAX_SERVERS);
     Ok(servers)
 }
@@ -156,6 +164,25 @@ fn report(
 pub fn forget(store: &Store, backend: &str, login_profile: &str) {
     if let Err(e) = store.kv_delete(&key(backend, Some(login_profile))) {
         tracing::warn!(backend, error = format!("{e:#}"), "couldn't forget the MCP servers");
+    }
+}
+
+/// A login just signed in (or updated its keys): drop any kept answer so the next open reads its new connectors.
+pub fn signed_in(store: &Store, backend: &str, login_profile: Option<&str>) {
+    let login_profile = login_profile.filter(|s| !s.is_empty());
+    if let Err(e) = store.kv_delete(&key(backend, login_profile)) {
+        tracing::warn!(backend, error = format!("{e:#}"), "couldn't clear the MCP servers after sign-in");
+    }
+}
+
+/// Marks each backend in `agents` that `agentMcp` supports, so clients don't probe unsupported agents or older hosts.
+pub fn annotate(agents: &mut [Value]) {
+    for agent in agents {
+        if let Some(obj) = agent.as_object_mut()
+            && obj.get("id").and_then(Value::as_str).is_some_and(supported)
+        {
+            obj.insert("agentMcp".into(), json!(true));
+        }
     }
 }
 
@@ -197,6 +224,11 @@ fn public_detail(text: &str) -> String {
     crate::agent::gear::public_detail(text)
 }
 
+/// A failure or status reason with URL secrets and tokens removed and cut to a line.
+fn public_reason(text: &str) -> String {
+    crate::agent::gear::public_reason(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +258,51 @@ mod tests {
     fn only_claude_and_codex_have_a_view() {
         assert!(supported("claude") && supported("codex"));
         assert!(!supported("gemini") && !supported("custom"));
+        let mut agents = vec![json!({"id": "claude"}), json!({"id": "codex"}), json!({"id": "gemini"})];
+        annotate(&mut agents);
+        assert_eq!(agents[0]["agentMcp"], json!(true));
+        assert_eq!(agents[1]["agentMcp"], json!(true));
+        assert!(agents[2].get("agentMcp").is_none());
+    }
+
+    #[test]
+    fn forget_and_signed_in_clear_the_kept_answer() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let kept = Kept { at: now_ms(), servers: Vec::new() };
+        kept.save(&store, "claude", None);
+        kept.save(&store, "claude", Some("work"));
+        signed_in(&store, "claude", None);
+        assert!(Kept::read(&store, "claude", None).is_none());
+        assert!(Kept::read(&store, "claude", Some("work")).is_some());
+        forget(&store, "claude", "work");
+        assert!(Kept::read(&store, "claude", Some("work")).is_none());
+    }
+
+    #[tokio::test]
+    async fn unsupported_backends_and_fresh_cache_answer_without_running_the_agent() {
+        let dir = std::env::temp_dir().join(format!("codync-mcp-status-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        let hub = Hub::new(store, "mcp-unit".into(), identity, "test".into(), 0);
+
+        let unsup = agent_mcp(&hub, "gemini", None, false).await.expect("unsupported");
+        assert_eq!(unsup["supported"], json!(false));
+
+        let kept = Kept {
+            at: now_ms(),
+            servers: vec![Server {
+                name: "claude.ai Gmail".into(),
+                group: Group::Account,
+                state: State::Connected,
+                detail: "https://mail.example".into(),
+                reason: None,
+            }],
+        };
+        kept.save(&hub.store, "claude", None);
+        let hit = agent_mcp(&hub, "claude", None, false).await.expect("cache hit");
+        assert_eq!(hit["supported"], json!(true));
+        assert_eq!(hit["servers"].as_array().map(Vec::len), Some(1));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

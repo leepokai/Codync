@@ -140,19 +140,21 @@ as `agentGear`. Other agents answer `supported: false` and keep the static conne
 The last answer is kept per agent and login (`kv` `mcp.<backend>/<profile>`): a kept answer comes at once, one older
 than 5 minutes is read again behind it, `refresh: true` and no kept answer wait for a read, and a failed read keeps the
 old answer and is an error to the client. Asks for the same login that come meanwhile share one read
-(`Hub::mcp_views`); removing a login drops its answer. Every read reports `agent_mcp_read` (`agent`, `outcome`,
-`reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
+(`Hub::mcp_views`); signing in to a login or removing it drops its answer. Every read reports `agent_mcp_read` (`agent`,
+`outcome`, `reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
 
-Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in by default*
-(skills, rules, plugins: `agentGear`, the same for every login), for every agent the host answers `supported: true`
-for; its connectors row is left out there, since the card replaces it. The card's title row has a login picker like the
-computer's (Default login, then the agent's login profiles; an API key profile is marked *Shared setup only* and has no
-account servers). It opens on Default login from Extensions, and on the bot's login from a bot's model panel (iPhone).
-Rows show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason
-on tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
+`hello.backends` marks each supported agent with `agentMcp: true` (absent on older hosts, which keep the static
+Connectors row). Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
+by default* (skills, rules, plugins: `agentGear`, the same for every login); its connectors row is left out there, since
+the card replaces it. The card's title row has a login picker like the computer's (Default login, then the agent's login
+profiles; an API key profile is marked *Shared setup only* and has no account servers). It opens on Default login from
+Extensions, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
+show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason on
+tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
 pick drops an earlier answer), *No account connectors on this login*, *Sign in to see this login's connectors* for a
 signed-out login, and *Couldn't load this login's connectors.* with Refresh. The terminal sheet (`What the agent brings`)
-has the same two groups under its counts, ←/→ steps the login, `r` reads again.
+has the same two groups under its counts, ←/→ steps the login, Enter/Space expands a server's reason, and `r` reads
+again.
 
 Checked against two signed-in Claude Code accounts on one computer: `claude mcp list` with each slot's
 `CLAUDE_CONFIG_DIR` listed 20 `claude.ai *` connectors for one account and a single one (Claude Docs) for the other, and

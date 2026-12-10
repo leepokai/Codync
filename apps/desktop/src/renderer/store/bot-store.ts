@@ -916,7 +916,7 @@ export class BotStore extends BotSync {
   async agentMcp(backend: string, loginProfile: string, refresh = false): Promise<AgentMcp> {
     const client = this.client
     if (!client) throw new Error("Couldn't load this login's connectors.")
-    const value = await client.call<AgentMcp>('agentMcp', { backend, loginProfile: loginProfile || null, refresh }, 60_000)
+    const value = await client.call<AgentMcp>('agentMcp', { backend, loginProfile: loginProfile || null, refresh }, 150_000)
     this.mcpCache.set(`${backend}\n${loginProfile}`, value)
     return value
   }

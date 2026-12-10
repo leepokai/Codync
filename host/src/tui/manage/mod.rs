@@ -108,7 +108,7 @@ pub enum Reply {
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
     /// What one login of an agent brings in MCP servers (`agentMcp`): the agent and the login asked for.
-    Mcp(String, Option<String>),
+    Mcp(String, Option<String>, u64),
     /// A routine's webhook URL and key: copied as a ready-to-run curl.
     Webhook,
     /// A bot conversation's fetched history.

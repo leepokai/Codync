@@ -1,6 +1,5 @@
 package com.codync.android
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,14 +31,18 @@ import com.kyant.shapes.Capsule
 internal sealed interface McpLoad {
     data object Loading : McpLoad
     data object Failed : McpLoad
-    data class Loaded(val status: McpStatus) : McpLoad
+    data class Loaded(val status: McpStatus, val refreshing: Boolean = false, val refreshFailed: Boolean = false) : McpLoad
 }
+
+/** [picked], unless that login profile was removed from this agent. */
+internal fun AgentBackend.effectiveLoginProfile(picked: String): String =
+    if (picked.isEmpty() || loginProfiles.orEmpty().any { it.id == picked }) picked else ""
 
 /** The login the MCP card is read for: "" is the default login, else a login profile's id. */
 @Composable internal fun AgentBackend.loginTitle(profile: String): String {
-    if (profile.isEmpty()) return tr("Default login")
-    val found = loginProfiles.orEmpty().firstOrNull { it.id == profile } ?: return profile
-    val name = found.name ?: found.label ?: found.email ?: found.id
+    if (profile.isEmpty()) return defaultLoginProfile?.name ?: tr("Default login")
+    val found = loginProfiles.orEmpty().firstOrNull { it.id == profile } ?: return tr("New login profile")
+    val name = found.name ?: found.label ?: found.email ?: tr("New login profile")
     return if (found.kind == LoginProfileKind.ApiKey) "$name · ${tr("Shared setup only")}" else name
 }
 
@@ -55,8 +59,9 @@ private const val ACCOUNT_ROWS = 3
 @Composable internal fun AgentMcpCard(backend: AgentBackend, profile: String, pick: (String) -> Unit, load: McpLoad, signedIn: Boolean, refresh: () -> Unit) {
     var all by remember(backend.id, profile) { mutableStateOf(false) }
     var revealed by remember(backend.id, profile) { mutableStateOf<String?>(null) }
+    val toggle: (String) -> Unit = { key -> revealed = if (revealed == key) null else key }
     val choices = listOf("" to backend.loginTitle("")) + backend.loginProfiles.orEmpty().map { it.id to backend.loginTitle(it.id) }
-    CardSection("MCP servers", accessory = { ChoicePicker(profile, choices, pick, label = "Login") }) {
+    CardSection("MCP servers", accessory = { ChoicePicker(profile, choices, pick, label = "Login profile") }) {
         when (load) {
             McpLoad.Loading -> row { McpSkeleton() }
             McpLoad.Failed -> row {
@@ -66,44 +71,57 @@ private const val ACCOUNT_ROWS = 3
                 }
             }
             is McpLoad.Loaded -> {
-                val status = load.status
-                val title = if (backend.id == "codex") "This login's account · ChatGPT apps" else "This login's account"
-                row { Text(tr(title), style = Type.caption.semibold, color = Palette.secondary) }
-                val account = status.account
-                when {
-                    !signedIn -> row { Text(tr("Sign in to see this login's connectors"), style = Type.footnote, color = Palette.tertiary) }
-                    account.isEmpty() -> row { Text(tr("No account connectors on this login"), style = Type.footnote, color = Palette.tertiary) }
-                    else -> {
-                        for (server in if (all) account else account.take(ACCOUNT_ROWS)) serverRow(server, revealed) { revealed = if (revealed == server.name) null else server.name }
-                        if (!all && account.size > ACCOUNT_ROWS) row(onClick = { all = true }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(tr("+ {count} more").replace("{count}", "${account.size - ACCOUNT_ROWS}"), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
-                                Symbol("chevron.right", size = 11.dp, tint = Palette.tertiary)
-                            }
-                        }
-                    }
-                }
-                if (status.shared.isNotEmpty()) {
-                    row { Text(tr("From shared setup"), style = Type.caption.semibold, color = Palette.secondary) }
-                    for (server in status.shared) serverRow(server, revealed) { revealed = if (revealed == server.name) null else server.name }
-                }
-                row {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr("Checked {time}").replace("{time}", checkedAgo(status.checkedAt)) + " ·", style = Type.caption, color = Palette.tertiary)
-                        LinkButton("Refresh", style = Type.caption, color = Palette.secondary, action = refresh)
-                    }
+                accountRows(backend, load.status.account, signedIn, all, { all = !all }, revealed, toggle)
+                sharedRows(load.status.shared, revealed, toggle)
+                footerRow(load, refresh)
+            }
+        }
+    }
+}
+
+private fun CardRows.accountRows(backend: AgentBackend, account: List<McpServer>, signedIn: Boolean, all: Boolean, toggleAll: () -> Unit,
+    revealed: String?, toggle: (String) -> Unit) {
+    val title = if (backend.id == "codex") "This login's account · ChatGPT apps" else "This login's account"
+    row { Text(tr(title), style = Type.caption.semibold, color = Palette.secondary) }
+    when {
+        !signedIn -> row { Text(tr("Sign in to see this login's connectors"), style = Type.footnote, color = Palette.tertiary) }
+        account.isEmpty() -> row { Text(tr("No account connectors on this login"), style = Type.footnote, color = Palette.tertiary) }
+        else -> {
+            for (server in if (all) account else account.take(ACCOUNT_ROWS)) serverRow(server, "account/${server.name}", revealed, toggle)
+            if (account.size > ACCOUNT_ROWS) row(onClick = toggleAll) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val label = if (all) tr("Show less") else tr("+ {count} more").replace("{count}", "${account.size - ACCOUNT_ROWS}")
+                    Text(label, Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
+                    Symbol("chevron.right", Modifier.rotate(if (all) 90f else 0f), size = 11.dp, tint = Palette.tertiary)
                 }
             }
         }
     }
 }
 
-private fun checkedAgo(at: Long): String =
-    DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+private fun CardRows.sharedRows(shared: List<McpServer>, revealed: String?, toggle: (String) -> Unit) {
+    if (shared.isEmpty()) return
+    row { Text(tr("From shared setup"), style = Type.caption.semibold, color = Palette.secondary) }
+    for (server in shared) serverRow(server, "shared/${server.name}", revealed, toggle)
+}
 
-private fun com.codync.android.design.CardRows.serverRow(server: McpServer, revealed: String?, toggle: () -> Unit) {
-    val failed = server.state == McpState.Failed && server.reason.isNotBlank()
-    row(onClick = if (failed) toggle else null) {
+private fun CardRows.footerRow(load: McpLoad.Loaded, refresh: () -> Unit) {
+    row {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (load.status.checkedAt > 0) {
+                    Text(tr("Checked {time}").replace("{time}", relativeDate(load.status.checkedAt)) + " ·", style = Type.caption, color = Palette.tertiary)
+                }
+                if (load.refreshing) Spinner(12.dp) else LinkButton("Refresh", style = Type.caption, color = Palette.secondary, action = refresh)
+            }
+            if (load.refreshFailed) Text(tr("Couldn't load this login's connectors."), style = Type.caption, color = Palette.danger)
+        }
+    }
+}
+
+private fun CardRows.serverRow(server: McpServer, key: String, revealed: String?, toggle: (String) -> Unit) {
+    val hasReason = server.reason.isNotBlank()
+    row(onClick = if (hasReason) ({ toggle(key) }) else null) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(server.name, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -111,7 +129,7 @@ private fun com.codync.android.design.CardRows.serverRow(server: McpServer, reve
                 Text(tr(label), style = Type.footnote, color = color, maxLines = 1)
             }
             if (server.detail.isNotBlank()) Text(server.detail, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (failed && revealed == server.name) Text(server.reason, style = Type.caption, color = Palette.danger)
+            if (hasReason && revealed == key) Text(server.reason, style = Type.caption, color = Palette.secondary)
         }
     }
 }
@@ -131,31 +149,39 @@ private fun com.codync.android.design.CardRows.serverRow(server: McpServer, reve
 }
 
 /**
- * Reads [backend]'s MCP servers for the login picked and draws the card, once the computer says it reads them ([supported]
- * gets that). A newer pick or refresh cancels the read before it, so a slow answer never lands over a later pick.
+ * Reads [backend]'s MCP servers for the login picked and draws the card. A newer pick or refresh cancels the read
+ * before it, so a slow answer never lands over a later pick.
  */
-@Composable internal fun AgentMcp(backend: AgentBackend, start: String, store: AppStore, online: Boolean, supported: (Boolean) -> Unit) {
+@Composable internal fun AgentMcp(backend: AgentBackend, start: String, store: AppStore, online: Boolean) {
     val state by store.state.collectAsState()
-    var profile by remember(backend.id) { mutableStateOf(start) }
+    var picked by remember(backend.id) { mutableStateOf(start) }
+    val profile = backend.effectiveLoginProfile(picked)
     var failed by remember(backend.id, profile) { mutableStateOf(false) }
+    var refreshing by remember(backend.id, profile) { mutableStateOf(false) }
     var round by remember(backend.id, profile) { mutableStateOf(0) }
     val cached = state.mcpStatus[modelListKey(backend.id, profile.ifEmpty { null })]
     LaunchedEffect(backend.id, profile, round, online) {
-        if (!online) return@LaunchedEffect
+        if (!online) {
+            refreshing = false
+            return@LaunchedEffect
+        }
+        val isRefresh = round > 0
+        refreshing = isRefresh
         try {
-            supported(store.agentMcp(backend.id, profile.ifEmpty { null }, refresh = round > 0).supported)
+            store.agentMcp(backend.id, profile.ifEmpty { null }, refresh = isRefresh)
             failed = false
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             failed = true
+        } finally {
+            refreshing = false
         }
     }
-    if (cached?.supported == false) return
     // A failed read keeps what was shown; the failure line stands when there is nothing.
     val load = when {
-        cached != null -> McpLoad.Loaded(cached)
+        cached != null -> McpLoad.Loaded(cached, refreshing = refreshing, refreshFailed = failed)
         failed -> McpLoad.Failed
         else -> McpLoad.Loading
     }
-    AgentMcpCard(backend, profile, { profile = it }, load, backend.signedInOn(profile)) { failed = false; round += 1 }
+    AgentMcpCard(backend, profile, { picked = it }, load, backend.signedInOn(profile)) { failed = false; round += 1 }
 }

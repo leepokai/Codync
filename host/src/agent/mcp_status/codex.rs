@@ -1,12 +1,13 @@
 //! Codex's MCP servers on one login, from its `app-server` run on it: `app/list` is the ChatGPT apps the account
 //! connected (not in `config.toml`), `mcpServerStatus/list` the servers from the user's setup and plugins.
 
-use super::{Failure, Group, Server, State, public_detail};
+use super::{Failure, Group, Server, State, public_detail, public_reason};
 use crate::agent::CODEX_CLIENT;
 use anyhow::{Context, Result, anyhow};
 use codync_agent::acp::Acp;
 use codync_agent::codex_app;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// The apps list alone takes about 45 s on a login with many apps; the screen shows a kept answer meanwhile.
@@ -18,37 +19,72 @@ const APPS_SERVER: &str = "codex_apps";
 const OPENAI_OWN: &str = "connector_openai_";
 const APPS_ORIGIN: &str = "https://chatgpt.com";
 
-pub(super) async fn read(env: Vec<(String, String)>) -> Result<Vec<Server>, (Failure, anyhow::Error)> {
+pub(super) async fn read(
+    env: Vec<(String, String)>,
+    include_account: bool,
+) -> Result<Vec<Server>, (Failure, anyhow::Error)> {
+    if codync_agent::backends::agent_checks_off() {
+        return Err((Failure::Unavailable, anyhow!("agent checks are off")));
+    }
     let start = move || codex_app::start(&env);
-    match codex_app::session(start, CODEX_CLIENT, TIMEOUT, ask).await {
+    let result = if include_account {
+        codex_app::session(start, CODEX_CLIENT, TIMEOUT, ask_all).await
+    } else {
+        codex_app::session(start, CODEX_CLIENT, TIMEOUT, ask_shared).await
+    };
+    match result {
         Ok(Some(servers)) => Ok(servers),
         Ok(None) => Err((Failure::Unavailable, anyhow!("Codex isn't installed"))),
         Err(e) => Err((Failure::Failed, e)),
     }
 }
 
-async fn ask(client: &Acp) -> Result<Vec<Server>> {
+async fn ask_all(client: &Acp) -> Result<Vec<Server>> {
+    ask(client, true).await
+}
+
+async fn ask_shared(client: &Acp) -> Result<Vec<Server>> {
+    ask(client, false).await
+}
+
+async fn ask(client: &Acp, include_account: bool) -> Result<Vec<Server>> {
     // `toolsAndAuthOnly`: each server's tools and sign-in, not the resources (3 MB for 10 servers).
     let status = json!({"detail": "toolsAndAuthOnly"});
+    if !include_account {
+        let configured_servers = pages(client, "mcpServerStatus/list", status).await?;
+        return Ok(configured(&configured_servers));
+    }
     let (listed, configured_servers) =
-        tokio::try_join!(pages(client, "app/list", json!({})), pages(client, "mcpServerStatus/list", status))?;
-    let mut servers = apps(&listed);
-    servers.extend(configured(&configured_servers));
+        tokio::join!(pages(client, "app/list", json!({})), pages(client, "mcpServerStatus/list", status));
+    let mut servers = match listed {
+        Ok(listed) => apps(&listed),
+        Err(error) => {
+            tracing::debug!(error = format!("{error:#}"), "Codex app/list failed; returning shared MCP servers only");
+            Vec::new()
+        }
+    };
+    servers.extend(configured(&configured_servers?));
     Ok(servers)
 }
 
 /// Every `data` entry of a paged list.
 async fn pages(client: &Acp, method: &str, mut params: Value) -> Result<Vec<Value>> {
     let mut data = Vec::new();
+    let mut seen = HashSet::new();
     for _ in 0..MAX_PAGES {
         let page = client.request(method, params.clone()).await.with_context(|| format!("asking Codex `{method}`"))?;
         data.extend(page["data"].as_array().into_iter().flatten().cloned());
-        params["cursor"] = page["nextCursor"].clone();
-        if params["cursor"].is_null() {
+        let Some(next) = next_cursor(&page, &mut seen) else {
             break;
-        }
+        };
+        params["cursor"] = json!(next);
     }
     Ok(data)
+}
+
+fn next_cursor(page: &Value, seen: &mut HashSet<String>) -> Option<String> {
+    let next = page["nextCursor"].as_str().filter(|c| !c.is_empty())?;
+    seen.insert(next.to_owned()).then(|| next.to_owned())
 }
 
 /// The apps the account connected: reachable ones, the vendor's own tools left out; one switched off is `Disabled`.
@@ -76,7 +112,7 @@ fn configured(data: &[Value]) -> Vec<Server> {
         .filter(|server| server["name"] != APPS_SERVER)
         .filter_map(|server| {
             let name = server["name"].as_str().filter(|n| !n.is_empty())?;
-            let reason = server["toolsError"].as_str().filter(|e| !e.is_empty()).map(str::to_owned);
+            let reason = server["toolsError"].as_str().map(public_reason).filter(|e| !e.is_empty());
             let state = if reason.is_some() {
                 State::Failed
             } else if server["authStatus"] == "notLoggedIn" {
@@ -115,5 +151,22 @@ mod tests {
         assert_eq!(named, [("zernio", State::Connected), ("linear", State::NeedsAuth), ("broken", State::Failed)]);
         assert_eq!(servers[0].detail, "https://mcp.zernio.com");
         assert_eq!(servers[2].reason.as_deref(), Some("spawn failed"));
+    }
+
+    #[test]
+    fn empty_or_repeated_cursors_stop_paging_and_errors_are_scrubbed() {
+        let mut seen = HashSet::new();
+        assert_eq!(next_cursor(&json!({"nextCursor": null}), &mut seen), None);
+        assert_eq!(next_cursor(&json!({"nextCursor": ""}), &mut seen), None);
+        assert_eq!(next_cursor(&json!({"nextCursor": "c1"}), &mut seen).as_deref(), Some("c1"));
+        assert_eq!(next_cursor(&json!({"nextCursor": "c1"}), &mut seen), None);
+
+        let servers = configured(&[json!({
+            "name": "bad",
+            "toolsError": "failed at https://u:pw@api.example.com/secret/path?k=1 Bearer tok99"
+        })]);
+        let reason = servers[0].reason.as_deref().unwrap_or_default();
+        assert!(reason.contains("https://api.example.com"), "{reason}");
+        assert!(!reason.contains("pw") && !reason.contains("secret") && !reason.contains("tok99"), "{reason}");
     }
 }

@@ -93,6 +93,8 @@ jobs:
           retention-days: 14
 
   ios:
+    # macOS only on release pull requests, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
     runs-on: xcode-27
     timeout-minutes: 60

@@ -6,6 +6,13 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.0
+### zh-Hant
+- 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+
+### en-US
+- A routine that runs again and again now takes one line in the chat, with a count.
+
 ## 2.60.0
 ### zh-Hant
 - 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。

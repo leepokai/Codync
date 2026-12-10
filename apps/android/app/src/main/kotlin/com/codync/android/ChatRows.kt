@@ -76,7 +76,8 @@ import kotlinx.serialization.json.jsonPrimitive
 internal sealed interface ChatItem {
     val id: String
     data class Separator(override val id: String, val at: Long) : ChatItem
-    data class Message(override val id: String, val entry: Entry, val groupStart: Boolean) : ChatItem
+    /** [runs]: how many of one routine's runs in a row the line stands for; [entry] is then the latest. */
+    data class Message(override val id: String, val entry: Entry, val groupStart: Boolean, val runs: Int = 1) : ChatItem
     data class Pending(override val id: String, val send: PendingSend, val groupStart: Boolean) : ChatItem
     /** Consecutive bot-to-bot exchanges with one peer, as one line. */
     data class Exchanges(override val id: String, val group: BotExchangeGroup) : ChatItem
@@ -86,7 +87,12 @@ internal sealed interface ChatItem {
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
     if (target == null) null else indexOfFirst { it.id == target || (it is ChatItem.Message && it.entry.id == target) }.takeIf { it >= 0 }
 
-/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. While the bot is [busy], queued
+/** The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
+ *  start a moment more or less than an hour apart, stay together. */
+private const val ROUTINE_RUN_GAP_MS = 65 * 60_000L
+
+/** Chat-visible entries plus time separators (gaps over an hour) and author grouping; one routine's runs in a row are
+ *  one line (up to [ROUTINE_RUN_GAP_MS] apart, with no separator between them). While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
@@ -108,6 +114,13 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
             is BotExchangeGroup -> "x-" + slot.id
             else -> "user-" + (slot as PendingSend).nonce }
+        val previous = out.lastOrNull() as? ChatItem.Message
+        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun &&
+            at - previous.entry.createdAt <= ROUTINE_RUN_GAP_MS) {
+            out[out.lastIndex] = previous.copy(entry = slot, runs = previous.runs + 1)
+            last = at
+            continue
+        }
         if (last == null || at - last > 3_600_000) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
         when (slot) {
@@ -484,14 +497,18 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
         .groupBy({ it["emoji"]?.jsonPrimitive?.contentOrNull.orEmpty() }, { it["bot"]?.jsonPrimitive?.contentOrNull.orEmpty() })
 
 /** A routine's line in the main chat: tapping it opens Routines on that routine; a failed run the user can run again
- *  has a retry button. */
-@Composable internal fun RoutineNotice(entry: Entry, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
+ *  has a retry button. [runs] runs in a row share one line. */
+@Composable internal fun RoutineNotice(entry: Entry, runs: Int, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-        Row(Modifier.plainButton(action = open).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.plainButton(action = {
+            Analytics.capture(AnalyticsEvent.RoutineNoticeOpened(runs))
+            open()
+        }).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Symbol("clock.arrow.circlepath", size = 15.dp, tint = Palette.secondary)
-            Text(tr(entry.text.ifEmpty { "Routine" }), style = Type.footnote, color = Palette.secondary)
+            Text(tr(entry.text.ifEmpty { "Routine" }), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+            if (runs > 1) Text("($runs)", style = Type.footnote.monospacedDigit, color = Palette.tertiary)
         }
         if (entry.data["retry"]?.jsonPrimitive?.booleanOrNull == true) {
             if (retrying) Spinner(14.dp)

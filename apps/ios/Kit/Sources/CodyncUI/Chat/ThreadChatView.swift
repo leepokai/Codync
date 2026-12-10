@@ -339,6 +339,9 @@ struct ThreadChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, 12)
+        case .routineRuns:
+            // Routine lines are written in the bot's chat alone.
+            EmptyView()
         case .entry(let e, let groupStart):
             if e.id == told?.id {
                 ToldFold(entry: e, isExpanded: $toldOpen)

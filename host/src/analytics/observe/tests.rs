@@ -150,6 +150,7 @@ fn a_labeled_message_reports_how_its_sender_was_named_never_who() {
     assert_eq!(named["sender"], "profile");
     assert!(!Value::Object(named).to_string().contains("lice"));
     assert_eq!(sender(json!({"sender": {"login": "bob"}}))["sender"], "login");
+    assert_eq!(sender(json!({"sender": {"device": "Pixel"}}))["sender"], "device");
     assert!(sender(json!({"text": "hi"})).get("sender").is_none(), "unlabeled when the feature is off");
 }
 

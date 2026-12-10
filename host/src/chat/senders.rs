@@ -1,10 +1,13 @@
 //! Sender profiles: who wrote a message, when several people share one computer's bots (a VM reached over SSH,
-//! one account). Off until the computer's owner writes `senders.json` in the host's data folder: a map from the login
-//! a client declares (`Codync-User` on loopback calls, `send`'s `sender`) to a display name and notes. With it, each
-//! message in a bot's chat carries its sender (`data.sender`) and reaches the agent led by a `<message_sender>` tag.
-//! A login is attribution, not authentication: everyone on a loopback client already holds the computer's token.
+//! one account, phones). Off until the computer's owner writes `senders.json` in the host's data folder: a map from a
+//! login to a display name, notes, and the person's other logins and paired devices. A loopback client declares its
+//! login (`Codync-User`, `send`'s `sender`); a phone or another computer's app is known by the device key its E2E
+//! channel proved. With it, each message in a bot's chat carries its sender (`data.sender`) and reaches the agent with
+//! a `<message_sender>` tag. A login is attribution, not authentication: every loopback client holds the token.
 //! docs/features/sender-profiles.md.
 
+use crate::api::devices::Caller;
+use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,6 +27,20 @@ pub struct Profile {
     pub name: String,
     /// What the agent should know about them (role, preferences), sent with each of their messages.
     pub notes: String,
+    /// Other logins that are this person too (their laptop's OS user when it differs from the profile's key).
+    pub logins: Vec<String>,
+    /// The paired devices that are this person (their phone, another computer's app over the relay), by the key
+    /// `codync-host devices` lists.
+    pub devices: Vec<String>,
+}
+
+/// Who sent a message, as this computer knows them.
+#[derive(Clone, Copy, Debug)]
+pub enum Origin<'a> {
+    /// A loopback client (the desktop app, the terminal UI) and the login it declared.
+    Login(&'a str),
+    /// A paired device, by the key its E2E channel proved, and the name it gave itself when it paired.
+    Device { key: &'a str, name: &'a str },
 }
 
 /// What `senders.json` says.
@@ -38,6 +55,10 @@ pub enum Profiles {
 
 /// The file the owner writes.
 pub fn file() -> PathBuf {
+    #[cfg(test)]
+    if let Some(file) = tests::FILE.with(|file| file.borrow().clone()) {
+        return file;
+    }
     crate::service::data_dir().join("senders.json")
 }
 
@@ -79,13 +100,43 @@ pub fn own_login() -> Option<String> {
         .find_map(|key| std::env::var(key).ok().as_deref().and_then(checked).map(str::to_owned))
 }
 
-/// The sender a message from `login` carries (`data.sender`), or `None` while the feature is off. A login without a
-/// profile is still named.
-pub fn sender(profiles: &Profiles, login: Option<&str>) -> Option<Value> {
+/// The sender of a message `caller` sends (`data.sender`), or `None` while the feature is off: a loopback client by
+/// the login it declared (`declared`), a paired device by its key. A device's own `declared` is never taken: its key
+/// already says who it is.
+pub fn of_caller(hub: &Hub, profiles: &Profiles, caller: &Caller, declared: Option<&str>) -> Option<Value> {
+    match (profiles, caller) {
+        (Profiles::Off, _) | (_, Caller::Pairing { .. }) => None,
+        (_, Caller::Local) => sender(profiles, Origin::Login(declared?)),
+        (_, Caller::Device { key, .. }) => {
+            let device = hub.store.device(key)?;
+            sender(profiles, Origin::Device { key, name: &device.name })
+        }
+    }
+}
+
+/// The sender a message from `origin` carries, or `None` while the feature is off. A login or a device without a
+/// profile is still named: by its login, or by the device's own name.
+pub fn sender(profiles: &Profiles, origin: Origin) -> Option<Value> {
     let Profiles::On(profiles) = profiles else { return None };
-    let login = checked(login?)?;
-    let mut sender = json!({"login": login});
-    if let Some(profile) = profiles.get(login) {
+    let (mut sender, profile) = match origin {
+        Origin::Login(login) => {
+            let login = checked(login)?;
+            let profile = profiles
+                .get_key_value(login)
+                .or_else(|| profiles.iter().find(|(_, p)| p.logins.iter().any(|other| other.trim() == login)));
+            (json!({"login": profile.map_or(login, |(key, _)| key.as_str())}), profile)
+        }
+        Origin::Device { key, name } => {
+            let profile = profiles.iter().find(|(_, p)| p.devices.iter().any(|device| device.trim() == key));
+            let name: String = name.trim().chars().filter(|c| !c.is_control()).take(64).collect();
+            let mut sender = json!({"device": if name.is_empty() { "a paired device" } else { &name }});
+            if let Some((login, _)) = profile {
+                sender["login"] = login.as_str().into();
+            }
+            (sender, profile)
+        }
+    };
+    if let Some((_, profile)) = profile {
         for (key, value) in [("name", &profile.name), ("notes", &profile.notes)] {
             let value = value.trim();
             if !value.is_empty() {
@@ -98,14 +149,15 @@ pub fn sender(profiles: &Profiles, login: Option<&str>) -> Option<Value> {
 
 /// Who wrote the message saved as `data`, as the agent reads it first in the message; `None` without a sender.
 pub fn element(data: &Value) -> Option<Element> {
-    let sender = &data["sender"];
-    let login = sender["login"].as_str()?;
-    let mut element = Element::new(Tag::MessageSender).attr("login", login);
-    if let Some(name) = sender["name"].as_str() {
-        element = element.attr("name", name);
+    let sender = data["sender"].as_object()?;
+    let mut element = Element::new(Tag::MessageSender);
+    for key in ["login", "name", "device"] {
+        if let Some(value) = sender.get(key).and_then(Value::as_str) {
+            element = element.attr(key, value);
+        }
     }
     element = element.ours("Several people use Codync on this computer: this person wrote this message.");
-    if let Some(notes) = sender["notes"].as_str() {
+    if let Some(notes) = sender.get("notes").and_then(Value::as_str) {
         element = element.ours("What the computer's owner noted about them:").data(notes);
     }
     Some(element)
@@ -114,34 +166,65 @@ pub fn element(data: &Value) -> Option<Element> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::devices::Caller;
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// This test's own `senders.json`: tests run side by side, and a file in the shared data folder would label
+        /// the messages other tests' devices send.
+        pub(super) static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
 
     fn profiles(json: &str) -> Profiles {
         parse(json, Path::new("senders.json"))
     }
 
+    fn login(login: &str) -> Origin<'_> {
+        Origin::Login(login)
+    }
+
     #[test]
     fn without_the_file_a_message_carries_no_sender() {
-        assert_eq!(sender(&Profiles::Off, Some("alice")), None);
+        assert_eq!(sender(&Profiles::Off, login("alice")), None);
+        assert_eq!(sender(&Profiles::Off, Origin::Device { key: "k", name: "Phone" }), None);
     }
 
     #[test]
     fn a_login_takes_its_profile_and_an_unknown_one_is_still_named() {
         let on = profiles(r#"{"alice": {"name": "Alice Martin", "notes": " Backend lead "}, "bob": {"name": ""}}"#);
         assert_eq!(
-            sender(&on, Some("alice")),
+            sender(&on, login("alice")),
             Some(json!({"login": "alice", "name": "Alice Martin", "notes": "Backend lead"}))
         );
-        assert_eq!(sender(&on, Some("bob")), Some(json!({"login": "bob"})), "empty fields are left out");
-        assert_eq!(sender(&on, Some("carol")), Some(json!({"login": "carol"})));
-        assert_eq!(sender(&on, None), None, "a client that declares no one");
-        assert_eq!(sender(&on, Some("a b")), None, "not a login");
+        assert_eq!(sender(&on, login("bob")), Some(json!({"login": "bob"})), "empty fields are left out");
+        assert_eq!(sender(&on, login("carol")), Some(json!({"login": "carol"})));
+        assert_eq!(sender(&on, login("a b")), None, "not a login");
+    }
+
+    #[test]
+    fn one_profile_covers_a_persons_other_logins_and_devices() {
+        let on = profiles(
+            r#"{"alice": {"name": "Alice", "logins": ["amartin"], "devices": [" phone-key "]},
+                "amartin": {"name": "Another Martin"}}"#,
+        );
+        assert_eq!(
+            sender(&on, login("amartin")),
+            Some(json!({"login": "amartin", "name": "Another Martin"})),
+            "a profile's own login wins"
+        );
+        let on = profiles(r#"{"alice": {"name": "Alice", "logins": ["amartin"], "devices": ["phone-key"]}}"#);
+        assert_eq!(sender(&on, login("amartin")), Some(json!({"login": "alice", "name": "Alice"})));
+        let phone = Origin::Device { key: "phone-key", name: "Alice's iPhone" };
+        assert_eq!(sender(&on, phone), Some(json!({"login": "alice", "name": "Alice", "device": "Alice's iPhone"})));
+        let other = Origin::Device { key: "other-key", name: " Bob\n's Pixel " };
+        assert_eq!(sender(&on, other), Some(json!({"device": "Bob's Pixel"})), "an unknown device by its own name");
+        let unnamed = Origin::Device { key: "other-key", name: "" };
+        assert_eq!(sender(&on, unnamed), Some(json!({"device": "a paired device"})));
     }
 
     #[test]
     fn an_invalid_file_keeps_the_feature_on_without_profiles() {
         assert_eq!(profiles("{not json"), Profiles::On(HashMap::new()));
-        assert_eq!(sender(&profiles("[]"), Some("alice")), Some(json!({"login": "alice"})));
+        assert_eq!(sender(&profiles("[]"), login("alice")), Some(json!({"login": "alice"})));
     }
 
     #[test]
@@ -162,11 +245,13 @@ mod tests {
         assert!(shown.ends_with(&Tag::MessageSender.close()), "{shown}");
         let bare = element(&json!({"sender": {"login": "carol"}})).expect("a sender").to_string();
         assert!(!bare.contains("name=") && !bare.contains("noted"), "{bare}");
+        let device = element(&json!({"sender": {"device": "Bob\"s Pixel"}})).expect("a sender").to_string();
+        assert!(device.starts_with(&format!("<{name} device=\"Bob&quot;s Pixel\">\n")), "{device}");
         assert_eq!(element(&json!({"text": "hi"})), None);
     }
 
     /// A started host in a temp folder with one fixture bot, `a`, working in `<folder>/a`.
-    fn fixture_hub() -> (std::sync::Arc<crate::hub::Hub>, PathBuf) {
+    fn fixture_hub() -> (std::sync::Arc<Hub>, PathBuf) {
         let dir = std::env::temp_dir().join(format!("codync-senders-{}", uuid::Uuid::new_v4()));
         let cwd = dir.join("a");
         std::fs::create_dir_all(&cwd).unwrap();
@@ -179,7 +264,7 @@ mod tests {
         let store = crate::store::Store::open(&dir.join("test.db")).unwrap();
         store.save_bot(&cfg).unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
-        let hub = crate::hub::Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
+        let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
         hub.start().unwrap();
         (hub, dir)
     }
@@ -201,20 +286,59 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// The whole way: a loopback client's login, the owner's profile for it, and the agent's prompt.
+    /// A device paired with this computer, `key`, named `name`.
+    fn paired(hub: &Hub, key: &str, name: &str) -> Caller {
+        use crate::store::{Device, DeviceAccount, DeviceSource, Scope};
+        let scopes = vec![Scope::Control];
+        hub.store
+            .put_device(&Device {
+                key: key.into(),
+                name: name.into(),
+                platform: "ios".into(),
+                source: DeviceSource::Local,
+                grant_id: None,
+                scopes: scopes.clone(),
+                lease_until: None,
+                created_at: 1,
+                last_seen_at: None,
+                account: DeviceAccount::Unrecorded,
+            })
+            .unwrap();
+        Caller::Device { key: key.into(), scopes }
+    }
+
+    /// The whole way: a loopback client's login, the owner's profile for it, and the agent's prompt; the same profile
+    /// from the person's phone, and a phone the owner never named that can't pass itself off as someone else.
     #[tokio::test]
     async fn a_sent_message_reaches_the_agent_with_its_senders_profile() {
         let (hub, dir) = fixture_hub();
         let cwd = dir.join("a");
-        // The unit tests' own data folder: other tests send no `sender`, so the file changes nothing for them.
-        std::fs::create_dir_all(crate::service::data_dir()).unwrap();
-        std::fs::write(file(), r#"{"alice": {"name": "Alice Martin", "notes": "Backend lead"}}"#).unwrap();
+        let phone = paired(&hub, "alice-phone", "Alice's iPhone");
+        let stranger = paired(&hub, "bob-phone", "Bob's Pixel");
+        // `send` reads it on this thread: a `#[tokio::test]` runs on one.
+        FILE.with(|file| *file.borrow_mut() = Some(dir.join("senders.json")));
+        let profiles = r#"{"alice": {"name": "Alice Martin", "notes": "Backend lead", "devices": ["alice-phone"]}}"#;
+        std::fs::write(file(), profiles).unwrap();
 
-        let body = json!({"botId": "a", "text": "ship it", "sender": "alice"});
-        let sent = crate::api::dispatch(&hub, &Caller::Local, "send", body).await.unwrap();
-        std::fs::remove_file(file()).ok();
+        let send = |caller: Caller, text: &str| {
+            let body = json!({"botId": "a", "text": text, "sender": "alice"});
+            let hub = hub.clone();
+            async move { crate::api::dispatch(&hub, &caller, "send", body).await.unwrap() }
+        };
+        let sent = send(Caller::Local, "ship it").await;
+        let from_phone = send(phone, "from my phone").await;
+        let spoofed = send(stranger, "I am alice").await;
+        FILE.with(|file| file.borrow_mut().take());
         let expected = json!({"login": "alice", "name": "Alice Martin", "notes": "Backend lead"});
         assert_eq!(sent["entry"]["data"]["sender"], expected);
+        let mut expected_phone = expected.clone();
+        expected_phone["device"] = "Alice's iPhone".into();
+        assert_eq!(from_phone["entry"]["data"]["sender"], expected_phone);
+        assert_eq!(
+            spoofed["entry"]["data"]["sender"],
+            json!({"device": "Bob's Pixel"}),
+            "a device's body names no one"
+        );
         let prompts = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             loop {
                 let prompts = std::fs::read_to_string(cwd.join("prompts.jsonl")).unwrap_or_default();

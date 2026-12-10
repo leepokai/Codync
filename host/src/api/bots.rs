@@ -483,7 +483,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 data["replyTo"] = reply;
             }
             // Who wrote it, when several people share this computer (`chat::senders`).
-            if let Some(sender) = crate::chat::senders::sender(&profiles, b["sender"].as_str()) {
+            if let Some(sender) = crate::chat::senders::of_caller(hub, &profiles, caller, b["sender"].as_str()) {
                 data["sender"] = sender;
             }
             // Said on a voice call (on-device or speech to text): the apps show it in the call's conversation.

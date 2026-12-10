@@ -70,7 +70,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 |---|---|---|
 | `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
-| `message_sender login name` | Who wrote a user message (first inside its `user_message`), when the owner turned on [sender profiles](../features/sender-profiles.md) | login, name and notes, data |
+| `message_sender login name device` | Who wrote a user message (first inside its `user_message`), when the owner turned on [sender profiles](../features/sender-profiles.md) | login, name, device and notes, data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
 | `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |

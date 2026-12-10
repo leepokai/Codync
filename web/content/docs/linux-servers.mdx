@@ -72,16 +72,21 @@ On Windows, enable **OpenSSH Client** in **Windows Settings → Optional feature
 
 ## Several people on one server
 
-When a few people use the same server's bots from their own desktop app or terminal UI, the bots can be told who wrote each message. Create `~/.codync/senders.json` on the server, mapping each person's login to a name and optional notes:
+When a few people use the same server's bots from their own desktop app, terminal UI or phone, the bots can be told who wrote each message. Create `~/.codync/senders.json` on the server, mapping each person's login to a name, optional notes, and the other ways they connect:
 
 ```json
 {
-  "alice": { "name": "Alice Martin", "notes": "Backend lead; prefers short answers" },
+  "alice": {
+    "name": "Alice Martin",
+    "notes": "Backend lead; prefers short answers",
+    "logins": ["amartin"],
+    "devices": ["<key of Alice's phone>"]
+  },
   "bob": { "name": "Bob" }
 }
 ```
 
-Each message then reaches the bot with who sent it. The desktop app sends the login of the user running it on their own computer; the terminal UI sends `$USER`. Anyone can override it by setting `CODYNC_USER` (for example `CODYNC_USER=alice codync-host tui`), which people sharing one account on the server need to do. A login missing from the file is still passed on as is. Delete the file to turn this off. This names people for the bots; it doesn't restrict what anyone can do. Messages from the phone apps aren't labeled.
+Each message then reaches the bot with who sent it. The desktop app sends the login of the user running it on their own computer; the terminal UI sends `$USER`. Anyone can override it by setting `CODYNC_USER` (for example `CODYNC_USER=alice codync-host tui`), which people sharing one account on the server need to do. Add a person's other logins (a laptop with a different user name) to `logins`, and their paired phones to `devices`: run `codync-host devices` on the server and copy the key at the start of the phone's line. A login missing from the file is still passed on as is, and a phone no profile lists by its own name. Delete the file to turn this off. This names people for the bots; it doesn't restrict what anyone can do.
 
 ## Reach it from your phone
 

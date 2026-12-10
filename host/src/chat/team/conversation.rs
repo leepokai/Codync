@@ -465,7 +465,9 @@ mod tests {
     #[tokio::test]
     async fn two_bots_share_one_conversation_apart_from_their_group() {
         let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        // A rename checks the folder, which has to exist on Windows too.
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        let (a, b) = (bot("a", "Ada", &dir), bot("b", "Bo", &dir));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
         }

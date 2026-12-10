@@ -410,7 +410,9 @@ a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?
   bot's settings** (`follow: true`), which drops what it keeps of its own.
 - **Thread settings on**: it is the bot's threads' (`threadMode`, `threadFastMode`, `threadCompaction`, saved through
   `updateBot`), so this thread, every thread that keeps none of its own and every new one take it (`applied:
-  "threadSettings"`); the thread drops its own of that setting.
+  "threadSettings"`); the thread drops its own of that setting. Fast mode picked in a thread that runs on another
+  agent than the threads' (a fallback, say) stays that thread's own: the threads' Fast mode reaches only threads on
+  the threads' agent (`work::follow`), and a change of Fast mode alone there is `applied: "thread"`.
 
 The thread switches at once, as a change of the bot's reaches it (`Cmd::Reconfigure`: a running turn from its next
 tool call where the agent can). Refused: a routine's run, another bot's request and a plan thread (`read_only`; a plan

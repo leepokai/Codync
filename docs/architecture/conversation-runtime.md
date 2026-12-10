@@ -98,7 +98,7 @@ message taken into the running turn (`Steer::Joined`, [context and memory](../fe
 
 **Talking to a thread.** The user writes to a thread of their own or of the bot's own task as to a chat: queued
 while its turn runs, Send now, and a message to an ended task reopens it. They can also switch the model, agent or login it
-runs on (`setThreadModel`, [a thread's model](../features/work.md#a-threads-model)), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
+runs on (`setThreadModel`, [a thread's model](../features/work.md#a-threads-model)) and its permissions, Fast mode and compaction (`setThreadOptions`, [a thread's permissions](../features/work.md#a-threads-permissions-fast-mode-and-compaction)), and see the GitHub pull request it is tied to (`work[].pr`, looked up with the user's own
 `gh`). Ended threads leave the box for the archive after a week and are deleted as the computer's
 `threadKeepDays` says (30 days after they last ended by default) ([older threads](../features/work.md#older-threads)).
 

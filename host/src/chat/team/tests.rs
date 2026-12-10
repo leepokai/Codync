@@ -209,7 +209,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
     let woke = f.prompts_of("a");
     assert_eq!(woke.len(), 1);
     let id = receipt["requestId"].as_str().unwrap();
-    let header = format!("[Codync: b replied to your message_bot request {id} (\"BLOCK review these changes\").]");
+    let header = format!("b replied to your message_bot request {id} (\"BLOCK review these changes\"):");
     assert!(woke[0].contains(&format!("{header}\nreply: BLOCK")), "the reply quotes what was asked");
     assert_eq!(f.finals("a"), ["Relayed: reply: BLOCK review these changes"]);
     let conversation = |peer: &str| {
@@ -334,9 +334,9 @@ async fn failures_reach_the_sender_and_release_capacity() {
     let woke = f.prompts_of("a");
     assert_eq!(woke.len(), 4);
     for n in [0, 1, 3] {
-        assert!(woke[n].contains("[Codync: b couldn't finish your message_bot request"), "{woke:?}");
+        assert!(woke[n].contains("b couldn't finish your message_bot request"), "{woke:?}");
     }
-    assert!(woke[2].contains("[Codync: b replied to your message_bot request"), "{woke:?}");
+    assert!(woke[2].contains("b replied to your message_bot request"), "{woke:?}");
     assert!(woke[3].contains("couldn't start recipient"));
     f.shutdown().await;
 }
@@ -367,7 +367,7 @@ async fn recipient_stop_cancels_queued_messages_before_execution() {
     };
     let (first_heard, second_heard) = (heard(&first), heard(&second));
     f.until(|| f.idle("a") && first_heard(&f.prompts_of("a")) && second_heard(&f.prompts_of("a"))).await;
-    assert!(f.prompts_of("a").iter().all(|p| !p.contains("[Codync: b replied")));
+    assert!(f.prompts_of("a").iter().all(|p| !p.contains("b replied to your message_bot")));
     let woken = f.prompts_of("a").len();
     f.sending("a");
     let later = f.message("new work after Stop").unwrap();
@@ -407,7 +407,7 @@ async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     std::fs::write(f.dir.join("a/release"), "").unwrap();
     f.until(|| f.took("a", 2)).await;
     let woke = &f.prompts_of("a")[1];
-    assert!(woke.contains("[Codync: b replied") && woke.contains("[Codync: c replied"), "{woke}");
+    assert!(woke.contains("b replied to your message_bot") && woke.contains("c replied to your message_bot"), "{woke}");
     f.shutdown().await;
 }
 

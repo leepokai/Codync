@@ -683,7 +683,7 @@ test('when the fallback is signed out too, the row names the sign-in that sends 
   }
 })
 
-test("a thread's choice card and the file it shares say they come from the bot's work, and only a press answers", async () => {
+test("a thread's choice card and the file it shares say they come from the bot's work, and a message in its thread answers it", async () => {
   const { browser, page } = await attach()
   const name = `Work choice e2e ${Date.now()}`
   let botId: string | undefined
@@ -708,8 +708,13 @@ test("a thread's choice card and the file it shares say they come from the bot's
     await expect(asking).toContainText('Which?')
     const thread = await openThread(details, asking)
 
-    await thread.locator('.decision-card', { hasText: 'Which?' }).locator('.decision-option', { hasText: 'A' }).click()
+    // A message in the thread answers the card in the user's own words: it closes, and the task no longer needs them.
+    await typeInThread(details, 'go with A, but keep it small')
+    const answered = thread.locator('.decision-card', { hasText: 'Which?' })
+    await expect(answered.locator('.decision-outcome')).toHaveText('go with A, but keep it small')
+    await expect(answered.locator('.decision-option')).toHaveCount(0)
     await closeThread(details)
+    await expect(card.locator('.decision-outcome')).toHaveText('go with A, but keep it small')
     // The file the thread shares afterwards is the bot's message, marked the same way.
     await expect(page.locator('.message.agent', { has: page.locator('.file-message') }).locator('.thread-line')).toHaveText('Work · Pick one')
     await expect(capsule(page)).toHaveCount(0)
@@ -1235,7 +1240,8 @@ test('a thread that ends without a report is asked for it, and its task fails wh
   try {
     botId = await openBot(page, name)
     await addWork(page, botId, 'Quiet', 'SILENT MUTE')
-    const details = await openDetailsFromCapsule(page)
+    // Not from the capsule: it goes as soon as the task fails, which on a slow machine is before it can be pressed.
+    const details = await openDetails(page, 'Details')
     await expect(row(details, 'Recent', 'Quiet')).toHaveAttribute('data-work-status', 'failed')
     await expect(row(details, 'Recent', 'Quiet')).toContainText('it ended without a report')
   } finally {

@@ -373,8 +373,8 @@ impl BotConfig {
         self.is_thread() && is_group_chat_id(&self.id)
     }
 
-    /// A thread whose cards go to its bot's chat, where only a press answers them: every thread but a plan thread,
-    /// which is a conversation with the user of its own (its cards stay in it and take typed answers, as a chat's).
+    /// A thread whose cards go to its bot's chat, where only a press answers them (a message in the thread answers them
+    /// too): every thread but a plan thread, which is a conversation with the user of its own (its cards stay in it).
     pub fn cards_in_chat(&self) -> bool {
         self.is_thread() && !self.plan
     }

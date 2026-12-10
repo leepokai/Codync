@@ -2,7 +2,7 @@
 
 `standard` advertises ACP `systemPrompt`; `reporting` reports compactions with `compaction_update`; `silent` only
 shows them in `usage_update`; `listing` lists a `/compress` command (as Qwen Code does), which compacts showing it only in `usage_update`; `quiet` lists it too but shows nothing of its compaction until the next prompt's usage; `flaky` resumes sessions and fails its first prompt ever (across restarts), as a rate limit does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
-them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
+them to compact; `claude` also lists Claude's modes, every session opening (or loaded again) in Default. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
 never gets one). Every request is appended to `requests.jsonl` in the working directory.
@@ -39,6 +39,12 @@ def compact(session):
     update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
 
 
+def modes():
+    """Claude's modes, as a session opens in them: Default, with Bypass to switch to."""
+    available = [{"id": "default", "name": "Default"}, {"id": "bypassPermissions", "name": "Bypass permissions"}]
+    return {"currentModeId": "default", "availableModes": available}
+
+
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
@@ -57,8 +63,11 @@ for line in sys.stdin:
     elif method == "session/new":
         sessions += 1
         result = {"sessionId": f"s{sessions}"}
+        if mode == "claude":
+            result["modes"] = modes()
     elif method == "session/load":
-        result = {}
+        # Claude's adapter loads a session by starting Claude Code again, which opens in its default mode.
+        result = {"modes": modes()} if mode == "claude" else {}
     elif method == "session/prompt":
         session = params["sessionId"]
         text = params["prompt"][0]["text"]

@@ -370,6 +370,7 @@ impl Actor {
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
+                    self.mode_reopened(&sid);
                     for update in &about_agent {
                         self.on_session_wide(update);
                     }

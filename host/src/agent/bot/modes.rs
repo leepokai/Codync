@@ -1,5 +1,6 @@
-//! Keeps each live session in the bot's mode (`BotConfig::mode`, see `codync_agent::modes`): set once per session, and
-//! again after the user picks another, a running turn's session at once (none: the mode the session opened in). The
+//! Keeps each live session in the bot's mode (`BotConfig::mode`, see `codync_agent::modes`): set once per session,
+//! again after the user picks another, a running turn's session at once (none: the mode the session opened in), and
+//! again after the session is loaded again in the same process, which opens in the agent's own mode. The
 //! agent may leave it during the session (Plan, once the plan is approved; Auto, on a model without it), and that
 //! stands until the next session.
 //! Asked for Auto, an agent without it keeps its own mode (one no freer than Auto) and Codync asks about whatever it
@@ -12,7 +13,7 @@ use super::Actor;
 use super::fast_mode::Listing;
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp;
-use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
+use codync_agent::modes::{self, Ceiling, Mode, Modes, Switch, switch};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -25,6 +26,15 @@ fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
         codync_network::Access::Ask => Some(Ceiling::Ask),
         codync_network::Access::Auto => Some(Ceiling::Auto),
         codync_network::Access::Allow | codync_network::Access::Deny => None,
+    }
+}
+
+/// Whether a session listing `modes` is out of `wanted` (or the stand-in it runs as): the agent would switch.
+fn out_of(modes: Option<&Modes>, wanted: Option<&str>) -> bool {
+    match switch(modes, wanted) {
+        Switch::To(_) => true,
+        Switch::StandIn(mode) => modes.and_then(|m| m.current.as_deref()) != Some(mode.id.as_str()),
+        Switch::Stay | Switch::Missing => false,
     }
 }
 
@@ -99,9 +109,10 @@ impl Actor {
         Ok(())
     }
 
-    /// Switches a live session to the bot's mode before its turn, once per session. An agent lacking it runs in its
-    /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
-    /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
+    /// Switches a live session to the bot's mode before its turn, once per session opening. An agent lacking it runs
+    /// in its stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a
+    /// stand-in, or refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the
+    /// next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
         if self.cfg.plan {
             self.plan_mode_left = false;
@@ -111,10 +122,15 @@ impl Actor {
             return self.sync_mode_under(sid, ceiling).await;
         }
         let Some(conn) = self.conn.as_ref() else { return Ok(()) };
+        let wanted = self.cfg.mode.clone();
         if conn.mode_set.contains(sid) {
+            // A mode that asks nothing is never left by the agent itself: out of it, the session was opened again
+            // without `mode_reopened`, and the turn would ask about every command.
+            if modes::asks_nothing(wanted.as_deref()) && out_of(conn.modes.get(sid), wanted.as_deref()) {
+                crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Reopened);
+            }
             return Ok(());
         }
-        let wanted = self.cfg.mode.clone();
         let on_fallback = self.step().is_some_and(|s| s > 0);
         let modes = conn.modes.get(sid);
         let config = modes.and_then(|m| m.config_id.clone());
@@ -182,6 +198,14 @@ impl Actor {
         if let Err(error) = self.hub.update_bot(&patch) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep a stand-in mode");
             crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::StandIn);
+        }
+    }
+
+    /// Session `sid` was loaded again in the same process: it opens in the agent's own mode (Claude Code restarts in
+    /// Default to take a compaction's re-rendered prompt), so the bot's mode is set again before its next turn.
+    pub(super) fn mode_reopened(&mut self, sid: &str) {
+        if let Some(conn) = self.conn.as_mut() {
+            conn.mode_set.remove(sid);
         }
     }
 

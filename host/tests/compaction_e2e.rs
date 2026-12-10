@@ -56,6 +56,34 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     assert!(host.prompts(&codex).iter().any(|p| p == "/compact"), "Codex's keep-list is in its config");
 }
 
+/// Loading a session again (to swap in an opening a compaction re-rendered) restarts Claude Code, which opens in its
+/// default mode: the bot's mode is set again before the next prompt, or a Bypass thread asks about every command.
+#[tokio::test]
+async fn a_session_loaded_again_is_put_back_in_the_bots_mode() {
+    let host = Host::start().await;
+    let claude = early_bot(&host, "Claude-like", "claude").await;
+    host.call("updateBot", json!({"id": claude, "mode": "bypassPermissions"})).await;
+    host.reply(&claude, "hello").await;
+    host.write_memory(Some(&claude), "MEMORY.md", "- Allergic to peanuts\n");
+    host.reply(&claude, "USAGE 210000 SIZE 1000000").await;
+    notice(&host, &claude, "compaction").await;
+    host.reply(&claude, "after").await;
+
+    let methods: Vec<String> =
+        host.log(&claude, "requests.jsonl").iter().filter_map(|r| r["method"].as_str().map(str::to_owned)).collect();
+    assert!(methods.iter().any(|m| m == "session/load"), "{methods:?}");
+    assert_eq!(methods.iter().filter(|m| *m == "initialize").count(), 1, "loaded in the same process: {methods:?}");
+    let mut in_mode = false;
+    for method in &methods {
+        match method.as_str() {
+            "session/new" | "session/load" => in_mode = false,
+            "session/set_mode" => in_mode = true,
+            "session/prompt" => assert!(in_mode, "a prompt in the default mode: {methods:?}"),
+            _ => {}
+        }
+    }
+}
+
 /// A gateway's Responses stream announces itself before the model answers, so the adapter reports zero use; an agent
 /// that never reports compactions must not have that zero read as one (issue #496).
 #[tokio::test]

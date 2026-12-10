@@ -253,8 +253,8 @@ def work(text, session):
         for update in (
             {"sessionUpdate": "tool_call", "toolCallId": "workflow", "title": "Workflow", "kind": "other",
              "status": "completed", "_meta": {"claudeCode": {"toolName": "Workflow"}}},
-            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "after-change", "taskType": "workflow",
-             "description": "after-change", "toolCallId": "workflow"},
+            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "code-change", "taskType": "workflow",
+             "description": "code-change", "toolCallId": "workflow"},
             {"sessionUpdate": "async_task_progress", "asyncTaskId": "w1", "description": "Review: diff"},
         ):
             send({"method": "session/update", "params": {"sessionId": session, "update": update}})
@@ -355,7 +355,7 @@ def workflow_end(title, state, fails=False):
     if state == "completed":
         updates += [
             {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-1", "name": "Claude is working",
-             "taskType": "turn", "description": 'Dynamic workflow "after-change" completed'},
+             "taskType": "turn", "description": 'Dynamic workflow "code-change" completed'},
             {"sessionUpdate": "tool_call", "toolCallId": "merge", "title": "git merge", "kind": "execute",
              "status": "completed"},
             {"sessionUpdate": "agent_message_chunk",

@@ -57,18 +57,18 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     }
 
     @Test func aThreadsBackgroundWorkReadsAsSentAndItsCapsuleSaysWhatRuns() throws {
-        let work = try bot(#","work":[{"id":"t","title":"Review","status":"working","background":[{"id":"w1","kind":"workflow","name":"after-change","activity":"Review: diff","startedAt":7},{"id":"b1","kind":"future","name":"npm test","startedAt":9},{"name":"no id"}]},{"id":"o","title":"Old","status":"working"}]"#).work
+        let work = try bot(#","work":[{"id":"t","title":"Review","status":"working","background":[{"id":"w1","kind":"workflow","name":"code-change","activity":"Review: diff","startedAt":7},{"id":"b1","kind":"future","name":"npm test","startedAt":9},{"name":"no id"}]},{"id":"o","title":"Old","status":"working"}]"#).work
         #expect(work[0].background == [
-            .init(id: "w1", name: "after-change", activity: "Review: diff", startedAt: 7),
+            .init(id: "w1", name: "code-change", activity: "Review: diff", startedAt: 7),
             .init(id: "b1", name: "npm test", startedAt: 9),
         ], "one without an id is left out")
         #expect(work[1].background.isEmpty, "an older host says nothing")
         #expect(work[1].backgroundLabel == nil)
         var one = work[0]
         one.background.removeLast()
-        #expect(one.backgroundLabel?.text == "after-change · Review: diff")
+        #expect(one.backgroundLabel?.text == "code-change · Review: diff")
         #expect(one.backgroundLabel?.since == 7)
-        #expect(work[0].backgroundLabel?.text == "after-change, npm test")
+        #expect(work[0].backgroundLabel?.text == "code-change, npm test")
     }
 
     @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {

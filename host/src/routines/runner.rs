@@ -149,6 +149,7 @@ impl Routines {
         })?;
         let Some((name, routine_id, prepared)) = prepared else { return Ok(None) };
         // The run's turn is taken here, so a message sent while its agent starts gets the next one.
+        // Clients fold runs in a row by this shape: `runId`, no `retry` key (the failure notices carry it), not `error`.
         hub.add_entry_once(
             &super::notice_id(id),
             &Lane::main(bot),

@@ -178,6 +178,7 @@ pub(super) fn send(
     // this or after it, so neither ends a thread a message is on its way to.
     let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
+        let (task_id, ended) = (task.id.clone(), task.status.ended());
         let mut thread = thread_of(&hub.store, task)?;
         // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies. An
         // app's `clientRequestId` answers for its days only (`external::KEPT_MS`): past them it is a new message.
@@ -187,19 +188,8 @@ pub(super) fn send(
             return Ok((sent, None, None));
         }
         check(task, &owner)?;
-        let ended = task.status.ended();
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
-        if reopened {
-            let task = tasks::find(tasks, id)?;
-            reopen(hub, &owner, task, &mut thread)?;
-            // A thread the user started takes no seat.
-            let seated = task.source.seated();
-            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
-            if let Some(over) = over.filter(|_| seated) {
-                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
-            }
-        }
         let uploads = match author {
             Author::User { uploads } => uploads,
             Author::App(_) => &[],
@@ -211,6 +201,27 @@ pub(super) fn send(
             by.mark(&mut data, text);
         }
         let (entry, queued) = post_to(hub, &thread, data)?;
+        if reopened {
+            // Apply the task's in-memory reopen now, but only commit the close-generation bump after all fallible
+            // work above succeeded: a rejected message must not strand a close by advancing the generation while
+            // `tasks::change` rolls its task edits back. `reopen` itself is infallible in practice but returns a
+            // Result, so it stays before the bump too.
+            reopen(hub, &owner, tasks::find(tasks, &task_id)?, &mut thread)?;
+            let id = task_id.clone();
+            // `tasks::change` already holds `boxes` here, the same lock close checks take: moving the entry
+            // under `reopen` alone is atomic with respect to every close check.
+            {
+                let mut reopen = hub.work.reopen.locked();
+                let entry = reopen.entry(id.clone()).or_default();
+                entry.seq = entry.seq.wrapping_add(1);
+                entry.blocked = false;
+            }
+            let seated = tasks.iter().find(|i| i.id == id).is_some_and(|task| task.source.seated());
+            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+            if let Some(over) = over.filter(|_| seated) {
+                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+            }
+        }
         Ok((entry, Some(reopened), Some(queued)))
     })?;
     if reopened == Some(true) {
@@ -374,6 +385,64 @@ mod tests {
         assert_eq!(sent["entry"]["data"]["attachments"][0]["name"], "shot.png");
         let unknown = [uuid::Uuid::new_v4().to_string()];
         assert!(message(&hub, "b1", "i1", "", &unknown, "n2").is_err(), "only the thread's own uploads");
+    }
+
+    /// A message with an invalid upload must be rolled back completely: no task changes, no message, and above all
+    /// no reopen-generation bump that would invalidate an in-flight close and strand its worktree at `Settling`.
+    #[tokio::test]
+    async fn a_rejected_upload_leaves_an_in_flight_close_current() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let (bot_id, thread_id, task_id) = (format!("b-{tag}"), format!("thread-{tag}"), format!("i-{tag}"));
+        let hub = hub();
+        hub.store.save_bot(&bot(&bot_id, "Mika", "/tmp")).expect("saved bot");
+        let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot(&thread_id, "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved thread");
+        let ended = task(&json!({"id": task_id, "status": "done", "endedAt": 5, "thread": thread_id}));
+        tasks::change(&hub, &bot_id, |all| {
+            *all = vec![ended.clone()];
+            Ok(())
+        })
+        .expect("saved ended task");
+
+        // The in-flight close captured generation 0 for this task.
+        let before = hub.work.reopen_seq(&task_id);
+        let unknown = [uuid::Uuid::new_v4().to_string()];
+        assert!(message(&hub, &bot_id, &task_id, "retry", &unknown, "bad-upload").is_err(), "upload rejected");
+        assert_eq!(hub.work.reopen_seq(&task_id), before, "a rejected message must not advance the generation");
+        assert!(hub.work.close_is_current(&hub, &task_id, before), "the in-flight close stays current");
+        let after = tasks::load(&hub.store, &bot_id);
+        assert_eq!(after.len(), 1, "no task was added");
+        assert_eq!(after[0].status, Status::Done, "the task stays ended");
+        assert_eq!(after[0].result.as_deref(), ended.result.as_deref(), "its report is untouched");
+        assert!(hub.store.find_by_nonce(&thread_id, "bad-upload").is_none(), "no message was written");
+        let raw = hub.store.kv_get(&format!("{}{}", tasks::PREFIX, bot_id)).expect("work.<bot>");
+        println!("WORK_KV_SNAPSHOT rejected-upload-reopen {bot_id} {raw}");
+    }
+
+    /// The normal path still bumps the generation and reopens the task once all checks succeed.
+    #[tokio::test]
+    async fn a_valid_message_still_bumps_the_reopen_generation() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let (bot_id, thread_id, task_id) = (format!("b-{tag}"), format!("thread-{tag}"), format!("i-{tag}"));
+        let hub = hub();
+        hub.store.save_bot(&bot(&bot_id, "Mika", "/tmp")).expect("saved bot");
+        let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot(&thread_id, "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved thread");
+        let ended = task(&json!({"id": task_id, "status": "done", "endedAt": 5, "thread": thread_id}));
+        tasks::change(&hub, &bot_id, |all| {
+            *all = vec![ended];
+            Ok(())
+        })
+        .expect("saved ended task");
+        let before = hub.work.reopen_seq(&task_id);
+        let sent = message(&hub, &bot_id, &task_id, "one more thing", &[], "ok-upload").expect("sent");
+        assert_eq!(sent["reopened"], true, "the task reopened");
+        assert_eq!(hub.work.reopen_seq(&task_id), before + 1, "the generation advanced once");
+        assert!(!hub.work.close_is_current(&hub, &task_id, before), "a stale close is invalidated");
+        let after = tasks::load(&hub.store, &bot_id);
+        assert_eq!(after[0].status, Status::Working, "the task is at work again");
     }
 
     #[test]

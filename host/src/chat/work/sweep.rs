@@ -62,15 +62,24 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
-                end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
+                end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into())).map(|over| {
+                    // The generation belongs to this task: another task's reopen must not discard this close.
+                    let id = over.0.id.clone();
+                    let seq = hub.work.reopen_seq_under_boxes(&id);
+                    (over, id, seq)
+                })
             })
             .collect::<Vec<_>>();
         Ok((failed, kept))
     });
     match lost {
         Ok((failed, kept)) => {
-            for over in failed {
-                close(hub, bot, over, |_| {});
+            for (over, id, seq) in failed {
+                if hub.work.close_is_current(hub, &id, seq) {
+                    close(hub, bot, &id, over, seq, |_| {});
+                } else {
+                    hub.work.drop_reopen(&id, seq);
+                }
             }
             for (task, worktree) in kept {
                 let owner = bot.to_owned();

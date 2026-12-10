@@ -171,6 +171,34 @@ pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// [`unlink`] without an async runtime, for a close's synchronous locked section. Blocking.
+pub(super) fn unlink_blocking(dir: &Path, main: &Path) -> anyhow::Result<()> {
+    let exclude = std::fs::read_to_string(dir.join(".git")).ok().and_then(|gitdir| {
+        let line = gitdir.strip_prefix("gitdir: ")?.trim();
+        let path = Path::new(line);
+        let path = if path.is_absolute() { path.to_path_buf() } else { dir.join(path) };
+        let common = std::fs::read_to_string(path.join("commondir")).unwrap_or_else(|_| ".".into());
+        let common = path.join(common.trim());
+        std::fs::canonicalize(common.join("info/exclude")).ok()
+    });
+    let Some(exclude) = exclude else { return Ok(()) };
+    let listed = std::fs::read_to_string(exclude).unwrap_or_default();
+    for name in listed.lines().filter_map(|line| line.strip_prefix('/')) {
+        let path = dir.join(name);
+        let ours = match std::fs::read_link(&path) {
+            Ok(to) if to.is_absolute() => {
+                let to = std::fs::canonicalize(to).ok();
+                to.is_some() && to == std::fs::canonicalize(main.join(name)).ok()
+            }
+            _ => false,
+        };
+        if ours && std::fs::remove_file(&path).is_err() {
+            std::fs::remove_dir(&path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Copies the file or folder `from` to `to`.
 fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
     if !from.is_dir() {

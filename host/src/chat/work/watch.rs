@@ -177,6 +177,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
 /// One look at every bot's working tasks; `awake`: since when the computer has been awake.
 fn look(hub: &Arc<Hub>, awake: i64) {
     let now = now_ms();
+    super::take_timed_out_stops(hub);
     let (mut threads, mut cards) = (HashSet::new(), HashSet::new());
     for bot in tasks::bots(&hub.store) {
         let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
@@ -186,7 +187,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);
-            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.source.is_bot() {
+            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.seen_by_bot() {
                 continue;
             }
             let open = hub.store.open_cards(&bot, &thread).unwrap_or_else(|error| {
@@ -253,7 +254,11 @@ fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Op
 /// report included.
 fn see(hub: &Hub, thread: &str, phase: Option<Phase>, awake: i64, now: i64) -> Option<Signal> {
     let rt = hub.runtime(thread);
-    let running = matches!(phase, Some(Phase::Turn | Phase::Settling)) && rt.status == BotStatus::Working;
+    let running = match phase {
+        Some(Phase::Turn) => rt.started_at.is_some(),
+        Some(Phase::Settling) => rt.status == BotStatus::Working && rt.started_at.is_some(),
+        _ => false,
+    };
     let turn = rt.started_at.filter(|_| running);
     let entries = hub
         .store
@@ -514,10 +519,38 @@ mod tests {
         look(&own, 0);
         assert_eq!(own.work.watch.locked().skipped.get("thread-1"), Some(&Skip::Rests));
 
-        let routine = looping(Some(json!({"kind": "routine", "id": "r", "run": "u"})));
-        rests(&routine);
-        look(&routine, 0);
-        assert!(routine.work.watch.locked().skipped.is_empty(), "a routine's run has its owner");
+        let user = looping(Some(json!({"kind": "user"})));
+        rests(&user);
+        look(&user, 0);
+        assert!(user.work.watch.locked().skipped.is_empty(), "a thread the user started is theirs, not the bot's");
+
+        for source in [json!({"kind": "routine", "id": "r", "run": "u"}), json!({"kind": "request"})] {
+            let hub = looping(Some(source.clone()));
+            rests(&hub);
+            look(&hub, 0);
+            assert_eq!(
+                hub.work.watch.locked().skipped.get("thread-1"),
+                Some(&Skip::Rests),
+                "{source} is checked too; its watchdog result goes back to its owner"
+            );
+        }
+    }
+
+    #[test]
+    fn a_working_thread_without_a_started_turn_has_no_turn_to_look_at() {
+        let hub = looping(None);
+        hub.set_runtime("thread-1", |rt| rt.started_at = None);
+        assert_eq!(see(&hub, "thread-1", Some(Phase::Turn), 0, NOW), None, "stale Working isn't a turn");
+        hub.set_runtime("thread-1", |rt| {
+            rt.status = BotStatus::NeedsYou;
+            rt.started_at = Some(START);
+        });
+        assert_eq!(
+            see(&hub, "thread-1", Some(Phase::Settling), 0, NOW),
+            None,
+            "a report waiting on approval isn't stuck"
+        );
+        assert!(see(&hub, "thread-1", Some(Phase::Turn), 0, NOW).is_some(), "a question mid-turn is watched");
     }
 
     /// The chat's agent rests, so a flag on `hub`'s `thread-1` would be held back and remembered.
@@ -546,6 +579,41 @@ mod tests {
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
         look(&hub, 0);
         assert_eq!((task().status, task().failure), (Status::Failed, Some(crate::chat::work::Failure::NoReport)));
+    }
+
+    /// A thread the user started isn't watched, but its report still has a deadline: a task that asked for one and
+    /// gave none must end, without waking anyone in the bot's chat.
+    #[tokio::test]
+    async fn a_user_thread_that_never_reports_fails_its_task_without_waking_the_bot() {
+        for (busy, age) in [(false, phase::SETTLE_DEADLINE_MS), (true, phase::SETTLE_HARD_CAP_MS)] {
+            let hub = looping(Some(json!({"kind": "user"})));
+            let late = phase::Settling { at: now_ms() - age, why: phase::SettleWhy::NoText };
+            tasks::change(&hub, "b1", |tasks| {
+                tasks[0].settling = Some(late);
+                Ok(())
+            })
+            .expect("saved");
+            hub.set_runtime("thread-1", |rt| {
+                if busy {
+                    rt.status = BotStatus::Working;
+                    rt.started_at = Some(now_ms());
+                } else {
+                    rt.status = BotStatus::Idle;
+                    rt.started_at = None;
+                }
+            });
+            let mut rx = hub.attach_bot_for_test("b1");
+            look(&hub, 0);
+            let task = tasks::load(&hub.store, "b1").remove(0);
+            assert_eq!(
+                (task.status, task.failure),
+                (Status::Failed, Some(crate::chat::work::Failure::NoReport)),
+                "a user thread's report is overdue at {age}ms (busy={busy})"
+            );
+            assert!(rx.try_recv().is_err(), "no watchdog turn for a failed report");
+            let memory = hub.work.watch.locked();
+            assert!(memory.woke.is_empty() && memory.skipped.is_empty(), "nobody is woken or held back");
+        }
     }
 
     #[test]

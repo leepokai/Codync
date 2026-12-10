@@ -55,6 +55,10 @@ pub enum Next {
 /// (`NoReport`).
 pub const SETTLE_DEADLINE_MS: i64 = 15 * 60 * 1000;
 
+/// Absolute wall-clock ceiling on a settled task. A turn, a card or a resend may hold the soft deadline, but nothing
+/// holds the task working past this: otherwise a repeated turn could ask for the report again forever.
+pub const SETTLE_HARD_CAP_MS: i64 = 2 * 60 * 60 * 1000;
+
 /// Why the host asked a thread for its report: `thread_settled`'s `why`, and the line its request starts with.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -85,7 +89,7 @@ impl Settling {
 
     /// Past its deadline at `now` while nothing of its thread runs or waits (`busy`, [`busy`]).
     pub fn overdue(&self, busy: bool, now: i64) -> bool {
-        !busy && now - self.at >= SETTLE_DEADLINE_MS
+        now - self.at >= SETTLE_HARD_CAP_MS || (!busy && now - self.at >= SETTLE_DEADLINE_MS)
     }
 }
 
@@ -167,7 +171,9 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
 /// Whether something of `thread` runs or waits on someone (a turn, a card or a sign-in, a resend, a question to its
 /// chat): a settling thread's deadline holds while it does ([`Settling::overdue`]).
 pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
-    matches!(hub.runtime(thread).status, BotStatus::Working | BotStatus::NeedsYou)
+    let rt = hub.runtime(thread);
+    (rt.status == BotStatus::Working && rt.started_at.is_some())
+        || rt.status == BotStatus::NeedsYou
         || crate::agent::fallback::resend::waits(&hub.store, thread)
         || hub.work.questions.locked().contains_key(thread)
 }
@@ -181,6 +187,7 @@ pub(super) fn invalid(hub: &Hub, thread: &str, found_by: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hub::Runtime;
 
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {
@@ -212,6 +219,27 @@ mod tests {
         let s = Settling { at: 0, why: SettleWhy::NoText };
         assert!(!s.overdue(false, SETTLE_DEADLINE_MS - 1));
         assert!(s.overdue(false, SETTLE_DEADLINE_MS));
-        assert!(!s.overdue(true, SETTLE_DEADLINE_MS * 4), "its turn is writing the report, or waits on someone");
+        assert!(
+            !s.overdue(true, SETTLE_HARD_CAP_MS - 1),
+            "a busy turn holds the soft deadline until the wall-clock cap"
+        );
+        assert!(s.overdue(true, SETTLE_HARD_CAP_MS), "no busy turn may hold the report past the absolute cap");
+        assert!(s.overdue(true, SETTLE_HARD_CAP_MS * 4), "the cap doesn't move with a repeated turn");
+    }
+
+    #[test]
+    fn a_working_thread_without_a_started_turn_is_not_busy() {
+        let rt = Runtime { status: BotStatus::Working, started_at: None, ..Runtime::default() };
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("a store");
+        assert!(!crate::agent::fallback::resend::waits(&store, "thread-1"), "no resend waits");
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.set_runtime("thread-1", |r| *r = rt.clone());
+        assert!(!busy(&hub, "thread-1"), "a stale Working with no started turn holds no deadline");
+        hub.set_runtime("thread-1", |r| r.started_at = Some(1));
+        assert!(busy(&hub, "thread-1"), "a real running turn does hold it");
+        hub.set_runtime("thread-1", |r| {
+            *r = Runtime { status: BotStatus::NeedsYou, started_at: None, ..Default::default() }
+        });
+        assert!(busy(&hub, "thread-1"), "a NeedsYou card after its turn ended is still a wait");
     }
 }

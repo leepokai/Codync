@@ -501,7 +501,9 @@ def answer(text, session):
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
         hold(text, "PAUSE")
-        return "reply: " + text.strip().splitlines()[-1]
+        # A tag's own lines (Codync's `<codync_note>` around a resume) aren't words.
+        words = [line for line in text.strip().splitlines() if not re.fullmatch(r"</?[a-z_]+( [^>]*)?>", line)]
+        return "reply: " + words[-1]
     name, rest = command.groups()
     if name == "ADD":
         title, brief, *flags = rest.split("|")

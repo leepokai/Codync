@@ -24,6 +24,7 @@ pub use tools::READS as MEMORY_READS;
 pub use tools::{INSTRUCTIONS, MEMORY_OFF, call as tool_call, tools};
 
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
 
 /// Whether a bot uses the memory all bots share: unless the user turned it off, it does.
@@ -263,7 +264,9 @@ pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Du
     if !changed.is_empty() {
         parts.push(hint(&changed));
     }
-    let text = (!parts.is_empty()).then(|| format!("<memory_update>\n{}\n</memory_update>", parts.join("\n")));
+    // The notes carry error text and the hint file names: outside words.
+    let text = (!parts.is_empty())
+        .then(|| parts.iter().fold(Element::new(Tag::MemoryUpdate), |el, part| el.data(part)).to_string());
     Some(Due { text, revision, notice })
 }
 
@@ -427,7 +430,9 @@ mod tests {
         assert_eq!(due.notice, Some(Notice::Sent));
         assert_eq!(
             text,
-            "<memory_update>\nMemory updated: your MEMORY.md. Read the file if it matters now.\n</memory_update>"
+            Element::new(Tag::MemoryUpdate)
+                .ours("Memory updated: your MEMORY.md. Read the file if it matters now.")
+                .to_string()
         );
         assert!(!text.contains("piano"), "a hint, not the content");
         assert!(change_notice(&store, &cfg, "s1").is_none(), "told once");

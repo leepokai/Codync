@@ -146,12 +146,25 @@ fn tell_sessions(hub: &Hub, cfg: &BotConfig, note: &str) {
         let session = &key[sessions.len()..];
         add_note(&hub.store, &cfg.id, session, note.to_owned());
         // Its instructions still say otherwise, so it is kept to be told again after a compaction (`compacted`).
+        // Only each switch's latest state is kept, so a compaction never tells an older one after it.
         let switched = switched_key(&cfg.id, session);
         let mut all = notes(&hub.store, &switched);
-        all.retain(|n| n != note);
+        all.retain(|n| !same_switch(n, note));
         all.push(note.to_owned());
         save_notes(&hub.store, &cfg.id, &switched, &all);
     }
+}
+
+/// The two states of each switch a session is told of.
+const SWITCHES: [[&str; 2]; 3] = [[SHARED_ON, SHARED_OFF], [PERSON_ON, WORK_ONLY], [CODYNC_ON, CODYNC_OFF]];
+
+/// Whether notes `a` and `b` are states of the same switch.
+fn same_switch(a: &str, b: &str) -> bool {
+    SWITCHES.iter().any(|pair| pair.contains(&a) && pair.contains(&b))
+}
+
+fn is_switch(note: &str) -> bool {
+    SWITCHES.iter().any(|pair| pair.contains(&note))
 }
 
 const PERSON_ON: &str = "Remembering things about the user is on again for you: what they tell you about themselves \
@@ -352,12 +365,12 @@ fn rev_number(revision: &str) -> i64 {
 /// The agent summarized its context, so the notices it got since its opening may be gone: it is left knowing what
 /// its opening holds, and hears anything newer again, the switches too.
 pub fn compacted(store: &Store, bot: &str, session: &str) -> anyhow::Result<()> {
-    let waiting = notes(store, &note_key(bot, session));
-    for note in notes(store, &switched_key(bot, session)) {
-        if !waiting.contains(&note) {
-            add_note(store, bot, session, note);
-        }
-    }
+    // The ledger holds each switch's latest state, so it replaces the switch notes still waiting, in its order.
+    let key = note_key(bot, session);
+    let mut waiting = notes(store, &key);
+    waiting.retain(|n| !is_switch(n));
+    waiting.extend(notes(store, &switched_key(bot, session)));
+    save_notes(store, bot, &key, &waiting);
     match store.kv_get(&opening_key(bot, session)) {
         Some(opening) => mark_announced(store, bot, session, &opening),
         None => Ok(()),
@@ -546,6 +559,22 @@ mod tests {
         let text = deliver(&hub.store, &cfg, "s1").and_then(|d| d.text).expect("told again");
         assert!(text.contains(SHARED_ON), "{text}");
         assert!(change_notice(&hub.store, &cfg, "s2").is_none(), "only the compacted session");
+    }
+
+    #[test]
+    fn a_compaction_tells_only_the_latest_state_of_a_switch() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut cfg = bot("5f0c7a52-0000-4000-8000-000000000008");
+        opened(&hub.store, &cfg.id, "s1", "").unwrap();
+        cfg.shared_memory = Some(true);
+        shared_switched(&hub, &cfg);
+        deliver(&hub.store, &cfg, "s1").expect("on told");
+        // Turned off, and the agent compacts before that is told.
+        cfg.shared_memory = Some(false);
+        shared_switched(&hub, &cfg);
+        compacted(&hub.store, &cfg.id, "s1").unwrap();
+        let text = deliver(&hub.store, &cfg, "s1").and_then(|d| d.text).expect("news");
+        assert!(text.contains(SHARED_OFF) && !text.contains(SHARED_ON), "{text}");
     }
 
     #[test]

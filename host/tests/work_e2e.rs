@@ -2495,7 +2495,7 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
 }
 
 #[tokio::test]
-async fn a_routines_run_takes_no_message_and_a_message_never_answers_a_threads_card() {
+async fn a_routines_run_takes_no_message_and_a_message_in_a_thread_answers_its_card() {
     let host = Host::start().await;
     let bot = bot_with(&host, 2).await;
     host.reply(&bot, "hello").await;
@@ -2507,8 +2507,8 @@ async fn a_routines_run_takes_no_message_and_a_message_never_answers_a_threads_c
     assert_eq!(refused, "\"Digest\" is a routine's run: it can be read and stopped, not written to");
     release(&host, &bot, "digest");
 
-    // A thread that waits on a card: the asking turn ended, so a message runs at once, and only a press answers the
-    // card, which stays open past that turn too.
+    // A thread that waits on a card: the asking turn ended, so the user's message in the thread runs at once and
+    // answers the card in their own words, quoting its question; the task no longer waits on the user.
     host.reply(&bot, "ADD Pick one|ASK").await;
     let pending = async || {
         let mut cards = history(&host, &bot).await.into_iter().filter(|e| e["data"]["decision"] == true);
@@ -2516,14 +2516,18 @@ async fn a_routines_run_takes_no_message_and_a_message_never_answers_a_threads_c
     };
     let card = wait("the card", async || pending().await.filter(|e| e["data"]["status"] == "pending")).await;
     let waits = task(&host, &bot, "Pick one", "needsYou").await;
-    let sent = tell(&host, &bot, &waits, "B").await;
+    let sent = tell(&host, &bot, &waits, "neither, try C").await;
     thread_status(&host, &bot, &waits, &sent["entry"]["id"], "sent").await;
-    task(&host, &bot, "Pick one", "needsYou").await;
-    assert_eq!(pending().await.unwrap()["data"]["status"], "pending", "a message neither answers nor ends it");
-
-    host.call("respondDecision", json!({"entryId": card["id"], "option": "A"})).await;
-    assert_eq!(result(&host, &bot, "Pick one", "Thread").await["result"], "Thread A: same session");
-    assert_eq!(pending().await.unwrap()["data"]["selected"], "A");
+    assert_eq!(result(&host, &bot, "Pick one", "Thread").await["result"], "Thread neither, try C: same session");
+    let answered = pending().await.unwrap();
+    assert_eq!(
+        (&answered["data"]["status"], &answered["data"]["selected"]),
+        (&json!("answered"), &json!("neither, try C"))
+    );
+    let thread = history(&host, waits["thread"].as_str().unwrap()).await;
+    let said = thread.iter().find(|e| e["id"] == sent["entry"]["id"]).unwrap();
+    assert_eq!((&said["data"]["decisionId"], &said["data"]["replyTo"]["id"]), (&card["id"], &card["id"]));
+    host.refused("respondDecision", json!({"entryId": card["id"], "option": "A"})).await;
 }
 
 #[tokio::test]

@@ -347,11 +347,11 @@ async fn a_workflow_its_agent_reports_holds_its_task_until_the_agents_own_turn_r
     assert!(asked.contains(&true) && asked.contains(&false), "a thread asks, the chat doesn't: {asked:?}");
 }
 
-/// A compaction renders a Claude session's instructions anew. They go with the next message: loading the session again
-/// to swap its system prompt would stop the agent's process, and the workflow it runs with it.
+/// A compaction only summarizes the conversation: the next message goes to the session as it is, even with memory
+/// changed since it opened. Loading it again would stop the agent's process, and the workflow it runs with it.
 #[cfg(unix)]
 #[tokio::test]
-async fn a_compaction_while_a_workflow_runs_sends_the_new_instructions_without_loading_the_session_again() {
+async fn a_compaction_while_a_workflow_runs_leaves_the_session_and_the_workflow_as_they_are() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "tasks claude").await;
     host.reply(&bot, "ADD Review|WORKFLOW:review").await;
@@ -371,15 +371,6 @@ async fn a_compaction_while_a_workflow_runs_sends_the_new_instructions_without_l
     answered("and now").await;
 
     assert_eq!(host.log(&bot, "loads.jsonl"), [] as [Value; 0], "loading the session again would end the workflow");
-    let heard = |words: &str| {
-        let prompts = host.log(&bot, "prompts.jsonl");
-        let mut texts = prompts.iter().filter_map(|p| p["text"].as_str());
-        texts.find(|t| t.contains(words)).expect("the thread heard it").to_owned()
-    };
-    let next = heard("and now");
-    assert!(next.contains("<bot-profile>") && next.contains("Allergic to peanuts"), "{next}");
-    answered("once more").await;
-    assert!(!heard("once more").contains("<bot-profile>"), "told once");
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
     assert_eq!(now["background"][0]["name"], "code-change", "the workflow still runs: {now}");
     release(&host, &bot, "review");

@@ -80,8 +80,8 @@ pub struct Snapshot {
     /// over, as its instructions hold them all.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
     pub told: Vec<Missing>,
-    /// `system` has reached the agent, as its system prompt (Claude) or in a message: taking the session up again
-    /// later hands it the same prompt, which tells it nothing it hasn't heard.
+    /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
+    /// same prompt, which tells it nothing it hasn't heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub applied: bool,
 }
@@ -142,15 +142,22 @@ fn save(store: &Store, bot_id: &str, s: &Snapshot) -> Result<()> {
     store.kv_set(&key(bot_id, &s.session), &serde_json::to_string(s)?)
 }
 
-/// The snapshot for `session` at its current epoch, rendering a fresh one when
-/// the stored one belongs to another session or an earlier epoch.
+/// The instructions of `session`: rendered once, then kept for as long as the session lasts. A compaction keeps them
+/// too, but may drop what the conversation was told since (profile updates, paragraphs they predate): those are owed
+/// again.
 pub fn resolve(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot> {
     // A thread's sessions are kept with its bot's, as its memory is.
     let owner = cfg.owner();
     let epoch = epoch(store, owner, session);
     let stored = load(store, owner, session);
-    if let Some(s) = stored.as_ref().filter(|s| s.epoch == epoch && !s.system.is_empty()) {
-        return Ok(s.clone());
+    if let Some(mut s) = stored.clone().filter(|s| !s.system.is_empty()) {
+        if s.epoch != epoch {
+            s.epoch = epoch;
+            s.announced = s.system_identity.clone();
+            s.told.clear();
+            save(store, owner, &s)?;
+        }
+        return Ok(s);
     }
     let identity = Identity::of(store, cfg);
     let memory = crate::chat::memory::current_revision(store, owner);
@@ -205,15 +212,10 @@ pub fn adopt(store: &Store, cfg: &BotConfig, session: &str, system: String, memo
     Ok(s)
 }
 
-/// After a prompt carrying a session's instructions (its first, or one sending them anew) reached the agent: they are
-/// no longer owed, unless the snapshot moved on meanwhile.
+/// After the first prompt of a session reached the agent: its instructions are no longer owed, unless the
+/// snapshot moved on meanwhile.
 pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
-    update_if_current(store, bot_id, sent, |current| {
-        let owed = current.unprompted || !current.applied;
-        current.unprompted = false;
-        current.applied = true;
-        owed
-    })
+    update_if_current(store, bot_id, sent, |current| std::mem::take(&mut current.unprompted))
 }
 
 /// Whether a session of `cfg` working for `source` is told who the bot is (name, description, memory): all but a
@@ -752,7 +754,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_is_frozen_until_compaction_and_updates_are_announced_once() {
+    fn snapshot_stays_frozen_and_updates_are_announced_once_per_compaction() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
         let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
@@ -770,12 +772,17 @@ mod tests {
         assert_eq!(snap.system, "SYSTEM v1");
         assert!(profile_update(&store, &snap, &b).is_none());
 
-        // A compaction folds the new identity into a fresh render.
+        // A compaction keeps the instructions, and may have dropped the update: it is owed again.
+        mark_told(&store, &a.id, &snap, &[Missing::FollowUp]).expect("mark");
         assert!(bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
         assert!(!bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
-        let folded = resolve(&store, &b, "s1").expect("resolve");
-        assert_eq!(folded.epoch, 1);
-        assert!(folded.system.contains("Description: Fix bugs and write tests"));
+        let kept = resolve(&store, &b, "s1").expect("resolve");
+        assert_eq!((kept.epoch, kept.system.as_str()), (1, "SYSTEM v1"));
+        assert_eq!(kept.told, [] as [Missing; 0]);
+        let (text, identity) = profile_update(&store, &kept, &b).expect("owed again");
+        assert!(text.expect("something to say").contains("Current description: Fix bugs and write tests"));
+        mark_announced(&store, &a.id, &kept, identity).expect("mark");
+        assert!(profile_update(&store, &resolve(&store, &b, "s1").unwrap(), &b).is_none(), "told once");
         // A new session starts over at epoch 0.
         assert_eq!(epoch(&store, &a.id, "s2"), 0);
     }

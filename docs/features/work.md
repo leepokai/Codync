@@ -521,9 +521,9 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   for a new model, a fallback; `Actor::kill_agent`), the list goes with it (`background_lost`): a turn the agent
   began by itself ends failed, and a task that waited between turns fails (`Failure::Agent`, "its agent stopped
   while its background work still ran").
-- **Never loaded again under it.** A compaction renders the session's instructions anew; they go in the next message
-  ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)), since `session/load` on a session the
-  agent holds would stop Claude Code and the work with it. A reopen that does happen drops the replayed history but
+- **Never loaded again under it.** `session/load` on a session the agent holds would stop Claude Code and the work with
+  it, so a compaction leaves the session and its instructions as they are
+  ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
   keeps the ends of background work in it, so nothing stays listed after it is gone.
 - Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero); `other` for

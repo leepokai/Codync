@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot-profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
-const PROFILE_AGAIN: &str = "Your context was summarized. This is your full, current profile and memory; it replaces any earlier bot profile in this conversation.";
+const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
 
 impl Actor {
     /// This session's frozen instructions (reads memory files when re-rendering).
@@ -51,9 +51,8 @@ impl Actor {
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
-        // A compaction may have dropped the profile the session's first message carried. Claude holds the system prompt
-        // it opened with until its session is loaded again, so instructions rendered since go with the message too.
-        let resend = self.profile_resend.remove(sid) || (instructions == Instructions::ClaudeMeta && !snapshot.applied);
+        // A compaction may have dropped the profile the session's first message carried.
+        let resend = instructions == Instructions::FirstMessage && self.profile_resend.remove(sid);
         if snapshot.unprompted || resend {
             // The instructions reaching the agent now hold memory as it was when they were rendered.
             memory::opened(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
@@ -72,7 +71,7 @@ impl Actor {
         }
         // A prompt that failed may never have reached the agent: the instructions stay owed until one succeeds.
         self.session_fresh = false;
-        if snapshot.unprompted || resend {
+        if snapshot.unprompted {
             self.first_prompt = Some(snapshot.clone());
         }
         if snapshot.unprompted && instructions == Instructions::FirstMessage {

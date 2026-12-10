@@ -143,7 +143,14 @@ pub fn codync_switched(hub: &Hub, cfg: &BotConfig) {
 fn tell_sessions(hub: &Hub, cfg: &BotConfig, note: &str) {
     let sessions = opening_key(&cfg.id, "");
     for key in hub.store.kv_prefix(&sessions) {
-        add_note(&hub.store, &cfg.id, &key[sessions.len()..], note.to_owned());
+        let session = &key[sessions.len()..];
+        add_note(&hub.store, &cfg.id, session, note.to_owned());
+        // Its instructions still say otherwise, so it is kept to be told again after a compaction (`compacted`).
+        let switched = switched_key(&cfg.id, session);
+        let mut all = notes(&hub.store, &switched);
+        all.retain(|n| n != note);
+        all.push(note.to_owned());
+        save_notes(&hub.store, &cfg.id, &switched, &all);
     }
 }
 
@@ -201,12 +208,21 @@ pub fn put_back(store: &Store, bot: &str, session: &str, file: &str, why: &str) 
     add_note(store, bot, session, format!("Your change to {file} was put back: {why}"));
 }
 
+/// The switches a session was told of since it opened.
+fn switched_key(bot: &str, session: &str) -> String {
+    format!("memory.switched.{bot}.{session}")
+}
+
 fn add_note(store: &Store, bot: &str, session: &str, note: String) {
     let key = note_key(bot, session);
     let mut notes = notes(store, &key);
     notes.push(note);
-    let value = serde_json::to_string(&notes).expect("notes are plain strings");
-    if let Err(error) = store.kv_set(&key, &value) {
+    save_notes(store, bot, &key, &notes);
+}
+
+fn save_notes(store: &Store, bot: &str, key: &str, notes: &[String]) {
+    let value = serde_json::to_string(notes).expect("notes are plain strings");
+    if let Err(error) = store.kv_set(key, &value) {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't keep a memory note for the bot");
     }
 }
@@ -245,7 +261,7 @@ pub struct Due {
 
 /// Before the session's next message: its changes that were put back, and, when memory changed since the session
 /// last heard, one line naming the files that changed. Never their content: the bot reads the files when it
-/// matters, and a compaction renders the whole memory into its instructions again.
+/// matters. After a compaction it names them again (`compacted`).
 pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Due> {
     let revision = current_revision(store, &cfg.id);
     let heard = store.kv_get(&announced_key(&cfg.id, session)).unwrap_or_default();
@@ -334,8 +350,14 @@ fn rev_number(revision: &str) -> i64 {
 }
 
 /// The agent summarized its context, so the notices it got since its opening may be gone: it is left knowing what
-/// its opening holds, and hears anything newer again.
+/// its opening holds, and hears anything newer again, the switches too.
 pub fn compacted(store: &Store, bot: &str, session: &str) -> anyhow::Result<()> {
+    let waiting = notes(store, &note_key(bot, session));
+    for note in notes(store, &switched_key(bot, session)) {
+        if !waiting.contains(&note) {
+            add_note(store, bot, session, note);
+        }
+    }
     match store.kv_get(&opening_key(bot, session)) {
         Some(opening) => mark_announced(store, bot, session, &opening),
         None => Ok(()),
@@ -519,6 +541,11 @@ mod tests {
             assert!(text.contains(SHARED_ON), "{text}");
             assert!(change_notice(&hub.store, &cfg, session).is_none(), "told once");
         }
+        // A compaction may drop it, and the instructions still say otherwise.
+        compacted(&hub.store, &cfg.id, "s1").unwrap();
+        let text = deliver(&hub.store, &cfg, "s1").and_then(|d| d.text).expect("told again");
+        assert!(text.contains(SHARED_ON), "{text}");
+        assert!(change_notice(&hub.store, &cfg, "s2").is_none(), "only the compacted session");
     }
 
     #[test]

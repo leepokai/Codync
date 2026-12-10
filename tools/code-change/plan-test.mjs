@@ -1,5 +1,5 @@
-// Self-check for the after-change tier rules and test picking, and for the workflow's routing on each tier:
-//   node tools/after-change/plan-test.mjs
+// Self-check for the code-change tier rules and test picking, and for the workflow's routing on each tier:
+//   node tools/code-change/plan-test.mjs
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,8 +28,8 @@ const run = (paths, extra = {}) =>
 check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').join() === 'marketplace,connector,detail', 'words split a path')
 
 // Light: nothing that runs in an app, or a small change in one area.
-let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/after-change/plan.mjs'])
-check(p.tier === 'light' && !p.e2e.walk && p.review === 'single', `docs/CI/tools are light with nothing to walk: ${p.tier}`)
+let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/code-change/plan.mjs'])
+check(p.tier === 'light' && !p.e2e.walk && p.subagents === 0, `docs/CI/tools are light with nothing to walk: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', 'apps/desktop/src/renderer/views/marketplace/connector.test.ts'])
 check(p.tier === 'light', `a small view fix with its unit test is light: ${p.tier}`)
 check(JSON.stringify(p.e2e.specs) === JSON.stringify(['connector-detail.spec.ts', 'connector-sign-in.spec.ts', 'smoke.spec.ts']), `it runs only the connector specs: ${p.e2e.specs}`)
@@ -40,14 +40,14 @@ check(p.tier === 'light' && !p.e2e.walk, `a version bump alone is light: ${p.tie
 
 // Standard: more than a few lines, or more than one area.
 p = run([{ path: 'apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', lines: LIGHT_LINES + 1 }])
-check(p.tier === 'standard' && p.review === 'panel', `a bigger view change is standard: ${p.tier}`)
+check(p.tier === 'standard' && p.subagents === 2, `a bigger view change is standard: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/chat/ThreadPr.tsx', 'apps/ios/Kit/Sources/CodyncUI/ThreadPr.swift'])
 check(p.tier === 'standard', `two clients are standard: ${p.tier}`)
 check(p.e2e.specs.includes('thread-pr.spec.ts') && p.e2e.maestro.includes('thread-pr') && p.e2e.maestro.includes('smoke'), `named specs and flows: ${p.e2e.specs} ${p.e2e.maestro}`)
 p = run(['apps/ios/Kit/Sources/CodyncUI/Settings.swift', 'apps/android/app/src/main/Settings.kt'])
 check(p.e2e.specs.length === 0 && !p.e2e.wholeSuite && p.e2e.maestro.join() === 'smoke', `phone-only change runs no desktop spec: ${p.e2e.specs}`)
 p = run([{ path: 'host/src/chat/manage.rs', lines: 80 }])
-check(p.e2e.wholeSuite && p.e2e.unmapped.length === 1, `an unmapped standard path runs the whole suite: ${p.e2e.specs}`)
+check(!p.e2e.wholeSuite && p.e2e.specs.join() === 'smoke.spec.ts' && p.e2e.unmapped.length === 1, `an unmapped standard path runs smoke, not the whole suite: ${p.e2e.specs}`)
 const history = [['host/src/chat/manage.rs', 'apps/desktop/e2e/thread-pr.spec.ts', 'apps/maestro/thread-pr.yaml']]
 p = run([{ path: 'host/src/chat/manage.rs', lines: 80 }], { history })
 check(JSON.stringify(p.e2e.specs) === '["smoke.spec.ts","thread-pr.spec.ts"]' && p.e2e.maestro.includes('thread-pr'), `co-changed tests map a path: ${p.e2e.specs} ${p.e2e.maestro}`)
@@ -59,11 +59,11 @@ for (const path of ['apps/ios/Kit/Sources/CodyncUI/Screen/ScreenView.swift', 'ap
 p = run([{ path: 'apps/desktop/e2e/thread-pr.spec.ts', lines: 50 }])
 check(JSON.stringify(p.e2e.specs) === '["smoke.spec.ts","thread-pr.spec.ts"]', `a changed spec runs itself: ${p.e2e.specs}`)
 p = run([{ path: 'apps/desktop/src/renderer/components/Controls.tsx', lines: 50 }])
-check(p.e2e.wholeSuite, `a shared component in the standard tier runs the whole suite: ${p.e2e.specs}`)
+check(!p.e2e.wholeSuite && p.e2e.specs.join() === 'smoke.spec.ts', `a shared component in the standard tier leaves the whole suite to CI: ${p.e2e.specs}`)
 
 // Full: packaging, main process, platform, wire. Platforms widen only for the first three.
 p = run(['apps/desktop/src/main/index.ts'])
-check(p.tier === 'full' && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full' && p.subagents === 4 && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['host/src/compat.rs'])
 check(p.tier === 'full' && p.e2e.platforms === 'this', `the wire is full on this platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['docs/x.md'], { force: 'full' })
@@ -85,11 +85,11 @@ check(p.tier === 'full', `Android's client is the wire: ${p.tier}`)
 p = run([{ path: 'host/src/import/export-skill.md', lines: 100 }])
 check(p.tier === 'standard' && p.e2e.walk, `Markdown compiled into the host is code: ${p.tier}`)
 p = run([{ path: 'relay/src/push.ts', lines: 300 }])
-check(p.tier === 'standard' && !p.e2e.walk, `a large Worker change gets the panel, with no app to walk: ${p.tier} ${p.e2e.walk}`)
+check(p.tier === 'standard' && !p.e2e.walk, `a large Worker change is standard, with no app to walk: ${p.tier} ${p.e2e.walk}`)
 p = run([{ path: 'host/src/agent/bot/actor.rs', lines: 100 }], { specs: [...specs, 'agent-chip.spec.ts', 'bot-menu.spec.ts'] })
-check(p.e2e.wholeSuite, `the bot actor reaches every chat: ${p.e2e.specs}`)
+check(p.e2e.specs.includes('smoke.spec.ts') && !p.e2e.wholeSuite, `the bot actor is walked with smoke here: ${p.e2e.specs}`)
 p = run([{ path: 'host/src/chat/bot_work.rs', lines: 100 }], { specs: [...specs, 'bot-menu.spec.ts'] })
-check(p.e2e.wholeSuite, `a path named only by generic words is unmapped: ${p.e2e.specs}`)
+check(p.e2e.unmapped.length === 1, `a path named only by generic words is unmapped: ${p.e2e.unmapped}`)
 check(versionOnly('host/Cargo.toml', '--- a\n+++ b\n-version = "2.5.0"\n+version = "2.5.1"'), 'a version line is a version bump')
 check(!versionOnly('host/Cargo.toml', '-axum = { version = "0.8.8" }\n+axum = { version = "0.8.9" }'), 'a dependency line is not')
 check(!versionOnly('host/src/compat.rs', '-let version = 1\n+let version = 2'), 'only bump-version.py\'s files count')
@@ -144,9 +144,15 @@ try {
 }
 
 // The workflow: canned agent answers, one run per tier.
-const src = readFileSync(new URL('../../.claude/workflows/after-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
+const src = readFileSync(new URL('../../.claude/workflows/code-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
+const head = 'a'.repeat(40)
+const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [], head }
+const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [], head }
+const nothing = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
+const fixedOne = { ...nothing, fixed: [{ kind: 'bug', summary: 'lost a file', evidence: 'test', commit: 'abc' }] }
+// Each agent label gets its answer in `answers` (null: it died); the rest get a clean one.
 const flow = async (args, planned, answers = {}) => {
   const calls = []
   const prompts = {}
@@ -155,62 +161,63 @@ const flow = async (args, planned, answers = {}) => {
     calls.push(o.label)
     prompts[o.label] = prompt
     opts[o.label] = o
-    if (o.label.startsWith('plan')) return planned
-    const key = Object.keys(answers).find((k) => o.label.startsWith(k))
-    if (key) return o.label.endsWith('(opus)') && answers[key] === null ? null : answers[key]
-    if (o.label.startsWith('review')) return { findings: [] }
-    if (o.label.startsWith('e2e')) return { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }] }
-    if (o.label === 'docs') return { status: 'none', files: [], why: 'nothing stale' }
-    return { applied: [], skipped: [], tests: 'ok' }
+    if (o.label === 'plan') return planned
+    if (Object.hasOwn(answers, o.label)) return answers[o.label]
+    if (o.label.startsWith('review')) return nothing
+    if (o.label.startsWith('e2e')) return passed
+    if (o.label === 'commit') return { head }
+    return { status: 'none', files: [], why: 'nothing stale' }
   }
-  const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
-  const r = await body(args, agent, parallel, () => {}, () => {})
+  const r = await body(args, agent, async () => [], () => {}, () => {})
   return { r, calls, prompts, opts }
 }
 
-const lightDocs = run(['docs/a.md'])
-let w = await flow({ change: 'docs' }, lightDocs)
-check(w.calls.join() === 'plan,review:all', `docs: one reviewer, no fix, e2e or docs step: ${w.calls}`)
-check(lightDocs.docsOnly && w.r.docs.status === 'skipped', `a docs-only diff skips the docs step: ${JSON.stringify(w.r.docs)}`)
-check(/docs made stale/.test(w.prompts['review:all']) && !/Docs step after/.test(w.prompts['review:all']), 'a docs-only diff\'s reviewer checks stale docs itself')
-check(!run(['.claude/workflows/after-change.js', 'docs/a.md']).docsOnly, 'a workflow change is not docs only')
-w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']))
-check(w.calls.join() === 'plan,review:all,e2e:1,docs', `light code without findings: one reviewer, its specs, then the docs step: ${w.calls}`)
-check(/Docs step after/.test(w.prompts['review:all']), 'a code diff\'s reviewer leaves stale docs to the docs step')
-check(w.opts.docs.model === 'sonnet' && /web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), `a light change's docs step runs on Sonnet and covers the manual and What's New: ${JSON.stringify(w.opts.docs)}`)
+const small = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx'])
+const bigger = run([{ path: 'host/src/chat/manage.rs', lines: 80 }])
+let w = await flow({ change: 'fix' }, small)
+check(w.calls.join() === 'plan,e2e:1,review,docs', `e2e, one reviewer, docs: ${w.calls}`)
+check(w.r.blocked === null && w.r.next.includes('gh pr merge'), `a clean run goes on to the pull request: ${w.r.blocked}`)
+check(w.opts.review.model === 'fable' && w.opts['e2e:1'].model === 'opus' && w.opts.docs.model === 'opus', 'only the reviewer runs on Fable')
+check(w.prompts.review.includes(head) && /none for a change this small/.test(w.prompts.review), 'a light reviewer starts at the walked commit, with no subagents')
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
-w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), {
-  'review:all': { findings: [{ file: 'a', severity: 'high', summary: 's', failure_scenario: 'f', fix: 'x' }] },
-  verify: { confirmed: [], refuted: [{ summary: 's', why: 'w' }] },
-})
-check(w.calls.includes('verify') && !w.calls.includes('fix'), `a light finding is verified; refuted, nothing to fix: ${w.calls}`)
-w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]))
-check(['review:correctness', 'review:completeness', 'review:refactor'].every((l) => w.calls.includes(l)), `standard keeps the review panel: ${w.calls}`)
-check(w.prompts['e2e:1'].includes('whole Playwright suite'), 'unmapped standard runs the whole suite')
+check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
+w = await flow({ change: 'fix' }, small, { review: fixedOne })
+check(w.calls.join() === 'plan,e2e:1,review,e2e:2,docs', `a reviewer's fix is walked again, once, with no second review: ${w.calls}`)
+check(w.prompts['e2e:2'].includes('lost a file'), 'the second walk knows what changed')
+w = await flow({ change: 'fix' }, small, { 'e2e:1': failing })
+check(w.calls.join() === 'plan,e2e:1' && w.r.blocked.includes('macOS: f') && w.r.docs.status === 'skipped', `an e2e still failing stops before the review: ${w.calls} ${w.r.blocked}`)
+w = await flow({ change: 'fix' }, small, { review: fixedOne, 'e2e:2': failing })
+check(!w.calls.includes('docs') && w.r.blocked.includes('macOS: f') && w.r.next.startsWith('Do not open'), `a failing second walk gets no docs and no pull request: ${w.calls}`)
+w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))
+check(w.calls.join() === 'plan,commit,review,docs', `nothing to walk: the change is committed and reviewed: ${w.calls}`)
+w = await flow({ change: 'x' }, run(['tools/native-host.mjs']), { review: fixedOne })
+check(!w.calls.includes('e2e:2'), `a change that reaches no app is not walked after the review either: ${w.calls}`)
+w = await flow({ change: 'x' }, run(['tools/native-host.mjs']), { commit: { head: 'nope' } })
+check(!w.calls.includes('review') && w.r.unfinished.includes('commit'), `no snapshot, no review: ${w.calls}`)
+w = await flow({ change: 'docs' }, run(['docs/a.md']))
+check(!w.calls.includes('docs') && w.r.docs.status === 'skipped' && /docs only/.test(w.prompts.review), `a docs-only diff's reviewer checks the docs itself: ${w.calls}`)
+check(!run(['.claude/workflows/code-change.js', 'docs/a.md']).docsOnly, 'a workflow change is not docs only')
+w = await flow({ change: 'feature' }, bigger)
+check(w.calls.filter((c) => c.startsWith('review')).length === 1 && w.prompts.review.includes('up to 2'), `standard: still one reviewer, up to 2 subagents: ${w.calls}`)
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
-check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite'), 'full walks every platform with the whole suite')
-check(w.r.plan.tier === 'full', 'the result carries the plan')
-w = await flow({ change: 'x', atLeast: 'standard' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']))
+check(w.prompts.review.includes('up to 4'), 'full: up to 4 subagents')
+check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite') && w.prompts['e2e:1'].includes('computer use'), 'full walks every platform, the whole suite and what CI can\'t')
+w = await flow({ change: 'x', atLeast: 'standard' }, small)
 check(w.prompts.plan.includes('--at-least standard'), `atLeast reaches the plan script: ${w.prompts.plan}`)
 w = await flow({ change: 'x' }, null)
-check(w.calls.includes('review:correctness') && w.prompts['e2e:1'].includes('whole Playwright suite'), `no plan falls back to the full flow: ${w.calls}`)
-w = await flow({ change: 'x' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), {
-  'e2e:1': { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }] },
-  'fix:e2e': { applied: ['a'], skipped: [], tests: 'ok' },
-})
-check(w.calls.includes('e2e:2') && w.prompts['e2e:2'].includes('macOS: f'), `a fixed e2e failure is walked again alone: ${w.calls}`)
-w = await flow({ change: 'x' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), { 'e2e:1': { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }] } })
-check(!w.calls.includes('docs') && w.r.docs.status === 'skipped', `a failing e2e gets no docs step: ${w.calls}`)
-w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { docs: { status: 'updated', files: ['docs/a.md'], commit: 'abc', why: 'w' } })
-check(w.calls.at(-1) === 'docs' && w.opts.docs.model === undefined && w.r.docs.commit === 'abc', `standard runs the docs step last on the session's model: ${w.calls}`)
-w = await flow({ change: 'feature' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { docs: null })
-check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished', `a docs step that answered nothing is unfinished: ${w.r.unfinished}`)
-w = await flow({ change: 'x' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { fix: null })
-check(!w.calls.includes('e2e:1') && w.r.unfinished.includes('fix') && /did not finish/.test(w.r.fix.skipped), `a fix pass that didn't finish is reported, with no e2e after it: ${w.calls} ${w.r.unfinished}`)
-check(!w.calls.includes('docs') && w.r.docs.status === 'skipped', `a fix pass that didn't finish gets no docs step: ${w.calls}`)
-w = await flow({ change: 'x' }, run([{ path: 'host/src/chat/manage.rs', lines: 80 }]), { 'review:correctness': null })
-check(w.r.unfinished.includes('review:correctness'), `a reviewer that answered nothing is unfinished: ${w.r.unfinished}`)
+check(w.r.plan.tier === 'full' && w.prompts['e2e:1'].includes('whole Playwright suite'), `no plan falls back to the full tier: ${w.calls}`)
+w = await flow({ change: 'x' }, bigger, { review: null })
+check(w.calls.includes('review (opus)') && w.opts['review (opus)'].model === 'opus' && w.prompts['review (opus)'].includes(`git reset --hard ${head}`), `a dead Fable reviewer is redone by Opus from the same commit: ${w.calls}`)
+check(w.r.blocked === null, 'the Opus review counts')
+w = await flow({ change: 'x' }, bigger, { review: null, 'review (opus)': null })
+check(w.r.unfinished.includes('review') && !w.calls.includes('docs') && w.r.blocked === 'review did not finish', `no review, no merge: ${w.r.blocked}`)
+w = await flow({ change: 'x' }, bigger, { review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
+check(w.calls.includes('docs') && w.r.blocked.includes('stale rings') && w.r.next.startsWith('Do not merge') && w.r.next.includes('open the pull request'), `a big problem: finish, open the pull request, don't merge: ${w.r.next}`)
+w = await flow({ change: 'x' }, bigger, { review: { ...nothing, unchecked: ['the tui'] } })
+check(w.r.blocked.includes('the tui'), `an unfinished review holds the merge: ${w.r.blocked}`)
+w = await flow({ change: 'x' }, bigger, { docs: null })
+check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished' && w.r.blocked === null, `docs that ran out don't hold the merge: ${w.r.blocked}`)
 for (const [label, prompt] of Object.entries(w.prompts)) {
   if (label === 'plan') continue
   check(/minutes/.test(prompt), `${label} has a time limit`)
@@ -220,4 +227,4 @@ if (failures) {
   console.error(`${failures} check(s) failed`)
   process.exit(1)
 }
-console.log('after-change plan: all checks passed')
+console.log('code-change plan: all checks passed')

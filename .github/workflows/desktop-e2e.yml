@@ -1,6 +1,6 @@
 name: Desktop e2e
 
-# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `after-change` runs it
+# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `code-change` runs it
 # (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
 # the screen. Nightly on dev, by hand, and on PRs that change the desktop app, so a UI change that breaks a spec shows
 # on its own PR instead of rotting until someone runs the suite.

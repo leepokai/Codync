@@ -1,0 +1,328 @@
+export const meta = {
+  name: 'code-change',
+  description: 'Finish a code change: walk it end to end, one reviewer that fixes what it can prove, the walk again if it changed code, then the docs, at the tier its diff calls for (docs/guides/code-change.md)',
+  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a docs-only change needs none; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
+  phases: [
+    { title: 'Plan', detail: 'tools/code-change/plan.mjs picks the tier and the e2e tests from the diff' },
+    { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
+    { title: 'Review', detail: 'one reviewer (Fable, else Opus) fixes the bugs, gaps and refactors it can prove; by tier it may start up to 0 / 2 / 4 read-only subagents' },
+    { title: 'Retest', detail: 'only when the reviewer changed code: the same walk once more' },
+    { title: 'Docs', detail: 'one Opus agent brings docs/, the user manual and What\'s New in step with the final diff and commits them' },
+  ],
+}
+
+const input = typeof args === 'string' ? { change: args } : (args ?? {})
+const change = input.change ?? 'the uncommitted and unpushed change in this worktree'
+const base = input.base ?? 'origin/dev'
+const TIERS = ['light', 'standard', 'full']
+for (const t of [input.tier, input.atLeast]) {
+  if (t !== undefined && !TIERS.includes(t)) throw new Error(`tier and atLeast take one of ${TIERS.join(', ')}`)
+}
+// An agent's working directory resets between shell calls, so a worktree given by path is named in every command.
+const cd = input.dir ? `cd ${input.dir} && ` : ''
+const where = input.dir
+  ? `in the change's git worktree ${input.dir}: run every command there (\`cd ${input.dir} && …\` in each call, or \`git -C ${input.dir}\`) and use absolute paths under it`
+  : 'in the current directory (the change\'s git worktree)'
+// Every step has a time limit, and so does every command in it: a hung command once held a run for 7.7 hours.
+const shell = (minutes) => `Time limit: finish within ${minutes} minutes; when it runs out, stop and return what you have, saying what didn't finish. Every shell command has a limit too: run it in the foreground with the Bash tool's timeout (10 minutes at most), and a longer one (a build, a test suite) as \`timeout <seconds> <command>\`; never wait without a limit (no open-ended \`sleep\` loops, \`tail -f\` or \`wait\`). Stop a process only by its port or PID: \`node tools/stop-port.mjs <port>\` or \`kill <pid>\` of a process you started; never \`pkill -f\` or \`pgrep -f … | xargs kill\`, whose pattern also matches the shell running it (a Claude Code hook refuses them).`
+const scope = `The change: ${change}
+Its diff: \`git diff $(git merge-base ${base} HEAD)\` (committed and uncommitted) plus the new files \`git status --short\` lists, ${where}. Touch nothing outside that worktree and no other agent's work. Host tests run one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake (repeat it one run after another, a few times at most).`
+const COMMIT = 'commit whatever of the change is uncommitted (`git status`; a Conventional Commit in English; never build output, screenshots or linked folders such as node_modules; the hooks run: fix what they report, never `--no-verify`), and return head: the full `git rev-parse HEAD`.'
+
+// Minutes per step, by tier where it matters. An e2e step walks and fixes; the whole Playwright suite alone takes about 45.
+const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, review: { light: 15, standard: 30, full: 45 }, docs: 15 }
+
+// Steps that passed their limit or returned nothing: the report lists them, and callers treat them as unfinished.
+const unfinished = []
+// The script has no clock of its own when the runner gives it none; then the prompt's limit is the only one. A step
+// left behind may still run, so nothing that would race it starts after it.
+const withLimit = (minutes, label, work) => {
+  const noted = (result) => {
+    if (result == null && !unfinished.includes(label)) unfinished.push(label)
+    return result
+  }
+  if (typeof setTimeout !== 'function') return Promise.resolve(work).then(noted)
+  let timer
+  const late = new Promise((done) => {
+    timer = setTimeout(() => {
+      log(`${label} passed its ${minutes}-minute limit; going on without it`)
+      done(null)
+    }, (minutes + 5) * 60_000)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer)).then(noted)
+}
+
+const STRINGS = { type: 'array', items: { type: 'string' } }
+
+const PLAN = {
+  type: 'object',
+  properties: {
+    tier: { type: 'string', enum: TIERS },
+    reasons: STRINGS,
+    subagents: { type: 'integer' },
+    docsOnly: { type: 'boolean' },
+    e2e: {
+      type: 'object',
+      properties: {
+        walk: { type: 'boolean' },
+        platforms: { type: 'string', enum: ['this', 'all'] },
+        wholeSuite: { type: 'boolean' },
+        specs: STRINGS,
+        maestro: STRINGS,
+      },
+      required: ['walk', 'platforms', 'wholeSuite', 'specs', 'maestro'],
+    },
+  },
+  required: ['tier', 'reasons', 'subagents', 'e2e'],
+}
+
+const CHECKS = {
+  type: 'object',
+  properties: {
+    checks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          platform: { type: 'string' },
+          flow: { type: 'string' },
+          result: { type: 'string', enum: ['pass', 'fail', 'preexisting', 'not_run'], description: 'preexisting: broken the same way without this change, so not its failure' },
+          detail: { type: 'string', description: 'what was seen; for fail or preexisting the symptom, for not_run why' },
+        },
+        required: ['platform', 'flow', 'result', 'detail'],
+      },
+    },
+    fixes: { ...STRINGS, description: 'what you fixed in the change so a flow passes; empty when nothing needed it' },
+    head: { type: 'string', description: 'git rev-parse HEAD after committing' },
+  },
+  required: ['checks', 'fixes', 'head'],
+}
+
+const HEAD = { type: 'object', properties: { head: { type: 'string' } }, required: ['head'] }
+
+const REVIEW = {
+  type: 'object',
+  properties: {
+    fixed: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['bug', 'missing', 'refactor'] },
+          summary: { type: 'string' },
+          evidence: { type: 'string', description: 'the test that failed before the fix, or input → file:line path → wrong result; for a refactor, the tests that pass before and after' },
+          commit: { type: 'string' },
+        },
+        required: ['kind', 'summary', 'evidence', 'commit'],
+      },
+    },
+    needsUser: {
+      type: 'array',
+      description: 'proven problems whose fix is too big to make; they hold the merge',
+      items: {
+        type: 'object',
+        properties: { summary: { type: 'string' }, evidence: { type: 'string' }, options: { type: 'string', description: 'the ways to settle it, and which you recommend' } },
+        required: ['summary', 'evidence', 'options'],
+      },
+    },
+    noted: { ...STRINGS, description: 'worth a line in the pull request, not changed: unproven, pre-existing, or a large refactor idea' },
+    unchecked: { ...STRINGS, description: 'parts of the diff you did not get to for lack of time; they hold the merge' },
+    subagents: { type: 'integer', description: 'how many you started' },
+    tests: { type: 'string', description: 'which tests ran and their result' },
+  },
+  required: ['fixed', 'needsUser', 'noted', 'unchecked', 'subagents', 'tests'],
+}
+
+const DOCS = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['updated', 'none'] },
+    files: { ...STRINGS, description: 'the doc files edited' },
+    commit: { type: 'string', description: 'the docs commit, when status is updated' },
+    why: { type: 'string', description: 'what was checked; for none, why no doc needed a change' },
+  },
+  required: ['status', 'files', 'why'],
+}
+
+// When the plan script can't run, the change gets the full tier: never less checking than it may need.
+const FALLBACK = {
+  tier: 'full',
+  reasons: ['the plan script did not answer: full tier'],
+  subagents: 4,
+  e2e: { walk: true, platforms: 'this', wholeSuite: true, specs: [], maestro: ['smoke'] },
+}
+
+phase('Plan')
+const flags = [input.tier ? `--tier ${input.tier}` : '', input.atLeast ? `--at-least ${input.atLeast}` : ''].filter(Boolean).join(' ')
+const planPrompt = `Run this one command and return the JSON it prints, field for field (copy every spec and tag exactly; add nothing):
+\`${cd}timeout 120 node tools/code-change/plan.mjs --base ${base}${flags ? ` ${flags}` : ''}\`
+If it fails, return this JSON with the error as the only reason: ${JSON.stringify(FALLBACK)}`
+const planned = (await withLimit(LIMITS.plan, 'plan', agent(planPrompt, { label: 'plan', phase: 'Plan', schema: PLAN, model: 'haiku', effort: 'low' }))) ?? FALLBACK
+const { tier, e2e, subagents } = planned
+log(`Tier: ${tier}. ${planned.reasons.join(' ')}`)
+
+const e2eMinutes = LIMITS.e2e[tier]
+// Each command ends well inside the step's limit, so the step reports instead of being left behind.
+const commandSeconds = (e2eMinutes - 10) * 60
+const platformsText = e2e.platforms === 'all'
+  ? 'This computer\'s platform, then Lima Linux (`codync-linux`, holding its lock while it runs: docs/guides/dev-app.md#worktree-sandboxes) and the UTM Windows VM (docs/guides/windows-testing.md), skipping and reporting a VM that isn\'t installed.'
+  : 'Only this computer\'s platform.'
+const desktopText = e2e.wholeSuite
+  ? `Desktop: the whole Playwright suite, \`timeout ${commandSeconds} npm run e2e\` in apps/desktop.`
+  : e2e.specs.length
+    ? `Desktop: only these Playwright specs, \`timeout ${Math.min(commandSeconds, 1200)} npm run e2e -- ${e2e.specs.join(' ')}\` in apps/desktop, plus any spec you add for a changed flow; no other spec (CI runs the suite on the pull request).`
+    : 'Desktop: no Playwright spec (the change reaches no desktop view).'
+const remoteScreenText = e2e.maestro.includes('remote-screen')
+  ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
+  : ''
+const phonesText = e2e.maestro.length
+  ? `Phones: sign the worktree's simulator and the emulator in and pair them with the sandbox first (below), then \`timeout ${Math.min(commandSeconds, 1800)} node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phones out; never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
+  : 'Phones: no Maestro run (the change reaches no phone flow).'
+const nativeText = tier === 'full'
+  ? ' This is the full tier: also check here what CI can\'t, where the change touches it: the packaged app (`npm run dist:mac:dev`), system permission prompts and computer use.'
+  : ''
+
+const walk = (intro, round, name) => withLimit(e2eMinutes, `e2e:${round}`, agent(`Make a code change work end to end on the real apps, as its writer: walk it, fix what it broke, walk that again. The tier is ${tier} (docs/guides/code-change.md); tools/code-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}
+${scope}
+${shell(e2eMinutes)}
+${intro}
+${platformsText}
+${desktopText}
+${phonesText}
+Computer Use (cua-driver, in the background) only for the native steps docs/guides/test-stack.md lists, and only for a changed flow that needs one.${nativeText}
+A flow the change broke is yours to fix: the smallest correct fix at its root cause, the tests of what you touched, then that flow again. Three rounds of fixing at most; what still fails after the third is a \`fail\` check, and you stop there. A failure the change didn't cause is noted and left alone.
+Walk each flow once, as a person would, until it clearly passes or fails, and note what you saw; don't explore beyond the listed flows and tests. A spec that skips itself (its own \`test.skip\` with a reason, such as one that needs macOS Accessibility in an agent session) is a not_run check with that reason: never rerun it or argue about it. A failure the change didn't cause is \`preexisting\`, not \`fail\`: show it with one piece of evidence, either the same spec failing in the latest desktop-e2e run on dev (\`gh run list --workflow desktop-e2e.yml --branch dev --limit 3\`) or a single rerun; never rerun it more than once, check out the base, or start a second sandbox to prove it. Add or update only the spec or flow each changed flow needs and touch no other test. Edit an existing test only for a reason that matches the behavior the change says it changes, and list each such edit with its reason in the check's evidence; without such a reason the failing test found a regression, so fix the code, never the test. Keep it quick: short messages to bots, no sleeps or long-running tasks to stretch a turn, and when \`host/\` is unchanged start \`npm run dev\` with \`CODYNC_HOST_BIN\` pointing at an already built host instead of building one (docs/guides/dev-app.md). Stop the old build before installing the new one. In this worktree \`npm run dev\` in apps/desktop runs an isolated sandbox (docs/guides/dev-app.md#worktree-sandboxes); never stop or replace the shared Codync Dev, the production Codync app or another session's sandbox. In a worktree every client signs into the sandbox's Clerk test account, never the maintainer's: the sandbox runs with \`--cloud\` (without it when the change touches \`cloud/\`: the sandbox then starts its own local cloud, never \`dev-api\`, and the phones go on that cloud with the lines \`npm run dev\` prints, docs/guides/cloudflare-testing.md#which-cloud-a-change-is-tested-on), and the iPhone and Android apps are seeded with \`npm run phone-account -- --ios <udid>\` / \`-- --android <serial>\` on the worktree's test devices: the iPhone on its own simulator \`Codync <sandbox name>\`, never one signed into the maintainer's account (\`npm run dev\` prints its udid, or the command that creates it when there is none yet; \`--prune\` deletes it later), Android on the shared \`codync_worktree\` emulator, the only one that may run (never a second AVD, never \`codync_api36\`, the maintainer's), one test at a time under its lock, with \`pm clear\` and the notification grant first (docs/guides/dev-app.md#worktree-sandboxes). When done, leave this worktree's \`npm run dev\` running (it is stopped after the merge) but stop anything else you started.
+Last, ${COMMIT}`,
+  { label: `e2e:${round}`, phase: name, schema: CHECKS, model: 'opus' }))
+
+let checks = []
+const e2eFixes = []
+let review = null
+let docs = { status: 'skipped', why: 'the change did not get that far' }
+
+const HANDOFF = `It goes into dev through a pull request, never a local merge or a push to dev (docs/guides/clean-code.md#into-dev-through-a-pull-request). 1) Commit anything left uncommitted in this worktree; when origin/dev has moved on and conflicts, \`git merge origin/dev\` and resolve (no rebase or force push once the PR is open). 2) \`git push -u origin HEAD\`, then \`gh pr create --base dev\` with the body filled from .github/pull_request_template.md: every Validation item kept and ticked ("N/A: <why>" where it does not apply, nothing ticked that did not happen), this report's review (fixed, needsUser, noted) and e2e checks under Notes. 3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: \`python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 or 3, about 45 minutes at most. Once CI is green, if Greptile still has not reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 1: read each failing check (\`gh run view <run> --log-failed\`) and check each Greptile finding against the code (it is a bot: a finding that asks for anything but fixing a defect is refuted), fix what is real, run the tests of what you touched, commit, push and wait again, two rounds of fixes at most; still not passing, stop and report. 4) Exit 0: \`gh pr merge <n> --merge --match-head-commit <sha> --subject "merge: <what changes> (#<n>)"\` (a merge commit, never squash: worktree cleanup tells a merged branch by ancestry). Then, if the change touched \`cloud/\`, deploy it to dev right away from this worktree: stop its \`npm run dev\`, \`git fetch origin\`, \`git checkout --detach origin/dev\`, go on only when \`git status --porcelain -- cloud\` prints nothing (else stop and report); new migrations, bindings and secrets first, then \`npm run deploy:dev\` in cloud/ (docs/guides/environments-and-deployment.md#releasing-cloud-changes); then \`git checkout <branch>\` again, also when the deploy failed: Codync only removes a worktree that is still on its branch. Then \`git -C <main checkout> pull --ff-only origin dev\` (never --autostash; if it refuses, or your task forbids touching the main checkout, leave it and say so). Only once the PR is merged (never before): stop this worktree's \`npm run dev\` (its Vite, Electron app, sandbox host and local cloud: \`node tools/stop-port.mjs --sandbox\`), check none of it remains, and delete the remote branch (\`git push origin --delete <branch>\`). A Codync task worktree (under ~/.codync*/worktrees) is then left to Codync. Any other: leave it and, from the main checkout, \`git worktree remove --force <worktree>\`, \`git branch -D <branch>\`, then \`npm run dev -- --prune\` in apps/desktop (it also deletes the worktree's Clerk test account and simulator). The cleanup is done only when that prune exits 0; a non-zero exit (no Clerk key, Clerk unreachable) means the sandbox and its test account stayed: report the cleanup as failed with its output.`
+
+// The one thing that holds this change back from merging, or null.
+const blocker = () => {
+  const failed = checks.filter((c) => c.result === 'fail')
+  if (failed.length) return `e2e still fails: ${failed.map((c) => `${c.platform}: ${c.flow}`).join('; ')}`
+  // A Docs step that ran out leaves the docs stale, not the change unshipped; a plan that didn't answer ran the full tier.
+  const stuck = unfinished.filter((label) => label !== 'plan' && label !== 'docs')
+  if (stuck.length) return `${stuck.join(', ')} did not finish`
+  if (review.needsUser.length) return `needs a decision: ${review.needsUser.map((n) => n.summary).join('; ')}`
+  if (review.unchecked.length) return `the review did not get to: ${review.unchecked.join('; ')}`
+  return null
+}
+
+const report = () => {
+  const blocked = blocker()
+  const asks = blocked && !unfinished.some((label) => label !== 'plan' && label !== 'docs') && !checks.some((c) => c.result === 'fail')
+  return {
+    plan: { tier, reasons: planned.reasons, subagents, e2e },
+    e2e: { checks, fixes: e2eFixes },
+    review,
+    docs,
+    unfinished: unfinished.filter((label) => label !== 'plan'),
+    blocked,
+    next: !blocked ? HANDOFF
+      : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.`
+        : `Do not open or merge a pull request: ${blocked}. Report it to the user; the worktree is kept.`,
+  }
+}
+
+phase('E2E')
+let head = null
+if (e2e.walk) {
+  const first = await walk('Walk the flows the change touches with the tests below.', 1, 'E2E')
+  checks = first?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The e2e agent returned nothing within its ${e2eMinutes}-minute limit.` }]
+  e2eFixes.push(...(first?.fixes ?? []))
+  head = first?.head ?? null
+} else {
+  checks = [{ platform: 'any', flow: 'nothing to walk', result: 'not_run', detail: `The change reaches no app (${planned.reasons.join(' ')}); its own tests are its check.` }]
+  const committed = await withLimit(LIMITS.commit, 'commit', agent(`${scope}\n${shell(LIMITS.commit)}\nChange no file's content; only ${COMMIT}`, { label: 'commit', phase: 'E2E', schema: HEAD, model: 'haiku', effort: 'low' }))
+  head = committed?.head ?? null
+}
+// The reviewer starts from a commit it didn't make, so a reviewer that dies halfway can be thrown away.
+if (unfinished.some((label) => label !== 'plan') || checks.some((c) => c.result === 'fail')) return report()
+if (!/^[0-9a-f]{40}$/.test(head ?? '')) {
+  unfinished.push('commit')
+  return report()
+}
+
+phase('Review')
+const minutes = LIMITS.review[tier]
+const subagentText = subagents
+  ? `SUBAGENTS: you may start up to ${subagents}; none is fine, and they are worth it only when the diff is over about 150 lines or spans several areas. They read and report, never edit, never run on Fable. Start one with \`timeout 600 claude -p --model opus --tools "Read,Grep,Glob" --strict-mcp-config < <prompt file>\` (those are its only tools, so save the diff to a file in a temp folder and name it in the prompt); tracing bugs: opus, comparing clients: \`--model sonnet\`. Run several at once as separate Bash calls in one turn. Give each one question (for a standard change: bugs, and gaps; for a full one: bugs in the host, old × new version compatibility, iPhone vs Android, desktop and terminal UI) and ask for at most 5 findings as "input → file:line → wrong result". Check what it reports yourself before acting on it.`
+  : 'SUBAGENTS: none for a change this small; read it yourself.'
+const docsText = planned.docsOnly
+  ? 'This diff is docs only, so no Docs step follows you: check each sentence against the code and fix the wrong ones.'
+  : 'Never edit docs/, web/content/, a WhatsNew.md, CLAUDE.md or AGENTS.md to describe the change: the Docs step after you does that.'
+const reviewPrompt = `You are the only reviewer of a code change. It already works: its end-to-end checks ran at commit ${head}. You look once, fix what you can prove, and report the rest. Nobody reviews after you except CI and Greptile.
+${scope}
+${shell(minutes)}
+End-to-end results: ${JSON.stringify(checks)}
+A finding the change description says to check again (such as a security check's) that still holds is a real finding: fix it, or put it in needsUser.
+
+LOOK, in this order:
+1. Bugs: regressions, edge cases (empty input, two requests at once, a restart halfway), error handling, data loss, security boundaries, and compatibility with older clients and hosts (docs/reference/compatibility.md): a field removed, retyped or changed in meaning without raising MIN_APP, or a client that needs a new field or method without handling an older host. CI's wire-shape snapshot covers only \`hello\` and the events its one scenario produces, not the parameters the host reads.
+2. Gaps: a client the change should reach (iPhone, Android, desktop, terminal UI; CLAUDE.md "Cross-platform UI changes"); new logic that no test would miss if it were removed; missing PostHog events (docs/features/analytics.md "Adding a feature" and "Fixing a bug"; a dashboard insight you can't make goes in noted); shipped code (apps/, host/, packaging/) changed while the version equals the latest v* tag (tools/bump-version.py); a new lint exception that meets none of docs/guides/clean-code.md#lint-rules.
+3. Refactor, only code this change touched, behavior identical: dead code, a copy of an existing helper, a new block that deserves its own file, long new functions, logic in views, comments that no longer match.
+Skip what CI fails on by itself (format, lint, types, build, tests, repo-lint, the PR template, secrets, commit messages) and style preferences. ${docsText} A finding needs "who does what → what goes wrong".
+
+PROVE a bug before you fix it:
+A. Preferred: a test that fails now and passes after your fix.
+B. If a test is impractical: the input → the file:line path it takes → the wrong result.
+C. Neither: change nothing; one line in noted.
+Before fixing, try to refute yourself: read every caller. If the reasoning doesn't survive, drop it.
+
+DECIDE:
+- Proven, small fix: fix it at the root cause. A gap with a rule behind it: show the rule and that it is missing, then fill it.
+- Proven, but the fix is big: don't make it; put it in needsUser with the options and the one you recommend. Big is any of: it changes the wire's meaning, the database schema or MIN_APP; it touches more than 3 files the diff didn't (porting to the other clients doesn't count); it replaces the design instead of fixing it; it needs a product choice.
+- Unproven, a pre-existing bug the diff doesn't touch, or a large refactor idea: noted.
+- Finding nothing is a good result. Don't invent work.
+
+${subagentText}
+
+COMMITS: one per fix (\`fix: …\`), refactors apart (\`refactor: …\`), Conventional Commits, never --no-verify, never push. After each, run only the tests of what you touched. A fix you can't get green in two tries: revert it and move the finding to needsUser. Leave nothing uncommitted.
+TIME: at two thirds of your ${minutes} minutes, stop looking and finish what you hold; list the parts of the diff you didn't get to in unchecked (something this computer can't verify goes in noted instead).
+Write in English (it goes into the public pull request): one or two plain sentences each, saying what a user would see go wrong.`
+
+// Review runs on Fable, whatever model started the session; agent() returns null when Fable fails for good (out of
+// tokens, rate limit after retries), and then Opus reviews from the same commit.
+const reviewer = async () => {
+  const opts = { phase: 'Review', schema: REVIEW }
+  return (await agent(reviewPrompt, { ...opts, label: 'review', model: 'fable' })) ??
+    agent(`An earlier reviewer of this change stopped partway. First put the worktree back where it started: \`${cd}git reset --hard ${head}\`, and delete the untracked files it added (\`git status\`).
+${reviewPrompt}`, { ...opts, label: 'review (opus)', model: 'opus' })
+}
+// Twice the reviewer's own limit: an Opus run may follow a Fable one that failed late.
+review = await withLimit(minutes * 2, 'review', reviewer())
+if (!review) return report()
+log(`Review: ${review.fixed.length} fixed, ${review.needsUser.length} for the user, ${review.noted.length} noted`)
+
+if (review.fixed.length && e2e.walk) {
+  phase('Retest')
+  const again = await walk(`The reviewer changed the code after the first walk: ${JSON.stringify(review.fixed.map((f) => f.summary))}. Walk the same flows once more.`, 2, 'Retest')
+  checks = again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }]
+  e2eFixes.push(...(again?.fixes ?? []))
+}
+
+phase('Docs')
+// Last, so it describes the code as reviewed and walked. A change still in flux gets no docs commit; nor does a diff of
+// docs alone, which is its own docs update.
+const docsSkip = unfinished.includes('e2e:2') ? 'the second walk did not finish: the change may still move'
+  : checks.some((c) => c.result === 'fail') ? 'an e2e check failed: the change will change again'
+    : planned.docsOnly ? 'the diff is docs only: it is its own docs update'
+      : null
+docs = docsSkip ? { status: 'skipped', why: docsSkip } : (await withLimit(LIMITS.docs, 'docs', agent(`Bring the docs in step with a finished change: the last step, after its e2e walk and review.
+${scope}
+${shell(LIMITS.docs)}
+Read the diff, then find what it made stale (docs/README.md is the index; grep docs/ and web/content/docs/ for the names, settings, files, commands and behavior the diff touches) and update it in this worktree:
+1. docs/: every sentence the change made wrong; a plan in docs/plans/ part of which the change builds: mark that part Built and drop "next" / "proposed" for it.
+2. The user manual, for anything users see or do differently: its page in web/content/docs/ (docs/guides/user-docs.md maps pages to their sources and gives the writing rules; a feature no page covers gets a new page and its web/app/docs/pages.ts entry). Then \`timeout 300 npm run check:docs\` in web/.
+3. What's New, when apps/ios/ or apps/android/ changed in a way their users notice: that version's section (the version tools/bump-version.py set) in apps/ios/WhatsNew.md and apps/android/WhatsNew.md, zh-Hant and en-US (CLAUDE.md "Versioning").
+4. CLAUDE.md and AGENTS.md: only a pointer to a file that moved or a rule the change made wrong, keeping both short (CLAUDE.md "Keeping this file short").
+Check every sentence you write against the code in this worktree, not against the change's description, and write nothing about code you haven't read. Edit only those doc files, never code or tests. Commit only the files you edited, as one \`docs: …\` Conventional Commit (\`git add\` them, then \`git commit -m … -- <those paths>\`, so every other change stays as it is; the pre-commit hook runs, never \`--no-verify\`). When nothing is stale, edit nothing and return status none, naming the docs you checked.`,
+  { label: 'docs', phase: 'Docs', schema: DOCS, model: 'opus' }))) ?? { status: 'unfinished', why: 'the docs step did not answer within its limit' }
+
+return report()

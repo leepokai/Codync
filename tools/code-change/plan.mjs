@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Picks the after-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
-// Rules: docs/guides/after-change-tiers.md. Usage:
-//   node tools/after-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
+// Picks the code-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
+// Rules: docs/guides/code-change.md. Usage:
+//   node tools/code-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
 //   --commit <sha> replays a past commit: its own diff, and the history before it.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
@@ -9,12 +9,15 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const TIERS = ['light', 'standard', 'full']
+// How many subagents the reviewer may start, at most.
+const SUBAGENTS = { light: 0, standard: 2, full: 4 }
 // A light code change: at most this many changed lines over at most this many files, in one area.
 export const LIGHT_LINES = 40
 export const LIGHT_FILES = 3
 
 // What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux and Windows.
-// `specs: 'all'` runs the whole Playwright suite, `'match'` the specs whose names match the path, `'none'` none.
+// `specs: 'all'` reaches every view (the whole Playwright suite in the full tier, else the specs that name the path),
+// `'match'` the specs whose names match the path, `'none'` none.
 // `inert` paths never count toward the tier; paths with neither specs nor phones count toward it but walk no app.
 // `tags` names Maestro tags a path's words can't (`screen` is a stop word).
 export const RULES = [
@@ -23,7 +26,7 @@ export const RULES = [
   { area: 'ci', test: /^\.github\//, inert: true },
   { area: 'agent-config', test: /^(\.claude|\.agents|\.githooks)\//, inert: true },
   { area: 'web', test: /^web\//, inert: true },
-  // Programs of their own: no app to walk, but a large change gets the panel and a fix pass that runs their tests.
+  // Programs of their own: no app to walk, but a large change still counts as standard.
   { area: 'tools', test: /^tools\// },
   { area: 'workers', test: /^(relay|private-relay|discord)\// },
   // Lint settings: the lint run is their check.
@@ -38,7 +41,7 @@ export const RULES = [
     full: 'protocol / wire',
     specs: 'all',
   },
-  // The standard tier. Unit tests run in the fix pass; they pick no app test of their own.
+  // The standard tier. Unit tests run with the code they test; they pick no app test of their own.
   { area: 'unit-tests', test: /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/ },
   { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/[^/]+\.spec\.ts$/, specs: 'self' },
   // The remote screen viewer, the layer it opens in (FadeLayer) and the stand-in screen helper its flow runs on.
@@ -140,36 +143,25 @@ const pickTier = (runtime, changed, { force, atLeast }) => {
 
 /**
  * Desktop specs: the ones a path's own words name, and the ones edited in the same small commits as it before.
- * The whole suite runs in the full tier, and in the standard tier for a path that reaches every view or names no spec;
- * a light change runs only the specs that name it. A picked list always has the smoke spec.
+ * Only the full tier runs the whole suite here; the rest of it is CI's. A picked list always has the smoke spec.
  */
 const pickSpecs = (runtime, tier, specs, history) => {
   const named = new Set()
   const unmapped = []
-  let whole = tier === 'full'
+  const whole = tier === 'full'
   for (const k of runtime) {
     if (k.specs === 'none') continue
     if (k.specs === 'self') {
       named.add(k.path.split('/').pop())
       continue
     }
-    if (k.specs === 'all' && tier !== 'light') {
-      whole = true
-      continue
-    }
-    // 'match', and in the light tier 'all' too: the specs that name the path.
     const own = featureWords(k.path)
     const hit = new Set([...specs.filter((s) => matches(s.replace(/\.spec\.ts$/, ''), own)), ...coChanged(history, k.path, SPEC)])
     if (hit.size) hit.forEach((s) => named.add(s))
     else unmapped.push(k.path)
   }
-  const reasons = []
-  if (unmapped.length && tier !== 'light') {
-    whole = true
-    reasons.push(`whole Playwright suite: no spec matches ${unmapped.slice(0, 5).join(', ')}`)
-  }
-  if (!whole && runtime.some((k) => k.specs !== 'none')) named.add('smoke.spec.ts')
-  return { whole, specs: whole ? [] : [...named].filter((s) => specs.includes(s)).sort(), unmapped, reasons }
+  if (runtime.some((k) => k.specs !== 'none')) named.add('smoke.spec.ts')
+  return { whole, specs: whole ? [] : [...named].filter((s) => specs.includes(s)).sort(), unmapped }
 }
 
 /** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack.md says. */
@@ -204,7 +196,6 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
   const runtime = kinds.filter((k) => !k.inert)
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
-  reasons.push(...desktop.reasons)
   // Linux and Windows too for platform code, packaging and the main process, or when someone asked for the full tier.
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
   return {
@@ -215,7 +206,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
     files: changed.map((f) => f.path),
     // Only Markdown docs changed: the change is its own docs update, so the workflow's docs step has nothing to do.
     docsOnly: kinds.length > 0 && kinds.every((k) => k.area === 'docs'),
-    review: tier === 'light' ? 'single' : 'panel',
+    subagents: SUBAGENTS[tier],
     e2e: {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
       walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),

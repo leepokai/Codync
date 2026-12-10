@@ -21,7 +21,7 @@ AIMED_AT_AI = re.compile(
 # Zero-width, bidi overrides and isolates, word joiners, BOM, and tag characters.
 HIDDEN = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]")
 # Files that steer agents working in this repository.
-STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^triage\.md$")
+STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^\.github/triage\.md$")
 # Files that run on CI, on commit, or while building and installing.
 RUNS_CODE = re.compile(
     r"^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|"

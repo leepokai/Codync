@@ -47,7 +47,7 @@ import { WhereCopy } from './WorkWhere'
 import { UsageRing } from './UsageRing'
 import { PullChip } from './PullChip'
 import { useThreadPr } from './use-thread-pr'
-import { Folded, Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
+import { Folded, Mine, ThreadReadFailed, Told, ToldQuote, useThreadEntries } from './WorkThreadTranscript'
 import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { PlanLines } from './PlanLines'
 import { PlanNotice } from './PlanNotice'
@@ -171,7 +171,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     if (e.botId === bot.id || it.kind === 'exchanges') return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={setArtifactId} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
-    if (isTold(e)) return <div className="chat-row group-start"><Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{e.data.text ?? ''}</Text></div>
+    if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
       return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>

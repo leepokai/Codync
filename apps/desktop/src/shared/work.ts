@@ -142,9 +142,9 @@ export interface WorkTask extends PlanFields {
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */
-export type ThreadAwaiting = 'user' | 'chat' | 'resend'
+export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'resend'
 const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
-const AWAITING: readonly string[] = ['user', 'chat', 'resend'] satisfies ThreadAwaiting[]
+const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -733,6 +733,7 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
       switch (task.awaiting) {
         case 'user': return 'Needs you'
         case 'chat': return "Waiting for the chat's answer"
+        case 'thread': return 'Waiting for another thread'
         case 'resend': return 'Waiting to resend'
         default: return null
       }
@@ -880,7 +881,8 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
  * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. */
 export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = ''): { told: Entry | null; rest: Entry[] } {
   const shown = entries.filter((e) => !e.data.removed)
-  const told = shown.find(isTold) ?? null
+  // Another thread's message is never what it was told first, even where the transcript starts with one.
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread) ?? null
   const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
   return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
 }

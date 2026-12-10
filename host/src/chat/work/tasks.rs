@@ -455,6 +455,14 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
+    /// Messages its thread sent to other threads (`peer`), which the user's limit counts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub messaged: u32,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if takes a reference")]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -558,6 +566,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
+            messaged: 0,
         }
     }
 
@@ -1548,17 +1557,14 @@ mod tests {
         let workflow = crate::hub::BackgroundTask {
             id: "w1".into(),
             kind: crate::hub::BackgroundKind::Workflow,
-            name: "after-change".into(),
+            name: "code-change".into(),
             activity: None,
             started_at: 5,
         };
         hub.set_runtime("thread-bg", |r| r.background = vec![workflow.clone()]);
         let row = wire(&hub, &cfg)[0].clone();
-        assert_eq!(
-            row["background"],
-            json!([{"id": "w1", "kind": "workflow", "name": "after-change", "startedAt": 5}])
-        );
-        assert_eq!(row["activity"], "after-change", "no turn runs: the workflow is what it does");
+        assert_eq!(row["background"], json!([{"id": "w1", "kind": "workflow", "name": "code-change", "startedAt": 5}]));
+        assert_eq!(row["activity"], "code-change", "no turn runs: the workflow is what it does");
         hub.set_runtime("thread-bg", |r| r.background[0].activity = Some("Review: diff".into()));
         assert_eq!(wire(&hub, &cfg)[0]["activity"], "Review: diff");
         // A turn's own activity comes first.

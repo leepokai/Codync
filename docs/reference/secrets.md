@@ -79,6 +79,7 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 | `DISCORD_RELEASES_WEBHOOK` | `auto-tag` | Posts release notes to Discord | Delete the webhook, make a new one |
 | `DISCORD_MENTIONS_SECRET` | `auto-tag` | Signs the release notes it sends to the Discord Cloudflare Worker's `/mentions`; the same key as its `MENTIONS_SECRET` | Change it on both ends |
 | `CODYNC_MEM_DEPLOY_KEY`, `CODYNC_NETWORK_DEPLOY_KEY`, `CODYNC_AGENT_DEPLOY_KEY` | `memory-crate`, `network-crate`, `agent-crate` | Deploy keys that mirror the crates to their own repositories | Make a new deploy key on that repository |
+| `CODYNC_CLERK_SECRET_KEY` | `desktop-e2e` | The Clerk **development** key (the same as in `.env.development`): signs each CI sandbox into a test account and deletes it afterwards. Fork runs don't get it | Roll it in Clerk, set it here and in `.env.development` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `issue-triage` | Labels new issues and pull requests | `claude setup-token`, then set it again |
 
 ## Sign-in providers (in Clerk)

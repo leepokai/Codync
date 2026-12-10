@@ -211,6 +211,27 @@ def elsewhere(kind, text):
     return "(pass)" if "PASS" in text else f"{kind} done: " + "; ".join(notes)
 
 
+def tell_sibling(thread, words, reply=False):
+    result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
+    log("peer.jsonl", result)
+    return said(result, "Sent: ")[:60]
+
+
+# Another thread's message, as the host tags it (`Tag::ThreadMessage`).
+THREAD_MESSAGE = "thread_message"
+THREAD_MESSAGE_OPEN = f"<{THREAD_MESSAGE} "
+
+
+def heard_sibling(text):
+    """A turn on another thread's message: a question is answered."""
+    head, body = text.split(THREAD_MESSAGE_OPEN, 1)[1].split(f"</{THREAD_MESSAGE}>", 1)[0].split(">", 1)
+    thread = re.search(r'thread="([^"]*)"', head).group(1)
+    words = body.strip().splitlines()[-1]
+    if "It waits for your answer" in body:
+        return f"Answered {words}: " + tell_sibling(thread, "only new files")
+    return "Heard thread: " + words
+
+
 def work(text, session):
     """A thread's turn on its task."""
     lead, rest = text.split("[Task]", 1)[1].split("\n\n", 1)
@@ -225,6 +246,11 @@ def work(text, session):
         result = chat_tool("ask_chat", {"question": asked.group(1)})
         log("ask_chat.jsonl", result)
         notes.append(said(result, "Chat said: ")[:120])
+    sibling = re.search(r"PEERQ:([^;]+);", brief)
+    if sibling:
+        listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
+        thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
+        notes.append(tell_sibling(thread, "what will you change?", reply=True))
     if "ASK" in brief:
         notes.append(ask())
     if "SHARE" in brief:
@@ -253,8 +279,8 @@ def work(text, session):
         for update in (
             {"sessionUpdate": "tool_call", "toolCallId": "workflow", "title": "Workflow", "kind": "other",
              "status": "completed", "_meta": {"claudeCode": {"toolName": "Workflow"}}},
-            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "after-change", "taskType": "workflow",
-             "description": "after-change", "toolCallId": "workflow"},
+            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "code-change", "taskType": "workflow",
+             "description": "code-change", "toolCallId": "workflow"},
             {"sessionUpdate": "async_task_progress", "asyncTaskId": "w1", "description": "Review: diff"},
         ):
             send({"method": "session/update", "params": {"sessionId": session, "update": update}})
@@ -355,7 +381,7 @@ def workflow_end(title, state, fails=False):
     if state == "completed":
         updates += [
             {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-1", "name": "Claude is working",
-             "taskType": "turn", "description": 'Dynamic workflow "after-change" completed'},
+             "taskType": "turn", "description": 'Dynamic workflow "code-change" completed'},
             {"sessionUpdate": "tool_call", "toolCallId": "merge", "title": "git merge", "kind": "execute",
              "status": "completed"},
             {"sessionUpdate": "agent_message_chunk",
@@ -487,6 +513,8 @@ def answer(text, session):
         return chat_answer(text)
     if "[Codync: your task" in text:
         return relayed(text)
+    if THREAD_MESSAGE_OPEN in text:
+        return heard_sibling(text)
     if "[Codync: your chat passed this on" in text:
         return "Heard " + text.split("\n\n[Codync: your chat passed this on", 1)[0].strip().splitlines()[-1]
     if "in this task's thread" in text:

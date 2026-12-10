@@ -630,10 +630,14 @@ data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
 /** The host's own words to a thread (`from: host`), never a message of the user's. */
 val Entry.isToldToThread: Boolean get() = kind == "user" && data.text("from") == "host"
 
+/** The title of the task whose thread sent this message to another thread; null for any other. */
+val Entry.fromThreadTitle: String? get() = (data["fromThread"] as? JsonObject)?.text("title")
+
 /** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
     val kept = entries.filterNot(Entry::isRemoved)
-    val told = kept.firstOrNull(Entry::isToldToThread)
+    // Another thread's message is never what it was told first, even where the transcript starts with one.
+    val told = kept.firstOrNull { it.isToldToThread && it.fromThreadTitle == null }
     return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
 }
 
@@ -706,7 +710,8 @@ enum class ThreadPhase(val wire: String) {
 /** Whom a thread in [ThreadPhase.Awaiting] waits on. */
 @Serializable
 enum class ThreadAwaiting(val wire: String) {
-    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("resend") Resend("resend");
+    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("thread") Thread("thread"),
+    @SerialName("resend") Resend("resend");
 
     companion object {
         fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }

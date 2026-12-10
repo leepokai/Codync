@@ -158,6 +158,7 @@ fn epoch_ms(v: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::usage::Stage;
 
     /// A scratch folder, removed when dropped.

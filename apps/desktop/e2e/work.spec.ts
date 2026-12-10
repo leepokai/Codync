@@ -1234,7 +1234,8 @@ test('a thread that ends without a report is asked for it, and its task fails wh
   try {
     botId = await openBot(page, name)
     await addWork(page, botId, 'Quiet', 'SILENT MUTE')
-    const details = await openDetailsFromCapsule(page)
+    // Not from the capsule: it goes as soon as the task fails, which on a slow machine is before it can be pressed.
+    const details = await openDetails(page, 'Details')
     await expect(row(details, 'Recent', 'Quiet')).toHaveAttribute('data-work-status', 'failed')
     await expect(row(details, 'Recent', 'Quiet')).toContainText('it ended without a report')
   } finally {

@@ -29,27 +29,19 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
-                // `Hub::delete_bot` sends `Shutdown` behind a message already in this channel. Handled, it would start a
-                // turn for a bot whose row is gone. The row is the authority, and the chat went with the bot.
-                //
-                // Only a row that is known to be gone drops the message. A read that failed is not a delete: the
-                // message was accepted for a live bot, and dropping it because the store errored once would lose it,
-                // so it runs instead.
-                match self.hub.store.bot(&self.cfg.id) {
-                    Ok(Some(row)) if !row.deleted => {}
-                    Ok(_) => {
-                        tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a message for a deleted bot");
-                        // The actor goes on: its `Shutdown` is waiting behind this message.
-                        return true;
-                    }
-                    // The debug event is this host's only counter: it has no metrics subsystem, so these fields are
-                    // what one would need (`error` included).
-                    Err(error) => tracing::debug!(
+                // `Hub::delete_bot` sends `Shutdown` behind a message already in this channel, so this arm can see
+                // a bot whose row is gone. A read error is not a delete: the accepted message still runs.
+                if self.row_gone(|error| {
+                    tracing::debug!(
                         bot = %self.cfg.id,
                         entry_id,
                         error = format!("{error:#}"),
                         "couldn't read the bot row; the message runs"
-                    ),
+                    );
+                }) {
+                    tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a message for a deleted bot");
+                    // The actor goes on: its `Shutdown` is waiting behind this message.
+                    return true;
                 }
                 // What the user writes to a thread waits behind the turn its card holds: only a press
                 // answers a thread's card, and a message neither answers nor ends it.
@@ -279,6 +271,20 @@ impl Actor {
         true
     }
 
+    /// Whether this bot's row is known to be gone. A failed read is not a delete: report it through the caller's own
+    /// trace and let accepted work run instead of losing it over one store error. Those debug events are this host's
+    /// only counters, so each call site keeps the level, fields and message its own work needs.
+    pub(super) fn row_gone(&self, on_error: impl FnOnce(anyhow::Error)) -> bool {
+        match self.hub.store.bot(&self.cfg.id) {
+            Ok(Some(row)) if !row.deleted => false,
+            Ok(_) => true,
+            Err(error) => {
+                on_error(error);
+                false
+            }
+        }
+    }
+
     /// Rolls back and drops every turn this actor never started, for `Stop`. A queued hop-review wake is rolled back
     /// the same way here as on the shutdown path (`on_cmd`'s `Shutdown` arm).
     fn drain_queue(&mut self) {
@@ -291,14 +297,10 @@ impl Actor {
                 Queued::TaskReport(_) | Queued::TaskAnswer { .. } => self.queue.push_back(queued),
                 // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
-                // A clarification that never started can be asked again. An approval wake that never
-                // started drops only that refusal's unspent permit, and opens its review again.
+                // A clarification that never started can be asked again. An approval wake that never started drops
+                // only that refusal's unspent permit and opens its review again, as on shutdown, by refusal.
                 Queued::RemoteReview { refusal_id, control, .. } => {
-                    if control {
-                        self.hub.team.abort_unsent_ask(refusal_id);
-                    } else {
-                        self.hub.team.revoke_matching_permit(refusal_id);
-                    }
+                    self.hub.team.roll_back_unstarted(refusal_id, control);
                 }
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
@@ -654,28 +656,20 @@ impl Actor {
             }
             let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
             let text = batch.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n");
-            // The row check `Cmd::Send` makes, for a message it accepted while the bot was live: that message waits
-            // behind the running turn, and `Hub::delete_bot` sends `Shutdown` behind it, so if the turn's done event
-            // wins the actor's `select!` this batch would start for a bot whose row is gone. The row is the authority.
-            //
-            // Only a row that is known to be gone drops the batch. A read that failed is not a delete: dropping a live
-            // bot's queued message because the store errored once would lose it, so the batch runs instead.
-            match self.hub.store.bot(&self.cfg.id) {
-                Ok(Some(row)) if !row.deleted => {}
-                Ok(_) => {
-                    // Dropped with no trace, asymmetric with `stop` (queue.rs:222), which marks the same entries
-                    // `cancelled` so their reader sees why they never ran.
-                    tracing::debug!(bot = %self.cfg.id, messages = batch.len(), "dropped queued messages for a deleted bot");
-                    continue;
-                }
-                // The debug event is this host's only counter: it has no metrics subsystem, so these fields are what
-                // one would need (`error` included).
-                Err(error) => tracing::debug!(
+            // Check again for messages accepted while the bot was live: if the turn's done event wins the actor's
+            // `select!`, this batch would otherwise start after `Hub::delete_bot` removed the row.
+            if self.row_gone(|error| {
+                tracing::debug!(
                     bot = %self.cfg.id,
                     messages = batch.len(),
                     error = format!("{error:#}"),
                     "couldn't read the bot row; the queued batch runs"
-                ),
+                );
+            }) {
+                // Dropped with no trace, asymmetric with `stop`'s `Queued::User` arm, which marks the same entries
+                // `cancelled` so their reader sees why they never ran.
+                tracing::debug!(bot = %self.cfg.id, messages = batch.len(), "dropped queued messages for a deleted bot");
+                continue;
             }
             // A handoff waiting in the chat starts a new conversation with this message, as does one already taken
             // for a turn that couldn't start.

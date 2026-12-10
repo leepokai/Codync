@@ -65,7 +65,10 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     assert!(switch["carried"].as_str().is_some_and(|c| c.contains("partway through this turn")), "{switch}");
     let prompt = last_prompt(&host, &bot, "standin");
     assert!(prompt.contains("Custom command reached its usage limit partway through this turn"), "{prompt}");
-    assert!(prompt.contains("- Edit a.txt (completed)") && prompt.contains("Fix the login tests"), "{prompt}");
+    assert!(prompt.contains("Files changed:\n- a.txt (created)"), "{prompt}");
+    assert!(prompt.contains("Commands run:\n- npm test (failed)"), "{prompt}");
+    assert!(prompt.contains("Last progress note:\n- \"Edited a.txt\""), "{prompt}");
+    assert!(prompt.contains("Fix the login tests"), "{prompt}");
 
     let on = bot_value(&host, &bot).await;
     assert_eq!(on["agentStep"]["agent"], "codex");
@@ -430,7 +433,7 @@ async fn a_recap_for_an_agent_whose_window_is_known_reaches_back_to_the_users_ea
     let ledger = &standin[standin.find("<ledger>").unwrap()..standin.find("</ledger>").unwrap()];
     assert!(ledger.contains("Files changed, newest first:\n- primary.txt (modified)\n"), "{ledger}");
     assert!(!ledger.contains("a.txt") && !ledger.contains("npm test"), "{ledger}");
-    assert_eq!(standin.matches("- Edit a.txt (completed)").count(), 1, "{standin}");
+    assert_eq!(standin.matches("- a.txt (created)").count(), 1, "{standin}");
     // The chat line unfolds to the start and the end of a handoff too long for it: what only it says stays.
     let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
     let carried = line["data"]["agentSwitch"]["carried"].as_str().unwrap();
@@ -1004,6 +1007,116 @@ async fn a_move_to_its_own_folder_carries_the_conversation_once() {
     assert!(!last_prompt(&host, &bot, "primary").contains("<handoff>"), "carried once");
     let history = host.call("history", json!({"botId": bot})).await;
     assert!(!history["entries"].as_array().unwrap().iter().any(manual), "a move shows no switch line: {history}");
+}
+
+#[tokio::test]
+async fn a_thread_mid_turn_fallback_summarizes_progress_and_does_not_duplicate_context() {
+    let host = Host::start().await;
+
+    // Turn 1 mid-turn fallback in a thread: preserves the open plan, summarizes edits/commands concisely, skips the
+    // streamed quota error from progress notes, and doesn't falsely prepend "You worked on ... before".
+    let proj1 = host.home.join("proj1");
+    std::fs::create_dir_all(&proj1).unwrap();
+    std::fs::write(proj1.join("primary.limit_rich"), "").unwrap();
+    let bot1 = host.call(
+        "createBot",
+        json!({"name": "ThreadRelay1", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false}),
+    )
+    .await["bot"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.call("updateBot", json!({"id": bot1, "fallbacks": [{"backend": "codex", "command": agent("standin")}]})).await;
+    let started1 =
+        host.call("startThread", json!({"botId": bot1, "text": "Build the MCP card", "setup": {"cwd": proj1}})).await;
+    let task1_id = started1["taskId"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let work = bot_value(&host, &bot1).await["work"].clone();
+        if work.as_array().unwrap().iter().any(|t| t["id"] == task1_id && t["status"] == "done") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "turn 1 thread never finished: {work}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let log1 = std::fs::read_to_string(proj1.join("standin.jsonl")).unwrap();
+    let prompt1 = log1
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .rfind(|r| r["method"] == "session/prompt")
+        .unwrap()["params"]["prompt"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        prompt1.contains("<handoff>") && prompt1.contains("The open plan:\n- [completed] Build MCP card"),
+        "{prompt1}"
+    );
+    assert!(prompt1.contains("Files changed:\n- src/McpCard.tsx (modified)"), "{prompt1}");
+    assert!(prompt1.contains("Commands run:\n- cargo test (failed)\n"), "a failure comes first: {prompt1}");
+    let heredoc = "- Capture MCP screenshot: cd /repo cat > shot.ts <<'E' line1 line2 E npm run e2e (×2)";
+    assert!(prompt1.contains(heredoc), "repeated heredoc on one line, counted: {prompt1}");
+    assert!(!prompt1.lines().any(|l| l == "line1"), "multiline bash collapsed to one line: {prompt1}");
+    assert_eq!(prompt1.matches("git commit -m").count(), 1, "retried commit listed once: {prompt1}");
+    assert!(prompt1.contains("- git commit -m \"feat: MCP card Shows the connect error in full.\" (×3)"), "{prompt1}");
+    assert_eq!(prompt1.matches("Build the MCP card").count(), 1, "the task once: {prompt1}");
+    assert!(prompt1.contains("Finished UI updates; committing next."), "real progress note preserved: {prompt1}");
+    assert!(!prompt1.contains("5-hour limit"), "quota text excluded from progress notes: {prompt1}");
+    assert!(!prompt1.contains("You worked on \"Build the MCP card\" before"), "no false Turn 1 pickup: {prompt1}");
+
+    // Turn 2 mid-turn fallback on a reopened thread: `<handoff>` carries history once without duplicating via
+    // `work::picked_up`, and the current Turn 2 message isn't repeated in task notes.
+    let proj2 = host.home.join("proj2");
+    std::fs::create_dir_all(&proj2).unwrap();
+    let bot2 = host.call(
+        "createBot",
+        json!({"name": "ThreadRelay2", "backend": "custom", "command": agent("primary2"), "connectors": [], "notify": false}),
+    )
+    .await["bot"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.call("updateBot", json!({"id": bot2, "fallbacks": [{"backend": "codex", "command": agent("standin2")}]}))
+        .await;
+    let started2 =
+        host.call("startThread", json!({"botId": bot2, "text": "Build the MCP card", "setup": {"cwd": proj2}})).await;
+    let task2_id = started2["taskId"].clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let work = bot_value(&host, &bot2).await["work"].clone();
+        if work.as_array().unwrap().iter().any(|t| t["id"] == task2_id && t["status"] == "done") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "turn 1 of thread 2 never finished: {work}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    std::fs::write(proj2.join("primary2.limit"), "").unwrap();
+    host.call(
+        "send",
+        json!({"botId": bot2, "taskId": task2_id, "text": "Also update iOS strings", "clientNonce": "t2-n1"}),
+    )
+    .await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let prompt2 = loop {
+        if let Ok(raw) = std::fs::read_to_string(proj2.join("standin2.jsonl"))
+            && let Some(p) = raw
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .rfind(|r| r["method"] == "session/prompt")
+        {
+            break p["params"]["prompt"][0]["text"].as_str().unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "standin2 never got turn 2 prompt");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let after_profile = prompt2.split_once("</bot-profile>").map_or(prompt2.as_str(), |(_, rest)| rest);
+    assert!(after_profile.contains("<handoff>"), "{after_profile}");
+    assert!(!after_profile.contains("You worked on"), "no duplicate work::picked_up: {after_profile}");
+    assert_eq!(after_profile.matches("Build the MCP card").count(), 1, "turn 1 brief once: {after_profile}");
+    assert_eq!(after_profile.matches("primary2 answered").count(), 1, "turn 1 reply once: {after_profile}");
+    assert_eq!(after_profile.matches("Also update iOS strings").count(), 1, "turn 2 message once: {after_profile}");
+    assert!(after_profile.contains("Files changed:\n- a.txt (created)"), "{after_profile}");
+    assert!(after_profile.contains("Last progress note:\n- \"Edited a.txt\""), "{after_profile}");
 }
 
 #[tokio::test]

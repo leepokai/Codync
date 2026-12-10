@@ -1,6 +1,7 @@
 //! Starting a turn and wrapping it up: final reply, notices, the reply to a requesting bot or room, alerts and memory.
 
 use super::background_work::Left;
+use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
 use crate::analytics::{self, TurnEnd, TurnOutcome, TurnSource};
@@ -198,15 +199,6 @@ impl Actor {
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
-        let picked_up = self.hear_thread(&written);
-        let fresh_thread = written.is_empty() && self.session_fresh && self.cfg.is_thread();
-        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
-        let told = self.told_to_thread(entry_ids);
-        let resumed = (fresh_thread && told > 0)
-            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
-            .flatten();
-        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
-        let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // A question of its bot's among them: the thread's next message answers it.
         work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
@@ -254,14 +246,27 @@ impl Actor {
         // The user's own `/command` for the agent goes as typed, so the agent runs it; what Codync would add waits
         // for the next message.
         let agent_command = from_user && self.active_group.is_none() && self.is_agent_command(text);
-        if agent_command {
+        let history = if agent_command {
             // The profile stays owed: the first message the agent hears that isn't a command carries it.
             self.session_fresh = false;
             analytics::agent_command_sent(&self.hub, &self.cfg.backend);
+            History::Untold
         } else if !hidden {
             // So does a recap: a command goes without it, and it waits in `relay.recap` for the next message.
-            self.carry_in();
-        }
+            self.carry_in()
+        } else {
+            History::Untold
+        };
+        let picked_up = self.hear_thread(&written, history);
+        let fresh_thread =
+            written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
+        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
+        let told = self.told_to_thread(entry_ids);
+        let resumed = (fresh_thread && told > 0)
+            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
+            .flatten();
+        // A task that goes on from another in this thread, in a session that isn't the one that did that work.
+        let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // What the user wrote to a thread says so, after the work itself where the session doesn't hold it.
         let text = &if agent_command || self.cfg.plain {
             text.to_owned()
@@ -327,15 +332,19 @@ impl Actor {
     }
 
     /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
-    /// report. What goes before the message: the work itself, when the session that did it couldn't be picked up
-    /// and this one is new (not after a rewind: its recap tells the thread as it stands, without what was taken back).
-    fn hear_thread(&mut self, written: &[String]) -> Option<String> {
+    /// report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
+    /// session that did it couldn't be picked up and this one is new — unless `carry_in` already carried the thread's
+    /// history (`history`) or a rewind recap is owed.
+    fn hear_thread(&mut self, written: &[String], history: History) -> Option<String> {
         if written.is_empty() {
             return None;
         }
-        let fresh = self.session_fresh && !self.rewind_owed();
-        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User)).flatten();
-        work::heard(&self.hub, &self.cfg, written);
+        let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
+        let picked_up =
+            fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
+        if !self.relay.retrying_turn() {
+            work::heard(&self.hub, &self.cfg, written);
+        }
         picked_up
     }
 
@@ -407,6 +416,7 @@ impl Actor {
         self.tools.clear();
         self.plan_entry = None;
         self.last_text = None;
+        self.turn_notes.clear();
         self.sent.clear();
         self.reacted = Reacted::No;
         self.joined = false;

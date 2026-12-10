@@ -180,24 +180,37 @@ directly, and reads it here. It starts without your chat's conversation.";
 
 /// Who writes to a thread whose new session is told the work first ([`picked_up`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Writer {
-    /// The user, in the thread.
-    User,
+pub enum Writer<'a> {
+    /// The user, in the thread, writing `written`.
+    User { written: &'a [String] },
     /// The bot's chat, passing words on (`tell_thread`) to a task that ended; `told`: how many of the task's last
     /// relayed words are that message itself.
     Chat { told: usize },
+}
+
+/// Whether `words` are the opening message (`startThread`) of `task`, a thread the user started: the one its brief
+/// already holds, before it heard anything else (a retried turn hears it again).
+pub(super) fn opening(task: &Task, words: &str) -> bool {
+    task.source == Source::User
+        && task.said.is_none()
+        && task.notes.is_empty()
+        && words.trim() == task.brief
+        && task.told.iter().all(|told| *told == task.brief)
 }
 
 /// What a new session is told before the message `writer` sends to `task`'s thread, when the session that did the
 /// work can't be picked up: the work, what was said about it, and what it reported.
 pub(super) fn picked_up(task: &Task, writer: Writer) -> String {
     // A thread the user started hears its first message: there is no earlier work to tell it of.
-    if writer == Writer::User && task.source == Source::User && task.said.is_none() && task.notes.is_empty() {
+    if let Writer::User { written } = writer
+        && !written.is_empty()
+        && written.iter().all(|words| opening(task, words))
+    {
         return OPENED.to_owned();
     }
     // The words being passed on follow as the message itself, not as what was said before.
     let (now, told) = match writer {
-        Writer::User => ("the user now writes to you about it", 0),
+        Writer::User { .. } => ("the user now writes to you about it", 0),
         Writer::Chat { told } => ("your chat now passes this on to you about it", told),
     };
     let relayed = &task.relayed[..task.relayed.len().saturating_sub(told)];
@@ -350,7 +363,7 @@ mod tests {
             "said": "All green.",
         }))
         .expect("a task");
-        let prompt = picked_up(&task, Writer::User);
+        let prompt = picked_up(&task, Writer::User { written: &[] });
         assert!(prompt.starts_with("[Task] You worked on \"Fix login\" before"), "{prompt}");
         assert!(prompt.contains(
             "The redirect drops the path.\n\n[The user's own words: «fix the login thing»]\n\n\

@@ -300,7 +300,12 @@ impl Actor {
         } else {
             self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions)
         };
-        let current = self.session_for(slot);
+        let mut current = self.session_for(slot);
+        // A fork of the bot's own chat isn't kept once its conversation is held to a ceiling.
+        if current.as_deref().is_some_and(|sid| self.fork_now_out_of_bounds(sid)) {
+            self.set_session(slot, None);
+            current = None;
+        }
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
@@ -405,11 +410,36 @@ impl Actor {
             })
             .await?
         };
-        let mut params = self.session_params(&servers, None);
+        let start = if slot.is_none() { self.conversation_start() } else { None };
+        let source = start.as_ref().and_then(|(_, source)| source.as_deref());
+        let mut params = self.session_params(&servers, source);
         self.instruct(&mut params, instructions, &system);
-        let res = self.session_request("session/new", params).await?;
+        let method = if source.is_some() { "session/fork" } else { "session/new" };
+        if source.is_some() {
+            self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Picking up from the chat…".into());
+        }
+        let res = match self.session_request(method, params).await {
+            Err(error) if source.is_some() => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't fork the chat's session; starting fresh");
+                self.fork_failed = true;
+                // One that timed out stopped the agent: this starts it again.
+                return Box::pin(self.ensure_session(slot)).await;
+            }
+            res => res?,
+        };
+        // A fork may replay the history it copied, as a reopened session does.
+        let not_history = match self.conn.as_mut() {
+            Some(conn) if source.is_some() => drop_replay(conn),
+            _ => Vec::new(),
+        };
         let sid = self.adopt_opened(&res, slot, renamed).await?;
+        for update in &not_history {
+            self.on_session_wide(update);
+        }
         context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
+        if let Some((start, _)) = start {
+            self.conversation_started(&sid, start);
+        }
         Ok(())
     }
 
@@ -422,7 +452,7 @@ impl Actor {
         }
     }
 
-    /// Takes the session the agent just opened (`res`: its answer to `session/new`) as `slot`'s
+    /// Takes the session the agent just opened (`res`: its answer to `session/new` or `session/fork`) as `slot`'s
     /// and this turn's: on the bot's model, with its options noted. Its id.
     async fn adopt_opened(&mut self, res: &Value, slot: Option<&str>, renamed: Renamed) -> Result<String> {
         let Some(conn) = self.conn.as_mut() else { bail!("agent not running") };
@@ -524,10 +554,10 @@ async fn watch_servers(conn: &mut Conn) {
     }
 }
 
-/// How long opening a session (`session/new`, `session/load`, `session/resume`) may take.
+/// How long opening a session (`session/new`, `session/load`, `session/resume`, `session/fork`) may take.
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 
-/// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
+/// An agent replays a session's history as `session/update` before it answers a reopen or a fork: drops it, and
 /// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`.
 fn drop_replay(conn: &mut Conn) -> Vec<Update> {
     let mut kept = Vec::new();

@@ -24,6 +24,8 @@ session_params = {}
 # The mode the session is in, and how many times the host switched it.
 current_mode = None
 switches = 0
+# The session this process opened: a fork's has an id of its own.
+session_id = "session"
 
 
 def send(value):
@@ -32,7 +34,7 @@ def send(value):
 
 
 def update(value):
-    send({"method": "session/update", "params": {"sessionId": "session", "update": value}})
+    send({"method": "session/update", "params": {"sessionId": session_id, "update": value}})
 
 
 def mcp_call(server_name, tool, arguments):
@@ -131,7 +133,7 @@ def prompt(request):
         if "--no-claude" in sys.argv:
             # An agent with tools of its own asks before one: the answer and the mode it was held in.
             send({"id": "permission", "method": "session/request_permission", "params": {
-                "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
+                "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
             permission.wait(10)
@@ -213,7 +215,7 @@ def prompt(request):
             assert not sent.get("isError"), sent
         if command == "ASK_PERMISSION":
             send({"id": "permission", "method": "session/request_permission", "params": {
-                "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
+                "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
         fields = body.split("|")
@@ -267,7 +269,7 @@ def prompt(request):
         return
     if "PERMISSION" in text:
         send({"id": "permission", "method": "session/request_permission", "params": {
-            "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
+            "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
         }})
     while "BLOCK" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
@@ -335,8 +337,11 @@ for line in sys.stdin:
         # `--no-claude`: an agent that isn't Claude Code, whose sessions keep their own tools.
         if "--no-claude" not in sys.argv:
             caps["_meta"] = {"claudeCode": {}}
+        # `--fork`: it can copy a session (`session/fork`).
+        if "--fork" in sys.argv:
+            caps["sessionCapabilities"] = {"fork": {}}
         send({"id": request["id"], "result": {"agentCapabilities": caps}})
-    elif method in ("session/new", "session/load"):
+    elif method in ("session/new", "session/load", "session/fork"):
         servers = request["params"]["mcpServers"]
         session_params = request["params"]
         with open("sessions.jsonl", "a") as log:
@@ -357,7 +362,9 @@ for line in sys.stdin:
             else:
                 listed = pair[:1] if listing == "--modes=auto" else pair
                 modes = {"modes": {"currentModeId": current_mode, "availableModes": listed}}
-        send({"id": request["id"], "result": {"sessionId": "session", **modes}})
+        # A reopen names the session it takes up again.
+        session_id = "forked" if method == "session/fork" else request["params"].get("sessionId", "session")
+        send({"id": request["id"], "result": {"sessionId": session_id, **modes}})
     elif method == "session/prompt":
         cancel = threading.Event()
         permission = threading.Event()

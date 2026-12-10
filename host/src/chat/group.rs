@@ -590,7 +590,9 @@ fn member_prompt(
     out.push(String::new());
 
     let spoke = hub.store.last_spoke(lane, &me.id);
-    if let Some(snapshot) = chats::snapshot(hub, me, spoke) {
+    // A conversation with a less trusted computer doesn't hear the user's own chat.
+    let limited = crate::chat::team::conversation::ceiling(&hub.store, &group.id).is_ceiling();
+    if !limited && let Some(snapshot) = chats::snapshot(hub, me, spoke) {
         out.push(snapshot);
         out.push(String::new());
     }

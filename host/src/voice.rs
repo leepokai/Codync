@@ -129,7 +129,11 @@ fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
 
 /// `who` answers: the provider, or the user's own server (`Access::name`).
 async fn send(who: &'static str, req: reqwest::RequestBuilder) -> Result<Value> {
-    let res = req.timeout(TIMEOUT).send().await.map_err(|_| Unreachable(who))?;
+    // A timeout set by the caller (Gemini's `TIMEOUT * 4`) stays.
+    let (client, req) = req.build_split();
+    let mut req = req.map_err(|_| Unreachable(who))?;
+    req.timeout_mut().get_or_insert(TIMEOUT);
+    let res = client.execute(req).await.map_err(|_| Unreachable(who))?;
     let status = res.status();
     let body = res.bytes().await.unwrap_or_default();
     if !status.is_success() {

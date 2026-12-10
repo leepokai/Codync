@@ -8,7 +8,7 @@ iOS presents through `.codyncSheet` or `.codyncOverlay` (`Chrome.swift`), and wh
 
 Every `.codyncSheet` puts its content in a `NavigationStack` of its own (`SheetStackRoot` in `Chrome.swift`), so a sheet's corner buttons are the system's: `ModalHeader` (CodyncKit) puts the system Close (`Button(role: .close)`, `cancellationAction`) at the leading corner, its title in the middle (`principal`) and its actions at the trailing corner, where an `IconButton` drops its own style for the system glass button (`inSystemBar`). The bar shows only while the content puts something there (`showsSystemBar()`, which `ModalHeader` sets and the sheets with a toolbar of their own, Details, the model panel and Extensions, set too), so a sheet with its own header takes no extra room. Content that is a `NavigationStack` with a path of its own (the folder picker) is presented with `stack: .own`, since stacks don't nest; a page pushed inside a sheet (Lock Screen widgets) keeps its own `PageHeader` with Back. The share extension's sheet wraps its `ModalHeader` in a `NavigationStack` the same way. Android draws the same header in its `design` module (the close button stays at the trailing end there): the system bar is iOS's own.
 
-The conversation keeps the native glass buttons over the chat with a soft top scroll-edge effect, so messages blur out under the header instead of running sharp behind it. Root error dialogs use an in-place, full-screen scrim so presenting them does not change the underlying glass controls' appearance.
+The conversation keeps the native glass buttons over the chat with a soft top scroll-edge effect, so messages blur out under the header instead of running sharp behind it.
 
 iPhone conversation scrolling leaves dragging, deceleration, and bottom rubber-band return to UIKit. Passive bottom-following must not move the offset during those gestures, and returning from bottom overscroll does not count as reading history or show Jump to latest. Desktop keeps browser scrolling; the terminal uses line-based scrolling, so neither shares this UIKit-specific behavior.
 
@@ -72,11 +72,11 @@ Other custom iPhone screens use CodyncUI's `Chrome.swift` and `Controls.swift`, 
 | Header outside the native bot navigation flow | `ModalHeader` (a sheet's system bar on iOS), `ScreenHeader` |
 | Icon action | `IconButton` |
 | iPhone app tabs | System `TabView` (Liquid Glass tab bar, hidden inside a chat or a workflow's detail or run): Bots (the desktop rail's bot mark, a template asset `bot`), Threads (`checklist`, with the count of working tasks), Workflows (the desktop's Lucide `workflow` mark, a template asset `workflow`; Android's `workflow` drawable), Settings. State opens from Settings. |
-| Menu / confirmation | `DropdownMenu` / `.contextActions` (system menus), `.codyncDialog` |
+| Menu / confirmation | `DropdownMenu` / `.contextActions` (system menus); `.confirmation` / `.notice` (system dialogs, [below](#phone-dialogs)); `.textPrompt` for a dialog with a text field |
 | Toggle | `ToggleStyle.codync` |
 | Form-like content | `CardForm`, `CardSection` (a small bold heading over a filled, rounded group; rows split by inset hairlines; a row is `ValueRow` with an optional one-line `detail`, and its picker is an outlined `ChoicePicker`) |
 
-Avoid adding stock `Menu`, `Picker`, `Form`/`List` styling, switch toggles, alerts, `ProgressView` or system sheets to these flows: on iOS `apps/ios/.swiftlint.yml` rejects each of them outside the screens its rule's `excluded` lists ([lint rules](../guides/clean-code.md#lint-rules)). The one system loading control kept is `.refreshable` on the native `List` screens (bot list, Usage, Manage computers, the model panel); every other loading state is `Spinner`. The iPhone bot list is a `List` with its styling removed (plain, no separators or row backgrounds), only for the system's drag-to-reorder alongside each row's context menu ([bot order](../features/computer-order.md#bot-order)). The iPhone Usage screen is a grouped `List` for the same reason, in edit mode only while arranging its agents. The iPhone folder picker (`FolderPicker.swift`, one `FolderPage.swift` per folder) is native throughout, the way a system document picker is: a `NavigationStack` inside its `.codyncSheet` (medium and large detents), an inset-grouped `List` with `.searchable`, Cancel (`cancellationAction`) and Use this folder (`confirmationAction`) in the bar with the system's own glass, the shared `Spinner` while a folder loads and on Use this folder while saving, and Browse other folders pushing a page per folder whose title menu (`toolbarTitleMenu`) holds Enter folder path, Parent folder and the ancestors. Android draws the same order with its `design` module. The iPhone model panel (`ModelPanel.swift`, the sheet of a chat's and a new thread's model chip) has the system bar the same way: a `NavigationStack` inside its `.codyncSheet`, Close (`Button(role: .close)`) leading, the agent in use as the inline title with its login (an account or login profile) as the `navigationSubtitle`, the title's menu (`toolbarTitleMenu`) listing every agent once per login (a checked toggle each, the login as its subtitle) then Add login profile, and the system Search button trailing (`searchToolbarBehavior(.minimize)`), which opens the search field over the keyboard; the model list, settings card and notes stay our own. Android keeps its `design`-module header (the agent chip and a search button): the system bar, title menu and search are iOS's own. System presentation APIs inside the shared chrome implementation are implementation details, not permission to bypass the components in feature screens. Native WidgetKit/ActivityKit containers and OS authentication/permission flows remain system integrations.
+Avoid adding stock `Menu`, `Picker`, `Form`/`List` styling, switch toggles, `ProgressView` or system sheets to these flows: on iOS `apps/ios/.swiftlint.yml` rejects each of them outside the screens its rule's `excluded` lists ([lint rules](../guides/clean-code.md#lint-rules)). The one system loading control kept is `.refreshable` on the native `List` screens (bot list, Usage, Manage computers, the model panel); every other loading state is `Spinner`. The iPhone bot list is a `List` with its styling removed (plain, no separators or row backgrounds), only for the system's drag-to-reorder alongside each row's context menu ([bot order](../features/computer-order.md#bot-order)). The iPhone Usage screen is a grouped `List` for the same reason, in edit mode only while arranging its agents. The iPhone folder picker (`FolderPicker.swift`, one `FolderPage.swift` per folder) is native throughout, the way a system document picker is: a `NavigationStack` inside its `.codyncSheet` (medium and large detents), an inset-grouped `List` with `.searchable`, Cancel (`cancellationAction`) and Use this folder (`confirmationAction`) in the bar with the system's own glass, the shared `Spinner` while a folder loads and on Use this folder while saving, and Browse other folders pushing a page per folder whose title menu (`toolbarTitleMenu`) holds Enter folder path, Parent folder and the ancestors. Android draws the same order with its `design` module. The iPhone model panel (`ModelPanel.swift`, the sheet of a chat's and a new thread's model chip) has the system bar the same way: a `NavigationStack` inside its `.codyncSheet`, Close (`Button(role: .close)`) leading, the agent in use as the inline title with its login (an account or login profile) as the `navigationSubtitle`, the title's menu (`toolbarTitleMenu`) listing every agent once per login (a checked toggle each, the login as its subtitle) then Add login profile, and the system Search button trailing (`searchToolbarBehavior(.minimize)`), which opens the search field over the keyboard; the model list, settings card and notes stay our own. Android keeps its `design`-module header (the agent chip and a search button): the system bar, title menu and search are iOS's own. System presentation APIs inside the shared chrome implementation are implementation details, not permission to bypass the components in feature screens. Native WidgetKit/ActivityKit containers and OS authentication/permission flows remain system integrations.
 
 No scroll bars: scroll indicators never show (`.scrollIndicators(.never)` on the iPhone app's root, so every scroll view inherits it; hidden scrollbars in `apps/desktop/src/renderer/styles/theme.css`).
 
@@ -271,19 +271,51 @@ one row on the right, Cancel first, each a filled pill of the same height (Cance
 the neutral `--field` step, the action on `--accent-fill`, or `--danger-fill` when
 destructive); the card widens from 340 up to 440 points so a long answer stays beside
 Cancel, and only past that does the row wrap. These are desktop treatments: iOS keeps
-the system sheet and `.codyncDialog`, and the terminal keeps its character dialogs.
-The phones' `.codyncDialog` (iOS `Dialog.swift`, Android `design/Dialog.kt`) follows
-the same rule in their centered card: one row of filled capsules, Cancel first (equal
-when every label fits its share, else each at its own width plus an equal part of the
-rest), stacked full width (the actions on top, Cancel last) only when the labels don't
-fit side by side. The terminal's confirm already puts `↵ <action>` and `esc Cancel` on one line,
+the system sheet and system dialogs ([phone dialogs](#phone-dialogs)), and the terminal keeps its character dialogs. The terminal's confirm already puts `↵ <action>` and `esc Cancel` on one line,
 each on its own background.
 
 The desktop sidebar computer filter shares the toolbar's subtle outline and 32px
 height, with a capsule enclosing both the computer glyph and its chevron. iOS retains native toolbar treatment;
 terminal computer selection has no corresponding icon button.
 
-Dialog scrims cover the entire presentation surface, including the iPhone status-bar and home-indicator safe areas, throughout opening and closing. The shared iPhone overlay fades a full-screen canvas without scaling its backdrop; root in-place dialogs also extend the canvas beyond container safe areas. Desktop dialogs keep their viewport-sized backdrop fixed and scale only the card. Terminal dialogs already dim the complete terminal buffer.
+Dialog scrims cover the entire presentation surface, including the iPhone status-bar and home-indicator safe areas, throughout opening and closing. The shared iPhone overlay fades a full-screen canvas without scaling its backdrop; Desktop dialogs keep their viewport-sized backdrop fixed and scale only the card. Terminal dialogs already dim the complete terminal buffer.
+
+## Android looks like iOS
+
+The Android app looks and behaves as much like the iPhone app as it can, down to the
+system pieces: where iOS uses a system component (the sheet with its grabber and glass
+Close, the menus, the confirmation dialog and alert, the glass buttons, the tab bar), the
+`design` module draws iOS's version of it, with the same layout, sizes, button order,
+colors (the system red for destructive answers) and motion, never Material's or Android's
+own (`AlertDialog`, `ModalBottomSheet`, `DropdownMenu`, `Button`). Port a component by
+looking at the iOS one on the simulator (screenshot it, light and dark) and matching it;
+Android-only behavior stays where the platform demands it (Back closes what's open,
+system permissions, the share sheet). detekt rejects Material imports beyond `Text` and
+names the `design` component to use ([lint rules](../guides/clean-code.md#lint-rules)).
+
+## Phone dialogs
+
+On the phones a confirmation (delete, stop, sign out, start over, a choice such as which
+task gives way) and a notice (an error, an explanation with OK) are the iPhone's system
+dialogs. iOS presents them itself through `SystemDialogs.swift`, which only translates
+the copy into the app's language: `.confirmation` is SwiftUI's `confirmationDialog` (on
+iOS 27 a glass card anchored to where it was asked, the title in bold and the message in
+grey, each answer a full-width grey capsule, a destructive one in red; no Cancel button,
+a tap outside cancels) and `.notice` is `alert` (centered, OK, or Cancel beside one action).
+Android has no such system dialog, so its `design` module draws the same ones
+(`SystemDialogs.kt`): `ConfirmationDialog` is the card at the bottom of the screen, with
+no Cancel (a tap outside or Back cancels), and `NoticeDialog` the centered alert, both
+with iOS's sizes, its system red and its grey capsules. SwiftLint keeps `.alert` and
+`.confirmationDialog` inside `SystemDialogs.swift`, and detekt rejects Material's and
+Android's dialogs, naming these.
+
+A dialog that asks for text (a name, a custom size) is the one custom card left:
+`.textPrompt` (iOS `Dialog.swift`) and `TextPrompt` (Android `design/Dialog.kt`), a
+centered card with the field, then one row of filled capsules, Cancel first (equal
+when every label fits its share, else each at its own width plus an equal part of the
+rest), stacked full width (the actions on top, Cancel last) only when the labels don't
+fit side by side. Its type takes a field, so a confirmation can't use it. The desktop
+app and the terminal UI keep their own dialogs.
 
 ## Appearance preference
 

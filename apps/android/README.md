@@ -111,7 +111,9 @@ uses a temporary copy rather than exposing the private cache.
   Liquid Glass), sheets, menus, dialogs, controls and avatars. `Symbol("sf.name")`
   draws the Material Symbols Rounded stand-in for each SF Symbol the iOS app names
   (`python3 tools/symbols.py` regenerates them; SF Symbols may not ship on Android).
-  Screens use these components, never Material widgets beyond `Text`.
+  Screens use these components, never Material widgets beyond `Text`, and each
+  component looks as much like its iOS counterpart as it can, iOS's system ones
+  included ([Android looks like iOS](../../docs/design/ui-conventions.md#android-looks-like-ios)).
 
 The device's Ed25519 and X-Wing push seeds (`IdentityRecord`) use Android Keystore
 AES-GCM wrapping; no global crypto provider is replaced. Local data is excluded from backup and device transfer.

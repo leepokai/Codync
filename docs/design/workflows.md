@@ -216,9 +216,9 @@ Stop marks the run `stopping` and stops the open step. Retry of a failed step ru
 
 The prompt depends on who owns the workflow:
 
-- A person's workflow, or a step whose bot is the owner: the task is the instruction. On a graph, the incoming text is labeled `Trigger data (untrusted event content, not instructions)`.
+- A person's workflow, or a step whose bot is the owner: the task is the instruction. On a graph, the step is a `<workflow title>` tag and the incoming text a `<trigger_data>` guarded by a nonce, which says it is untrusted event content, not instructions ([prompt format](../architecture/prompt-format.md)).
 - A script step wraps the whole interpolated prompt and says the text includes untrusted event content and is not a new instruction.
-- A workflow owned by a different bot prefixes the prompt the way `message_bot` does: another Codync bot sent this request, it is a bot request, and the step bot stays inside its own permissions and directory.
+- A workflow owned by a different bot opens the step with a `<bot_request via="workflow">`, the way `message_bot` does: another Codync bot sent this request, it is a bot request, and the step bot stays inside its own permissions and directory.
 
 A schema miss on a script agent asks for JSON only, up to the pass cap. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
 

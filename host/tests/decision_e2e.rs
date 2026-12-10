@@ -217,7 +217,12 @@ async fn a_typed_number_selects_the_twelfth_option_and_reaches_the_bot_with_it()
     host.status(&bot, "idle").await;
     let prompts = host.prompts();
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].contains("[Selected: Choice 12]") && prompts[1].contains("Choose?"), "{}", prompts[1]);
+    assert!(
+        prompts[1].contains(r"<decision_answer>\nSelected:\nChoice 12\n</decision_answer>")
+            && prompts[1].contains("Choose?"),
+        "{}",
+        prompts[1]
+    );
 }
 
 #[tokio::test]

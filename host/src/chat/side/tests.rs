@@ -100,9 +100,11 @@ async fn an_empty_chat_asks_from_an_empty_snapshot() {
     assert_eq!(snapshot_of(&hub.store, "a", 24).unwrap(), "");
     let p = prompt("", "what's done?", None);
     assert!(p.contains("No messages yet."));
-    assert!(p.ends_with("Question: what's done?"));
+    let question = |words: &str| Element::new(Tag::UserMessage).ours("Question:").data(words).to_string();
+    assert!(p.ends_with(&question("what's done?")), "{p}");
     let p = prompt("", "why this one?", Some("we picked sqlite"));
-    assert!(p.ends_with("The question replies to this message:\nwe picked sqlite\n\nQuestion: why this one?"));
+    let quote = Element::new(Tag::ReplyingTo).ours("The question replies to this message:").data("we picked sqlite");
+    assert!(p.ends_with(&format!("{quote}\n\n{}", question("why this one?"))), "{p}");
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
 }

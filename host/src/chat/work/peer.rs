@@ -290,8 +290,8 @@ pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, thread: &str, data: Value) {
     counted(hub, Event::ThreadWaitEnded, WaitEnded::TargetEnded);
 }
 
-/// `text`, a message of `data` another thread sent, as the thread that got it hears it. None for any other message.
-pub fn framed(data: &Value, text: &str) -> Option<String> {
+/// `asked`, a message of `data` another thread sent, as the thread that got it hears it. None for any other message.
+pub fn framed(data: &Value, asked: &crate::chat::prompt::Asked) -> Option<String> {
     let from = &data[FROM];
     let id = from["taskId"].as_str()?;
     let said = if from["ended"] == true {
@@ -305,8 +305,8 @@ pub fn framed(data: &Value, text: &str) -> Option<String> {
         )
     };
     let title = from["title"].as_str().unwrap_or_default();
-    let element = Element::new(Tag::ThreadMessage).attr("thread", id).attr("title", title).ours(said).data(text);
-    Some(element.to_string())
+    let element = Element::new(Tag::ThreadMessage).attr("thread", id).attr("title", title).ours(said);
+    Some(asked.within(element).to_string())
 }
 
 /// Whether the message `data` came from another thread.
@@ -368,7 +368,7 @@ mod tests {
         let got = hub.store.history("thread-2", i64::MAX, 10).expect("its transcript");
         let data = &got.iter().find(|e| from_thread(&e.data)).expect("posted").data;
         assert_eq!(data[FROM], json!({"taskId": "a", "title": "OAuth"}));
-        let heard = framed(data, "hi").expect("framed");
+        let heard = framed(data, &crate::chat::prompt::Asked::said("hi")).expect("framed");
         let opening = format!(r#"<{} thread="a" title="OAuth">"#, Tag::ThreadMessage.name());
         assert!(heard.contains(&opening) && heard.contains("tell_thread"), "{heard}");
 

@@ -817,7 +817,7 @@ mod tests {
         key(&mut app, 'S');
         assert_eq!(hint(&mut app), "No message waiting");
         let told = json!({"id": "t1", "botId": "thread-1", "seq": 1, "rev": 1, "kind": "user", "turn": 1,
-            "data": {"text": "[Task] Fix login", "from": "host", "status": "queued"}});
+            "data": {"text": "Fix login", "from": "host", "status": "queued"}});
         let waits = json!({"id": "t2", "botId": "thread-1", "seq": 2, "rev": 2, "kind": "user", "turn": 2,
             "data": {"text": "also q", "status": "queued"}});
         for entry in [&told, &waits] {

@@ -111,13 +111,17 @@ jobs:
           for _ in $(seq 1 150); do
             cdp=$(grep -o 'DevTools protocol *127.0.0.1:[0-9]*' "$RUNNER_TEMP/sandbox.log" | grep -o '[0-9]*$' || true)
             if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then
-              # With a key, a sandbox that couldn't sign in would just skip the account specs.
-              [ -z "$CODYNC_CLERK_SECRET_KEY" ] || grep -q 'test account  ' "$RUNNER_TEMP/sandbox.log" && exit 0
+              exit 0
             fi
             sleep 2
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
+      - name: The app is signed into the test account
+        if: env.CODYNC_CLERK_SECRET_KEY != ''
+        run: npm run e2e -- signed-in.spec.ts
+        env:
+          CODYNC_E2E_ACCOUNT: 1
       - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never

@@ -5,12 +5,10 @@ name: Mobile e2e
 # passed five times in a row.
 on:
   pull_request:
-    paths: [".github/workflows/mobile-e2e.yml", "tools/maestro-run.mjs", "tools/ci-e2e-host.sh"]
+    paths: [".github/workflows/mobile-e2e.yml", "tools/maestro-run.mjs", "tools/ci-e2e-*.sh"]
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# No `concurrency` while it is a trial: a push would cancel a macOS job that has queued for hours.
 
 permissions:
   contents: read
@@ -65,7 +63,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Smoke flows on an emulator
+      - name: Smoke, pairing and task flows on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -76,6 +74,8 @@ jobs:
           script: |
             adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
             node tools/maestro-run.mjs --tags smoke
+            tools/ci-e2e-pair.sh
+            node tools/maestro-run.mjs --tags tasks
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -130,6 +130,10 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Smoke flows on the simulator
         run: node tools/maestro-run.mjs --tags smoke
+      - name: Pair, then the task flows
+        run: |
+          tools/ci-e2e-pair.sh
+          node tools/maestro-run.mjs --tags tasks
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -16,7 +16,7 @@ A press (`respondDecision {entryId, option}`, the option's full text) answers th
 
 An agent can ask the user something mid-turn without the chat MCP server, and this question does wait: it is the agent's own protocol request, which the agent keeps open until the card is answered (an exception to [asynchronous by default](../architecture/conversation-runtime.md)): the host advertises `clientCapabilities.elicitation: {form: {}}` in `initialize`, and an `elicitation/create` (ACP's unstable surface; form mode, for the running turn's session) shows on the same choice card (`host/src/agent/elicitation.rs`, `host/src/agent/bot/elicitations.rs`). Hermes sends its clarify questions this way when the capability is there, and otherwise as a permission request, which **Approve automatically** would answer with its first option. A question is never a permission: the bot's approval setting doesn't answer it, and nothing picks the form's `default`, which shows as the suggested option.
 
-A form with exactly one field and a question of at most 2000 characters (as `request_decision` allows) maps onto the card: a string `enum` (or titled `oneOf`, whose titles show and whose `const` goes back) with 2 to 12 options becomes the options; a `boolean` becomes **Yes** / **No**; a plain string (no `pattern`, `format`, `maxLength` or `minLength` above 1) becomes a card with no options, answered by the user's own words (its own-words row or a plain typed message; every client draws such a card as the question and that row). A card with options takes only an option or its number (`ownWords: false` in its data, so every client hides its own-words row and points to no message box; a missing field keeps the row; its text says so for older clients): own words typed in the message box there are an ordinary message, which expires the card and reaches the bot as the user's next message. Number and integer fields, multi-select arrays, several fields, URL mode, and questions in a room's turn, a routine's run, another bot's request, a host-started turn or while another card waits are declined (`{action: "decline"}`) rather than shown unfaithfully; a thread's card takes presses only, so a thread's free-text question is declined too. Declining rather than a JSON-RPC error lets the agent go on (Hermes takes either reply as a skipped question; an error would leave its question waiting).
+A form with exactly one field and a question of at most 2000 characters (as `request_decision` allows) maps onto the card: a string `enum` (or titled `oneOf`, whose titles show and whose `const` goes back) with 2 to 12 options becomes the options; a `boolean` becomes **Yes** / **No**; a plain string (no `pattern`, `format`, `maxLength` or `minLength` above 1) becomes a card with no options, answered by the user's own words (its own-words row or a plain typed message; every client draws such a card as the question and that row). A card with options takes only an option or its number (`ownWords: false` in its data, so every client hides its own-words row and points to no message box; a missing field keeps the row; its text says so for older clients): own words typed in the message box there are an ordinary message, which expires the card and reaches the bot as the user's next message. Number and integer fields, multi-select arrays, several fields, URL mode, and questions in a room's turn, a routine's run, a host-started turn or while another card waits are declined (`{action: "decline"}`) rather than shown unfaithfully; a thread's card takes presses only, so a thread's free-text question is declined too. Declining rather than a JSON-RPC error lets the agent go on (Hermes takes either reply as a skipped question; an error would leave its question waiting).
 
 The card waits with no time limit: the request stays open until the user answers (`{action: "accept", content: {<field>: <value>}}`: the words, the option's value, or `true`/`false`), and is cancelled (`{action: "cancel"}`) when its card stops waiting unanswered: the user stops the turn or sends a message the card can't take (in a thread's question, a message the user writes in that thread counts as for a chat's), the turn ends, or the actor or host goes away (the card expires as above). One card waits at a time, so `request_decision` is refused while a question waits. Analytics: `decision_asked` with `asker: agent`, the card's usual `decision_answered` / `decision_expired`, and `elicitation_replied` with what the agent was told.
 
@@ -80,11 +80,10 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   (`send_between_turns`): a final entry in the bot's main lane, numbered with its latest turn, plus a *done* push;
   refused when the user stopped the last turn. `send_file` and `publish_artifact` need a running turn, and say to
   use `send_message` instead. The host can't tell a background call from the running turn's own (the `chat` MCP
-  call names no session), so one that lands during a request or routine turn is refused like that turn's
+  call names no session), so one that lands during a routine turn is refused like that turn's
   and told to send again once it ends.
-- A bot request's reply stays in the recipient's trace and the request notice; it does
-  not also become a message to the user. It goes back to the requesting bot as a turn of its own in
-  that bot's chat, and that turn's reply is an ordinary message to the user.
+- A bot request is answered in [the two bots' conversation](groups-and-replies.md#two-bots-conversations); nothing of
+  it becomes a bubble in the recipient's chat. The reply reaches the sender as a turn of its own where it asked.
 - The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the `chat`
   server of the bot's own chat and of its chats in groups only points to it (`outbox::BOT_SERVER`), and a thread's
   server carries its own. In a group chat each `send_message` posts in the group as the bot. A session whose snapshot predates the current paragraph is told it once (`context::Missing`).
@@ -93,10 +92,8 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
-- A bot-to-bot exchange (`message_bot`) is one compact notice row, "Messaged Owen" /
-  "Message from Egan". Its text lives only in the bot conversation sheet it opens; follow-ups
-  are normal bubbles. Consecutive exchanges with the same peer in the chat (either
-  direction, trace entries ignored) collapse into one "3 messages with Owen" row ([bot collaboration](bot-collaboration.md#notice-data)).
+- Each bot request (`message_bot`) leaves one notice row in both bots' chats (`data.conversation`), which opens
+  [their conversation](bot-collaboration.md#what-the-host-stores).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
   permission cards and notices (`isChat`). Nothing pops in and out while a turn runs.
 
@@ -105,7 +102,7 @@ mail link labels only; it has no pointer tooltip or link-opening action.
 - The `chat` server's `react {emoji, to?}` (`host/src/chat/reactions.rs`) goes through the bot's actor,
   which puts one emoji on the message the turn answers: in its own chat, the user's message that
   started the turn; in a group, the newest message its prompt showed from `to` ("user" or a participant's
-  name), or from anyone else. Routines and bot requests can't react. Each bot keeps one reaction per
+  name), or from anyone else. Routines can't react. Each bot keeps one reaction per
   message; a new emoji replaces it.
 - Stored as `data.botReactions: [{bot, emoji}]` beside the user's own `data.reactions`. The first one also
   records `data.contentRev`, the rev before it, which the unread count uses, so a read message stays read.

@@ -7,14 +7,14 @@ const exchange = [
     icon: Laptop,
     computer: "MacBook Pro",
     bot: { name: "Lead", shape: "squircle", color: "blue" },
-    line: "Messaged Reviewer on desk",
+    line: "Talking with Reviewer on desk",
     text: "Can you review the payment PR before I merge it?",
   },
   {
     icon: Desktop,
     computer: "desk",
     bot: { name: "Reviewer", shape: "tablet", color: "violet" },
-    line: "Message from Lead on MacBook Pro",
+    line: "Conversation with Lead on MacBook Pro",
     text: "Two issues in src/pay.ts: a missing refund check and an unhandled timeout.",
   },
 ];

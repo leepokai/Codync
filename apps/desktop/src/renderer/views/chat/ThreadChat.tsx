@@ -168,7 +168,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-    if (e.botId === bot.id || it.kind === 'exchanges') return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={setArtifactId} />
+    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={setArtifactId} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <ToldQuote entry={e} />
@@ -195,7 +195,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
   const agent = agentOf(task, bot) ?? bot.backend
-  const fromGroup = groupLine(task, tr)
+  const fromGroup = groupLine(task, tr, !!(task.group && store.bots.get(task.group.id)?.conversation))
   // What the thread is (its state, since when, who started it) leads; what a click reaches (its pull request, the plan
   // usage ring, the plan) ends the row, as at the phones' top right.
   const lead = <>

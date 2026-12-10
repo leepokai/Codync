@@ -49,6 +49,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The user's section in the roster ("Work"); nil in none.
     public var section: String?
     public var hidden: Bool
+    /// A group that is a conversation between two bots, opened from a bot's chat: in no list of bots. Nil for any other.
+    public var conversation: Conversation?
     public var notify: Bool?
     /// Installed connector / skill ids this bot uses (see `Market.swift`).
     public var connectors: [String]
@@ -177,6 +179,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var lastAt: Int64
 
     public var isGroup: Bool { kind == "group" }
+    public var isConversation: Bool { conversation != nil }
     /// Counted and listed by the widgets and the Control Center control: a group room isn't a bot.
     public var showsInWidgets: Bool { !hidden && !isGroup }
     public var isWorking: Bool { status == "working" || status == "needsYou" }
@@ -203,6 +206,25 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// project folder's name.
     public var folderName: String {
         projects?.first?.folderName ?? (managedWorkspace ? L10n.tr("Own folder") : (cwd as NSString).lastPathComponent)
+    }
+}
+
+public extension Bot {
+    struct Conversation: Codable, Hashable, Sendable {
+        /// The other side when it isn't a bot of this computer (another computer's bot, a coding agent session).
+        public var peer: Peer?
+
+        public init(peer: Peer? = nil) { self.peer = peer }
+    }
+
+    struct Peer: Codable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
+        }
     }
 }
 
@@ -269,6 +291,7 @@ extension Bot {
         position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
         section = try c.decodeIfPresent(String.self, forKey: .section)
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+        conversation = try? c.decodeIfPresent(Conversation.self, forKey: .conversation)
         notify = try c.decodeIfPresent(Bool.self, forKey: .notify)
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []

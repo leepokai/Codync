@@ -565,6 +565,7 @@ test('a task a bot started in a group chat names the group, and one without a re
   assert.deepEqual(fromGroup?.group, { id: 'g1', name: 'Launch crew' })
   assert.equal(groupLine(fromGroup!, (t) => (t === 'From group {name}' ? '來自群組 {name}' : t)), '來自群組 Launch crew')
   assert.equal(groupLine(plain!, (t) => t), null)
+  assert.equal(groupLine(fromGroup!, (t) => t, true), 'From conversation Launch crew')
   assert.equal(broken?.group, undefined)
 })
 

@@ -283,11 +283,9 @@ public extension HostClient {
         let _: Empty = try await call("stopWork", Body(botId: botId, taskId: taskId))
     }
 
-    /// The newest 200 bot-to-bot notices between a bot's chat and a peer, oldest first.
-    func botConversation(botId: String, peerId: String) async throws -> [Entry] {
-        struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("botConversation", ["botId": botId, "peerId": peerId])
-        return res.entries
+    /// Continue on a bot chain paused near its usage limit: the bot gets "Continue" from the user, once.
+    func continueChain(entryId: String) async throws {
+        let _: Empty = try await call("continueChain", ["entryId": entryId])
     }
 
     /// Creates a group chat (or returns the one these bots already share).

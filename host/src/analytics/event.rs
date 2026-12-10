@@ -60,6 +60,8 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    /// A bot's way into a conversation with another bot was clicked.
+    ConversationOpened,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
@@ -216,9 +218,12 @@ pub enum Event {
     ChainContinued,
     /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
-    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
-    /// already left behind (#725), and was refused (`agent`).
-    BotMessageAfterTurn,
+    /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
+    BotRequestEnded,
+    /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
+    BotRoundsLimited,
+    /// The user wrote in two bots' conversation.
+    ConversationMessaged,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
@@ -564,6 +569,7 @@ impl Event {
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
             Self::GroupTaskOpened => "group_task_opened",
+            Self::ConversationOpened => "conversation_opened",
             Self::RoutineNoticeOpened => "routine_notice_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
@@ -642,7 +648,9 @@ impl Event {
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
-            Self::BotMessageAfterTurn => "bot_message_after_turn",
+            Self::BotRequestEnded => "bot_request_ended",
+            Self::BotRoundsLimited => "bot_rounds_limited",
+            Self::ConversationMessaged => "conversation_messaged",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",

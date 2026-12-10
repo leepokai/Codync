@@ -57,11 +57,6 @@ pub enum Source {
     User,
     /// A run of one of the bot's routines: `id` is the routine.
     Routine { id: String, run: String },
-    /// Another bot's `message_bot` request: `id` is the asking bot, when it is one of this computer's.
-    Request {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-    },
 }
 
 /// What a task is (`work[].kind`, absent for work): work, as every task before plan threads, or a plan thread
@@ -124,7 +119,7 @@ impl TaskChat {
         }
     }
 
-    fn is_own(&self) -> bool {
+    pub(super) fn is_own(&self) -> bool {
         *self == Self::Own
     }
 }
@@ -174,7 +169,6 @@ impl Source {
             Self::Bot => "bot",
             Self::User => "user",
             Self::Routine { .. } => "routine",
-            Self::Request { .. } => "request",
         }
     }
 
@@ -184,10 +178,6 @@ impl Source {
         match self {
             Self::Bot | Self::User => None,
             Self::Routine { id, .. } => Some(json!({"kind": self.kind(), "id": id})),
-            Self::Request { id } => Some(match id {
-                Some(id) => json!({"kind": self.kind(), "id": id}),
-                None => json!({"kind": self.kind()}),
-            }),
         }
     }
 }
@@ -601,7 +591,21 @@ pub fn task_title(store: &Store, bot: &str, task: &str) -> Option<String> {
 }
 
 pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
-    store.kv_get(&key(bot)).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+    store.kv_get(&key(bot)).map(|json| decode(&json)).unwrap_or_default()
+}
+
+/// One task at a time: one this host can't read (a source it no longer has) goes, not the whole box with it.
+fn decode(json: &str) -> Vec<Task> {
+    let all: Vec<Value> = serde_json::from_str(json)
+        .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a bot's box"))
+        .unwrap_or_default();
+    all.into_iter()
+        .filter_map(|task| {
+            serde_json::from_value(task)
+                .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a task"))
+                .ok()
+        })
+        .collect()
 }
 
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
@@ -1166,11 +1170,6 @@ mod tests {
         assert_eq!(task(Source::Bot, None).folder(&bot), "/p1");
         assert_eq!(task(Source::User, None).folder(&bot), "/p1");
         assert_eq!(task(Source::Bot, Some("/p2")).folder(&bot), "/p2");
-        assert_eq!(
-            task(Source::Request { id: None }, None).folder(&bot),
-            "/home",
-            "a request works where the bot lives"
-        );
         let alone = BotConfig { projects: Vec::new(), ..bot.clone() };
         assert_eq!(task(Source::Bot, None).folder(&alone), "/home");
 
@@ -1349,13 +1348,28 @@ mod tests {
         assert_eq!(folder_of(&task, None), None);
     }
 
+    /// A box an older host saved with another bot's request in it (a source this one no longer has) keeps its other
+    /// tasks: read as a whole it would come out empty, and the next change would save it that way.
+    #[test]
+    fn a_task_this_host_cant_read_leaves_the_rest_of_the_box() {
+        let task = |id: &str, source: Value| {
+            json!({"id": id, "title": id, "brief": "b", "status": "waiting", "order": 1, "createdAt": 0,
+                "source": source})
+        };
+        let saved = json!([
+            task("a", json!({"kind": "bot"})),
+            task("old", json!({"kind": "request", "id": "x"})),
+            task("c", json!({"kind": "user"}))
+        ]);
+        let kept: Vec<String> = decode(&saved.to_string()).into_iter().map(|t| t.id).collect();
+        assert_eq!(kept, ["a", "c"]);
+    }
+
     #[test]
     fn a_task_says_where_it_came_from_unless_the_bot_added_it() {
         assert_eq!(Source::Bot.wire(), None, "absent: an older client shows the row as the bot's own");
         let routine = Source::Routine { id: "r1".into(), run: "run1".into() };
         assert_eq!(routine.wire(), Some(json!({"kind": "routine", "id": "r1"})));
-        assert_eq!(Source::Request { id: Some("b2".into()) }.wire(), Some(json!({"kind": "request", "id": "b2"})));
-        assert_eq!(Source::Request { id: None }.wire(), Some(json!({"kind": "request"})), "asked from elsewhere");
         // A task saved before sources is the bot's own.
         let old: Task = serde_json::from_value(json!({
             "id": "i", "title": "t", "brief": "b", "status": "waiting", "order": 1, "createdAt": 0,

@@ -138,6 +138,10 @@ pub struct Bot {
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
     pub group: bool,
+    /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
+    pub conversation: bool,
+    /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
+    pub peer: Option<(String, String)>,
     pub members: Vec<String>,
     /// Where the running turn talks: a chat (`None` = its own).
     pub working_chat: Option<String>,
@@ -399,6 +403,11 @@ impl Bot {
             last_message: s("lastMessage"),
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
+            conversation: v["conversation"].is_object(),
+            peer: v["conversation"]["peer"]["id"]
+                .as_str()
+                .zip(v["conversation"]["peer"]["name"].as_str())
+                .map(|(id, name)| (id.to_owned(), name.to_owned())),
             members: strs(&v["members"]),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),

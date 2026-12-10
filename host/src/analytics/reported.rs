@@ -136,6 +136,12 @@ pub enum Reported {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
+    /// The way into two bots' conversation was clicked in the desktop app.
+    ConversationOpened {
+        from: ConversationFrom,
+        /// Whether the conversation was still there and opened.
+        found: bool,
+    },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
         /// How many runs the line stands for.
@@ -848,6 +854,18 @@ pub enum OutsideThread {
     Other,
 }
 
+/// Where a bot conversation was opened from (`conversation_opened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationFrom {
+    /// The row about a request in a bot's chat.
+    Row,
+    /// Its line in the bot's work.
+    Work,
+    #[serde(other)]
+    Other,
+}
+
 /// What opening a row of a task that needs the user showed (`needs_you_opened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1044,6 +1062,10 @@ mod tests {
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
+            (
+                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
+                Event::ConversationOpened,
+            ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),

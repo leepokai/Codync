@@ -37,7 +37,7 @@ its own context and compacts it itself.
 - A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
   snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
-  started, a routine's run and another bot's request are told who the bot is, without the chat's own paragraphs. Its
+  started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
   snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).
 - **Compaction** summarizes the conversation and nothing else: the instructions aren't rendered again, and a session
   the agent holds is never loaded again for them (loading it would stop Claude Code and whatever it runs in the
@@ -421,7 +421,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
   at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
   the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
-  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
+  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine it goes first in line. *Remove* (`unqueue`) takes it back: it
   never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
   taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
   bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not
@@ -431,7 +431,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the host deletes the files of messages recalled over a day ago that no message still shown, nor one recalled since,
   names (`agent::bot::recall::sweep`). *New session* leaves a message Send now handed to the agent where it is. The box: [composer](../guides/composer.md#queued-messages).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
-- A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
+- A request's turn (the recipient's, in [their conversation](bot-collaboration.md#how-a-message-runs)) isn't resumed after a restart: the request fails or, if it hadn't started, is sent again. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
   the next turn). `session/new`, `session/load` and `session/resume` get three minutes before the agent is
   stopped. Connector or computer changes restart an agent that can resume sessions before its next turn; one

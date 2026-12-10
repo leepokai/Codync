@@ -284,9 +284,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"entries": hub.store.history(bot, before, limit)?})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
-        "botConversation" => {
-            json!({"entries": hub.store.bot_conversation(str_arg(&b, "botId")?, str_arg(&b, "peerId")?, 200)?})
-        }
         "createBot" => {
             let mut b = b;
             // Only a bot's `create_bot` records who made one.

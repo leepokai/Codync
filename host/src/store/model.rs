@@ -41,6 +41,23 @@ pub enum BotKind {
     Group,
 }
 
+/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `message_bot` request opened.
+/// It isn't listed with the bots; each side's chat links to it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Conversation {
+    /// The other side when it isn't one of this computer's bots (a bot on another computer, a coding agent's session,
+    /// the cloud assistant): the group's only member is then this computer's bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<Peer>,
+}
+
+/// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+}
+
 /// A bot's answer about one project's agent config (`BotConfig::project_settings`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +77,9 @@ pub struct BotConfig {
     /// A group's bots, in the order they were added.
     #[serde(default)]
     pub members: Vec<String>,
+    /// A group that is two bots' conversation; only the host makes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<Conversation>,
     pub name: String,
     #[serde(default)]
     pub description: String,

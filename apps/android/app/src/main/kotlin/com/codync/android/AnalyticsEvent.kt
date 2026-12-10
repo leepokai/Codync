@@ -290,6 +290,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
+    /** A routine's line in the chat was tapped; [count]: how many runs it stands for (iOS `routineNoticeOpened`). */
+    data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
+        override val properties get() = mapOf("count" to JsonPrimitive(count))
+    }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {

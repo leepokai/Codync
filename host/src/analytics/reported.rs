@@ -136,6 +136,11 @@ pub enum Reported {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
+    /// A routine's line in the chat was opened (desktop click).
+    RoutineNoticeOpened {
+        /// How many runs the line stands for.
+        count: u32,
+    },
     /// A chat's `Planning · …` notice opened its plan thread (desktop click).
     PlanNoticeOpened {
         /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
@@ -1039,6 +1044,7 @@ mod tests {
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
+            (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),

@@ -36,7 +36,7 @@ def answer_late(answer):
 def prompt(request, stop):
     sid = request["params"]["sessionId"]
     text = request["params"]["prompt"][0]["text"]
-    resumed = "[Codync restarted" in text
+    resumed = "Codync restarted" in text
     with lock:
         if resumed:
             log("resume_prompt", sid, text)

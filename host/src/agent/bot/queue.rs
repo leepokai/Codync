@@ -7,6 +7,7 @@ use crate::agent::own_memory;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
 use crate::hub::BotStatus;
+use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
@@ -626,11 +627,14 @@ impl Actor {
             // continues the chain it was in.
             self.host_turn = Some(HostTurn::FollowUp);
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
-            format!(
-                "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
+            prompt::note(
+                NoteKind::Restart,
+                &format!(
+                    "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
+                ),
             )
         } else {
-            RESUME_PROMPT.to_owned()
+            prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
         if let Err(e) = self.start_turn(lane, &[], &prompt, true, done_tx).await {
             self.start_failed(&e);

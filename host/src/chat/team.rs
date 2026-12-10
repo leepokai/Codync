@@ -249,6 +249,19 @@ pub(crate) enum RequestStatus {
     Cancelled,
 }
 
+impl RequestStatus {
+    /// The status as a letter names it, the same word it is stored as.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Sent => "sent",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
 /// Where a request's outcome goes: a bot on this computer, an agent on another one, or the
 /// user's cloud assistant.
 enum Back {

@@ -30,8 +30,10 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
     // An outside app's message (`work::external`) says whose it is, on a thread without a bot too.
     let asked = crate::chat::work::external::framed(data, &asked).unwrap_or(asked);
+    // Who wrote it, when several people share the computer; a `/command` must still start the prompt.
+    let sender = (!asked.starts_with('/')).then(|| crate::chat::senders::element(data)).flatten();
     if bot.plain {
-        return asked;
+        return [sender, Some(asked)].into_iter().flatten().collect::<Vec<_>>().join("\n");
     }
     // What a bot's chat passed on to its task's thread (`tell_thread`) says so to the thread, and so does its question
     // (`tell_thread`'s `reply`), which the thread's next message answers.
@@ -43,7 +45,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
     let note = replies::note(hub, &bot.id, &data["replyTo"]);
-    [id, note, Some(asked)].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    [sender, id, note, Some(asked)].into_iter().flatten().collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -75,6 +77,25 @@ mod tests {
         assert_eq!(of_entry(&hub, &bot, &command), "/compact keep notes");
         let brief = hub.add_entry(&chat, EntryKind::User, 5, &json!({"text": "[Task] x", "from": "host"})).unwrap();
         assert_eq!(of_entry(&hub, &bot, &brief), "[Task] x", "a task's brief isn't a message to quote");
+    }
+
+    #[test]
+    fn a_message_names_its_sender_first_but_never_before_a_command() {
+        let hub = hub();
+        let bot = bot("b", "Ann", "/tmp");
+        hub.store.save_bot(&bot).unwrap();
+        let chat = Lane::main("b");
+        let sender = json!({"login": "alice", "name": "Alice"});
+        let data = json!({"text": "ship it", "sender": sender});
+        let element = crate::chat::senders::element(&data).unwrap();
+        let sent = hub.add_entry(&chat, EntryKind::User, 1, &data).unwrap();
+        let asked = of_entry(&hub, &bot, &sent);
+        assert!(asked.starts_with(&format!("{element}\n")), "{asked}");
+        assert!(asked.contains(&sent.id) && asked.ends_with("\nship it"), "{asked}");
+        let plain = BotConfig { plain: true, ..bot.clone() };
+        assert_eq!(of_entry(&hub, &plain, &sent), format!("{element}\nship it"));
+        let command = hub.add_entry(&chat, EntryKind::User, 2, &json!({"text": "/compact", "sender": sender})).unwrap();
+        assert_eq!(of_entry(&hub, &bot, &command), "/compact");
     }
 
     #[test]

@@ -70,6 +70,7 @@ const PLAN = {
         wholeSuite: { type: 'boolean' },
         specs: STRINGS,
         maestro: STRINGS,
+        unmapped: { ...STRINGS, description: 'changed files no test names' },
       },
       required: ['walk', 'platforms', 'wholeSuite', 'specs', 'maestro'],
     },
@@ -195,6 +196,8 @@ const GATE_FIX = {
 }
 const MERGED = { type: 'object', properties: { status: { type: 'string', enum: ['merged', 'failed'] }, detail: { type: 'string' } }, required: ['status', 'detail'] }
 const FIX_ROUNDS = 3
+// The macOS runners can queue for longer than one wait: a gate with nothing failing is waited on this many times.
+const MAX_WAITS = 3
 
 const waitForGate = (result, round) => withLimit(LIMITS.gate, `gate:${round}`, agent(`Put a finished change in a pull request into dev and wait for its merge gate, round ${round}. Change no code and don't merge: other steps do.
 ${scope}
@@ -218,15 +221,17 @@ const ship = async (result) => {
   const fixes = []
   let gate = null
   let stopped = null
+  let waits = 0
   for (let round = 1; ; round++) {
     gate = await waitForGate(result, round)
+    if (gate?.status === 'timed_out' && ++waits < MAX_WAITS) continue
     if (gate?.status === 'nothing') return { ...result, next: 'Nothing to merge: the branch holds no change.' }
     if (!gate || !['ready', 'not_ready'].includes(gate.status)) {
       stopped = gate ? `the gate ended ${gate.status}: ${gate.detail}` : 'the gate did not finish'
       break
     }
     if (gate.status === 'ready' && !gate.findings.length) break
-    if (round > FIX_ROUNDS) {
+    if (fixes.length === FIX_ROUNDS) {
       stopped = `still not passing after ${FIX_ROUNDS} rounds of fixes: ${gate.findings.join('; ')}`
       break
     }
@@ -303,6 +308,10 @@ const remoteScreenText = e2e.maestro.includes('remote-screen')
 const phonesText = e2e.maestro.length
   ? `Phones: sign the worktree's simulator and the emulator in and pair them with the sandbox first (below), then \`timeout ${Math.min(commandSeconds, 1800)} node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phones out; never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'
+// Below the full tier no suite catches these, so someone has to walk them.
+const unmappedText = !e2e.wholeSuite && e2e.unmapped?.length
+  ? `No test names these changed files: ${e2e.unmapped.join(', ')}. Walk the flows they change by hand too, each its own check, and add a spec or flow where one can express it.`
+  : ''
 const nativeText = tier === 'full'
   ? ' This is the full tier: also check here what CI can\'t, where the change touches it: the packaged app (`npm run dist:mac:dev`), system permission prompts and computer use.'
   : ''
@@ -314,6 +323,7 @@ ${intro}
 ${platformsText}
 ${desktopText}
 ${phonesText}
+${unmappedText}
 Computer Use (cua-driver, in the background) only for the native steps docs/guides/test-stack.md lists, and only for a changed flow that needs one.${nativeText}
 A flow the change broke is yours to fix: the smallest correct fix at its root cause, the tests of what you touched, then that flow again. Three rounds of fixing at most; what still fails after the third is a \`fail\` check, and you stop there. A failure the change didn't cause is noted and left alone.
 Walk each flow once, as a person would, until it clearly passes or fails, and note what you saw; don't explore beyond the listed flows and tests. A spec that skips itself (its own \`test.skip\` with a reason, such as one that needs macOS Accessibility in an agent session) is a not_run check with that reason: never rerun it or argue about it. A failure the change didn't cause is \`preexisting\`, not \`fail\`: show it with one piece of evidence, either the same spec failing in the latest desktop-e2e run on dev (\`gh run list --workflow desktop-e2e.yml --branch dev --limit 3\`) or a single rerun; never rerun it more than once, check out the base, or start a second sandbox to prove it. Add or update only the spec or flow each changed flow needs and touch no other test. Edit an existing test only for a reason that matches the behavior the change says it changes, and list each such edit with its reason in the check's evidence; without such a reason the failing test found a regression, so fix the code, never the test. Keep it quick: short messages to bots, no sleeps or long-running tasks to stretch a turn, and when \`host/\` is unchanged start \`npm run dev\` with \`CODYNC_HOST_BIN\` pointing at an already built host instead of building one (docs/guides/dev-app.md). Stop the old build before installing the new one. In this worktree \`npm run dev\` in apps/desktop runs an isolated sandbox (docs/guides/dev-app.md#worktree-sandboxes); never stop or replace the shared Codync Dev, the production Codync app or another session's sandbox. In a worktree every client signs into the sandbox's Clerk test account, never the maintainer's: the sandbox runs with \`--cloud\` (without it when the change touches \`cloud/\`: the sandbox then starts its own local cloud, never \`dev-api\`, and the phones go on that cloud with the lines \`npm run dev\` prints, docs/guides/cloudflare-testing.md#which-cloud-a-change-is-tested-on), and the iPhone and Android apps are seeded with \`npm run phone-account -- --ios <udid>\` / \`-- --android <serial>\` on the worktree's test devices: the iPhone on its own simulator \`Codync <sandbox name>\`, never one signed into the maintainer's account (\`npm run dev\` prints its udid, or the command that creates it when there is none yet; \`--prune\` deletes it later), Android on the shared \`codync_worktree\` emulator, the only one that may run (never a second AVD, never \`codync_api36\`, the maintainer's), one test at a time under its lock, with \`pm clear\` and the notification grant first (docs/guides/dev-app.md#worktree-sandboxes). When done, leave this worktree's \`npm run dev\` running (it is stopped after the merge) but stop anything else you started.

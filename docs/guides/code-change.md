@@ -83,7 +83,7 @@ The workflow keeps no list of its own. A spec that can't run in an agent session
 
 ## Time limits
 
-Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the review 15, 30 or 45 (its subagents 10 each); the docs 15; each wait for the gate 60, each round of fixes 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`, which holds the merge; only an unfinished docs step doesn't. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
+Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the review 15, 30 or 45 (its subagents 10 each); the docs 15; each wait for the gate 60 (a gate with nothing failing yet is waited on three times), each round of fixes 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`, which holds the merge; only an unfinished docs step doesn't. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
 
 ## Stopping processes
 

@@ -209,6 +209,7 @@ check(run(['.claude/workflows/code-change.js', 'docs/a.md']).code, 'a workflow c
 check(run(['docs/a.md', 'host/src/chat/manage.rs']).code, 'docs with code is code')
 w = await flow({ change: 'feature' }, bigger)
 check(w.calls.filter((c) => c.startsWith('review')).length === 1 && w.prompts.review.includes('up to 2'), `standard: still one reviewer, up to 2 subagents: ${w.calls}`)
+check(run([{ path: 'host/src/chat/manage.rs', lines: 80 }]).e2e.unmapped.length === 1 && (await flow({ change: 'x' }, bigger)).prompts['e2e:1'].includes('host/src/chat/manage.rs. Walk the flows'), 'a file no test names is walked by hand')
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
 check(w.prompts.review.includes('up to 4'), 'full: up to 4 subagents')
@@ -248,6 +249,13 @@ w = await go({ review: { ...nothing, needsUser: [{ summary: 'stale rings', evide
 check(w.calls.includes('gate:1') && !w.calls.includes('merge') && w.r.next.includes('is not merged') && w.r.next.includes('stale rings'), `a question for the user: a green pull request that waits: ${w.r.next}`)
 w = await go({ 'e2e:1': failing })
 check(!w.calls.some((c) => c.startsWith('gate')), `a failing walk opens no pull request: ${w.calls}`)
+const queued = { ...ready, status: 'timed_out' }
+w = await go({ 'gate:1': queued, 'gate:2': queued })
+check(w.calls.join().endsWith('gate:1,gate:2,gate:3,merge'), `a gate still queued is waited on again: ${w.calls}`)
+w = await go({ 'gate:1': queued, 'gate:2': queued, 'gate:3': queued })
+check(!w.calls.includes('merge') && !w.calls.includes('gate:4') && w.r.blocked.includes('timed_out'), `but not for ever: ${w.calls}`)
+w = await go({ 'gate:1': queued, 'gate:2': red, 'gate:3': red, 'gate:4': red, 'gate:5': red })
+check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 3, `waiting uses up no fix round: ${w.calls}`)
 w = await go({ 'gate:1': { ...ready, status: 'head_moved' } })
 check(!w.calls.includes('merge') && w.r.blocked.includes('head_moved'), `a moved head stops: ${w.r.blocked}`)
 

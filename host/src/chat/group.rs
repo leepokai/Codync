@@ -83,11 +83,13 @@ pub struct Asked {
     pub fallback: Option<String>,
     /// A request's turn: the request it takes up.
     pub request: Option<String>,
+    /// A reply's turn: the request whose reply it delivers, kept to send again until the turn starts.
+    pub delivers: Option<String>,
 }
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, access: Access::Allow, fallback: None, request: None }
+        Self { kind, lead, hops, access: Access::Allow, fallback: None, request: None, delivers: None }
     }
 
     const fn room() -> Self {

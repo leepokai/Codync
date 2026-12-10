@@ -207,6 +207,20 @@ pub fn relayed(hub: &Hub, replies: &[BotReply], running: &[(String, String)]) {
     hub.set_entries_with_kv(&taken, &kept, running);
 }
 
+impl BotReply {
+    /// The request's message whose reply this is, while the host still keeps it to send again.
+    pub fn entry(&self) -> Option<&str> {
+        self.entry.as_deref()
+    }
+}
+
+/// The turn that reads `entry`'s reply has started.
+pub fn delivered(hub: &Hub, entry: &str) {
+    if let Some(taken) = conversation::taken(hub, entry) {
+        hub.set_entries_with_kv(&[taken], &[relaying_key(entry)], &[]);
+    }
+}
+
 /// Where a `relaying` request's whole reply (up to [`MAX_MESSAGE_BYTES`]) waits for its sender's turn: host-only.
 // ponytail: a request deleted while relaying (its conversation cleared) leaves this row behind; sweep by prefix if that grows.
 fn relaying_key(entry: &str) -> String {

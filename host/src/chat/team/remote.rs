@@ -408,6 +408,30 @@ fn fail_request(hub: &Hub, id: &str, entry: &str, error: anyhow::Error) -> anyho
     error
 }
 
+/// Cancels the requests in `conversation` that wait on another computer or a session here: their askers hear so,
+/// and an answer that comes later finds nothing to end.
+pub(super) fn cancel_in(hub: &Hub, conversation: &str) {
+    let gone: Vec<(String, Waiter)> = {
+        let mut all = hub.waiting.all.locked();
+        let ids: Vec<String> = all
+            .iter()
+            .filter(|(_, w)| {
+                matches!(&w.to, ReplyTo::Bot { entry, .. }
+                    if hub.store.entry(entry).is_some_and(|e| e.bot_id == conversation))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.into_iter().filter_map(|id| all.remove(&id).map(|w| (id, w))).collect()
+    };
+    for (id, waiter) in gone {
+        if let Some((key, ..)) = &waiter.session {
+            hub.waiting.mark_ended(key, &id, None);
+        }
+        let hops = waiter.hops;
+        replied(hub, &id, waiter, "", Some(RequestStatus::Cancelled), hops, codync_network::Access::Allow);
+    }
+}
+
 /// Whether a request `bot` sent from `conversation` to an agent that isn't a bot here is still waiting.
 pub(super) fn sent_from(hub: &Hub, bot: &str, conversation: &str) -> bool {
     hub.waiting.all.locked().values().any(
@@ -708,6 +732,21 @@ fn replied(
 #[cfg(test)]
 mod waiting_tests {
     use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn stop_in_a_conversation_ends_the_request_that_left_this_computer() {
+        let hub = hub();
+        let source = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&source).expect("saved");
+        let asked = Asked { source: &source, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin: None };
+        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let conversation = hub.store.entry(&entry).expect("there").bot_id;
+        super::super::conversation::cancel(&hub, &conversation);
+        assert!(hub.waiting.take("r1").is_none(), "a late answer finds nothing to end");
+        let request = hub.store.entry(&entry).expect("there").data;
+        assert_eq!(request["request"]["status"], "cancelled");
+    }
 
     #[test]
     fn only_a_wait_that_is_over_is_taken() {

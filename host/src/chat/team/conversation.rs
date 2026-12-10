@@ -449,6 +449,7 @@ pub fn work_over(hub: &Hub, bot: &str, conversation: &str, outcome: &std::result
 pub fn cancel(hub: &Hub, conversation: &str) {
     // Dropping one cancels it.
     drop(hub.team.take_all(|r| r.conversation() == conversation));
+    super::remote::cancel_in(hub, conversation);
 }
 
 /// Requests `bot` was asked go with it.

@@ -218,6 +218,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
             asked.access = reply.access();
+            asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }
         Why::Question { prompt, hops } => Some(Asked::of(TurnKind::Question, Some(prompt.clone()), *hops)),
@@ -266,7 +267,6 @@ pub(super) async fn run(
             }
         }
         Why::Reply(reply) if outcome == Outcome::Failed => home_cmd(hub, &member.id, Cmd::BotReply(*reply)),
-        Why::Reply(reply) => team::relayed(hub, &[*reply], &[]),
         Why::Question { prompt, hops } if outcome == Outcome::Failed => {
             home_cmd(hub, &member.id, Cmd::TaskAnswer { prompt, hops });
         }
@@ -282,7 +282,8 @@ pub(super) async fn run(
             }
             _ => work::reported(hub, &member.id, &task_ids(&reports)),
         },
-        Why::Request(_) | Why::Question { .. } | Why::FollowUp(_) => {}
+        // A reply is marked delivered by the member, when its turn starts: the room may stop waiting first.
+        Why::Request(_) | Why::Reply(_) | Why::Question { .. } | Why::FollowUp(_) => {}
     }
     // A conversation's two sides don't pull each other in, and only the user's own messages there alert.
     if group.conversation.is_some() {

@@ -681,6 +681,37 @@ async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
     f.shutdown().await;
 }
 
+/// A reply still waiting behind a long turn is kept to send again, however long the room waited for it: a restart
+/// would otherwise lose it.
+#[tokio::test]
+async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
+    let f = Fixture::new();
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let notice = f.hub.store.unrelayed_replies().unwrap().remove(0);
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let reply = BotReply {
+        request_id: "r".into(),
+        quote: "ping".into(),
+        from_name: "b".into(),
+        outcome: Ok("pong from b".into()),
+        hops: 1,
+        access: Access::Allow,
+        entry: Some(notice.id.clone()),
+    };
+    send_reply(&f.hub, "a", Some(&conversation.id), reply);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_some(), "its turn hasn't started");
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.until(|| f.prompts_of("a").iter().any(|prompt| prompt.contains("pong from b"))).await;
+    f.until(|| f.hub.store.kv_get(&relaying_key(&notice.id)).is_none()).await;
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();

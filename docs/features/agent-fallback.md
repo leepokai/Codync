@@ -205,12 +205,20 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   the user's messages and the bot's replies count:
   - a new session (also when its parked session won't load): a recap of the chat (the last summary of the session it
     takes over from, the latest messages, the open plan, the ledger below, a `search_history` bookmark), sized to
-    the agent's window once that is known;
+    the agent's window once that is known; also on a thread's first turn, with no messages yet, when there is a
+    summary, an open plan or a ledger to tell;
   - a session it had: a catch-up of what was said since it left, with the ledger of what the other agents did
     meanwhile (an agent that never started keeps its mark);
-  - and when agents failed this turn: who stopped last and why, then each failed agent's tool calls, the messages it
-    sent and its last note, with "check what's already done before you redo any step". It follows a handoff the user
-    approved, which waits for the next turn if this one can't start at all.
+  - and when agents failed this turn: who stopped last and why, then what each failed agent did, as a summary read by
+    rule from its calls (`carry::turn_work`): the files it changed, its commands each on one line (cut at 160 bytes,
+    repeats counted "(×3)", failed and unfinished first, with Claude Code's own description of a command), its other
+    actions (the files it only read just when it did nothing else, never its bookkeeping), the messages it sent, and
+    its last three progress notes (never a usage-limit notice the agent streamed as text), with "check what's
+    already done before you redo any step". It follows a handoff the user approved, which waits for the next turn if
+    this one can't start at all.
+  - In a thread, a recap that carried the conversation stands for the thread's own picked-up work (`work::picked_up`,
+    `work::went_on`), so the task, its report and the message aren't told twice; a retried turn doesn't note the
+    user's message in its task again.
 - **A switch the user makes** (the bot's agent or login profile changed in its settings, `agent/bot/fallback/handoff.rs`):
   the main session is left as on a move down the chain (`owe_recap`), so the next main-chat message carries a recap.
   A bot with a session posts an `agentSwitch` line in its own chat with `manual: true`, `state: "pending"` and
@@ -370,7 +378,11 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   sonnet: Claude Code · opus reached its usage limit, resets 3:00 PM", the head's rest read from `agentStep.headRest`) and
   **Switch back to Claude Code**, plus **Follow the bot** on a thread with a pick of
   its own; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).
-  The bot's chat panel leaves out Permissions and Fast mode on a fallback, which stay with its own agent in Settings.
+  On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
+  choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
+  the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
+  the panel names the bot's mode as its own agent lists it. The terminal UI's chat header already names the mode and
+  Fast mode on any step.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.
@@ -405,7 +417,7 @@ All additive (no `minApp` change):
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
-- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
+- Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.

@@ -176,7 +176,7 @@ impl App {
             Overlay::Routine(f) => self.routine_key(f, k),
             Overlay::Computer(bot) => self.computer_key(bot, k),
             Overlay::Library(l) => self.library_key(l, k),
-            Overlay::Gear(g) => Self::gear_key(g, k),
+            Overlay::Gear(g) => self.gear_key(g, k),
             Overlay::Market(m) => self.market_key(m, k),
             Overlay::Agent(a) => self.agent_key(a, k),
             Overlay::Fields(f) => self.fields_key(f, k),

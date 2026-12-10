@@ -190,18 +190,18 @@ mod tests {
 
     #[test]
     fn separate_guard_keys_of_one_backend_can_read_together() {
-        let first = reading::test_guard("antigravity").expect("the default login isn't reading");
-        let second = reading::test_guard("antigravity:profile").expect("another profile isn't reading");
-        assert!(reading::test_guard("antigravity").is_none(), "the default login is still guarded");
-        assert!(reading::test_guard("antigravity:profile").is_none(), "that profile is still guarded");
+        let first = reading::Reading::start("antigravity").expect("the default login isn't reading");
+        let second = reading::Reading::start("antigravity:profile").expect("another profile isn't reading");
+        assert!(reading::Reading::start("antigravity").is_none(), "the default login is still guarded");
+        assert!(reading::Reading::start("antigravity:profile").is_none(), "that profile is still guarded");
         assert!(
-            reading::test_guard("antigravity:antigravity").is_some(),
+            reading::Reading::start("antigravity:antigravity").is_some(),
             "a profile named like the backend is separate"
         );
         drop(first);
-        assert!(reading::test_guard("antigravity").is_some(), "the default login is free again");
+        assert!(reading::Reading::start("antigravity").is_some(), "the default login is free again");
         drop(second);
-        assert!(reading::test_guard("antigravity:profile").is_some(), "the profile is free again");
+        assert!(reading::Reading::start("antigravity:profile").is_some(), "the profile is free again");
     }
 
     #[tokio::test]

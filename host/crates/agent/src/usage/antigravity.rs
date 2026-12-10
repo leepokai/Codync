@@ -1,20 +1,25 @@
-//! Antigravity's quota: `agy usage --json` for a saved CLI token, the `/usage` report of the legacy
-//! `.par` ACP server for an older token, or the language server of a running Antigravity app. No
-//! login goes to Google from here.
+//! Antigravity's quota. A login `agy` signed in (a CLI token file in its folder, or the default login's OS keychain)
+//! reads `agy usage --json`; a login only the registry build (`antigravity-acp`) signed in reads that build's
+//! `/usage` report; and the default login falls back to the language server of a running Antigravity app. No login
+//! goes to Google from here: each of these asks with its own login.
 
+use semver::Version;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::reading::Stage;
 use super::{App, Window};
+use crate::backends::antigravity::Cli;
 
 const BODY: &str =
     r#"{"metadata":{"ideName":"antigravity","extensionName":"antigravity","ideVersion":"unknown","locale":"en"}}"#;
 const CLI_TOKEN_FILES: [&str; 2] = ["antigravity-oauth-token", "jetski-cli-oauth-token"];
 const CLI_USAGE_TIMEOUT: Duration = Duration::from_secs(20);
+/// The first `agy` with the `usage` command.
+const USAGE_MIN: Version = Version::new(1, 5, 22);
 
-/// The running app answers without a download, until `agy` CLI or the ACP server has been installed here.
+/// The default login's quota. `gemini_home` is the `GEMINI_HOME` saved for the agent, if any.
 pub async fn collect(app: &dyn App, gemini_home: Option<&Path>) -> Option<Vec<Window>> {
     let (slot, explicit_gemini_home) = resolve_default_slot(gemini_home);
     collect_with_default_slot(app, slot.as_deref(), explicit_gemini_home).await
@@ -25,68 +30,65 @@ async fn collect_with_default_slot(
     default_slot: Option<&Path>,
     explicit_gemini_home: bool,
 ) -> Option<Vec<Window>> {
-    if let Some(cli) = tokio::task::spawn_blocking(crate::backends::antigravity::cli).await.ok().flatten() {
-        if !crate::backends::agent_checks_off() {
-            if let Some(slot) = default_slot.filter(|slot| crate::accounts::antigravity_cli_signed_in(slot)) {
-                if let Some(windows) =
-                    super::reading::guarded_optional_for(app, "antigravity", "antigravity", cli_reading(&cli, slot))
-                        .await
-                {
-                    return Some(windows);
-                }
-            } else if cfg!(not(windows))
-                && !explicit_gemini_home
-                && let Some(windows) =
-                    super::reading::guarded_optional_for(app, "antigravity", "antigravity", cli_reading_keychain(&cli))
-                        .await
+    let cli = usage_cli().await;
+    if let Some(cli) = &cli {
+        if let Some(slot) = default_slot.filter(|slot| crate::accounts::antigravity_cli_signed_in(slot)) {
+            if let Some(windows) =
+                super::reading::guarded_optional_for(app, "antigravity", "antigravity", cli_reading(cli, slot)).await
             {
                 return Some(windows);
             }
-        }
-        // A CLI token's login uses `agy usage`, but an older token still answers the registry ACP
-        // server's `/usage`. Installing the CLI must not make that login lose its reading.
-        if signed_in_or_unknown_legacy(default_slot)
-            && let Some(windows) = super::acp_read::command_reading(app, "antigravity", "usage", parse_report).await
+        } else if cfg!(not(windows))
+            && !explicit_gemini_home
+            && let Some(windows) =
+                super::reading::guarded_optional_for(app, "antigravity", "antigravity", cli_reading_keychain(cli)).await
         {
             return Some(windows);
         }
-        let windows = from_language_server().await?;
-        app.report("antigravity", Ok(()));
-        return Some(windows);
     }
-
-    let server_here = crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir();
-    if !server_here && let Some(windows) = from_language_server().await {
-        return Some(windows);
+    if !registry_build_here() {
+        return from_language_server().await;
     }
-    if signed_in_or_unknown(default_slot)
-        && let Some(windows) = super::acp_read::command_reading(app, "antigravity", "usage", parse_report).await
+    // With `agy usage` at hand only a login the registry build signed in still needs that build's `/usage`, so
+    // installing `agy` doesn't take such a login's reading away.
+    let ask_registry =
+        if cli.is_some() { registry_signed_in(default_slot) } else { signed_in_or_unknown(default_slot) };
+    if ask_registry
+        && let Some(windows) = super::acp_read::command_reading(app, "antigravity-acp", "usage", parse_report).await
     {
         return Some(windows);
     }
-    if server_here { from_language_server().await } else { None }
+    from_language_server().await
 }
 
-/// One login profile's quota: uses `agy usage --json` for a CLI token, or its legacy ACP server for an
-/// older token; never the desktop app's language server. The app passes the profile folder it owns so this
-/// crate doesn't need to know where Codync keeps login profiles.
+/// One login profile's quota: `agy usage --json` for a CLI token, or the registry build's `/usage` for a login it
+/// signed in; never the desktop app's language server, which answers for the default login only. The app passes the
+/// profile's folder (its `GEMINI_HOME`), so this crate doesn't need to know where Codync keeps login profiles. A
+/// profile keeps its tokens in files, so its folder tells which login it holds.
 pub async fn collect_profile(app: &dyn App, profile: &str, slot: Option<&Path>) -> Option<Vec<Window>> {
-    if let Some(cli) = tokio::task::spawn_blocking(crate::backends::antigravity::cli).await.ok().flatten() {
-        if crate::backends::agent_checks_off() {
-            return None;
-        }
-        if let Some(slot) = slot.filter(|slot| crate::accounts::antigravity_cli_signed_in(slot)) {
-            return super::reading::guarded_optional_for(
-                app,
-                &format!("antigravity:{profile}"),
-                "antigravity",
-                cli_reading(&cli, slot),
-            )
-            .await;
-        }
+    let guard_key = format!("antigravity:{profile}");
+    if let Some(slot) = slot.filter(|slot| crate::accounts::antigravity_cli_signed_in(slot))
+        && let Some(cli) = usage_cli().await
+    {
+        return super::reading::guarded_optional_for(app, &guard_key, "antigravity", cli_reading(&cli, slot)).await;
     }
-    super::acp_read::command_reading_for(app, "antigravity", &format!("antigravity:{profile}"), "usage", parse_report)
-        .await
+    if !registry_build_here() || !registry_signed_in(slot) {
+        return None;
+    }
+    super::acp_read::command_reading_for(app, "antigravity-acp", &guard_key, "usage", parse_report).await
+}
+
+/// The `agy` that has the `usage` command; none in the tests' disposable hosts.
+async fn usage_cli() -> Option<Cli> {
+    if crate::backends::agent_checks_off() {
+        return None;
+    }
+    let cli = tokio::task::spawn_blocking(crate::backends::antigravity::cli).await.ok()?.ok()?;
+    (cli.version >= USAGE_MIN).then_some(cli)
+}
+
+fn registry_build_here() -> bool {
+    crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir()
 }
 
 fn resolve_default_slot(saved_gemini_home: Option<&Path>) -> (Option<PathBuf>, bool) {
@@ -99,29 +101,15 @@ fn resolve_default_slot(saved_gemini_home: Option<&Path>) -> (Option<PathBuf>, b
     (dirs::home_dir().map(|home| home.join(".gemini")), false)
 }
 
-/// Whether a slot has an older `.par` ACP token rather than a CLI token file.
-fn signed_in_or_unknown_legacy(slot: Option<&Path>) -> bool {
-    slot.is_some_and(|home| {
-        ["acp_token.json", "acp_business_token.json"]
-            .iter()
-            .any(|file| home.join("antigravity-acp").join(file).is_file())
-    })
+/// Whether the slot holds a token only the registry build reads.
+fn registry_signed_in(slot: Option<&Path>) -> bool {
+    slot.is_some_and(crate::accounts::antigravity_registry_signed_in)
 }
 
-/// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a
-/// browser, so its reading needs a saved login (off macOS the adapter keeps it only in these files).
-#[cfg(windows)]
+/// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a browser, so its
+/// reading needs a login the registry build reads (off macOS kept only in files).
 fn signed_in_or_unknown(slot: Option<&Path>) -> bool {
-    slot.is_some_and(|home| {
-        ["antigravity-oauth-token", "jetski-cli-oauth-token", "acp_token.json", "acp_business_token.json"]
-            .iter()
-            .any(|file| home.join("antigravity-acp").join(file).is_file())
-    })
-}
-
-#[cfg(not(windows))]
-const fn signed_in_or_unknown(_slot: Option<&Path>) -> bool {
-    true
+    cfg!(not(windows)) || registry_signed_in(slot)
 }
 
 /// The `### Quota Limits` part of the ACP server's `/usage` report. `None`: it has no numbers this
@@ -419,8 +407,11 @@ fn epoch_ms(v: &Value) -> Option<i64> {
     Some(if n > 100_000_000_000 { n } else { n.saturating_mul(1000) })
 }
 
-/// Isolated `HOME` holding only the target slot's `agy` file tokens in `.gemini/antigravity-cli`,
-/// because `agy usage --json` reads `$HOME/.gemini/antigravity-cli` with no `--gemini-dir` flag.
+/// Isolated `HOME` holding only the target slot's `agy` file tokens in `.gemini/antigravity-cli`. `agy usage` has
+/// no `--gemini-dir`, and with only `GEMINI_HOME` set it still reads the OS keychain's default login (agy 1.5.27),
+/// so a profile would get the default login's numbers. The copies live in the host's own data folder (private,
+/// unlike the shared temp folder) and are removed when the reading ends; a host killed meanwhile leaves them for
+/// the next start's first reading to sweep.
 struct UsageHome {
     root: PathBuf,
 }
@@ -433,18 +424,7 @@ impl Drop for UsageHome {
 
 impl UsageHome {
     fn from_slot(slot: &Path) -> Option<Self> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        let mut root = None;
-        for _ in 0..16 {
-            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let candidate = std::env::temp_dir().join(format!("codync-agy-usage-{}-{stamp}-{n}", std::process::id()));
-            if create_private_dir(&candidate).is_ok() {
-                root = Some(candidate);
-                break;
-            }
-        }
-        let home = Self { root: root? };
+        let home = Self { root: new_usage_dir(&crate::setup::get().data_dir.join("agy-usage"))? };
         let gemini_dir = home.root.join(".gemini");
         let cli_dir = gemini_dir.join("antigravity-cli");
         create_private_dir(&gemini_dir).ok()?;
@@ -463,6 +443,35 @@ impl UsageHome {
         }
         (copied > 0).then_some(home)
     }
+}
+
+/// A new private folder under `base`. This process's first one sweeps `base` first: copies an earlier host left
+/// when it was killed during a reading.
+fn new_usage_dir(base: &Path) -> Option<PathBuf> {
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    SWEPT.call_once(|| {
+        if let Err(e) = std::fs::remove_dir_all(base)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = format!("{e:#}"), "couldn't sweep earlier Antigravity usage folders");
+        }
+    });
+    // The data folder itself may not exist yet; creating `base` below reports that.
+    if let Some(parent) = base.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = create_private_dir(base)
+        && e.kind() != std::io::ErrorKind::AlreadyExists
+    {
+        tracing::debug!(error = format!("{e:#}"), "couldn't make the Antigravity usage folder");
+        return None;
+    }
+    (0..16).find_map(|_| {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = base.join(format!("{}-{n}", std::process::id()));
+        create_private_dir(&candidate).is_ok().then_some(candidate)
+    })
 }
 
 fn create_private_dir(path: &Path) -> std::io::Result<()> {
@@ -497,7 +506,7 @@ fn copy_private_file(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-async fn cli_reading(cli: &crate::backends::antigravity::Cli, slot: &Path) -> Result<Option<Vec<Window>>, Stage> {
+async fn cli_reading(cli: &Cli, slot: &Path) -> Result<Option<Vec<Window>>, Stage> {
     let slot = slot.to_path_buf();
     let Some(usage_home) = tokio::task::spawn_blocking(move || UsageHome::from_slot(&slot)).await.ok().flatten() else {
         return Ok(None);
@@ -526,7 +535,7 @@ async fn cli_reading(cli: &crate::backends::antigravity::Cli, slot: &Path) -> Re
 /// Non-Windows default account reading when tokens live in the OS keychain rather than files:
 /// preserves real `HOME` so `agy` can reach the login keychain while still disabling auto-update,
 /// browser popups, and env overrides.
-async fn cli_reading_keychain(cli: &crate::backends::antigravity::Cli) -> Result<Option<Vec<Window>>, Stage> {
+async fn cli_reading_keychain(cli: &Cli) -> Result<Option<Vec<Window>>, Stage> {
     let mut cmd = tokio::process::Command::new(&cli.path);
     cmd.args(["usage", "--json"])
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
@@ -598,16 +607,15 @@ async fn run_cli_usage(
     Err(Stage::Parse)
 }
 
+/// Whether `agy` said the login has no usable token (agy 1.5.27: "Please sign in to view account usage.", or
+/// Google's `invalid_grant` for a revoked one). Only phrases that name a missing or dead login: any other error is
+/// a failed reading, reported as one.
 fn says_signed_out(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
+        "please sign in",
         "not authenticated",
-        "authentication failed",
         "unauthenticated",
-        "logged in",
-        "log in",
-        "signed in",
-        "sign in",
         "invalid_grant",
         "expired or revoked",
         "token has been expired",
@@ -791,6 +799,16 @@ mod tests {
         assert!((w[2].percent - 58.0).abs() < 1e-9);
         assert_eq!(w[0].resets_at, super::super::iso_ms("2026-11-07T05:50:00Z"));
         assert_eq!(w[3].resets_at, None, "no reset was reported");
+    }
+
+    #[test]
+    fn only_a_missing_or_dead_login_counts_as_signed_out() {
+        assert!(says_signed_out(
+            "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in."
+        ));
+        assert!(says_signed_out(r#"oauth2: "invalid_grant" "Bad Request""#));
+        assert!(!says_signed_out("Signed in as someone@example.com, but the quota service is unavailable"));
+        assert!(!says_signed_out("You are logged in; failed to reach cloudcode-pa.googleapis.com"));
     }
 
     #[test]
@@ -1217,6 +1235,8 @@ exit 2
         let p_slot = TempDir::new("codync-agy-legacy-profile-slot");
         std::fs::create_dir_all(p_slot.join("antigravity-acp")).unwrap();
         std::fs::write(p_slot.join("antigravity-acp/acp_token.json"), "{}").unwrap();
+        // The registry build is downloaded: only it reads an older token.
+        std::fs::create_dir_all(crate::setup::get().data_dir.join("agents/antigravity-acp")).unwrap();
 
         let app = StubApp::new();
         {

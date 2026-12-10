@@ -267,7 +267,11 @@ pub(super) fn bots_own(task: &Task) -> Result<()> {
 pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     super::update(hub, cfg, "what the user wrote to it", |task| {
         for words in words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
-            note(&mut task.notes, words);
+            // A thread the user started (`startThread`) already holds its opening message in `task.brief`; its report
+            // still quotes it (`told`).
+            if !prompts::opening(task, words) {
+                note(&mut task.notes, words);
+            }
             task.told.push(words.to_owned());
         }
         let over = task.told.len().saturating_sub(TOLD_KEPT);
@@ -440,5 +444,35 @@ mod tests {
         let task = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!(task.told, words(&["earlier", "one", "two"]));
         assert_eq!(task.notes, words(&["earlier", "one", "two"]));
+    }
+
+    #[test]
+    fn a_user_started_threads_opening_message_is_not_duplicated_into_notes() {
+        let hub = hub();
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let initial = task(&json!({
+            "id": "i1", "title": "Fix login", "brief": "Fix login", "status": "working",
+            "source": {"kind": "user"},
+        }));
+        tasks::change(&hub, "b1", |all| {
+            *all = vec![initial];
+            Ok(())
+        })
+        .expect("saved");
+        heard(&hub, &cfg, &["Fix login".to_owned()]);
+        let after_first = tasks::load(&hub.store, "b1").remove(0);
+        assert!(after_first.notes.is_empty(), "opening message already lives in task.brief");
+        assert_eq!(after_first.told, ["Fix login"], "its report still quotes it");
+        // A retried turn hears the opening message again, still as the thread's first.
+        let again = ["Fix login".to_owned()];
+        let retried = prompts::picked_up(&after_first, prompts::Writer::User { written: &again });
+        assert!(retried.contains("the user opened this thread"), "{retried}");
+        // The thread's next message, in a new session, is not taken for its opening one.
+        let written = ["continue".to_owned()];
+        let next = prompts::picked_up(&after_first, prompts::Writer::User { written: &written });
+        assert!(next.contains("You worked on \"Fix login\" before"), "{next}");
+        heard(&hub, &cfg, &["Also check logout".to_owned()]);
+        let after_second = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!(after_second.notes, ["Also check logout"]);
     }
 }

@@ -24,10 +24,10 @@ pub enum SignedIn {
     Lists { args: &'static str, none: &'static str },
     /// The login is this file in the slot.
     File(&'static str),
-    /// This JSON file in the slot holds the logins, by provider: signed in once it has one.
-    Logins(&'static str),
     /// The login is any of these files in the slot.
     Files(&'static [&'static str]),
+    /// This JSON file in the slot holds the logins, by provider: signed in once it has one.
+    Logins(&'static str),
 }
 
 /// Token files written by the official `agy` ACP server (`>= 1.5.5`), shared by consumer and
@@ -35,8 +35,12 @@ pub enum SignedIn {
 const ANTIGRAVITY_CLI_TOKEN_FILES: &[&str] =
     &["antigravity-acp/antigravity-oauth-token", "antigravity-acp/jetski-cli-oauth-token"];
 
+/// Token files the registry build (`antigravity-acp`) writes. `agy` can't read them.
+const ANTIGRAVITY_REGISTRY_TOKEN_FILES: &[&str] =
+    &["antigravity-acp/acp_token.json", "antigravity-acp/acp_business_token.json"];
+
 /// Token files accepted for an Antigravity login slot across both `agy` (`>= 1.5.5`) and the
-/// legacy `.par` fallback.
+/// registry build: a login signed in through either is signed in.
 const ANTIGRAVITY_TOKEN_FILES: &[&str] = &[
     "antigravity-acp/antigravity-oauth-token",
     "antigravity-acp/jetski-cli-oauth-token",
@@ -47,6 +51,11 @@ const ANTIGRAVITY_TOKEN_FILES: &[&str] = &[
 /// Whether `slot` holds a saved token written by the official `agy` CLI (`>= 1.5.5`).
 pub fn antigravity_cli_signed_in(slot: &Path) -> bool {
     ANTIGRAVITY_CLI_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
+}
+
+/// Whether `slot` holds a saved token written by the registry build.
+pub fn antigravity_registry_signed_in(slot: &Path) -> bool {
+    ANTIGRAVITY_REGISTRY_TOKEN_FILES.iter().any(|login| slot.join(login).is_file())
 }
 
 pub struct Agent {
@@ -132,7 +141,7 @@ const AGENTS: [Agent; 7] = [
         names: None,
     },
     // Its ACP server keeps its own sign-in under `antigravity-acp` in the home, in the Keychain where there is
-    // one: the second variable keeps it in the slot.
+    // one: these variables keep both `agy >= 1.5.5` and the legacy `.par` server storing tokens in the slot.
     Agent {
         id: "antigravity",
         folders: &[("GEMINI_HOME", "")],
@@ -250,6 +259,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_login_signed_in_through_either_server_is_signed_in() {
+        let both = [ANTIGRAVITY_CLI_TOKEN_FILES, ANTIGRAVITY_REGISTRY_TOKEN_FILES].concat();
+        assert_eq!(ANTIGRAVITY_TOKEN_FILES, both.as_slice());
+    }
+
+    #[test]
     fn each_agent_points_its_own_variables_at_the_slot() {
         let slot = Path::new("/slots/a1");
         let env = |id: &str| agent(id).unwrap().env(slot, "a1");
@@ -282,6 +297,20 @@ mod tests {
         std::fs::create_dir_all(slot.join("data/devin")).unwrap();
         std::fs::write(slot.join("data/devin/credentials.toml"), "").unwrap();
         assert_eq!(devin.signed_in_on_disk(&slot), Some(true));
+        let antigravity = agent("antigravity").unwrap();
+        assert_eq!(antigravity.signed_in_on_disk(&slot), Some(false));
+        assert!(!antigravity_cli_signed_in(&slot));
+        std::fs::create_dir_all(slot.join("antigravity-acp")).unwrap();
+        std::fs::write(slot.join("antigravity-acp/acp_token.json"), "{}").unwrap();
+        assert_eq!(antigravity.signed_in_on_disk(&slot), Some(true), "legacy .par token");
+        assert!(!antigravity_cli_signed_in(&slot), "agy CLI cannot reuse legacy .par acp_token.json");
+        assert!(antigravity_registry_signed_in(&slot));
+        std::fs::write(slot.join("antigravity-acp/antigravity-oauth-token"), "tok").unwrap();
+        assert_eq!(antigravity.signed_in_on_disk(&slot), Some(true));
+        assert!(antigravity_cli_signed_in(&slot), "agy CLI token");
+        std::fs::remove_file(slot.join("antigravity-acp/antigravity-oauth-token")).unwrap();
+        std::fs::write(slot.join("antigravity-acp/jetski-cli-oauth-token"), "tok").unwrap();
+        assert!(antigravity_cli_signed_in(&slot), "agy jetski token");
         assert_eq!(agent("claude").unwrap().signed_in_on_disk(&slot), None, "its CLI is asked");
     }
 

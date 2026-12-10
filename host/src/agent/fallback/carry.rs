@@ -5,6 +5,9 @@
 //! history and the files instead of repeating them.
 
 pub mod ledger;
+pub mod turn_work;
+
+pub use turn_work::so_far;
 
 use super::Reason;
 use crate::store::{Entry, EntryKind, message_text};
@@ -222,17 +225,6 @@ pub fn catch_up(said: &[Said], ledger: Option<&str>) -> Option<String> {
             out.join("\n")
         )
     })
-}
-
-/// What the failed attempt did this turn: its tool calls (`title`, `status`), the messages it sent the user, and its
-/// last words. `None` when it did nothing.
-pub fn so_far(tools: &[(String, String)], sent: &[String], narration: Option<&str>) -> Option<String> {
-    let mut out: Vec<String> = tools.iter().map(|(title, status)| format!("- {title} ({status})")).collect();
-    out.extend(sent.iter().map(|m| format!("- Told the user: \"{}\"", truncate(m.trim(), QUOTE))));
-    if let Some(n) = narration.map(str::trim).filter(|n| !n.is_empty()) {
-        out.push(format!("- Its last note: \"{}\"", truncate(n, QUOTE)));
-    }
-    (!out.is_empty()).then(|| out.join("\n"))
 }
 
 /// An agent that failed this turn: what the user calls it, why, and what it did (`so_far`).
@@ -457,17 +449,25 @@ mod tests {
     #[test]
     fn a_turn_that_acted_hands_over_what_each_agent_did() {
         let failed = |agent: &str, reason, done: Option<String>| Failed { agent: agent.into(), reason, done };
-        let done = so_far(&[("Edit src/auth.ts".into(), "completed".into())], &["On it".into()], Some("Tests next"));
+        let edit = entry(
+            1,
+            EntryKind::Tool,
+            json!({"title": "Edit src/auth.ts", "toolKind": "edit", "status": "completed",
+                "diffs": [{"path": "src/auth.ts", "isNew": false}]}),
+        );
+        let done = so_far(&[edit], &["On it".into()], &["Tests next".into()]);
         let mut chain =
             vec![failed("Claude Code", Reason::UsageLimit, None), failed("Codex", Reason::RateLimited, done)];
         let text = takeover(&chain).expect("a note");
         assert!(text.starts_with("[Codync: Codex is rate limited partway"), "names the agent that failed last");
-        assert!(text.contains("Codex:\n- Edit src/auth.ts (completed)\n- Told the user: \"On it\"\n- Its last note"));
+        assert!(text.contains("Codex:\nFiles changed:\n- src/auth.ts (modified)"), "{text}");
+        assert!(text.contains("Told the user:\n- \"On it\""), "{text}");
+        assert!(text.contains("Last progress note:\n- \"Tests next\""), "{text}");
         assert!(!text.contains("Claude Code:"), "it did nothing");
         chain.truncate(1);
         assert!(takeover(&chain).is_some_and(|t| t.ends_with("so you're answering instead.]")));
         assert_eq!(takeover(&[]), None);
-        assert_eq!(so_far(&[], &[], None), None);
+        assert_eq!(so_far(&[], &[], &[]), None);
     }
 
     #[test]
@@ -476,8 +476,11 @@ mod tests {
         let ledger = "<ledger>\nFiles changed, newest first:\n- /repo/a.rs (modified)\n</ledger>";
         let recap =
             Recap { from: "Codex", said: &said, ledger: Some(ledger), room: Some(room(200_000)), ..Recap::default() };
-        let failed =
-            Failed { agent: "Codex".into(), reason: Reason::UsageLimit, done: so_far(&[], &[], Some("Tests next")) };
+        let failed = Failed {
+            agent: "Codex".into(),
+            reason: Reason::UsageLimit,
+            done: so_far(&[], &[], &["Tests next".into()]),
+        };
         let told = format!("{}\n\n{}", recap.text(), takeover(&[failed]).expect("a takeover"));
         assert!(told.len() > 20_000, "{}", told.len());
         let line = excerpt(&told, 8_000);

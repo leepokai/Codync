@@ -3,7 +3,7 @@
 // with its row in accepted.json and its install step in .github/workflows/agent-upstream.yml.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { markOf } from "./model.mjs";
 
@@ -18,6 +18,21 @@ export function pointAtMock(backend, { url, home, env }) {
   const setup = AGENTS[backend];
   if (!setup) throw new Error(`no aimock setup for ${backend} in agents.mjs`);
   return setup({ url, home, env });
+}
+
+// The CLI of an agent that runs either on it or on its registry build, and a version of it too old for its own ACP
+// server, so the host runs the registry build instead (backends::antigravity).
+const OLD_CLIS = { antigravity: { bin: "agy", version: "1.0.0" } };
+
+/** `env` with `backend`'s CLI replaced by one too old to run, in `dir`: the registry build runs. Its PATH drops every
+ * folder that holds the real one; the check's own HOME already hides `~/.local/bin`. */
+export function withOldCli(backend, env, dir) {
+  const old = OLD_CLIS[backend];
+  if (!old) throw new Error(`${backend} has no CLI to replace in agents.mjs`);
+  const stub = put(dir, old.bin, `#!/bin/sh\necho ${old.version}\n`);
+  chmodSync(stub, 0o755);
+  const kept = (env.PATH ?? "").split(path.delimiter).filter((folder) => folder && !existsSync(path.join(folder, old.bin)));
+  return { ...env, PATH: [dir, ...kept].join(path.delimiter) };
 }
 
 /** `text` at `home`/`relative`, folders made. */

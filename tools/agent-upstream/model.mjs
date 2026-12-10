@@ -40,13 +40,18 @@ export function shellCall(request, command, extra = {}) {
 export function toolCall(request, name, args) {
   const tool = (request.tools ?? []).find((t) => name.test(t.function.name));
   if (!tool) return { content: `no ${name} tool among ${(request.tools ?? []).map((t) => t.function.name).join(", ")}` };
-  const props = tool.function.parameters?.properties ?? {};
-  if ("toolSummary" in props) args = { ...args, toolSummary: "Scenario tool call" };
-  return call(tool, args);
+  return call(tool, { ...ownFields(tool.function.parameters), ...args });
+}
+
+/** The fields an agent adds to every tool for itself, filled where its schema has them (`agy acp` requires
+ * `toolSummary` on MCP tools too). */
+function ownFields(schema) {
+  const props = schema?.properties ?? {};
+  return Object.fromEntries([["toolSummary", "Scenario call"], ["toolAction", "Running the scenario"]].filter(([key]) => key in props));
 }
 
 /** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
- * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices).
+ * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices or `eval` session tools).
  * Grok's `use_tool` and Antigravity's `call_mcp_tool` aren't followed yet. */
 export function mcpCall(request, server, tool, args) {
   const direct = toolCall(request, new RegExp(`${tool}$`, "u"), args);
@@ -62,6 +67,11 @@ export function mcpCall(request, server, tool, args) {
   if (device && tools.some((t) => t.name === "write")) {
     return toolCall(request, /^write$/u, { i: `Calling ${tool}`, path: `xd://${device}`, content: JSON.stringify(args) });
   }
+  // oh-my-pi 19 lists them in `eval`'s description as session tools a cell calls (`await tool.<name>(args)`).
+  const session = tools.find((t) => t.name === "eval")?.description?.match(new RegExp(`Session tool names:.*?\\b(mcp__\\w*${tool})\\b`, "u"))?.[1];
+  if (session) {
+    return toolCall(request, /^eval$/u, { language: "js", title: `Calling ${tool}`, code: `return await tool.${session}(${JSON.stringify(args)});` });
+  }
   return direct;
 }
 
@@ -73,7 +83,7 @@ const call = (tool, args) => ({ toolCalls: [{ name: tool.function.name, argument
 function shellArguments(schema, request, command) {
   const props = schema?.properties ?? {};
   const key = ["command", "cmd", "commands", "CommandLine"].find((k) => k in props) ?? Object.keys(props)[0];
-  const args = { [key]: props[key]?.type === "array" ? ["bash", "-lc", command] : command };
+  const args = { ...ownFields(schema), [key]: props[key]?.type === "array" ? ["bash", "-lc", command] : command };
   if ("description" in props) args.description = "Run the scenario's command";
   // Codex and DeepSeek Harness run commands in a sandbox where writing asks nothing: leaving it (Codex's
   // require_escalated, DeepSeek Harness's widest sandbox, its enum's last value) is what asks the user.
@@ -81,14 +91,12 @@ function shellArguments(schema, request, command) {
     const levels = props.sandbox_permissions.enum ?? ["require_escalated"];
     Object.assign(args, { sandbox_permissions: levels.includes("require_escalated") ? "require_escalated" : levels.at(-1), justification: "Run the scenario's command" });
   }
-  // Antigravity's run_command has its own metadata fields (older builds also require Cwd and toolAction; newer agy sets additionalProperties: false).
+  // Antigravity's run_command also wants its working folder (newer agy sets additionalProperties: false).
   if ("Cwd" in props) {
     const listed = systemText(request).match(/Active Workspaces:\n((?:- .*\n)+)/u)?.[1] ?? "";
     const cwd = listed.split("\n").map((line) => line.slice(2)).find((dir) => dir && !dir.endsWith("/bot-memory"));
     args.Cwd = cwd;
   }
   if ("WaitMsBeforeAsync" in props) args.WaitMsBeforeAsync = 10000;
-  if ("toolSummary" in props) args.toolSummary = "Scenario command";
-  if ("toolAction" in props) args.toolAction = "Running the scenario";
   return args;
 }

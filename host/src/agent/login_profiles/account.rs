@@ -100,3 +100,27 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
         tokio::task::spawn_blocking(move || (agent.signed_in_on_disk(&dir), agent.identity(&dir))).await?;
     Ok((said.or(on_disk), email))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A profile signed in through the registry build before `agy acp` was launched stays signed in once `agy` is
+    /// installed: its launch goes to the registry build (`backends::antigravity`), which reads its token.
+    #[tokio::test]
+    async fn a_registry_token_stays_signed_in_with_a_new_agy_on_path() {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let dir = slots().join("antigravity").join(&id);
+        let server = dir.join("antigravity-acp");
+        std::fs::create_dir_all(&server).expect("slot");
+        let account =
+            Account { id, agent: "antigravity".into(), label: None, email: None, number: 2, signed_in: false };
+        assert_eq!(state(&account).await.expect("state").0, Some(false));
+        std::fs::write(server.join("acp_token.json"), "{}").expect("registry token");
+        assert_eq!(state(&account).await.expect("state").0, Some(true), "no marker needed");
+        std::fs::remove_file(server.join("acp_token.json")).expect("rm");
+        std::fs::write(server.join("antigravity-oauth-token"), "tok").expect("agy token");
+        assert_eq!(state(&account).await.expect("state").0, Some(true));
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+}

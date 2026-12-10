@@ -6,6 +6,17 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.60.0
+### zh-Hant
+- 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
+- 登入設定頁（Claude Code、Codex）新增「MCP servers」卡：選一個登入，看它帶進來的帳號連接器和共用設定的連線狀態（已連線、需要驗證、失敗），唯讀。
+- /side 側問不再限 Claude Code：能以唯讀方式執行的 agent 都能回答，不會改動任何東西；無法保持唯讀的 agent 會直接告訴你。
+
+### en-US
+- A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
+- Login profiles (Claude Code, Codex) gets an MCP servers card: pick a login to see the account connectors it brings and how the shared setup stands (connected, needs auth, failed), read only.
+- /side side questions no longer need Claude Code: any agent that can be held read only answers, changing nothing; one that can't says so.
+
 ## 2.59.1
 ### zh-Hant
 - 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
@@ -50,6 +61,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Thread 列表中，每個 bot 底下的「Plans」標題現在可以點一下收起或展開，狀態會記在這台裝置上。
 - 排隊中的訊息每列多了「編輯」（鉛筆）：把它撤回輸入框，連同附件和引用，改完再送出，會重新排到最後。輸入框已有的字會接在後面；如果 bot 剛好已經拿走，會告訴你來不及撤回。需要電腦上的 Codync 2.59.1 以上。
 - 登入 agent 的終端畫面完成時，左下角不再顯示綠色的「已完成」，只留「完成」按鈕；出錯時仍會顯示錯誤。
+- 「壓縮對話」不再只限 Claude Code 和 Codex：其他會回報對話用量的 agent（例如 OpenCode、Qwen Code、Copilot CLI、Gemini CLI）在第一次回覆後也有這個設定，Codync 用它自己的壓縮指令（/compact 或 /compress）；沒有這種指令的 agent 會改出「開始新對話」的卡片。改用備援 agent 時，模型面板會照常顯示 bot 的許可權、快速模式和壓縮對話（只顯示、不能在這裡改），並註明要到設定裡改。
 
 ### en-US
 - Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
@@ -95,6 +107,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the Threads list, each bot's Plans heading now folds and unfolds with a tap, remembered on this device.
 - Each queued message now has Edit (the pencil): it comes back to the message box with its files and quote, so you can change it and send it again, at the end of the line. Anything you had typed stays after it; if the bot just took the message, it says it's too late. Needs Codync 2.59.1 on the computer.
 - When an agent's sign-in terminal finishes, its footer no longer shows a green "Finished.", only the Done button; a failed sign-in still shows its error.
+- Summarize long chats is no longer only for Claude Code and Codex: other agents that report how full the chat is (OpenCode, Qwen Code, Copilot CLI, Gemini CLI and more) get it after their first reply, and Codync uses their own command (/compact or /compress); an agent without one gets a fresh conversation card instead. While a fallback agent answers, the model panel shows the bot's Permissions, Fast mode and Summarize long chats as they are, to change in Settings.
 
 ## 2.57.2
 ### zh-Hant

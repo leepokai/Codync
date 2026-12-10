@@ -8,11 +8,11 @@ use crate::store::Entry;
 use codync_agent::acp::truncate;
 
 /// Files, commands and dev servers a ledger lists at most; the rest is counted.
-const FILES: usize = 10;
+pub(super) const FILES: usize = 10;
 const COMMANDS: usize = 6;
 const SERVERS: usize = 6;
 /// Longest path or command line listed, in bytes.
-const LINE: usize = 160;
+pub(super) const LINE: usize = 160;
 /// Tool calls a ledger reads at most, the newest.
 pub const READS: i64 = 200;
 
@@ -80,7 +80,7 @@ impl Ledger {
 }
 
 impl Changed {
-    fn line(&self) -> String {
+    pub(super) fn line(&self) -> String {
         let change = match self.change {
             Change::Created => "created",
             Change::Modified => "modified",
@@ -91,17 +91,37 @@ impl Changed {
 
 impl Command {
     fn line(&self) -> String {
-        let line = truncate(&self.line, LINE);
-        match self.ended {
-            Ended::Completed => format!("- {line}"),
-            Ended::Failed => format!("- {line} (failed)"),
-            Ended::Unfinished => format!("- {line} (didn't finish)"),
+        self.ended.listed(&truncate(&self.line, LINE))
+    }
+}
+
+impl Ended {
+    /// How tool call `entry` ended.
+    pub(super) fn of(entry: &Entry) -> Self {
+        match entry.data["status"].as_str() {
+            Some("completed") => Self::Completed,
+            Some("failed") => Self::Failed,
+            _ => Self::Unfinished,
+        }
+    }
+
+    /// `text` as a listed line, saying how it ended unless it completed.
+    pub(super) fn listed(self, text: &str) -> String {
+        match self {
+            Self::Completed => format!("- {text}"),
+            Self::Failed => format!("- {text} (failed)"),
+            Self::Unfinished => format!("- {text} (didn't finish)"),
         }
     }
 }
 
+/// `text` on one line: a script or heredoc of several lines, its whitespace runs collapsed.
+pub(super) fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// `heading` over the first `most` of `lines`, the rest counted; `None` when there are none.
-fn section(heading: &str, lines: impl ExactSizeIterator<Item = String>, most: usize) -> Option<String> {
+pub(super) fn section(heading: &str, lines: impl ExactSizeIterator<Item = String>, most: usize) -> Option<String> {
     let more = lines.len().saturating_sub(most);
     let mut out: Vec<String> = lines.take(most).collect();
     if out.is_empty() {
@@ -114,11 +134,12 @@ fn section(heading: &str, lines: impl ExactSizeIterator<Item = String>, most: us
     Some(out.join("\n"))
 }
 
-/// The files `tools`' finished edits changed, each once. An edit that failed or never ran changed nothing.
-fn files(tools: &[Entry]) -> Vec<Changed> {
+/// The files `tools`' (newest first) finished edits changed, each once. An edit that failed or never ran changed
+/// nothing.
+pub(super) fn files<'a>(tools: impl IntoIterator<Item = &'a Entry>) -> Vec<Changed> {
     let mut out: Vec<Changed> = Vec::new();
     let diffs = tools
-        .iter()
+        .into_iter()
         .filter(|e| e.data["status"] == "completed")
         .flat_map(|e| e.data["diffs"].as_array().into_iter().flatten());
     for diff in diffs {
@@ -139,16 +160,11 @@ fn files(tools: &[Entry]) -> Vec<Changed> {
 fn commands(tools: &[Entry]) -> Vec<Command> {
     let mut ran: Vec<Command> = Vec::new();
     for e in tools.iter().filter(|e| e.data["toolKind"] == "execute") {
-        let line = e.data["title"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = one_line(e.data["title"].as_str().unwrap_or_default());
         if line.is_empty() || ran.iter().any(|c| c.line == line) {
             continue;
         }
-        let ended = match e.data["status"].as_str() {
-            Some("completed") => Ended::Completed,
-            Some("failed") => Ended::Failed,
-            _ => Ended::Unfinished,
-        };
-        ran.push(Command { line, ended });
+        ran.push(Command { line, ended: Ended::of(e) });
     }
     let (failed, rest): (Vec<_>, Vec<_>) = ran.into_iter().partition(|c| c.ended == Ended::Failed);
     failed.into_iter().chain(rest).collect()

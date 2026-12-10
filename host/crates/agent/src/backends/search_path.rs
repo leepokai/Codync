@@ -97,6 +97,7 @@ pub fn hydrate_path() -> LoginPath {
         unsafe { std::env::set_var("PATH", joined) };
     }
     *SEARCH_PATH.locked() = path;
+    super::antigravity::clear_cache();
     state
 }
 

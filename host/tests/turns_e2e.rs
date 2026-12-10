@@ -203,7 +203,7 @@ async fn a_room_turn_stops_at_the_groups_round_limit_and_says_so() {
     host.call("updateBot", json!({"id": group, "limits": limits})).await;
     host.call("send", json!({"botId": group, "text": "BOUNCE"})).await;
     let notice = host
-        .wait_for(&group, Duration::from_mins(1), |e| {
+        .wait_for(&group, Duration::from_secs(60), |e| {
             e["kind"] == "notice" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The room stopped"))
         })
         .await;
@@ -223,7 +223,7 @@ async fn a_room_turn_stops_at_the_groups_reply_limit_and_says_so() {
     host.call("updateBot", json!({"id": group, "limits": limits})).await;
     host.call("send", json!({"botId": group, "text": "BOUNCE"})).await;
     let notice = host
-        .wait_for(&group, Duration::from_mins(1), |e| {
+        .wait_for(&group, Duration::from_secs(60), |e| {
             e["kind"] == "notice" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The room stopped"))
         })
         .await;

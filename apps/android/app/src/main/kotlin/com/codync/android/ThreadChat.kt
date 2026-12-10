@@ -206,7 +206,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 if (action == WorkAction.Drop) back()
             }, switchBack = task.fallback?.let { fallback ->
                 StatusAction(fill("Switch back to {agent}", "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
-            }) {
+            }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
         ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true },
@@ -398,7 +398,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 
 /**
  * What the thread runs on, in its composer's row: the agent, or where the computer can switch it its model
- * ([ThreadModelChip]), then where it works unless that is its bot's own folder, which goes without saying (the desktop's).
+ * ([ThreadModelChip]). Where it works is the ⋯ menu's ([threadMenuItems]), which a narrow row has no room for.
  */
 @Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
@@ -409,8 +409,6 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val ownFolder = bot.managedWorkspace && task.worktree == null && task.folder == bot.cwd
-        if (!ownFolder) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
     }
 }
 

@@ -32,6 +32,9 @@ async fn collect_with_default_slot(
     default_slot: Option<&Path>,
     explicit_gemini_home: bool,
 ) -> Option<Vec<Window>> {
+    // One reading of the default login at a time, whichever reader it ends on: a second refresh while `agy usage`
+    // runs must not go on to the registry build or the app, which may hold another login, and land its numbers.
+    let _default_login = super::reading::Reading::start("antigravity:default")?;
     usage_home::sweep_once().await;
     let cli = usage_cli().await;
     if let Some(cli) = &cli {
@@ -564,5 +567,14 @@ exit 2
             reports.as_slice(),
             &[("antigravity".into(), Err(Stage::Prompt)), ("antigravity".into(), Err(Stage::Prompt))]
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_second_default_reading_waits_for_the_first_instead_of_another_reader() {
+        let _first = super::super::reading::Reading::start("antigravity:default").expect("nothing reads yet");
+        let app = StubApp::new();
+        assert_eq!(collect_with_default_slot(&app, None, true).await, None);
+        assert_eq!(app.starts.load(std::sync::atomic::Ordering::SeqCst), 0, "no registry build was started");
     }
 }

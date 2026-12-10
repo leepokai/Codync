@@ -2,14 +2,14 @@ name: Desktop e2e
 
 # The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `code-change` runs it
 # (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
-# the screen. Nightly on dev, by hand, and on PRs that change the desktop app, so a UI change that breaks a spec shows
-# on its own PR instead of rotting until someone runs the suite.
+# the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: code-change runs only a change's own specs
+# locally, so the whole suite has to meet it here.
 on:
   schedule:
     - cron: "0 19 * * *" # 03:00 in Taiwan; schedules run from the default branch, so the job checks out dev
   workflow_dispatch:
   pull_request:
-    paths: ["apps/desktop/**", "host/tests/fixtures/**", ".github/workflows/desktop-e2e.yml"]
+    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml"]
 
 # A newer push to the same PR supersedes the run in progress.
 concurrency:

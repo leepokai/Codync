@@ -233,6 +233,7 @@ const go = (answers, planned = bigger) => flow({ change: 'x', ship: true }, plan
 w = await go({})
 check(w.calls.join() === 'plan,e2e:1,review,docs,gate:1,merge' && w.r.pr.merged, `a green gate merges: ${w.calls}`)
 check(w.prompts.merge.includes(`<sha> = ${head}`) && w.prompts.merge.includes('--match-head-commit') && w.prompts['gate:1'].includes('gh pr create'), 'the merge is pinned to the gated commit')
+check(!w.prompts.merge.includes('pull --ff-only') && w.r.next.includes('pull --ff-only'), 'the main checkout is left to the session that asked')
 w = await go({}, run(['docs/a.md']))
 check(w.calls.join() === 'plan,gate:1,merge', `docs alone go straight to the pull request: ${w.calls}`)
 w = await go({ 'gate:1': red })

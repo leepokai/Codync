@@ -111,8 +111,8 @@ A retry is never the fix. To see whether a spec is still flaky on CI, rank the f
 
 A shard that fails prints the sandbox log and the host log's last 200 lines and uploads its Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report-<shard>`). The built host is kept 7 days (artifact `desktop-e2e-host`), so "Re-run failed jobs" reruns a shard on it within a week; later, "Re-run all jobs" builds it again. Each spec has to pass on a fresh sandbox, whichever specs ran before it in its shard. It runs:
 
-- on pull requests that change `apps/desktop/`, the stand-in agents (`host/tests/fixtures/`) or the workflow: the specs live there, and a UI change that breaks one shows on its own PR instead of on a later run. The repository is public, so the macOS minutes cost nothing; the price is about 20 minutes of wall time (alongside the other checks) and three of the account's macOS runners (the host build, then the two shards).
-- nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): host changes reach every client, so the nightly run catches what a host-only PR broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
+- on pull requests that change `apps/desktop/`, `host/` or the workflow: [code change](code-change.md) runs only a change's own specs locally, so a UI or host change that breaks another one shows on its own PR. The repository is public, so the macOS minutes cost nothing; the price is about 20 minutes of wall time (alongside the other checks) and three of the account's macOS runners (the host build, then the two shards).
+- nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): it catches what pull requests that skip it (the phones, Cloudflare Workers) or two merges together broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
 
 The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
@@ -184,7 +184,7 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 | Tool | In every `code-change` e2e | Why |
 | --- | --- | --- |
-| Playwright | The specs [the plan](code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app and nightly on `dev`. |
+| Playwright | The specs [the plan](code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app or the host, and nightly on `dev`. |
 | Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `node tools/maestro-run.mjs --tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
 | Maestro, whole suite | Not run anywhere for now | Decided on 2026-11-03 (see [Decisions](#decisions)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |

@@ -122,17 +122,24 @@ impl Actor {
                 merge_parent_agent(&mut data, call.parent_agent.clone());
                 // A mirrored call the mirror reports only after its subagent's end never spins: it is as
                 // over as its subagent. One arriving already terminal keeps the status it came with.
-                if let Some(succeeded) = call.parent_agent.as_deref().and_then(|agent| self.ended_subagents.get(agent))
+                let closed_late = if let Some(succeeded) =
+                    call.parent_agent.as_deref().and_then(|agent| self.ended_subagents.get(agent))
                     && tool_open(&data)
                 {
                     data["status"] = if *succeeded { "completed" } else { "failed" }.into();
-                }
+                    Some(*succeeded)
+                } else {
+                    None
+                };
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
                 if let Some(e) = self.add(EntryKind::Tool, turn, data) {
                     self.tools.insert(tool_id, e.id);
+                    if let Some(succeeded) = closed_late {
+                        self.report_mirrored_steps_closed(succeeded, "late", 1);
+                    }
                 }
                 self.set_activity(&working);
             }
@@ -211,6 +218,7 @@ impl Actor {
         self.ended_subagents.insert(agent_id.to_owned(), succeeded);
         let status = if succeeded { "completed" } else { "failed" };
         let entry_ids: Vec<String> = self.tools.values().cloned().collect();
+        let mut closed = 0;
         for entry_id in entry_ids {
             let Some(mut e) = self.hub.store.entry(&entry_id) else { continue };
             if e.data["parentAgent"] != agent_id || !tool_open(&e.data) {
@@ -218,7 +226,27 @@ impl Actor {
             }
             e.data["status"] = status.into();
             self.hub.set_entry(&entry_id, &e.data);
+            closed += 1;
         }
+        self.report_mirrored_steps_closed(succeeded, "end", closed);
+    }
+
+    /// Counts every mirrored step the host had to close because Devin's mirror never did: the measure of whether
+    /// that upstream bug still reaches users. Never a step's title, input, output or subagent id.
+    fn report_mirrored_steps_closed(&self, succeeded: bool, when: &str, steps: usize) {
+        if steps == 0 {
+            return;
+        }
+        let properties = json!({
+            "outcome": if succeeded { "completed" } else { "failed" },
+            "when": when,
+            "steps": steps,
+        });
+        crate::analytics::capture(
+            &self.hub,
+            crate::analytics::Event::MirroredSubagentStepsClosed,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {

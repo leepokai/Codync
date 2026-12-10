@@ -304,6 +304,8 @@ pub enum Event {
     ToolTitleFallback,
     /// A thread's agent began a turn by itself, once background work ended (`agent`).
     ThreadAgentTurn,
+    /// Devin's mirror left a subagent's call open, so the host closed it with its subagent (`outcome`, `when`, `steps`).
+    MirroredSubagentStepsClosed,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
@@ -673,6 +675,7 @@ impl Event {
             Self::ThreadBackground => "thread_background",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
+            Self::MirroredSubagentStepsClosed => "mirrored_subagent_steps_closed",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",

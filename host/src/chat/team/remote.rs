@@ -217,12 +217,8 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
-        // The answer's words go into the conversation the request is in, whose turns are then held as it came in.
-        if let ReplyTo::Bot { entry, .. } = &waiter.to
-            && let Some(asked) = hub.store.entry(entry)
-        {
-            super::conversation::hold(&hub.store, &asked.bot_id, m.access)?;
-        }
+        let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
+        hold_answer(hub, &waiter, &from, m.access)?;
         replied(hub, id, waiter, &m.body, status, m.hops, m.access);
         return Ok(());
     }
@@ -616,6 +612,18 @@ fn cloud_client(m: &Message) -> Option<&str> {
     m.meta.as_ref().and_then(|meta| meta["cloud"]["client"].as_str())
 }
 
+/// `from`'s answer goes into the conversation the request is in, and its reply turn into the one the bot asked from
+/// (another, when it asked a third bot from there): turns in both are held as it came in.
+fn hold_answer(hub: &Hub, waiter: &Waiter, from: &str, access: codync_network::Access) -> Result<()> {
+    let ReplyTo::Bot { entry, origin, .. } = &waiter.to else { return Ok(()) };
+    let asked_in = hub.store.entry(entry).map(|e| e.bot_id);
+    let origin = origin.clone().filter(|id| super::conversation::get(&hub.store, id).is_some());
+    for conversation in asked_in.into_iter().chain(origin) {
+        super::conversation::hold(&hub.store, &conversation, from, access)?;
+    }
+    Ok(())
+}
+
 /// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`.
 fn requested(
     hub: &Arc<Hub>,
@@ -630,7 +638,7 @@ fn requested(
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
     let other = Side::Peer { id: &from, name: &peer };
     let conversation = super::conversation::between(hub, target, other)?;
-    super::conversation::hold(&hub.store, &conversation.id, access)?;
+    super::conversation::hold(&hub.store, &conversation.id, &from, access)?;
     let new = super::conversation::New {
         id: &m.id,
         from: other,
@@ -740,6 +748,27 @@ fn replied(
 mod waiting_tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn an_answer_holds_the_conversation_it_goes_back_to_as_well() {
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let side = Side::Bot(&b);
+        let from_here = super::super::conversation::between(&hub, &a, side).expect("made").id;
+        let origin = Some(from_here.clone());
+        let asked = Asked { source: &a, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin };
+        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let waiter = hub.waiting.take("r1").expect("waiting");
+        hold_answer(&hub, &waiter, "rev@laptop", codync_network::Access::Ask).expect("held");
+        let asked_in = hub.store.entry(&entry).expect("there").bot_id;
+        for conversation in [asked_in, from_here] {
+            let held = super::super::conversation::ceiling(&hub.store, &conversation);
+            assert_eq!(held, codync_network::Access::Ask);
+        }
+    }
 
     #[tokio::test]
     async fn stop_in_a_conversation_ends_the_request_that_left_this_computer() {

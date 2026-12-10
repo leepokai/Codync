@@ -393,8 +393,10 @@ the turn's start. An answer is a turn where the sender asked: its own chat or a 
 a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that chat's queue, past the turn's end.
 
 A conversation with such a sender keeps its words in its session, so **every turn there is held to its ceiling, the
-user's own messages included** (`team::conversation::ceiling`: the level its latest message came in at; a later
-message under `allow` lifts it). The line the recipient's own chat gets about the request doesn't quote it.
+user's own messages included** (`team::conversation::ceiling`). That holds for a conversation its answer comes back
+to as well (a bot asked it from there). Each sender counts at the level its latest message came in at, and the
+strictest wins; a later message under `allow` lifts that sender's. The line the recipient's own chat gets about a
+request doesn't quote it.
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

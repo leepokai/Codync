@@ -719,7 +719,7 @@ async fn the_users_message_in_a_limited_conversation_runs_under_its_ceiling() {
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
     let peer = Side::Peer { id: "rev@laptop", name: "Rev on laptop" };
     let conversation = conversation::between(&f.hub, &bot("a"), peer).unwrap();
-    conversation::hold(&f.hub.store, &conversation.id, Access::Ask).unwrap();
+    conversation::hold(&f.hub.store, &conversation.id, "rev@laptop", Access::Ask).unwrap();
     f.send_to(&conversation.id, "carry on").await;
     let chat = format!("groupchat-{}.a", conversation.id);
     f.until(|| f.hub.ceilings.holds(&chat)).await;

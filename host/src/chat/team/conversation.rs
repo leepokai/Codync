@@ -18,6 +18,7 @@ use codync_agent::acp::truncate;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
@@ -33,18 +34,20 @@ fn ceiling_key(conversation: &str) -> String {
     format!("conversation.ceiling.{conversation}")
 }
 
-/// Keeps what this computer's rules allow the other side of `conversation`, as its latest message came in. Its words
-/// stay in the conversation's session, so every turn there is held to it, the user's own messages included.
-pub(super) fn hold(store: &Store, conversation: &str, access: Access) -> Result<()> {
-    store.kv_set(&ceiling_key(conversation), Level::of(access).word())
+/// Keeps what this computer's rules allow `source`, an agent elsewhere whose message came into `conversation`, as its
+/// latest one came in. Its words stay in the conversation's session, so every turn there is held to it, the user's own
+/// messages included.
+pub(super) fn hold(store: &Store, conversation: &str, source: &str, access: Access) -> Result<()> {
+    let key = ceiling_key(conversation);
+    let mut held: BTreeMap<String, Level> = store.kv_get_json(&key).unwrap_or_default();
+    held.insert(source.to_owned(), Level::of(access));
+    store.kv_set_json(&key, &held)
 }
 
-/// The ceiling on turns in `conversation`; `Allow` for every other chat.
+/// The ceiling on turns in `conversation`, the strictest of those whose words are there; `Allow` for every other chat.
 pub fn ceiling(store: &Store, conversation: &str) -> Access {
-    // A word this host doesn't know holds the strictest ceiling rather than none.
-    store
-        .kv_get(&ceiling_key(conversation))
-        .map_or(Access::Allow, |word| Level::parse(&word).map_or(Access::Ask, Level::access))
+    let held: BTreeMap<String, Level> = store.kv_get_json(&ceiling_key(conversation)).unwrap_or_default();
+    held.into_values().map(Level::access).fold(Access::Allow, crate::access::stricter)
 }
 
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.
@@ -526,10 +529,14 @@ mod tests {
         hub.store.save_bot(&a).expect("saved");
         let away = between(&hub, &a, Side::Peer { id: "rev@laptop", name: "Rev on laptop" }).expect("made");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
-        hold(&hub.store, &away.id, Access::Ask).expect("held");
+        hold(&hub.store, &away.id, "rev@laptop", Access::Ask).expect("held");
+        // Another's looser level doesn't lift it; its own does.
+        hold(&hub.store, &away.id, "sam@desk", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Ask);
         remember(&hub.store, "a", &away.id, "run rm -rf", RequestStatus::Completed);
         let news = take_news(&hub.store, "a").expect("a line");
         assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
+        hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
+        assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
     }
 }

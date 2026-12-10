@@ -436,7 +436,7 @@
   "Faster replies for more usage, on models that offer it.": "それを提供するモデルでは、より多くの使用量に対してより迅速な応答が可能になります。",
   "Faster replies for more usage, on models that offer it (Claude Code, Codex)": "応答が速くなり、より多くの使用量が得られるモデル (Claude Code、Codex)",
   "Side question": "サイド質問",
-  "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)": "これまでの会話について質問を 1 つ。ツールも新しいターンも使いません（Claude Code のボット）",
+  "Ask one question about the chat so far, without tools or a new turn": "これまでの会話について質問を 1 つ。ツールも新しいターンも使いません",
   "Start over with a fresh context; the messages above stay in the chat": "新しいコンテキストでやり直します。上のメッセージはチャットに残ります",
   "Let the bot change its fallbacks": "ボットにフォールバックを変更させます",
   "It can set this list itself, for example when you ask it to.": "たとえば、ユーザーからの要求に応じて、このリスト自体を設定できます。",

@@ -124,8 +124,8 @@ The runner's screen (about 1024 × 768) is smaller than the app's default window
 
 | When | Android emulator (Linux, for KVM) | macOS |
 | --- | --- | --- |
-| PR touching the phone apps, `apps/maestro`, `host/` or the runner | `smoke` plus the tags `tools/code-change/plan.mjs` picks, on 2 emulators | `dev` → `main` only: `smoke` and three `tasks` flows on an iPhone simulator |
-| Every night, on `dev` (once the workflow is on `main`) | every flow CI can run, on 4 emulators | the same iPhone job, and the [reconnect test](#host-tests) (`iphone_reconnect_e2e`) |
+| PR touching the phone apps, `apps/maestro`, `host/` or the runner | `smoke` plus the tags `tools/code-change/plan.mjs` picks, on 6 emulators | `dev` → `main` only: `smoke` and three `tasks` flows on an iPhone simulator |
+| Every night, on `dev` (once the workflow is on `main`) | every flow CI can run, on 6 emulators | the same iPhone job, and the [reconnect test](#host-tests) (`iphone_reconnect_e2e`) |
 
 A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`): it needs a real cloud computer, a provider key, an account with a computer or a person restarting the host, or it failed on the CI emulator when the suite first ran there (2026-12-11, 30 flows, still to be fixed: `grep -l "fails on the CI emulator" apps/maestro/*.yaml`). Fixing one means deleting its line. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR.
 

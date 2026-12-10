@@ -36,8 +36,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       flows: ${{ steps.pick.outputs.flows }}
-      shards: ${{ steps.pick.outputs.shards }}
-      total: ${{ steps.pick.outputs.total }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,11 +51,11 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: |
-          if [ -n "" ]; then # TEMPORARY: the whole suite while proving it
+          if [ -n "$BASE" ]; then
             tags=$(node tools/code-change/plan.mjs --base "origin/$BASE" | jq -r '.e2e.maestro + ["smoke"] | unique | join(",")')
-            { echo "flows=--tags $tags"; echo "shards=[1,2]"; echo "total=2"; } | tee -a "$GITHUB_OUTPUT"
+            echo "flows=--tags $tags" | tee -a "$GITHUB_OUTPUT"
           else
-            { echo "flows=--all"; echo "shards=[1,2,3,4]"; echo "total=4"; } | tee -a "$GITHUB_OUTPUT"
+            echo "flows=--all" | tee -a "$GITHUB_OUTPUT"
           fi
 
   android:
@@ -68,7 +66,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        # Six, so each stays short: the long ones lost their runner more often.
+        shard: [1, 2, 3, 4, 5, 6]
         attempt: [1, 2, 3, 4, 5] # TEMPORARY: five runs to prove it
     steps:
       - uses: actions/checkout@v4
@@ -89,8 +88,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Build the app
         working-directory: apps/android
-        # Twice: a plugin repository that doesn't answer once fails the whole build.
-        run: ./gradlew :app:assembleDebug || ./gradlew :app:assembleDebug
+        # Three tries, a minute apart: a plugin repository that doesn't answer fails the whole build.
+        run: |
+          ./gradlew :app:assembleDebug || { sleep 60; ./gradlew :app:assembleDebug; } || { sleep 120; ./gradlew :app:assembleDebug; }
+          # Its daemons hold gigabytes the emulator needs: runners that ran short of memory dropped off mid-run.
+          ./gradlew --stop
+          pkill -f KotlinCompileDaemon || true
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
@@ -114,7 +117,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Flows on an emulator
         env:
-          FLOWS: ${{ needs.plan.outputs.flows }} --shard ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
+          FLOWS: ${{ needs.plan.outputs.flows }} --shard ${{ matrix.shard }}/6
           # Empty on a fork's pull request, which skips the flow that needs an account.
           CODYNC_CLERK_SECRET_KEY: ${{ matrix.shard == 1 && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -128,7 +131,7 @@ jobs:
           # emulator died within a minute of showing the paired app.
           cores: 4
           # More than the default, with which Android was already killing services during the first flow.
-          ram-size: 4096M
+          ram-size: 3072M
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
           # The first line: a slow runner brings up "Process system isn't responding" over the app.
           script: |

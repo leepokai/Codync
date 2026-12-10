@@ -18,7 +18,6 @@ use codync_agent::acp::truncate;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
@@ -30,24 +29,27 @@ fn news_key(bot: &str) -> String {
     format!("conversation.news.{bot}")
 }
 
-fn ceiling_key(conversation: &str) -> String {
-    format!("conversation.ceiling.{conversation}")
+/// The rows that hold `conversation`'s ceiling, one per sender, so replies arriving at once can't undo each other's.
+fn ceiling_keys(conversation: &str) -> String {
+    format!("conversation.ceiling.{conversation}.")
 }
 
 /// Keeps what this computer's rules allow `source`, an agent elsewhere whose message came into `conversation`, as its
 /// latest one came in. Its words stay in the conversation's session, so every turn there is held to it, the user's own
 /// messages included.
 pub(super) fn hold(store: &Store, conversation: &str, source: &str, access: Access) -> Result<()> {
-    let key = ceiling_key(conversation);
-    let mut held: BTreeMap<String, Level> = store.kv_get_json(&key).unwrap_or_default();
-    held.insert(source.to_owned(), Level::of(access));
-    store.kv_set_json(&key, &held)
+    store.kv_set(&format!("{}{source}", ceiling_keys(conversation)), Level::of(access).word())
 }
 
 /// The ceiling on turns in `conversation`, the strictest of those whose words are there; `Allow` for every other chat.
 pub fn ceiling(store: &Store, conversation: &str) -> Access {
-    let held: BTreeMap<String, Level> = store.kv_get_json(&ceiling_key(conversation)).unwrap_or_default();
-    held.into_values().map(Level::access).fold(Access::Allow, crate::access::stricter)
+    store
+        .kv_prefix(&ceiling_keys(conversation))
+        .iter()
+        .filter_map(|key| store.kv_get(key))
+        // A word this host doesn't know holds the strictest ceiling rather than none.
+        .map(|word| Level::parse(&word).map_or(Access::Ask, Level::access))
+        .fold(Access::Allow, crate::access::stricter)
 }
 
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.

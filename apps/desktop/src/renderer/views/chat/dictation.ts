@@ -117,6 +117,30 @@ export class Dictation extends Observable {
     this.listen()
   }
 
+  /**
+   * Rewrites the box through `change` and keeps live on-device dictation's base text in sync so the next
+   * speech update preserves the edit (for example switching an explicit `@name` chip mid-dictation).
+   */
+  editBefore(change: (box: string) => string) {
+    this.edit((box) => {
+      const next = change(box)
+      if (this.off) {
+        const said = this.segments.text()
+        if (!said) {
+          this.before = next
+        } else {
+          const prefix = next.slice(0, next.length - said.length)
+          if (next.endsWith(said) && joinDictated(prefix, said) === next) {
+            this.before = prefix
+          } else {
+            this.before = change(this.before)
+          }
+        }
+      }
+      return next
+    })
+  }
+
   /** Stops listening; `done` runs once the last words are in the box (recognized, or transcribed for a provider). */
   finish(done?: () => void) {
     this.byShortcut = false

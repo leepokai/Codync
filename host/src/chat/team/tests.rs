@@ -1328,6 +1328,8 @@ async fn hop_review_tools_check_the_switch_then_the_role_before_reading_argument
     }
     f.hub.set_hop_review(true).unwrap();
     assert_eq!(error("ask_hop_clarification", json!({})), "only the lead bot can ask about a stopped outbound chain");
+    assert_eq!(error("deny_hop_reset", json!({})), "only the lead bot can deny a stopped outbound chain");
+    assert_eq!(error("approve_remote_chain", json!({})), "only the lead bot can approve an outbound chain");
     let lead = f.hub.store.bot("a").unwrap().unwrap().config;
     f.hub.store.save_bot(&BotConfig { lead: true, ..lead }).unwrap();
     let too_long = "é".repeat(MAX_MESSAGE_BYTES / 2 + 1);

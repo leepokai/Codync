@@ -6,6 +6,7 @@ import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.WhereKind
 import com.codync.android.core.whereLine
+import com.codync.android.core.wherePath
 import com.codync.android.core.workActions
 import com.codync.android.design.MenuItem
 
@@ -58,8 +59,9 @@ internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): L
 
 /** Where its thread works (its worktree's branch, else its folder) over Copy path; a tap copies the full path. */
 private fun whereItem(task: WorkTask, on: ThreadMenuActions): MenuItem? {
+    // An empty folder names no place: nothing to show or copy.
+    val path = task.wherePath ?: return null
     val place = whereLine(task, on.home) ?: return null
-    val path = place.path ?: return null
     // "Own folder" is a phrase to translate; a branch or a folder is shown as it is.
     return MenuItem(place.text, icon = place.kind.symbol, verbatim = place.kind != WhereKind.Own, detail = "Copy path") { on.copy(path) }
 }

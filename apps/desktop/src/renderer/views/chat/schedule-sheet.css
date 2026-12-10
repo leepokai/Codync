@@ -17,20 +17,9 @@
   cursor: pointer;
 }
 
-/* Editing a waiting message in place: the composer's field look, sized to the tray's row. */
-.queued-edit {
-  background: var(--surface);
-  border: 0;
-  border-radius: var(--radius-m);
-  color: var(--text);
-  font: inherit;
-  min-height: 32px;
-  padding: 6px 10px;
-  width: 100%;
-}
-
 .schedule-sheet {
-  min-width: min(520px, 90vw);
+  width: min(560px, calc(100vw - 48px));
+  overflow-y: auto;
   gap: 10px;
 }
 
@@ -47,7 +36,8 @@
 }
 
 .schedule-text {
-  min-height: 72px;
+  min-height: min(180px, 40vh);
+  max-height: 50vh;
 }
 
 .schedule-time {
@@ -58,6 +48,7 @@
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .schedule-cancel,

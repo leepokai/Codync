@@ -9,6 +9,7 @@ type History = {
   entries: {
     id: string
     seq: number
+    rev: number
     createdAt: number
     kind: string
     data: {
@@ -156,40 +157,28 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     const bot = await echoBot(page, name)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
-    const { row } = await heldMessage(page, botId, 'first\nsecond')
-    await expect(row).toContainText('first')
-    await expect(row.locator('.schedule-text, .schedule-time, .queued-edit')).toHaveCount(0)
-
-    // The expanded editor and the inline editor both keep a multiline message as multiline.
-    await row.getByRole('button', { name: 'Edit schedule' }).click()
+    const { row, id } = await heldMessage(page, botId, 'first\nsecond')
+    const clock = row.getByRole('button', { name: 'Edit schedule', exact: true })
+    await clock.click()
     const sheet = page.locator('.schedule-sheet')
-    await sheet.locator('.schedule-text').fill('edited\nin the sheet')
+    const prompt = sheet.locator('.schedule-text')
+    await expect(prompt).toHaveValue('first\nsecond')
+    await prompt.fill('edited\nin the sheet')
+    await prompt.dispatchEvent('compositionstart')
+    await prompt.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229, which: 229, isComposing: true, bubbles: true, cancelable: true })
+    await expect(prompt).toHaveValue('edited\nin the sheet')
+    await prompt.dispatchEvent('compositionend')
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(sheet).toBeHidden() // saved: the sheet closes
+    await expect(sheet).toBeHidden()
+    await expect(clock).toBeFocused()
     await expect.poll(async () => {
       const { entries } = await api<History>(page, 'history', { botId })
-      return entries[0]?.data.text
+      return entries.find((e) => e.id === id)?.data.text
     }).toBe('edited\nin the sheet')
-
-    await row.getByRole('button', { name: 'Edit', exact: true }).click()
-    const inline = row.locator('.queued-edit')
-    await expect(inline).toHaveValue('edited\nin the sheet')
-    await inline.fill('edited\ninline')
-    await inline.dispatchEvent('compositionstart')
-    await inline.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229, which: 229, isComposing: true, bubbles: true, cancelable: true })
-    // Enter selected an IME candidate: it neither committed nor closed the field.
-    await expect(inline).toBeVisible()
-    await expect(inline).toHaveValue('edited\ninline')
-    await inline.dispatchEvent('compositionend')
-    await inline.press('Enter')
-    await expect.poll(async () => {
-      const { entries } = await api<History>(page, 'history', { botId })
-      return entries[0]?.data.text
-    }).toBe('edited\ninline')
 
     // A second window's save makes this sheet stale. Clear-time must not send its older words.
     await row.getByRole('button', { name: 'Edit schedule' }).click()
-    await api(page, 'updateScheduled', { botId, entryId: (await api<History>(page, 'history', { botId })).entries[0]!.id, text: 'newer from another window' })
+    await api(page, 'updateScheduled', { botId, entryId: id, text: 'newer from another window' })
     await sheet.getByRole('button', { name: 'Clear the time' }).click()
     await expect.poll(async () => {
       const { entries } = await api<History>(page, 'history', { botId })
@@ -209,7 +198,7 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
     // A refused Save keeps the sheet, and the words in it: a stale revision is corrected, not thrown away.
     await row.getByRole('button', { name: 'Edit schedule' }).click()
     await sheet.locator('.schedule-text').fill('typed here, then refused')
-    await api(page, 'updateScheduled', { botId, entryId: (await api<History>(page, 'history', { botId })).entries[0]!.id, text: 'newer still, from the other window' })
+    await api(page, 'updateScheduled', { botId, entryId: id, text: 'newer still, from the other window' })
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(sheet).toBeVisible()
     await expect(sheet.locator('.schedule-text')).toHaveValue('typed here, then refused')
@@ -236,38 +225,64 @@ test('schedule edits preserve lines and IME composition, reject stale clear-time
   }
 })
 
-test('a refused inline edit stays open with its draft and the retry closes it', async () => {
+test('editing a stacked schedule from its preview or pencil preserves the draft and saves to the selected row', async () => {
   const { browser, page } = await attach()
-  const name = `Inline refusal e2e ${Date.now()}`
+  const name = `Stacked schedules e2e ${Date.now()}`
+  const day = `${new Date().getFullYear() + 1}-06-15`
+  const originalTime = `${day}T10:00`
+  const siblingTime = `${day}T09:00`
+  const newTime = `${day}T08:00`
+  const original = 'Review the plan\n\n' + 'Check every item. '.repeat(16) + '\nKeep the last paragraph.'
+  const draft = 'Review the plan\n\nRevised second paragraph.'
   let botId: string | undefined
-  const draft = 'kept after a refusal'
   try {
     const bot = await echoBot(page, name)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
-    const { id, row } = await heldMessage(page, botId, 'saved words')
-    await row.getByRole('button', { name: 'Edit', exact: true }).click()
-    const inline = row.locator('.queued-edit')
-    await inline.fill(draft)
-    const opened = await api<{ entries: { id: string; rev: number }[] }>(page, 'history', { botId })
-    const rev = opened.entries.find((entry) => entry.id === id)?.rev
-    if (rev === undefined) throw new Error('the held message has no revision')
-    // The host reads `rev` from its store. One step ahead, the opened revision is refused and nothing is written.
-    hostStore((db) => db.prepare('UPDATE entries SET rev = ? WHERE id = ?').run(rev + 1, id))
-    await inline.press('Enter')
-    await expect(inline).toBeVisible()
-    await expect(inline).toHaveValue(draft)
+    for (const [text, time] of [['Leave this one alone', siblingTime], [original, originalTime]]) {
+      await api(page, 'scheduleSend', { botId, text, notBefore: Date.parse(time), clientNonce: crypto.randomUUID() })
+    }
+    const rows = page.locator('.queued-row')
+    const target = rows.filter({ hasText: 'Review the plan' })
+    const pencil = target.getByRole('button', { name: 'Edit', exact: true })
+    const sheet = page.getByRole('dialog', { name: 'Edit schedule', exact: true })
+    const prompt = sheet.locator('.schedule-text')
+    const picker = sheet.locator('input[type="datetime-local"]')
+    const save = sheet.getByRole('button', { name: 'Save', exact: true })
+    await expect(rows).toHaveCount(2)
+    await expect(rows.last()).toContainText('Review the plan')
+    await target.locator('.queued-preview').dblclick()
+    await expect(prompt).toHaveValue(original)
+    await expect(picker).toHaveValue(originalTime)
+    await prompt.fill('discard these words')
+    await picker.fill(newTime)
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(pencil).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(prompt).toHaveValue(original)
+    await expect(picker).toHaveValue(originalTime)
+    await prompt.fill(draft)
+    await picker.fill(newTime)
+    const opened = await api<History>(page, 'history', { botId })
+    const entry = opened.entries.find((e) => e.data.text === original)!
+    const sibling = opened.entries.find((e) => e.data.text === 'Leave this one alone')!
+    // Make the opened revision stale for one Save, then let the host accept the same draft on retry.
+    hostStore((db) => db.prepare('UPDATE entries SET rev = ? WHERE id = ?').run(entry.rev + 1, entry.id))
+    await save.click()
     const refusal = page.getByRole('alertdialog')
     await expect(refusal).toContainText('changed underneath you')
     await refusal.getByRole('button', { name: 'OK', exact: true }).click()
-    await expect(inline).toHaveValue(draft)
-    hostStore((db) => db.prepare('UPDATE entries SET rev = ? WHERE id = ?').run(rev, id))
-    await inline.press('Enter')
-    await expect(row.locator('.queued-edit')).toHaveCount(0)
-    await expect.poll(async () => {
-      const { entries } = await api<History>(page, 'history', { botId })
-      return entries.find((entry) => entry.data.status === 'scheduled')?.data.text
-    }).toBe(draft)
+    await expect(prompt).toHaveValue(draft)
+    await expect(picker).toHaveValue(newTime)
+    hostStore((db) => db.prepare('UPDATE entries SET rev = ? WHERE id = ?').run(entry.rev, entry.id))
+    await save.click()
+    await expect(sheet).toBeHidden()
+    await expect(rows.first()).toContainText('Review the plan')
+    await expect(pencil).toBeFocused()
+    const { entries } = await api<History>(page, 'history', { botId })
+    expect(entries.find((e) => e.id === entry.id)?.data).toMatchObject({ status: 'scheduled', text: draft, notBefore: Date.parse(newTime) })
+    expect(entries.find((e) => e.id === sibling.id)).toEqual(sibling)
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

@@ -152,14 +152,14 @@ delivery order; a restart keeps scheduled entries while expiring queued ones (`e
 fails `queued`), and a host that was down delivers on its next start. Pause: a paused bot is never
 woken (the pause gate lands with its own change; the sweep will hold due messages while paused).
 
-The pending tray above the composer shows both kinds as one uniform thing: the live queue (while
-the bot works) then the scheduled by fire time, each row with the clock as its single time control —
-on a plain queued row it sets a time (the message leaves the live queue to fire then), on a
-scheduled one it edits it, or clears it back to an ordinary send. Every row expands to its full text
-on a click, copies its text, and edits its text in place (`updateScheduled` handles both kinds; a
-waiting one is moved by its actor, as `steer` and `unqueue` are). *Send now* and *Remove* stay:
-`sendScheduledNow` delivers through the ordinary queue, `cancelScheduled` never delivers. Hosts
-before the feature advertise no `scheduleSend` capability, so clients hide the affordances.
+On desktop, the tray above the composer lists live queued messages while the bot works, followed by
+scheduled messages in fire-time order. Click a preview to read the whole message, or use *Copy*.
+On a scheduled row, *Edit*, the clock, and a double-click on the preview open the same sheet with
+the full message and its local fire time. *Save* updates both together. *Cancel* discards the edits.
+When the row is still in the tray, closing the sheet returns focus to its opener. After a preview
+double-click, focus goes to that row’s *Edit* button. On a live queued row, *Edit* recalls the message to the composer and the
+clock gives it a time. *Send now* and *Remove* work on both kinds. Clearing a scheduled message’s
+time sends it through the ordinary queue. Hosts advertise the schedule controls with `scheduleSend`.
 
 A held message reaches the tray however far back its place in the chat is: the host's `hello` lists every
 entry still `scheduled` in any chat (`hello.held`), and the tray shows what the chat's own loaded window

@@ -1,65 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canSchedule, canSteer, heldOutside, inlineEditEntry, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
+import { canSchedule, canSteer, heldOutside, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
 import { withoutRemoved, type Entry, type EntryData } from '../../../shared/models.ts'
 
 const user = (id: string, status: string, data: EntryData = {}): Entry => ({
   id, seq: 0, botId: 'b', rev: 1, kind: 'user', turn: 1, data: { text: id, status, ...data }, createdAt: 0, updatedAt: 0,
-})
-
-test('an inline edit commits against the revision it opened on', () => {
-  const started = user('row', 'queued', { text: 'original' })
-  started.rev = 3
-  const newer = { ...started, rev: 9, data: { ...started.data, text: 'from another window' } }
-  const change = inlineEditEntry(started, 'edited', 'original')
-  assert.equal(change?.entry, started, 'the draft is saved against the row editing started on')
-  assert.equal(change?.entry.rev, 3)
-  assert.notEqual(change?.entry.rev, newer.rev)
-  assert.equal(change?.text, 'edited')
-  assert.equal(inlineEditEntry(started, '   ', 'original'), null, 'an empty draft is not a save')
-  assert.equal(inlineEditEntry(started, 'original', 'original'), null, 'an unchanged draft is not a save')
-})
-
-test('an inline edit reports the block it pasted', () => {
-  const started = user('row', 'queued', { text: 'original' })
-  const change = inlineEditEntry(started, 'original COPIED', 'original', ['COPIED'])
-  assert.equal(change?.text, 'original COPIED')
-  assert.deepEqual(change?.pasted, ['COPIED'])
-})
-
-test('an edit that pasted nothing reports no new marks', () => {
-  const started = user('row', 'queued', { text: 'original COPIED', pasted: ['COPIED'] })
-  const change = inlineEditEntry(started, 'original COPIED more', 'original COPIED')
-  assert.deepEqual(change?.pasted, [], 'the row\'s old marks are the host\'s to keep')
-})
-
-test('only a paste the committed text still holds is a mark', () => {
-  const started = user('row', 'queued', { text: 'original' })
-  const change = inlineEditEntry(started, 'original ALPHA BETA', 'original', ['ALPHA', 'BETA', 'GAMMA', '', '   ', ' '])
-  assert.deepEqual(change?.pasted, ['ALPHA', 'BETA'])
-  assert.deepEqual(inlineEditEntry(started, 'edited', 'original', ['COPIED'])?.pasted, [])
-})
-
-test('a whitespace paste is not a mark because the text has spaces', () => {
-  const started = user('row', 'queued', { text: 'two  spaces' })
-  const change = inlineEditEntry(started, 'two  spaces EDITED', 'two  spaces', ['', ' ', '  ', '\n'])
-  assert.equal(change?.text, 'two  spaces EDITED')
-  assert.deepEqual(change?.pasted, [])
-})
-
-test('a paste is marked against the text that is saved', () => {
-  const started = user('row', 'queued', { text: 'original' })
-  const change = inlineEditEntry(started, '  COPIED  ', 'original', ['  COPIED  '])
-  assert.equal(change?.text, 'COPIED')
-  assert.deepEqual(change?.pasted, ['COPIED'])
-  assert.equal(change !== null && change.text.includes(change.pasted[0] ?? ''), true)
-})
-
-test('an unchanged or emptied box is not a save when a paste happened', () => {
-  const started = user('row', 'queued', { text: 'COPIED' })
-  assert.equal(inlineEditEntry(started, 'COPIED', 'COPIED', ['COPIED']), null)
-  assert.equal(inlineEditEntry(started, '   ', 'COPIED', ['COPIED']), null)
-  assert.equal(inlineEditEntry(started, '', 'COPIED', ['COPIED']), null)
 })
 
 test('while the bot works, queued messages leave the chat for the queue, oldest first', () => {
@@ -93,6 +38,13 @@ test('a scheduled message is always in the tray, by its fire time, and never in 
   const entriesBusy = [user('sent', 'sent'), user('q', 'queued'), user('soon', 'scheduled', { notBefore: 2_000 })]
   assert.deepEqual(waitingMessages(entriesBusy, true).map((e) => e.id), ['q', 'soon'], 'the live queue first, scheduled at the tail')
   assert.deepEqual(outsideQueue(entriesBusy, true).map((e) => e.id), ['sent'], 'neither kind shows in the chat while it waits')
+})
+
+test('rescheduling one message reorders the tray and keeps each row’s full draft and revision', () => {
+  const first = user('first', 'scheduled', { text: 'First\n\nprompt', notBefore: 1_000 })
+  const second = user('second', 'scheduled', { text: 'Second\n\nprompt', notBefore: 2_000 })
+  const edited = { ...first, rev: 2, data: { ...first.data, text: 'Revised\n\nprompt', notBefore: 3_000 } }
+  assert.deepEqual(waitingMessages([edited, second], false), [second, edited])
 })
 
 test('a scheduled message older than the loaded window still reaches the tray, from the host', () => {

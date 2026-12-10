@@ -293,6 +293,8 @@ const codeChangeGap = (report, repro) => {
   if (!report) return 'code-change did not finish'
   // A failing walk, an unfinished step, or a problem its reviewer left for the maintainer.
   if (report.blocked) return `code-change: ${report.blocked}`
+  // A diff of docs alone: code-change had nothing to walk or review.
+  if (report.plan?.code === false) return null
   const checks = report.e2e?.checks ?? []
   if (!checks.length) return 'code-change ran no e2e check'
   // code-change's own plan may find no app the diff reaches (the terminal UI, a test-only change); the fix then

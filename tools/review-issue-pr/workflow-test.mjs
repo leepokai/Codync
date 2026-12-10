@@ -126,6 +126,8 @@ for (const [what, report] of [
   check(x.outcome === 'unfinished' && !x.ran('ship:'), `${what} → unfinished: ${x.outcome}`)
 }
 check((await run('pr 8', { ...pr, codeChange: { ...ac, blocked: 'needs a decision: stale rings' } })).results[0].why.includes('stale rings'), 'the maintainer is told what needs a decision')
+x = await run('pr 9', { ...pr, 'confirm:': { ...real, test: undefined }, codeChange: { ...ac, plan: { code: false }, e2e: { checks: [{ result: 'not_run' }] } } })
+check(x.outcome === 'merged', `a docs-only change has nothing to walk and still merges: ${x.outcome}`)
 x = await run({ items: 'pr 21', e2e: 'full' }, pr)
 check(x.passed['code-change'].atLeast === 'full', `full e2e asks code-change for the full tier: ${x.passed['code-change'].atLeast}`)
 x = await run('pr 20', { ...pr, 'confirm:': { ...real, nothing_to_walk: true }, codeChange: { ...ac, e2e: { checks: [{ result: 'not_run' }] } } })

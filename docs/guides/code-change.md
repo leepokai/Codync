@@ -1,6 +1,6 @@
 # Code change
 
-Every code change of our own goes through this, from the moment it is written. A change to docs alone skips it and just opens a [pull request](clean-code.md#into-dev-through-a-pull-request). Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them.
+Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) the rest is skipped and the change just opens a [pull request](clean-code.md#into-dev-through-a-pull-request). Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them.
 
 1. **Write it and make it work.** Walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A flow `dev` already fails is noted and left alone.
 2. **One review.** One reviewer reads the diff once, and fixes the bugs, gaps and refactors it can prove. A big problem it leaves for you.

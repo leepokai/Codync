@@ -194,9 +194,12 @@ w = await flow({ change: 'x' }, run(['tools/native-host.mjs']), { review: fixedO
 check(!w.calls.includes('e2e:2'), `a change that reaches no app is not walked after the review either: ${w.calls}`)
 w = await flow({ change: 'x' }, run(['tools/native-host.mjs']), { commit: { head: 'nope' } })
 check(!w.calls.includes('review') && w.r.unfinished.includes('commit'), `no snapshot, no review: ${w.calls}`)
-w = await flow({ change: 'docs' }, run(['docs/a.md']))
-check(!w.calls.includes('docs') && w.r.docs.status === 'skipped' && /docs only/.test(w.prompts.review), `a docs-only diff's reviewer checks the docs itself: ${w.calls}`)
-check(!run(['.claude/workflows/code-change.js', 'docs/a.md']).docsOnly, 'a workflow change is not docs only')
+for (const [what, planned] of [['docs alone', run(['docs/a.md', 'README.md'])], ['nothing', run([])], ['a forced tier on docs', run(['docs/a.md'], { atLeast: 'standard' })]]) {
+  w = await flow({ change: what }, planned)
+  check(w.calls.join() === 'plan' && w.r.plan.code === false && w.r.blocked === null && w.r.next.includes('gh pr merge'), `${what}: no code, straight to the pull request: ${w.calls}`)
+}
+check(run(['.claude/workflows/code-change.js', 'docs/a.md']).code, 'a workflow change is code')
+check(run(['docs/a.md', 'host/src/chat/manage.rs']).code, 'docs with code is code')
 w = await flow({ change: 'feature' }, bigger)
 check(w.calls.filter((c) => c.startsWith('review')).length === 1 && w.prompts.review.includes('up to 2'), `standard: still one reviewer, up to 2 subagents: ${w.calls}`)
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))

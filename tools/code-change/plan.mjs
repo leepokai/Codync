@@ -204,8 +204,8 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
     areas,
     lines,
     files: changed.map((f) => f.path),
-    // Only Markdown docs changed: the change is its own docs update, so the workflow's docs step has nothing to do.
-    docsOnly: kinds.length > 0 && kinds.every((k) => k.area === 'docs'),
+    // Whether anything but docs (and a version bump) changed: if not, the workflow has nothing to walk or review.
+    code: kinds.some((k) => k.area !== 'docs'),
     subagents: SUBAGENTS[tier],
     e2e: {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.

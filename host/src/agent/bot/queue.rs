@@ -30,9 +30,8 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
-                // What the user writes to a thread waits behind the turn its card holds: only a press
-                // answers a thread's card, and a message neither answers nor ends it.
-                if self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text) {
+                // What the user writes where a card waits answers it (a thread's too): the agent reads it.
+                if !self.try_decision_message(&lane, &entry_id, &mut text) {
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }

@@ -152,6 +152,10 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
         waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10, "cursor": waited["cursor"]}))).await;
     }
     let card = tool("thread_pending", thread.clone()).await["pending"][0].clone();
+    // What the app writes in the thread is no answer of the user's, even when it names an option: the card stays open.
+    tool("thread_send", with(&thread, json!({"message": "Left", "clientRequestId": "not-an-answer"}))).await;
+    let still = tool("thread_pending", thread.clone()).await["pending"][0].clone();
+    assert_eq!(still["requestId"], card["requestId"], "{still}");
     let answer = with(&thread, json!({"action": "answer", "requestId": card["requestId"], "option": "Right"}));
     assert_eq!(tool("thread_pending", answer).await["choice"], "Right");
 

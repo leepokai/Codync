@@ -329,7 +329,7 @@ With the rest:
 
 | What happens | A message in the thread |
 | --- | --- |
-| The thread waits on a card (`needsYou`) | It waits behind the turn the card holds, and neither answers the card nor ends it: only a press does |
+| The thread waits on a card (`needsYou`) | It answers the card, as a typed answer does in a chat ([choice cards](chat-messages.md#choice-cards)): the open `request_decision` card closes as answered in the user's words (or the option they named) and the message reaches the agent as a turn quoting the question; the agent's own question takes it as its answer when it fits, else ends (`other_message`) and the message runs after its turn. The task no longer reads `needsYou`. What the bot or an app writes to the thread leaves the card open |
 | **Stop** on the task | The messages that waited are dropped (`cancelled`, **Not sent — stopped** in a client), as a chat's Stop drops its queue |
 | The task gives way (cut in) or gets a new brief | Its thread is closed; what waited and no turn took goes with the task as `notes`, so the session that starts it again reads it. The entries end `cancelled` |
 | Host restart | A waiting message is `failed`, as in a chat; the cut-off turn is picked up without it. The thread takes a new message afterwards |
@@ -761,7 +761,8 @@ is the bot's (`data.author`), numbered with the chat's latest turn, and carries 
   ([choice cards](chat-messages.md#choice-cards)). The task reads `needsYou` while it is open, the alert (*needs you*)
   opens the bot's chat, and a press (`respondDecision`) goes to the thread (`work::card_actor`). The user's choice is
   recorded as their message in the chat, under the card, and reaches the thread as its next message (`from:
-  decision`, quoting the question; `work::tell_choice`): at its next step, or as a turn of its own. A thread whose turn
+  decision`, quoting the question; `work::tell_choice`): at its next step, or as a turn of its own. A message the user
+  writes in the thread while the card waits answers it too, in their own words (`Actor::try_decision_message`). A thread whose turn
   ends while its card is open waits for the choice (`Held::Choice`): its task isn't over, and goes on with it in the
   same session.
 - **`send_file`** (a voice note too): the file message is the bot's in the chat. The copy is kept in the bot's files,
@@ -772,7 +773,7 @@ A card that belongs to a thread, case by case:
 
 | What happens | A chat's own card | A thread's card |
 | --- | --- | --- |
-| The user types a message | It answers the card, or ends it (`other_message`) | Nothing: in the chat the message is for the bot, and in the [thread](#talking-to-a-thread) it waits behind the card's turn. Only a press answers, so the card's text doesn't ask for a typed reply |
+| The user types a message | It answers the card (a `/command` ends it, `other_message`) | In the chat, nothing: the message is for the bot, so the card's text doesn't ask for a typed reply there. In the [thread](#talking-to-a-thread), it answers the card |
 | Stop in the chat | Ends it (`stopped`) | Nothing: the chat's Stop is the chat's. Stopping the task (`stopWork`, the bot's `steer_task stop`) ends it |
 | The task ends, gives way or gets a new brief | | Ends it (`task_ended`): its thread is closed |
 | The turn ends | Nothing: the card stays open past it (the chat reads idle) | Nothing: the task waits for the choice, needing the user |
@@ -1502,7 +1503,7 @@ per thread and reason in a row. Never a title or text. The bot's turn is `turn_f
 - A routine's run in a thread has its `send_message` refused as before, and what it wrote reaches the chat when it
   ends.
 - A thread on a routine's run or a request can't change the bot's profile or fallbacks, which that turn could in the chat.
-- A typed message never answers a thread's choice card; a client without buttons can't answer one.
+- A message in the chat never answers a thread's choice card; one in the thread does, so a client without buttons answers it there.
 - A thread's line for what it shared finds that entry only among the chat's messages the client has loaded,
   as a needs-you row does; an older one shows no line, and the line's tap leaves the chat where it was.
 
@@ -1515,7 +1516,7 @@ bot; a routine's run as a task: its source on the wire, waiting for a free threa
 turn with no turn of the bot's, `(pass)`, its progress note, the refusals of a run, stop, a deleted routine's waiting
 run, try again, never giving way, an agent that can't start, a host restart mid-run; another bot's request as a
 task: its source, the notices, the reply turn of the asking bot, the refusals of a request, stop, no try again; a
-thread's choice card answered by a press and not by a typed message, ended by stopping its task and not by the chat's
+thread's choice card answered by a press, and by the user's message in its thread but not in the chat, ended by stopping its task and not by the chat's
 Stop, its file and artifact in the chat and kept with the bot; a run that never sees the chat, a request's
 `(pass)`; a thread's `edit_memory` adding and refused a removal while the user's own turn runs in the chat; a thread
 beside another in a repository working in its worktree, an untouched one removed with its branch, a touched one

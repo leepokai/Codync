@@ -9,12 +9,14 @@ host="$root/host/target/debug/codync-host"
 port=19300
 PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl)
 export PAIRING_URL
-# A computer in no account asks before a phone comes in: answer as soon as the phone does.
+# A computer in no account asks before a phone comes in. Answer as a person would, not at once: the flow first checks
+# the phone shows what to compare, which is gone the moment the computer says yes (it waits 90 seconds).
 (
-  until code=$("$host" access --port "$port" list | grep -oE 'code [0-9]{6}' | head -1 | cut -d' ' -f2) &&
-    "$host" access --port "$port" approve "$code" --phone-only; do
+  until code=$("$host" access --port "$port" list | grep -oE 'code [0-9]{6}' | head -1 | cut -d' ' -f2); do
     sleep 2
   done
+  sleep 20
+  "$host" access --port "$port" approve "$code" --phone-only
 ) &
 approver=$!
 trap 'kill "$approver" 2>/dev/null || true' EXIT

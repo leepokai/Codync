@@ -144,6 +144,12 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     assert_eq!(prompt, app.to_string(), "the app's words, never the user's");
     assert!(prompt.contains("A message from App a, an outside app"), "{prompt}");
     assert_eq!(data["pasted"], json!(["fix it"]));
+    // An app's `/command` is its words too: it never leads the prompt, where the agent would run it.
+    let mut data = json!({"text": "/compact"});
+    by.mark(&mut data, "/compact");
+    let command = hub.add_entry(&Lane::main("thread-a"), EntryKind::User, 2, &data).unwrap();
+    let prompt = crate::chat::prompt::of_entry(&hub, &thread, &command);
+    assert_eq!(prompt, external::element("App a").attr("id", &command.id).data("/compact").to_string());
     let told = crate::chat::context::render(&hub.store, &thread);
     assert!(told.contains("started by App a") && told.contains("not the user's own words"), "{told}");
     // Ended, as it is a moment before a message that reopens it is saved working: still held to its level.

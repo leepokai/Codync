@@ -593,7 +593,9 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
 
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
-    if let Err(error) = thread::post_to(hub, cfg, json!({"text": prompts::settle(why), "from": "host"})) {
+    let (said, told) = prompts::settle(why);
+    let data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    if let Err(error) = thread::post_to(hub, cfg, data) {
         host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
         return false;
     }

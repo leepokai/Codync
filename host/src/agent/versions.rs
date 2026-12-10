@@ -8,7 +8,6 @@ use crate::LockExt as _;
 use crate::agent::workspace;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
-use crate::prompt::Tag;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
 use serde_json::json;
@@ -185,30 +184,10 @@ pub async fn restore(dir: &Path, to: &str, title_of: &str) -> Result<()> {
     Ok(())
 }
 
-/// A version's name from what its turn was asked: the first line of its words, past Codync's tags around them and
-/// the notes before them (the message it replies to, a picked skill, its files), kept short.
+/// A version's name from what its turn was asked: the first line of its words (`prompt::first_words`), kept short.
 fn title(text: &str) -> String {
     const MOST: usize = 72;
-    const PASSED_OVER: [Tag; 3] = [Tag::ReplyingTo, Tag::CodyncNote, Tag::Attachments];
-    let mut skipping = None;
-    let mut words = text.lines().map(str::trim).filter(|line| {
-        let tag = Tag::of_line(line);
-        if let Some(open) = skipping {
-            skipping = (tag != Some((open, true))).then_some(open);
-            return false;
-        }
-        match tag {
-            Some((tag, false)) if PASSED_OVER.contains(&tag) && !line.ends_with(&format!("</{}>", tag.name())) => {
-                skipping = Some(tag);
-                false
-            }
-            Some(_) => false,
-            None => !line.is_empty(),
-        }
-    });
-    let first = words.next();
-    let any = || text.lines().map(str::trim).find(|l| !l.is_empty() && Tag::of_line(l).is_none());
-    let line = first.or_else(any).unwrap_or("A turn");
+    let line = crate::prompt::first_words(text).unwrap_or("A turn");
     let mut title: String = line.chars().take(MOST).collect();
     if line.chars().nth(MOST).is_some() {
         title.push('…');
@@ -358,7 +337,6 @@ async fn too_big(dir: &Path) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::prompt::Element;
 
     /// A folder of its own for one test, or none where git isn't installed.
     async fn folder() -> Option<PathBuf> {
@@ -540,13 +518,6 @@ mod tests {
     #[test]
     fn a_title_is_the_first_line_kept_short() {
         assert_eq!(title("\n  Fix the login page \nand more"), "Fix the login page");
-        let reply = Element::new(Tag::ReplyingTo).data("This replies to your message:").data("Plan");
-        let asked = Element::new(Tag::UserMessage).attr("id", "m1").child(&reply).data("Ship it\nnow").to_string();
-        assert_eq!(title(&asked), "Ship it");
-        let reported = Element::new(Tag::TaskReport).attr("task", "i1").data("Ada replied").to_string();
-        assert_eq!(title(&reported), "Ada replied", "a tag's words");
-        let note = crate::prompt::note(crate::prompt::NoteKind::EachTurn, "Go on.");
-        assert_eq!(title(&note), "Go on.", "nothing but a note");
         assert_eq!(title(""), "A turn");
         assert_eq!(title(&"a".repeat(80)), format!("{}…", "a".repeat(72)));
     }

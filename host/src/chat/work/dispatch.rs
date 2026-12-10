@@ -497,7 +497,14 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             sources::watch(hub, bot, &thread.id, task);
         }
         let message = match task.source {
-            Source::Bot => Ok(json!({"text": prompts::task_prompt(task, first), "from": "host"})),
+            // The first is what the thread was told, shown folded as sent; a later one is quoted where it happened,
+            // in words.
+            Source::Bot if first => Ok(json!({"text": prompts::task_prompt(task, true), "from": "host"})),
+            Source::Bot => Ok(json!({
+                "text": format!("{}\n\n{}", task.title, task.brief),
+                "from": "host",
+                crate::chat::prompt::TOLD: prompts::task_prompt(task, false),
+            })),
             // The user's own words, as the message that opens their thread (`thread`'s turn says who speaks), with
             // the files they started it with.
             // An outside app's words are marked as its own (`external`).

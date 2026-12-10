@@ -583,10 +583,7 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> Element {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
         let message = message.attr("from", "user");
-        let message = match crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]) {
-            Some(note) => message.child(&note),
-            None => message,
-        };
+        let message = message.children(crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).as_ref());
         let mut asked =
             crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
         asked.words.push_str(&reacted);

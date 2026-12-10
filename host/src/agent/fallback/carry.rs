@@ -468,8 +468,7 @@ mod tests {
 
     /// The opening of a `<takeover>` by `agent`.
     fn takeover_opening(agent: &str) -> String {
-        let text = Element::new(Tag::Takeover).attr("agent", agent).to_string();
-        text.lines().next().expect("an opening").to_owned()
+        Element::new(Tag::Takeover).attr("agent", agent).opening()
     }
 
     #[test]

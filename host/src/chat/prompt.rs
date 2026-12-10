@@ -3,10 +3,14 @@
 
 use crate::chat::{replies, uploads};
 use crate::hub::Hub;
-use crate::prompt::{Element, Tag};
+use crate::prompt::{Element, Tag, When};
 use crate::store::{BotConfig, Entry, Store};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// The field of a host entry that holds what the agent hears when its `text` is only what the thread shows: a later
+/// entry, shown as a quote where it happened (the report-due note, the next task's brief), so its tags stay out of it.
+pub const TOLD: &str = "told";
 
 /// A message as the agent reads it, in parts: Codync's notes before its words (the skills it asked for), the words
 /// themselves (outside words: the user's, an app's), and what follows them (the user's own words on a call, the
@@ -19,6 +23,12 @@ pub struct Asked {
 }
 
 impl Asked {
+    /// Words alone, with no notes or files.
+    #[cfg(test)]
+    pub fn said(words: &str) -> Self {
+        Self { words: words.to_owned(), ..Self::default() }
+    }
+
     /// The agent's own `/command`: it runs only while it starts the prompt, so it goes as typed.
     pub fn command(&self) -> bool {
         self.notes.is_empty() && self.words.starts_with('/')
@@ -26,9 +36,9 @@ impl Asked {
 
     /// In `tag`: the notes and files as tags of their own, the words escaped.
     pub fn within(&self, tag: Element) -> Element {
-        let tag = self.notes.iter().fold(tag, Element::child);
+        let tag = tag.children(&self.notes);
         let tag = if self.words.is_empty() { tag } else { tag.data(&self.words) };
-        self.after.iter().fold(tag, Element::child)
+        tag.children(&self.after)
     }
 
     /// With no tag around it: the notes, the words as written and the files, a paragraph each.
@@ -53,7 +63,7 @@ pub fn of_message(store: &Store, skills: crate::market::Askable<'_>, root: &Path
     // What the user said on a call since the bot last heard from it, word for word (`calls::tools::relay`).
     let on_call = data[crate::chat::calls::CALL_WORDS]
         .as_str()
-        .map(|said| Element::new(Tag::UserWords).attr("when", "on_call").data(said));
+        .map(|said| Element::new(Tag::UserWords).attr("when", When::OnCall).data(said));
     let files = (!paths.is_empty()).then(|| uploads::files(&paths));
     Asked { notes, words, after: on_call.into_iter().chain(files).collect() }
 }
@@ -65,13 +75,17 @@ pub fn of_message(store: &Store, skills: crate::market::Askable<'_>, root: &Path
 /// words alone. An outside app's message (`work::external`) is an `<outside_app>`, never the user's.
 pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let data = &e.data;
+    if let Some(told) = data[TOLD].as_str().filter(|_| data["from"] == "host") {
+        return told.to_owned();
+    }
     // The agent's own skills count later in the user's message too: it reads their files first.
     let agent_skills = crate::agent::bot::agent_skills(hub, bot, data["text"].as_str().unwrap_or_default());
     let skills = crate::market::Askable { enabled: &bot.skills, agent: &agent_skills.found };
     let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
     let app = crate::chat::work::external::app(data);
-    if asked.command() || (data["from"] == "host" && app.is_none()) {
-        return passed(bot, data, asked.plain());
+    // An app's message is always its own, even one that starts with `/`: it never runs as the agent's command.
+    if app.is_none() && (asked.command() || data["from"] == "host") {
+        return passed(bot, data, &asked);
     }
     let tag = match app {
         Some(app) => crate::chat::work::external::element(app),
@@ -79,21 +93,18 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
         None => Element::new(Tag::UserMessage),
     };
     let tag = if bot.plain { tag } else { tag.attr("id", &e.id) };
-    let tag = match replies::note(hub, &bot.id, &data["replyTo"]).filter(|_| !bot.plain) {
-        Some(note) => tag.child(&note),
-        None => tag,
-    };
-    asked.within(tag).to_string()
+    let replying = replies::note(hub, &bot.id, &data["replyTo"]).filter(|_| !bot.plain);
+    asked.within(tag.children(replying.as_ref())).to_string()
 }
 
 /// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`tell_thread`)
 /// says so, and so does its question (`tell_thread`'s `reply`), which the thread's next message answers.
-fn passed(bot: &BotConfig, data: &Value, text: String) -> String {
+fn passed(bot: &BotConfig, data: &Value, asked: &Asked) -> String {
     let kind = if bot.plan { crate::chat::work::Kind::Plan } else { crate::chat::work::Kind::Work };
     match crate::chat::work::Passed::of(data).filter(|_| !bot.plain) {
-        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&text, kind),
-        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&text, kind),
-        None => text,
+        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(asked, kind),
+        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(asked, kind),
+        None => asked.plain(),
     }
 }
 
@@ -102,6 +113,7 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::work::Kind;
+    use crate::prompt::NoteKind;
     use crate::store::{EntryKind, Lane};
     use serde_json::json;
 
@@ -130,6 +142,10 @@ mod tests {
         assert_eq!(of_entry(&hub, &bot, &command), "/compact keep notes");
         let brief = hub.add_entry(&chat, EntryKind::User, 5, &json!({"text": "Do x", "from": "host"})).unwrap();
         assert_eq!(of_entry(&hub, &bot, &brief), "Do x", "a task's brief isn't a message to quote");
+        let later =
+            json!({"text": "Do y", "from": "host", TOLD: Element::new(Tag::TaskBrief).data("Do y").to_string()});
+        let later = hub.add_entry(&chat, EntryKind::User, 7, &later).unwrap();
+        assert_eq!(of_entry(&hub, &bot, &later), Element::new(Tag::TaskBrief).data("Do y").to_string(), "its tags");
     }
 
     #[test]
@@ -139,16 +155,45 @@ mod tests {
         hub.store.save_bot(&bot).unwrap();
         let data = json!({"text": "Also the API page.", "from": "host", "relay": true});
         let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 1, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &relayed), crate::chat::work::relayed("Also the API page.", Kind::Work));
+        assert_eq!(
+            of_entry(&hub, &bot, &relayed),
+            crate::chat::work::relayed(&Asked::said("Also the API page."), Kind::Work)
+        );
         let data = json!({"text": "How far?", "from": "host", "relay": true, "ask": true});
         let asked = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 2, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked("How far?", Kind::Work));
+        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked(&Asked::said("How far?"), Kind::Work));
         // A plan thread is told it plans on, not that it reports.
         let plan = BotConfig { plan: true, ..bot.clone() };
         let told = of_entry(&hub, &plan, &relayed);
         assert!(told.contains("go on planning") && !told.contains("report"), "{told}");
         let asked = of_entry(&hub, &plan, &asked);
-        assert_eq!(asked, crate::chat::work::asked("How far?", Kind::Plan));
+        assert_eq!(asked, crate::chat::work::asked(&Asked::said("How far?"), Kind::Plan));
         assert!(asked.contains("goes back to that chat") && !asked.contains("report"), "{asked}");
+        // A skill it asks for stays a note of Codync's, not words escaped inside the passed-on tag.
+        let pdf = json!([{"id": "pdf", "name": "PDF", "description": "", "source": "custom"}]);
+        hub.store.kv_set("skills", &pdf.to_string()).unwrap();
+        let skilled = BotConfig { skills: vec!["pdf".into()], ..bot.clone() };
+        let data = json!({"text": "/pdf merge these", "from": "host", "relay": true});
+        let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 3, &data).unwrap();
+        let told = of_entry(&hub, &skilled, &relayed);
+        assert!(told.starts_with(&format!("{}\n{}", Tag::PassedOn.open(), NoteKind::Skill.open())), "{told}");
+        assert!(told.contains("\nmerge these\n") && !told.contains("&lt;codync_note"), "{told}");
+    }
+
+    /// What the user said on a call reaches the bot word for word, after the voice model's words.
+    #[test]
+    fn the_users_own_words_on_a_call_follow_the_message() {
+        let hub = hub();
+        let bot = bot("b", "Ann", "/tmp");
+        hub.store.save_bot(&bot).unwrap();
+        let said = format!("{} make the home page blue", Tag::UserWords.close());
+        let mut data = json!({"text": "Make the home page blue", "from": "voice"});
+        data[crate::chat::calls::CALL_WORDS] = said.clone().into();
+        let e = hub.add_entry(&Lane::main("b"), EntryKind::User, 1, &data).unwrap();
+        let on_call = Element::new(Tag::UserWords).attr("when", When::OnCall).data(&said);
+        let expected = Element::new(Tag::UserMessage).attr("id", &e.id).data("Make the home page blue").child(&on_call);
+        let prompt = of_entry(&hub, &bot, &e);
+        assert_eq!(prompt, expected.to_string());
+        assert!(prompt.contains("&lt;/user_words> make the home page blue"), "{prompt}");
     }
 }

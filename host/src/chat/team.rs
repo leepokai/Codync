@@ -8,7 +8,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::network::Recipient;
-use crate::prompt::{Element, NoteKind, Tag, note};
+use crate::prompt::{Element, NoteKind, Outcome, Tag, note};
 use crate::store::{BotConfig, BotRow, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
@@ -197,11 +197,11 @@ impl BotReply {
         let reply = Element::new(Tag::BotReply).attr("from", name).attr("request", id);
         match &self.outcome {
             Ok(text) => reply
-                .attr("outcome", "replied")
+                .attr("outcome", Outcome::Replied)
                 .data(&format!("{name} replied to your message_bot request {id} (\"{quote}\"):"))
                 .data(text),
             Err(detail) => reply
-                .attr("outcome", "failed")
+                .attr("outcome", Outcome::Failed)
                 .data(&format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}")),
         }
         .to_string()

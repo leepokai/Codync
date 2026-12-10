@@ -88,11 +88,45 @@ test('a failed room turn opens the room from the member’s island notice', asyn
     await expect.poll(() => hasBot(island, member)).toBe(true)
 
     await api(page, 'send', { botId: room, text: 'CLI_MODE=error' })
-    const banner = island.locator('.island-alert')
+    const banner = island.locator('.island-content:not(.leaving) .island-alert')
     await expect(banner).toContainText(memberName)
     await expect(banner).toContainText('fixture failure')
     await banner.getByText('Open conversation', { exact: true }).click()
     await expect(page.locator('.roster-row.selected')).toContainText(roomName)
+
+    // Both events in one bridge update, independent of the host's and renderer's scheduling.
+    const sendPair = (newest: 'room' | 'direct') => page.evaluate(async ({ member, room, newest }) => {
+      const { summary } = await window.codync.island.state()
+      const bot = summary.bots.find((b) => b.ref.endsWith('/' + member))!
+      const roomRef = bot.ref.slice(0, -member.length) + room
+      const pair = {
+        ...bot, completion: { id: 'reply-' + newest, rev: newest === 'direct' ? 12 : 10, text: 'Direct reply ' + newest },
+        roomFailure: { id: 'error-' + newest, rev: 11, roomRef, text: 'Room error ' + newest },
+      }
+      window.codync.island.setSummary({ ...summary, bots: summary.bots.map((b) => b === bot ? pair : b) })
+    }, { member, room, newest })
+    for (const newest of ['direct', 'room'] as const) {
+      await sendPair(newest)
+      await expect(banner).toContainText((newest === 'direct' ? 'Direct reply ' : 'Room error ') + newest)
+      await banner.getByRole('button', { name: 'OK', exact: true }).click()
+      await expect(banner).toContainText((newest === 'room' ? 'Direct reply ' : 'Room error ') + newest)
+      await banner.getByRole('button', { name: 'OK', exact: true }).click()
+      await expect(island.locator('.island')).not.toHaveAttribute('data-mode', /^(failed|finished)$/)
+    }
+
+    for (const removal of ['hide member', 'delete room', 'delete member']) {
+      const group = removal === 'delete member' ? await create({ name: 'Another room', kind: 'group', members: [member] }) : room
+      await api(page, 'send', { botId: group, text: 'CLI_MODE=error' })
+      await expect(banner).toContainText('fixture failure')
+      if (removal === 'hide member') await api(page, 'updateBot', { id: member, hidden: true })
+      else await api(page, 'deleteBot', { botId: removal === 'delete room' ? group : member })
+      await expect(island.locator('.island')).not.toHaveAttribute('data-mode', 'failed')
+      await expect(banner.getByText('Open conversation', { exact: true })).toHaveCount(0)
+      if (removal === 'hide member') {
+        await api(page, 'updateBot', { id: member, hidden: false })
+        await expect.poll(() => hasBot(island, member)).toBe(true)
+      }
+    }
   } finally {
     for (const id of ids.reverse()) await api(page, 'deleteBot', { botId: id }).catch(() => {})
     await page.evaluate((on) => window.codync.island.setEnabled(on), wasEnabled)

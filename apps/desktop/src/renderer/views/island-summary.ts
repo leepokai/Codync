@@ -45,11 +45,13 @@ export function useIslandSummary(app: AppModel) {
 
 function islandSummary(app: AppModel): IslandSummary {
   const many = app.computers.length > 1
+  const roster = app.roster
   return {
-    bots: app.roster
+    roomRefs: roster.filter((i) => isGroup(i.bot)).map((i) => refKey(i.ref)),
+    bots: roster
       .filter((i) => !isGroup(i.bot))
       .map((i) => islandBot(i.store, i.bot, refKey(i.ref), many ? `${i.bot.name} · ${i.computer.name}` : i.bot.name)),
-    permissions: app.roster.flatMap(pendingCards),
+    permissions: roster.flatMap(pendingCards),
     usage: app.local?.usage.providers ?? [],
   }
 }
@@ -81,7 +83,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     error: bot.status === 'failed' ? (lastErr?.text || null) : null,
     errorId: lastErr?.id ?? null,
     roomFailure: roomError && store.bots.get(roomError.botId)?.hidden === false
-      ? { id: roomError.id, text: roomError.data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId: roomError.botId }) }
+      ? { id: roomError.id, rev: roomError.rev, text: roomError.data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId: roomError.botId }) }
       : undefined,
   }
 }

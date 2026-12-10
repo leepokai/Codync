@@ -13,6 +13,7 @@ export interface IslandStep {
 
 /** A final agent reply in a bot's own chat. */
 export interface IslandReply {
+  rev?: number
   id: string
   text: string
 }
@@ -73,6 +74,7 @@ export interface IslandPermission {
 
 export interface IslandSummary {
   bots: IslandBot[]
+  roomRefs?: string[]
   permissions: IslandPermission[]
   /** This computer's plan limits by agent (Claude, Codex); the island shows each agent's login nearest a limit. */
   usage: UsageProvider[]
@@ -184,7 +186,7 @@ export function islandReply(
     entry.data.attachments?.map((a) => a.name).filter(Boolean).join(', ') ||
     entry.data.artifact?.title?.trim() ||
     ''
-  return { id: entry.id, text: raw ? formatPreview(raw) : '' }
+  return { id: entry.id, rev: entry.rev, text: raw ? formatPreview(raw) : '' }
 }
 
 /** The newest error notice in a bot's own chat. */
@@ -230,23 +232,31 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
   return next
 }
 
-/** Bots whose own-chat turn just ended with a new reply or failure; skips bot-to-bot, group, and silent turns. */
+/** The bot's own-chat outcome; room activity is independent of this turn. */
+function directNotice(prev: BotTurnState | undefined, b: IslandBot): IslandNotice | null {
+  const completion = b.completion?.id !== prev?.completionId ? b.completion : null
+  const ownTurn = prev && inTurn(prev.chat) && !prev.away
+  if (b.chat === 'failed') {
+    const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
+    if (ownTurn || (completion && freshError)) return { kind: 'failed', ref: b.ref, text: freshError ? b.error : null }
+  }
+  if (completion) return { kind: 'finished', ref: b.ref, text: completion.text || null }
+  if (!ownTurn || b.chat !== 'idle') return null
+  if (b.completion !== undefined || b.legacyStreamRev !== prev.legacyStreamRev || !b.reply || b.reply.id === prev.baselineReplyId) return null
+  return { kind: 'finished', ref: b.ref, text: b.reply.text || null }
+}
+
+/** Fresh outcomes, with the newer of a bot's simultaneous room and direct notices last. */
 export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: IslandBot[]): IslandNotice[] {
   return bots.flatMap((b): IslandNotice[] => {
     const prev = before.get(b.ref)
-    if (prev && b.roomFailure && b.roomFailure.id !== prev.roomFailureId) {
-      return [{ kind: 'failed', ref: b.ref, roomRef: b.roomFailure.roomRef, text: b.roomFailure.text }]
-    }
-    const completion = b.completion?.id !== prev?.completionId ? b.completion : null
-    const ownTurn = prev && inTurn(prev.chat) && !prev.away
-    if (b.chat === 'failed') {
-      const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
-      if (ownTurn || (completion && freshError)) return [{ kind: 'failed', ref: b.ref, text: freshError ? b.error : null }]
-    }
-    if (completion) return [{ kind: 'finished', ref: b.ref, text: completion.text || null }]
-    if (!ownTurn || b.chat !== 'idle') return []
-    if (b.completion !== undefined || b.legacyStreamRev !== prev.legacyStreamRev || !b.reply || b.reply.id === prev.baselineReplyId) return []
-    return [{ kind: 'finished', ref: b.ref, text: b.reply.text || null }]
+    const direct = directNotice(prev, b)
+    const failure = b.roomFailure
+    if (!prev || !failure || failure.id === prev.roomFailureId) return direct ? [direct] : []
+    const room: IslandNotice = { kind: 'failed', ref: b.ref, roomRef: failure.roomRef, text: failure.text }
+    if (!direct) return [room]
+    const reply = b.completion ?? b.reply
+    return direct.kind === 'finished' && (reply?.rev ?? 0) < (failure.rev ?? 0) ? [direct, room] : [room, direct]
   })
 }
 

@@ -160,13 +160,13 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
 export function Notice({ model, bot, notice }: { model: IslandModel; bot: IslandBot; notice: IslandNotice }) {
   const tr = useTr()
   const failed = notice.kind === 'failed'
-  const conversation = notice.roomRef ?? bot.ref
+  const open = () => model.openNotice(notice)
   const swap = useSwap(`${failed}:${bot.ref}`)
   return (
     <div className="island-with-minis">
       <div className="island-card island-alert" style={{ background: `${veil(failed ? RED : GREEN, failed ? 0.5 : 0.42)}, var(--island-card)` }}>
         <div key={`${failed}:${bot.ref}`} className={`island-swap-slot ${swap}`}>
-          <BigCharacter bot={bot} size={58} mood="idle" badge={failed ? 'failed' : 'finished'} onOpen={() => model.openBot(conversation)} />
+          <BigCharacter bot={bot} size={58} mood="idle" badge={failed ? 'failed' : 'finished'} onOpen={open} />
           <div className="island-alert-text">
             <AgentRow color={bot.color} name={bot.name} subtitle={failed ? bot.backend : tr('{backend} is done').replaceAll('{backend}', () => bot.backend)} />
             {failed ? (
@@ -178,7 +178,7 @@ export function Notice({ model, bot, notice }: { model: IslandModel; bot: Island
               <div className="island-title truncate">{notice.text}</div>
             ) : null}
             <div className="island-buttons start">
-              <Button onClick={() => model.openBot(conversation)}>Open conversation</Button>
+              <Button onClick={open}>Open conversation</Button>
               <Button kind="secondary" onClick={() => model.dismissNotice()}>OK</Button>
             </div>
           </div>

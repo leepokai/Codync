@@ -41,6 +41,7 @@ export class IslandModel extends Observable {
   private pinned = false
   private hovering = false
   private deferred = new Set<string>()
+  private pendingNotices: IslandNotice[] = []
   private turnStates: Map<string, BotTurnState> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -196,9 +197,19 @@ export class IslandModel extends Observable {
     this.close()
   }
 
+  openNotice(notice: IslandNotice) {
+    if (this.notice === notice && this.available(notice)) this.openBot(notice.roomRef ?? notice.ref)
+  }
+
   dismissNotice() {
-    clearTimeout(this.noticeTimer)
-    this.update(() => (this.notice = null))
+    this.update(() => this.showNotice(this.pendingNotices.shift() ?? null))
+  }
+
+  private available(notice: IslandNotice) {
+    const bot = this.bot(notice.ref)
+    if (!bot) return false
+    if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? (bot.roomFailure?.roomRef === notice.roomRef)
+    return notice.kind === 'finished' || !inTurn(bot.chat)
   }
 
   close() {
@@ -241,22 +252,16 @@ export class IslandModel extends Observable {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
       for (const id of this.deferred) if (!summary.permissions.some((p) => p.entryId === id)) this.deferred.delete(id)
-      const shown = this.noticeBot
-      if (this.notice?.kind === 'finished' && !shown) {
-        clearTimeout(this.noticeTimer)
-        this.notice = null
-      }
-      if (this.notice?.kind === 'failed' && !this.notice.roomRef && shown && inTurn(shown.chat)) this.notice = null
-      const next = changes.at(-1)
-      if (next) this.showNotice(next)
+      this.pendingNotices = [...changes.reverse(), ...this.pendingNotices].filter((notice) => this.available(notice))
+      if (changes.length || !this.notice || !this.available(this.notice)) this.showNotice(this.pendingNotices.shift() ?? null)
     })
   }
 
   /** Done fades after a moment; failed stays until dismissed. */
-  private showNotice(notice: IslandNotice) {
+  private showNotice(notice: IslandNotice | null) {
     clearTimeout(this.noticeTimer)
     this.notice = notice
-    if (notice.kind === 'finished') this.noticeTimer = setTimeout(() => this.update(() => (this.notice = null)), FINISHED_MS)
+    if (notice?.kind === 'finished') this.noticeTimer = setTimeout(() => this.dismissNotice(), FINISHED_MS)
   }
 
   private hover(inside: boolean) {

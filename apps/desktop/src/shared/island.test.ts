@@ -79,6 +79,18 @@ test('a live room failure names the member and opens the room once, even while t
   assert.deepEqual(transitions(nextTurnStates(before, failed), failed), [])
 })
 
+test('one summary retains a direct reply and a room error in order of revision', () => {
+  const before = nextTurnStates(null, [bot('host/member', 'idle')])
+  const roomFailure = { id: 'error', roomRef: 'host/room', text: 'Room error', rev: 10 }
+  const room = { kind: 'failed', ref: 'host/member', roomRef: 'host/room', text: 'Room error' }
+  const own = { kind: 'finished', ref: 'host/member', text: 'Own reply' }
+  for (const rev of [9, 11]) {
+    const after = [bot('host/member', 'idle', false, { roomFailure, completion: { id: 'reply', text: 'Own reply', rev } })]
+    assert.deepEqual(transitions(before, after), rev < roomFailure.rev ? [own, room] : [room, own])
+    assert.deepEqual(transitions(nextTurnStates(before, after), after), [])
+  }
+})
+
 test('a stopped turn stays quiet even after sending a reply, and the next successful turn notifies', () => {
   const sent = { id: 'e1', text: 'Sent before Stop' }
   let states = nextTurnStates(null, [bot('a', 'working', false, { completion: null })])
@@ -194,10 +206,10 @@ test('islandReply and islandLastError ignore non-final, call, and removed entrie
     entry('a4', 'agent', { text: 'Removed', final: true, removed: true }, 50),
     entry('n1', 'notice', { text: 'Oops', style: 'error' }, 60),
   ]
-  assert.deepEqual(islandReply(entries), { id: 'a1', text: 'Old reply' })
+  assert.deepEqual(islandReply(entries), { id: 'a1', rev: 1, text: 'Old reply' })
   assert.deepEqual(islandLastError(entries), { id: 'n1', text: 'Oops' })
   const fileReply = [...entries, entry('a5', 'agent', { final: true, files: [{ id: 'f1', name: 'report.pdf', size: 1, sha256: 'abc', playsInChat: false }] }, 70)]
-  assert.deepEqual(islandReply(fileReply), { id: 'a5', text: 'report.pdf' })
+  assert.deepEqual(islandReply(fileReply), { id: 'a5', rev: 1, text: 'report.pdf' })
 })
 
 test('a bot whose chat is idle while an item works counts as working, and its item ending is not a done', () => {

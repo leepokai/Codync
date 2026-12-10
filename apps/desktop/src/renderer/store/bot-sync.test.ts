@@ -2757,6 +2757,38 @@ test('room failures reach the island only for a new live member failure', async 
   assert.equal(store.roomFailures.get('member')?.id, 'new')
 })
 
+test('the Island advances to the room after a direct reply fades and ignores a removed target', async (t) => {
+  const opened: string[] = []
+  const oldWindow = globalThis.window
+  Object.assign(globalThis, { window: { addEventListener: () => {}, codync: {
+    speech: { available: false }, island: { setShape: () => {}, openBot: (ref: string) => opened.push(ref) },
+  } } })
+  t.after(() => { globalThis.window = oldWindow })
+  const { IslandModel } = await import('../views/island/island-model.ts')
+  const { FINISHED_MS } = await import('@shared/island')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const island = new IslandModel()
+  const member = { ref: 'c/member', name: 'Member', shape: 'blob', color: 'blue', status: 'idle', chat: 'idle',
+    backend: 'Custom', detail: '', folder: '', steps: [], error: null }
+  const room = 'c/room'
+  const summary = (bots: IslandSummary['bots'], roomRefs: string[]) =>
+    (island as unknown as { apply(summary: IslandSummary): void }).apply({ bots, roomRefs, permissions: [], usage: [] })
+  summary([member], [room])
+  const both = { ...member, completion: { id: 'reply', rev: 12, text: 'Direct' },
+    roomFailure: { id: 'error', rev: 11, roomRef: room, text: 'Room' } }
+  summary([both], [room])
+  assert.equal(island.notice?.text, 'Direct')
+  t.mock.timers.tick(FINISHED_MS)
+  const notice = island.notice!
+  assert.equal(notice.roomRef, room)
+  summary([member], [])
+  assert.equal(island.mode, 'hidden')
+  island.openNotice(notice)
+  assert.deepEqual(opened, [])
+  summary([member], [room])
+  assert.equal(island.notice, null)
+})
+
 test('a live reply appears once when the next turn starts between island summaries', async (t) => {
   Object.assign(globalThis, {
     window: { addEventListener: () => {}, codync: { speech: { available: false }, island: { setShape: () => {} } } },

@@ -2961,5 +2961,7 @@
   "Sign in to see this login's connectors": "Inicia sesión para ver los conectores de este inicio de sesión",
   "Couldn't load this login's connectors.": "No se pudieron cargar los conectores de este inicio de sesión.",
   "Needs authentication": "Requiere autenticación",
-  "Failed to connect": "Error de conexión"
+  "Failed to connect": "Error de conexión",
+  "Threads follow their bot's permissions. Change them in the bot's Settings.": "Los threads siguen los permisos de su bot. Cámbialos en los Ajustes del bot.",
+  "Set when this thread started.": "Se fijaron al iniciar este thread."
 }

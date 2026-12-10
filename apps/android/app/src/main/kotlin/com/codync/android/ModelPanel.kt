@@ -59,7 +59,8 @@ private const val NEWEST = 6
  * the model's effort (a slider) and its other settings and Fast mode (where [setFast] is given and the agent has it), the
  * bottom when the chat is summarized ([compaction], where [setCompaction] is given: [CompactionPicker]) and the
  * permission control (the [mode], where [setMode] is given: [ModeMenu]; Read only, no choice, for a plan thread: [readOnly]), then [notes];
- * with [locked] (the bot's own settings while a fallback runs) Fast mode, the summarizing and the mode show as they are. Picking a
+ * with [locked] (the bot's own settings while a fallback runs, or a thread's permissions) Fast mode, the summarizing and
+ * the mode show as they are. Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
  * when a resting login of the agent row resets.
@@ -91,7 +92,8 @@ private const val NEWEST = 6
         ?: if (custom != null || (listed && found.isNotEmpty())) null
         else if (listed) "No results" else "This agent doesn't advertise a model list. Leave Default or enter a model ID."
     // While locked, the bot's own agent's list: Fast mode and the mode are that agent's, not the fallback's.
-    val ownModes = if (locked == null) null else bot?.let { state.modelLists[modelListKey(it.backend, it.loginProfile)] }
+    // A thread's (no bot here): as the agent it runs on lists it.
+    val ownModes = if (locked == null) null else if (bot == null) catalog else state.modelLists[modelListKey(bot.backend, bot.loginProfile)]
     val showsFast = setFast != null && if (locked != null && bot != null) ownModes.showsFast(bot.backend, fast == true, bot)
         else catalog.showsFast(backend, fast == true, bot)
     fun pick(id: String) { if (id != value) choose(id.ifEmpty { null }, emptyMap()) }

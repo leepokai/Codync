@@ -50,9 +50,10 @@ struct ThreadModelChip: View {
         .accessibilityIdentifier("thread-model")
         .codyncSheet(isPresented: $open) {
             ModelPanel(backend: draft.login.backend, loginProfile: draft.login.loginProfile,
-                       model: $draft.model.id, options: $draft.model.options,
+                       model: $draft.model.id, options: $draft.model.options, mode: permissions.map { .constant($0.mode) },
                        seats: seats, pickSeat: { draft.pick($0) },
-                       notes: notes, status: status, resting: store.bots[botId]?.resting ?? [], readOnly: task.isPlan)
+                       notes: notes, status: status, resting: store.bots[botId]?.resting ?? [], readOnly: task.isPlan,
+                       locked: permissions.map(\.note))
         }
         // A switch made elsewhere (a fallback, Switch back, another device) shows here unless one is being picked.
         .onChange(of: saved) { base, fresh in
@@ -61,6 +62,10 @@ struct ThreadModelChip: View {
         }
         .task(id: draft) { await autosave(draft) }
     }
+
+    /// Its permissions as it works in them (on another agent, that agent's stand-in), shown as they are, not for a plan
+    /// thread, which reads Read only.
+    private var permissions: WorkTask.Permissions? { task.isPlan ? nil : task.permissions }
 
     /// On a fallback: why, and Switch back; on the thread's own pick: Follow the bot.
     private var status: RunStatusRow? {
@@ -102,5 +107,12 @@ struct ThreadModelChip: View {
         }
         saving = save
         await save.value
+    }
+}
+
+extension WorkTask.Permissions {
+    /// Under a thread's permissions in its model panel: where they come from, and where they change.
+    var note: String {
+        own ? "Set when this thread started." : "Threads follow their bot's permissions. Change them in the bot's Settings."
     }
 }

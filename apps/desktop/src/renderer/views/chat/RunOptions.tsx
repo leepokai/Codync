@@ -126,8 +126,18 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const status: PickerStatus | null = state
     ? fallbackStatus(state, name, now, tr, () => store.switchBack(botId, task.id), follow)
     : follow.length ? { fallback: false, back: false, line: tr('Picked for this thread'), actions: follow } : null
-  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} readOnly={isPlan(task)} />
+  // Its permissions as it works in them (on another agent, that agent's stand-in), shown as they are: its bot's,
+  // changed in the bot's Settings, or the ones it was started with.
+  const permissions = isPlan(task) ? undefined : task.permissions
+  const modes = useModeMenu(permissions?.mode ?? null, models, () => {})
+  return (
+    <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status}
+      readOnly={isPlan(task)} modes={permissions ? modes : undefined} locked={permissions ? tr(permissionsNote(permissions.own)) : null} />
+  )
 }
+
+/** Under a thread's permissions in its model panel: where they come from, and where they change. */
+const permissionsNote = (own: boolean) => own ? 'Set when this thread started.' : "Threads follow their bot's permissions. Change them in the bot's Settings."
 
 /** An agent's default model, with no settings: where another agent starts. */
 const DEFAULT_MODEL: ModelPick = { id: null, options: {} }

@@ -257,6 +257,15 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         if let Some(title) = super::fallbacks::thread_step_title(app, task) {
             line.push(Span::styled(format!(" · {title}"), t.amber.patch(t.panel)));
         }
+        // How it is approved, shown only: its bot's (changed in the bot's Settings), or what it was started with, which
+        // says so. A plan thread's read-only line says its own.
+        if let Some(p) = task.permissions.as_ref().filter(|_| !task.is_plan()) {
+            let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown(p));
+            line.push(Span::styled(format!(" · {shown}"), secondary));
+            if p.own {
+                line.push(Span::styled(format!(" · {}", tr("Set when this thread started.")), t.dim.patch(t.panel)));
+            }
+        }
         if let Some(app) = &task.started_by {
             line.push(Span::styled(
                 format!(" · {}", fill(&tr("Started by {name} (MCP)"), &[("name", app)])),
@@ -744,6 +753,50 @@ mod tests {
         assert_eq!(full, "◷ Working · Opus 100% used");
         assert_eq!(fg, t.dot_failed.patch(t.panel).fg, "coral once used up");
         assert_eq!(heading("none").0, "◷ Working", "no reading shows nothing");
+    }
+
+    #[tokio::test]
+    async fn the_heading_names_the_threads_permissions_as_its_agent_lists_them() {
+        let mut app = test_app();
+        let row = |id: &str, permissions: serde_json::Value| {
+            json!({"id": id, "title": "Fix login", "status": "working", "thread": id, "runsOn": "codex",
+                "permissions": permissions})
+        };
+        bot(
+            &mut app,
+            &json!([row("full", json!({"mode": "agent-full-access"})), row("default", json!({"mode": null})),
+                row("own", json!({"mode": "read-only", "own": true})),
+                {"id": "old", "title": "Fix login", "status": "working", "thread": "old"},
+                {"id": "plan", "title": "Fix login", "status": "working", "thread": "plan", "kind": "plan",
+                    "permissions": {"mode": "bypassPermissions"}}]),
+        );
+        let heading = |app: &App, id: &str| {
+            let area = Rect::new(0, 0, 100, 20);
+            let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
+            let mut buf = Buffer::empty(area);
+            thread_details(&mut buf, area, app, &sheet);
+            (0..area.height)
+                .map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .find(|row| row.contains("Working"))
+                .expect("how it stands")
+                .trim()
+                .trim_matches('│')
+                .trim()
+                .to_owned()
+        };
+        assert_eq!(heading(&app, "full"), "◷ Working · Permissions: agent-full-access", "its id while the list loads");
+        assert_eq!(heading(&app, "default"), "◷ Working · Permissions: Ask me", "the agent's default");
+        let codex = json!({"modes": [{"id": "read-only", "name": "Read-only"}, {"id": "auto", "name": "Auto review"},
+            {"id": "agent-full-access", "name": "Full access"}]});
+        app.modes.insert(("codex".into(), None), crate::tui::app::parse_modes(&codex));
+        assert_eq!(heading(&app, "full"), "◷ Working · Permissions: Full access", "named as Codex lists it");
+        assert_eq!(
+            heading(&app, "own"),
+            "◷ Working · Permissions: Read-only · Set when this thread started.",
+            "what it was started with says so"
+        );
+        assert_eq!(heading(&app, "old"), "◷ Working", "an older host says nothing");
+        assert!(!heading(&app, "plan").contains("Permissions"), "a plan thread's read-only line says it");
     }
 
     #[tokio::test]

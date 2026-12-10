@@ -72,6 +72,7 @@ import java.io.IOException
     ModelChipLabel(agentRegistry(state, agent), saved.model.id, Modifier.testTag("thread-model"), enabled = online, fallback = task.fallback != null,
         back = task.fallback?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
+        val permissions = task.permissions.takeUnless { readOnly }
         val notes = buildList {
             add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
             saveError?.let { add(tr(it) to Palette.danger) }
@@ -83,6 +84,8 @@ import java.io.IOException
             seats = seats, pickSeat = { draft = draft.picked(it); failed = null }, notes = notes,
             // Switch back and Follow the bot close the panel, so the thread's row, not this pick, shows what it moves to.
             status = { ThreadFallbackStatus(botId, task.id, task.fallback, task.pinned, state, store) { open = false } },
-            seatNote = seatNotes(state.bots.firstOrNull { it.id == botId }), readOnly = readOnly)
+            seatNote = seatNotes(state.bots.firstOrNull { it.id == botId }), readOnly = readOnly,
+            // Its permissions as it works in them (on another agent, that agent's stand-in), shown as they are.
+            mode = permissions?.mode, setMode = permissions?.let { { _: String -> } }, locked = permissions?.note)
     }
 }

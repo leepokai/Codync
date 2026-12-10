@@ -2961,5 +2961,7 @@
   "Sign in to see this login's connectors": "サインインすると、このログインのコネクタが表示されます",
   "Couldn't load this login's connectors.": "このログインのコネクタを読み込めませんでした。",
   "Needs authentication": "認証が必要",
-  "Failed to connect": "接続に失敗"
+  "Failed to connect": "接続に失敗",
+  "Threads follow their bot's permissions. Change them in the bot's Settings.": "thread はボットの権限に従います。変更はボットの設定から行います。",
+  "Set when this thread started.": "この thread の開始時に設定されました。"
 }

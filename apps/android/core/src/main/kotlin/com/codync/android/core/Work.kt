@@ -48,6 +48,16 @@ enum class WaitKind {
 data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null, val at: Long? = null)
 
 /**
+ * How a thread is approved: the [mode] it works in on the agent it runs on (its bot's, or that agent's stand-in for it;
+ * null: the agent's default), and whether it keeps the approvals it was started with ([own]) rather than its bot's.
+ */
+@Serializable
+data class ThreadPermissions(val mode: String? = null, val own: Boolean = false) {
+    /** Under its permissions in the model panel: where they come from, and where they change. */
+    val note: String get() = if (own) "Set when this thread started." else "Threads follow their bot's permissions. Change them in the bot's Settings."
+}
+
+/**
  * The fallback step a thread runs on (its row's `fallback`, only while on one): the step, its agent, login and model, the
  * login it fell back from ([head]) and how that rests ([headRest]); [headBack]: that login rests no more, so the thread's
  * next turn goes back to it.
@@ -173,6 +183,8 @@ data class WorkTask(
     val origin: ThreadOrigin? = null,
     /** Its thread runs on an agent, login or model the user picked for it, not its bot's: it can follow the bot again. */
     val pinned: Boolean = false,
+    /** How its thread is approved, shown read only in its model panel; null from an older host. */
+    val permissions: ThreadPermissions? = null,
     /** The fallback step its thread runs on; null on its own (and from an older host). Its [runsOn], [model] and
      *  [loginProfile] are that step's then. */
     val fallback: ThreadFallback? = null,

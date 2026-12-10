@@ -220,6 +220,10 @@ impl App {
     pub(in crate::tui) fn open_thread(&mut self, bot: &str, task: &WorkTask) {
         let Some(thread) = task.thread.clone() else { return };
         self.fetch_thread(bot, &thread);
+        // Its header names its permissions as its agent lists them.
+        if let Some(p) = &task.permissions {
+            self.want_models(&p.agent, p.login_profile.as_deref());
+        }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
         let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
         if let Some((text, files)) = self.thread_recalls.remove(&task.id) {

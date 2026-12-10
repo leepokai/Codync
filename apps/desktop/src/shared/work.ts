@@ -115,6 +115,10 @@ export interface WorkTask extends PlanFields {
   loginProfile?: string
   /** It runs on an agent, login or model the user picked for it, not its bot's: it may follow the bot again. */
   pinned?: boolean
+  /** How its thread is approved: the mode it works in on the agent it runs on (its bot's, or that agent's stand-in for
+   * it; null: the agent's default), shown read only in its model panel; `own` when it keeps the approvals it was
+   * started with rather than following its bot. Undefined from an older host. */
+  permissions?: { mode: string | null; own: boolean }
   /** The fallback step its thread runs on (`runsOn`, `model` and `loginProfile` are that step's); absent on its own. */
   fallback?: WorkFallback
   /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
@@ -295,7 +299,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -335,6 +339,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...contextOf(t.context),
           ...planOf(t.plan),
           ...(t.pinned === true ? { pinned: true } : {}),
+          ...permissionsOf(t.permissions),
           ...fallbackOf(t.fallback),
           ...planFieldsOf(t as Record<string, unknown>),
           origin: t.origin === 'user' ? 'user' : 'bot',
@@ -345,6 +350,13 @@ export function normalizeWork(raw: unknown): WorkTask[] {
         }]
       : [],
   )
+}
+
+/** A task's `permissions`, left out when absent or malformed (an older host). */
+function permissionsOf(raw: unknown): Pick<WorkTask, 'permissions'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { mode, own } = raw as { mode?: unknown; own?: unknown }
+  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true } }
 }
 
 /** A task's `group`, left out when absent or malformed. */

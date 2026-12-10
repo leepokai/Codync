@@ -46,21 +46,32 @@ pub fn parse_modes(v: &serde_json::Value) -> Vec<Mode> {
 impl App {
     /// What the form offers for its agent, and which one its setting shows as.
     pub fn mode_choices(&self, f: &Form) -> (Vec<ModeChoice>, usize) {
-        let Some(modes) = self.modes.get(&Self::model_key(&f.backend, f.login_profile.as_deref())) else {
-            return (vec![ModeChoice::unlisted(f.mode.as_deref(), true)], 0);
+        self.choices_on(&f.backend, f.login_profile.as_deref(), f.mode.as_deref())
+    }
+
+    /// What agent `backend` on `login_profile` offers, and which one `mode` shows as.
+    fn choices_on(&self, backend: &str, login_profile: Option<&str>, mode: Option<&str>) -> (Vec<ModeChoice>, usize) {
+        let Some(modes) = self.modes.get(&Self::model_key(backend, login_profile)) else {
+            return (vec![ModeChoice::unlisted(mode, true)], 0);
         };
         let mut choices: Vec<ModeChoice> = modes.iter().map(ModeChoice::of).collect();
         let at = |id: &str| choices.iter().position(|c| c.mode.as_deref() == Some(id));
-        let found = match f.mode.as_deref() {
+        let found = match mode {
             Some(id) if at(id).is_some() => at(id),
             None | Some(AUTO) => at(ASK),
             Some(_) => None,
         };
         let selected = found.unwrap_or_else(|| {
-            choices.push(ModeChoice::unlisted(f.mode.as_deref(), false));
+            choices.push(ModeChoice::unlisted(mode, false));
             choices.len() - 1
         });
         (choices, selected)
+    }
+
+    /// What a thread's permissions show as, named as the agent it runs on lists its mode (a thread's page header).
+    pub fn permissions_shown(&self, p: &super::Permissions) -> String {
+        let (mut choices, selected) = self.choices_on(&p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+        choices.swap_remove(selected).label
     }
 
     /// The choice the form's setting shows as.

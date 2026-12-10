@@ -2961,5 +2961,7 @@
   "Sign in to see this login's connectors": "Melde dich an, um die Connectors dieses Logins zu sehen",
   "Couldn't load this login's connectors.": "Die Connectors dieses Logins konnten nicht geladen werden.",
   "Needs authentication": "Authentifizierung nötig",
-  "Failed to connect": "Verbindung fehlgeschlagen"
+  "Failed to connect": "Verbindung fehlgeschlagen",
+  "Threads follow their bot's permissions. Change them in the bot's Settings.": "Threads folgen den Berechtigungen ihres Bots. Ändern Sie sie in den Einstellungen des Bots.",
+  "Set when this thread started.": "Beim Start dieses Threads festgelegt."
 }

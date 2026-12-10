@@ -390,3 +390,15 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     signedOut.signedIn = false
     #expect(signedOut.suggestedLogins(taken: [AgentLogin(backend: "claude", loginProfile: "w")]).isEmpty)
 }
+
+@Test func threadPermissionsDecodeAsTheHostSendsThemAndAsNothingFromAnOlderHost() throws {
+    let task = { (json: String) in try JSONDecoder().decode(WorkTask.self, from: Data(json.utf8)) }
+    let full = try task(#"{"id": "a", "status": "working", "permissions": {"mode": "agent-full-access"}}"#)
+    #expect(full.permissions == WorkTask.Permissions(mode: "agent-full-access"))
+    let own = try task(#"{"id": "b", "status": "working", "permissions": {"mode": null, "own": true}}"#)
+    #expect(own.permissions == WorkTask.Permissions(mode: nil, own: true))
+    #expect(try task(#"{"id": "c", "status": "working"}"#).permissions == nil)
+    // Kept as it came, through the app's own copy.
+    let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(own))
+    #expect(copy.permissions == own.permissions)
+}

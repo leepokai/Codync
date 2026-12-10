@@ -234,7 +234,10 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     const seats = panel.locator('.model-picker-agent:not(.model-picker-add)')
     await expect(seats.first()).toHaveAttribute('aria-label', 'Custom command')
     await expect(seats.first()).toHaveAttribute('aria-pressed', 'true')
-    await expect(panel.locator('.model-picker-permissions')).toHaveCount(0)
+    // Its permissions show as they are, with no menu: a thread follows its bot's, changed in the bot's Settings.
+    await expect(panel.locator('.model-picker-permissions')).toContainText('Ask me')
+    await expect(panel.locator('.model-picker-permissions')).toHaveClass(/static/)
+    await expect(panel.locator('.model-picker-footer.locked')).toContainText("Threads follow their bot's permissions. Change them in the bot's Settings.")
     // An agent the computer doesn't have is refused, and the thread stays where it is.
     const audit = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')!
     const { id: auditId, model: before } = await audit()
@@ -806,6 +809,11 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await expect(thread('Count the files')).toHaveClass(/selected/)
     await expect(thread('Count the files')).toHaveAttribute('data-work-status', 'done')
     await expect(header).toContainText('Count the files')
+    // Its model panel shows the approvals it was started with, as they are.
+    await shown.locator('.composer-toolbar .thread-option[title="Model"]').click()
+    await expect(approval).toContainText('Approve automatically')
+    await expect(page.locator('.model-picker-footer.locked')).toContainText('Set when this thread started.')
+    await page.keyboard.press('Escape')
   } finally {
     await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)

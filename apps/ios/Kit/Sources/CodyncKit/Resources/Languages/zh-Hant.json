@@ -2961,5 +2961,7 @@
   "Sign in to see this login's connectors": "登入後才能看到此登入的連接器",
   "Couldn't load this login's connectors.": "無法讀取此登入的連接器。",
   "Needs authentication": "需要驗證",
-  "Failed to connect": "連線失敗"
+  "Failed to connect": "連線失敗",
+  "Threads follow their bot's permissions. Change them in the bot's Settings.": "thread 跟隨 bot 的許可權。要改請到 bot 的設定。",
+  "Set when this thread started.": "這個 thread 開始時就定好了。"
 }

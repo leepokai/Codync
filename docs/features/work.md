@@ -373,7 +373,11 @@ another agent. A thread that ended over a week ago comes back from the archive f
 task's row names the model its thread runs on, or will (`model`, `loginProfile`), an older thread's row too
 (`olderThreads`); `hello.threadModel: true` on a host that takes the switch, `hello.threadAgent: true` on one that
 takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent shows that
-step: its row's `model` and `loginProfile` are the step's (with `runsOn` and `fallback`). A pick there heads its chain
+step: its row's `model` and `loginProfile` are the step's (with `runsOn` and `fallback`). Its row's `permissions`
+(`{mode, own?}`, `tasks::Runs::put`) say how it is approved, which its model panel shows read only, since a thread's
+mode isn't switched there: `mode` is the one it works in on the agent it runs on, the bot's (`work::follow`) or, with
+`own`, the approvals the user started it with (`approval_of`), and on an agent that lacks it that agent's stand-in by
+its last read model list (`codync_agent::modes::in_effect`); `null` is the agent's default. A pick there heads its chain
 like any other (a model alone is a pick of the login it runs on), and a picked login that rests stops resting, as
 **Switch back** ends it: a running actor gets `Cmd::SwitchBack` and moves now when idle, else after the turn that runs;
 with none, it starts there next, told what the fallback did. **Switch back** itself (`switchBack {botId, taskId}`)

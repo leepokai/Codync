@@ -38,6 +38,31 @@ pub enum Source {
     Request(Option<String>),
 }
 
+/// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
+/// bot's, or that agent's stand-in for it; none: the agent's default), and whether it keeps the approvals it was started
+/// with rather than its bot's.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Permissions {
+    pub mode: Option<String>,
+    pub own: bool,
+    pub agent: String,
+    pub login_profile: Option<String>,
+}
+
+impl Permissions {
+    /// From a work row `v`; none from a host before them.
+    fn parse(v: &Value) -> Option<Self> {
+        let p = v["permissions"].as_object()?;
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        Some(Self {
+            mode: p.get("mode").and_then(text),
+            own: p.get("own").is_some_and(|own| own == true),
+            agent: text(&v["runsOn"]).unwrap_or_default(),
+            login_profile: text(&v["loginProfile"]),
+        })
+    }
+}
+
 /// One piece of work in a bot's box (`bot.work`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WorkTask {
@@ -92,6 +117,8 @@ pub struct WorkTask {
     pub origin: Origin,
     /// Its thread runs on an agent, login or model the user picked for it (`pinned`): `F` follows the bot again.
     pub pinned: bool,
+    /// How its thread is approved, shown in its page's header; none from an older host.
+    pub permissions: Option<Permissions>,
     /// The fallback step its thread runs on now; none on its own.
     pub fallback: Option<ThreadFallback>,
     /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
@@ -272,6 +299,7 @@ impl WorkTask {
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
             pinned: v["pinned"] == true,
+            permissions: Permissions::parse(v),
             fallback: ThreadFallback::parse(&v["fallback"]),
             phase: phase_words(&v["phase"], &v["awaiting"]),
             kind: TaskKind::deserialize(&v["kind"]).unwrap_or_default(),

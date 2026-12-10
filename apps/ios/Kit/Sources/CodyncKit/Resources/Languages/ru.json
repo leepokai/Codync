@@ -2961,5 +2961,7 @@
   "Sign in to see this login's connectors": "Войдите, чтобы увидеть коннекторы этого входа",
   "Couldn't load this login's connectors.": "Не удалось загрузить коннекторы этого входа.",
   "Needs authentication": "Требуется аутентификация",
-  "Failed to connect": "Не удалось подключиться"
+  "Failed to connect": "Не удалось подключиться",
+  "Threads follow their bot's permissions. Change them in the bot's Settings.": "Thread следуют разрешениям своего бота. Изменить их можно в настройках бота.",
+  "Set when this thread started.": "Задано при запуске этого thread."
 }

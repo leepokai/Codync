@@ -22,8 +22,9 @@ import com.codync.android.core.AgentModels
  * A model panel's bottom row (iOS `PanelMenus`, the desktop's footer): when the chat is summarized in the middle
  * ([CompactionPicker]) and the permissions at the right end ([ModeMenu], where [setMode] is given; a plan thread's
  * Read only, which is no choice: [readOnly]). Only the permissions' label gives way on a narrow screen. While a fallback
- * runs they are the bot's own settings, shown as they are ([locked]: where they change, under them; the mode named as
- * [ownModes], its own agent's list, has it).
+ * runs they are the bot's own settings, and in a thread's panel its permissions, shown as they are ([locked]: where they
+ * change, under them; the mode named as [ownModes] has it: the bot's own agent's list, or a thread's, the agent it runs
+ * on).
  */
 @Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
     readOnly: Boolean = false, locked: String? = null, ownModes: AgentModels? = null) {

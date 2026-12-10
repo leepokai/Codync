@@ -4,7 +4,8 @@ import SwiftUI
 /// A model panel's bottom row (the desktop's footer): when the chat is summarized in the middle (`CompactionPicker`)
 /// and the permissions at the right end (`ModeMenu`), each where this place can change it; a plan thread's permissions
 /// read Read only, not a choice. Only the permissions' label gives way on a narrow screen. While a fallback runs they
-/// are the bot's own settings, shown as they are (`locked`), with where they change under them.
+/// are the bot's own settings, and in a thread's panel its permissions, shown as they are (`locked`), with where they
+/// change under them.
 struct PanelMenus: View {
     var compaction: Binding<CompactionThreshold>?
     /// The saved bot: its window's sizes and the size its agent compacts at by the user's settings.
@@ -14,9 +15,9 @@ struct PanelMenus: View {
     var readOnly = false
     /// The agent's model list; nil while it loads.
     let catalog: AgentModels?
-    /// Shown, not chosen here (a fallback runs): where they change.
+    /// Shown, not chosen here (a fallback runs, or a thread's permissions): where they change.
     var locked: String?
-    /// The bot's own agent's model list, which names its mode while `locked`.
+    /// The list that names the mode while `locked`: the bot's own agent's, or a thread's, the agent it runs on.
     var ownModes: AgentModels?
 
     var body: some View {

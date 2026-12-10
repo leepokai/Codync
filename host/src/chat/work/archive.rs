@@ -293,6 +293,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
     } else {
         found.truncate(PAGE);
     }
+    let own = tasks::own_approvals(found.iter().map(|(_, task)| task));
     let threads: Vec<Value> = found
         .into_iter()
         .map(|(bot, task)| {
@@ -300,6 +301,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
+            let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
@@ -309,7 +311,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
             // once it works again, back in its bot's `work`.
             if let Some(on) = on {
-                on.put(&mut row);
+                on.put(&mut row, own_approval);
             }
             if let Some(context) = context {
                 row["context"] = context;

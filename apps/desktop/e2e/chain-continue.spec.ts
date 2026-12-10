@@ -25,8 +25,9 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     }
     const first = await make('Chain first', 'claude')
     const second = await make('Chain second', 'custom')
-    writeFileSync(join(first.cwd, 'handoff.json'), JSON.stringify({ target: second.id }))
-    writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id }))
+    // Each hands on after a moment, as a real agent would: with none the chain outruns what a dev build can draw.
+    writeFileSync(join(first.cwd, 'handoff.json'), JSON.stringify({ target: second.id, pause: 0.3 }))
+    writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id, pause: 0.3 }))
 
     await page.locator('.roster-row', { hasText: `Chain first ${stamp}` }).click()
     await typeMessage(page, 'CHAIN')

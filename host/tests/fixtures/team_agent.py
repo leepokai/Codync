@@ -77,8 +77,10 @@ def team_call(target, message):
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json; what the turn replies."""
-    response = team_call(json.loads(pathlib.Path("handoff.json").read_text())["target"], "CHAIN")
+    """Hands the chain on to the bot in handoff.json, after the pause it asks for (seconds); what the turn replies."""
+    handoff = json.loads(pathlib.Path("handoff.json").read_text())
+    time.sleep(handoff.get("pause", 0))
+    response = team_call(handoff["target"], "CHAIN")
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 

@@ -1399,7 +1399,7 @@ test("a bot replying in a group lists that reply outside the limit, and its row 
   }
 })
 
-test('a bot with computer use and Manage the team takes routine runs and requests as tasks in its box, and its chat stays free', async () => {
+test('a bot with computer use and Manage the team takes routine runs as tasks in its box and a request in a conversation, and its chat stays free', async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()
   let botId: string | undefined
@@ -1416,13 +1416,12 @@ test('a bot with computer use and Manage the team takes routine runs and request
     const details = await openDetails(page, 'Details')
     await expect(row(details, 'Threads', 'Digest')).toBeVisible({ timeout: 20_000 })
 
-    // Another bot's request is a task of the box too, and the sender hears that the bot is working on it.
+    // Another bot's request is answered in their conversation, which the chat only has a row for: no task, no turn.
     await api(page, 'send', { botId: senderId, text: `MESSAGE ${botId}|check the build ${HOLD}` })
-    await expect.poll(async () => (await botState(page, botId!)).work.some((t) => t.title !== 'Digest' && t.status === 'working'), { timeout: 20_000 }).toBe(true)
-    await expect.poll(async () => JSON.stringify((await api<{ entries: unknown[] }>(page, 'history', { botId: senderId, limit: 50 })).entries), { timeout: 20_000 })
-      .toContain('is working on it')
+    await expect.poll(async () => (await api<{ entries: { data: { conversation?: { status: string } } }[] }>(page, 'history', { botId, limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.status, { timeout: 20_000 }).toBe('sent')
+    expect((await botState(page, botId)).work.map((t) => t.title)).toEqual(['Digest'])
 
-    // Both work in threads while the chat answers.
+    // Both go on while the chat answers.
     await api(page, 'send', { botId, text: 'still there?' })
     await expect(page.locator('.message.agent', { hasText: 'reply: still there?' })).toBeVisible({ timeout: 20_000 })
   } finally {

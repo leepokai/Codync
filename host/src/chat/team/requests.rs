@@ -361,21 +361,21 @@ impl Requests {
         Ok(())
     }
 
-    /// The user let the hop through: its hops are snapshotted into one permit for the bot's next send. The running
-    /// turn is untouched.
-    pub fn approve(&self, refusal: u64) -> Result<u8> {
-        let mut state = self.0.locked();
-        let epoch = state.review_epoch;
-        let (actor, hops, destination, body) = {
-            let review = state.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
-            review.live(refusal)?;
-            review.approved = true;
-            review.approved_epoch = epoch;
-            (review.actor.clone(), review.hops, review.destination.clone(), review.body)
-        };
-        let generation = state.generations.get(&actor).copied().unwrap_or(0);
-        state.permits.insert(actor, Permit { refusal, generation, destination, body });
-        Ok(hops)
+    #[cfg(test)]
+    pub(crate) fn approve(&self, refusal: u64) -> Result<u8> {
+        let epoch = self.enabled_review_epoch().context("hop review is off on this computer")?;
+        self.approve_in_epoch(epoch, refusal)
+    }
+
+    /// The epoch of an enabled review switch when the tool call starts.
+    pub(super) fn enabled_review_epoch(&self) -> Option<u64> {
+        let state = self.0.locked();
+        state.review.then_some(state.review_epoch)
+    }
+
+    /// Grants one permit while the epoch captured at tool admission is still enabled.
+    pub(super) fn approve_in_epoch(&self, epoch: u64, refusal: u64) -> Result<u8> {
+        self.0.locked().approve_refusal(refusal, epoch)
     }
 
     /// Whether hop review is on. Read under the request lock, so a send sees the switch and the permit together.
@@ -628,6 +628,28 @@ impl RequestState {
         }
     }
 
+    /// Grants the approval with the final state check and the permit write in one lock hold, so no toggle
+    /// can land between them. A switch that is off, or an epoch that has since been switched off and on,
+    /// refuses the grant and leaves the review exactly as it was: still open, for a fresh approval.
+    fn approve_refusal(&mut self, refusal: u64, epoch: u64) -> Result<u8> {
+        if !self.review {
+            bail!("hop review is off: refusal {refusal} can be approved once it is on again");
+        }
+        if epoch != self.review_epoch {
+            bail!("review was turned off and on since refusal {refusal} came up: approve it again");
+        }
+        let (actor, hops, destination, body) = {
+            let review = self.reviews.get_mut(&refusal).with_context(|| format!("hop review {refusal} isn't open"))?;
+            review.live(refusal)?;
+            review.approved = true;
+            review.approved_epoch = epoch;
+            (review.actor.clone(), review.hops, review.destination.clone(), review.body)
+        };
+        let generation = self.generations.get(&actor).copied().unwrap_or(0);
+        self.permits.insert(actor, Permit { refusal, generation, destination, body });
+        Ok(hops)
+    }
+
     fn next_hop(&self, from: &str) -> Result<u8> {
         if self.control.contains(from) {
             bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
@@ -762,6 +784,7 @@ mod tests {
     #[test]
     fn an_approval_is_one_permit_and_does_not_zero_the_turn() {
         let requests = Requests::default();
+        requests.set_review_on(true);
         requests.start_turn("a", Turn::Chat(8));
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         assert_eq!(requests.approve(refusal).unwrap(), 8);
@@ -774,6 +797,7 @@ mod tests {
     #[test]
     fn a_user_message_drops_an_unspent_permit() {
         let requests = Requests::default();
+        requests.set_review_on(true);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         requests.user_message_started("a");
@@ -784,6 +808,7 @@ mod tests {
     #[test]
     fn a_control_turn_cannot_take_the_permit() {
         let requests = Requests::default();
+        requests.set_review_on(true);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         requests.control("a", true);
@@ -862,10 +887,13 @@ mod tests {
     #[test]
     fn review_off_does_not_spend_a_permit() {
         let requests = Requests::default();
+        assert!(!requests.review_on(), "review is off unless the switch says otherwise");
+        requests.set_review_on(true);
         requests.start_turn("a", Turn::Chat(8));
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
-        assert!(!requests.review_on(), "review is off unless the switch says otherwise");
+        // Keep the matching permit in place to test the claim's switch check independently of toggle cleanup.
+        requests.0.locked().review = false;
         assert_eq!(requests.claim_approved_send("a", "a", Some(4), "to", "text").unwrap(), Claimed::None);
         assert_eq!(requests.0.locked().messages, 0);
         assert_eq!(requests.take_permit("a"), Some(refusal));
@@ -874,10 +902,70 @@ mod tests {
     #[test]
     fn revoking_permits_drops_them() {
         let requests = Requests::default();
+        requests.set_review_on(true);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         requests.set_review_on(false);
         assert_eq!(requests.take_permit("a"), None);
+    }
+
+    /// An approval cannot land while the switch is off: the grant samples the switch under the request
+    /// lock, in the same hold that writes the permit, so a review turned off before the approval arrives
+    /// is refused without being closed and writes no permit. The review stays as it was, for a fresh
+    /// approval once review is on again.
+    #[test]
+    fn a_review_turned_off_before_the_grant_is_not_approved() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let epoch = requests.enabled_review_epoch().unwrap();
+        requests.set_review_on(false);
+        assert_eq!(requests.enabled_review_epoch(), None);
+        let refused = requests.approve_in_epoch(epoch, refusal).unwrap_err().to_string();
+        assert!(refused.contains("hop review is off"), "{refused}");
+        assert!(requests.explain("a", refusal, "why").is_ok(), "the review is as it was");
+        assert_eq!(requests.take_permit("a"), None, "no permit was written");
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::None);
+        assert_eq!(requests.0.locked().messages, 0);
+    }
+
+    /// An approval that began in an earlier enabled epoch is void even with the switch back on: turning
+    /// review off starts a new epoch, and the grant holds only while the one the flow sampled is still
+    /// current. The refusal is left as it was, still open, for a fresh approval in the new epoch.
+    #[test]
+    fn a_review_turned_off_and_on_before_the_grant_is_void() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let epoch = requests.enabled_review_epoch().unwrap();
+        requests.set_review_on(false);
+        requests.set_review_on(true);
+        let stale = requests.approve_in_epoch(epoch, refusal).unwrap_err().to_string();
+        assert!(stale.contains("approve it again"), "{stale}");
+        assert!(requests.explain("a", refusal, "why").is_ok(), "the stale approval closed nothing");
+        assert_eq!(requests.take_permit("a"), None, "no permit was written for the old epoch");
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::None);
+    }
+
+    /// A fresh approval in the epoch review is on in still grants and spends: one permit for the refused
+    /// letter, then the chain is back to refusing a second send.
+    #[test]
+    fn a_fresh_approval_after_review_is_on_again_spends_its_letter() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", Turn::Chat(8));
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let old = requests.enabled_review_epoch().unwrap();
+        requests.set_review_on(false);
+        requests.set_review_on(true);
+        assert!(requests.approve_in_epoch(old, refusal).is_err());
+        let fresh = requests.enabled_review_epoch().unwrap();
+        assert_eq!(requests.approve_in_epoch(fresh, refusal).unwrap(), 8);
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::None);
+        assert_eq!(requests.0.locked().messages, 1);
     }
 
     /// Fix A: an approval whose wake never reached its bot must not leave the review closed as approved, or the
@@ -1136,6 +1224,7 @@ mod tests {
     #[test]
     fn revoking_one_approval_leaves_another_actors_permit() {
         let requests = Requests::default();
+        requests.set_review_on(true);
         let one = requests.open_review("a", 8, "one", "desk").unwrap();
         let two = requests.open_review("b", 8, "two", "other").unwrap();
         requests.approve(one).unwrap();

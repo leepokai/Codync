@@ -1112,6 +1112,7 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
     .unwrap();
     analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
+        hub.set_hop_review(true).unwrap();
         hub.team.start_turn("b", Turn::Chat(8));
         let refusal = hub.team.open_review("b", 8, "the request", "to").unwrap();
         assert_eq!(hub.team.approve(refusal).unwrap(), 8);
@@ -1343,6 +1344,116 @@ async fn hop_review_tools_check_the_switch_then_the_role_before_reading_argument
             );
         }
     }
+    f.shutdown().await;
+}
+
+fn set_a_as_lead(f: &Fixture, lead: bool) {
+    let config = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { lead, ..config }).unwrap();
+}
+
+fn lead_action_notices(f: &Fixture, action: &str, refusal: u64, text: &str) -> Vec<crate::store::Entry> {
+    let heading = format!("{action} from b for refusal {refusal}.");
+    f.hub
+        .store
+        .history("a", i64::MAX, 200)
+        .unwrap()
+        .into_iter()
+        .filter(|entry| {
+            entry.data["hopLift"] == true
+                && entry.data["heading"] == heading
+                && entry.data["botMessage"]["text"] == text
+        })
+        .collect()
+}
+
+async fn assert_one_lead_action_notice(f: &Fixture, action: &str, refusal: u64, text: &str, marker: &str) {
+    let notices = lead_action_notices(f, action, refusal, text);
+    assert_eq!(notices.len(), 1, "only the successful retry creates a notice");
+    assert_eq!(notices[0].data["botMessage"]["sourceBotId"], "b");
+    assert_eq!(notices[0].data["botMessage"]["targetBotId"], "a");
+    f.until(|| f.prompts_of("a").iter().filter(|prompt| prompt.contains(marker)).count() == 1).await;
+    let prompt = f.prompts_of("a").into_iter().find(|prompt| prompt.contains(marker)).unwrap();
+    assert!(prompt.contains("Blocked bot: b (botId b)"), "{prompt}");
+    assert!(prompt.ends_with(text), "{prompt}");
+}
+
+#[tokio::test]
+async fn an_undelivered_explanation_can_be_retried_once_a_lead_is_available() {
+    let f = Fixture::new();
+    set_a_as_lead(&f, true);
+    let refusal = refuse_from_b_at_eight_hops(&f, "the refused letter");
+    assert!(f.hub.team.refusal_open(refusal));
+    let text = "why this exact letter should go through";
+    let args = json!({"refusalId": refusal, "text": text});
+
+    set_a_as_lead(&f, false);
+    let invalid = call(&f.hub, "b", "b", "explain_hop_block", &json!({"refusalId": refusal, "text": " \t\n"}))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(invalid, format!("message must be nonempty and at most {MAX_MESSAGE_BYTES} bytes"));
+    let missing = call(&f.hub, "b", "b", "explain_hop_block", &args).unwrap_err().to_string();
+    assert_eq!(missing, "this computer has no lead bot");
+    let still_missing = call(&f.hub, "b", "b", "explain_hop_block", &args).unwrap_err().to_string();
+    assert_eq!(still_missing, missing, "an undelivered explanation does not consume the action");
+    assert!(lead_action_notices(&f, "Explanation", refusal, text).is_empty());
+    assert!(f.hub.team.current_permit("b").is_err());
+
+    set_a_as_lead(&f, true);
+    let delivered = call(&f.hub, "b", "b", "explain_hop_block", &args).unwrap();
+    assert_eq!(delivered["refusal"], refusal);
+    assert_eq!(delivered["status"], "recorded");
+    let duplicate = call(&f.hub, "b", "b", "explain_hop_block", &args).unwrap_err().to_string();
+    assert_eq!(duplicate, format!("hop review {refusal} was already explained"));
+
+    let marker = format!("The blocked bot explained why its outbound send should go through. Refusal {refusal}.");
+    assert_one_lead_action_notice(&f, "Explanation", refusal, text, &marker).await;
+    assert!(f.hub.team.current_permit("b").is_err(), "an explanation creates no send permit");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_undelivered_answer_can_be_retried_once_a_lead_is_available() {
+    let f = Fixture::new();
+    set_a_as_lead(&f, true);
+    let refusal = refuse_from_b_at_eight_hops(&f, "the refused letter");
+    let text = "the answer to the lead's outstanding question";
+    let args = json!({"refusalId": refusal, "text": text});
+    let premature = call(&f.hub, "b", "b", "answer_hop_clarification", &args).unwrap_err().to_string();
+    assert_eq!(premature, format!("hop review {refusal} has nothing to answer: ask first"));
+    let asked = call(
+        &f.hub,
+        "a",
+        "a",
+        "ask_hop_clarification",
+        &json!({"refusalId": refusal, "botId": "b", "text": "why should this go through?"}),
+    )
+    .unwrap();
+    assert_eq!(asked["refusal"], refusal);
+    assert_eq!(asked["status"], "asked");
+
+    set_a_as_lead(&f, false);
+    let invalid = call(&f.hub, "b", "b", "answer_hop_clarification", &json!({"refusalId": refusal, "text": " \t\n"}))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(invalid, format!("message must be nonempty and at most {MAX_MESSAGE_BYTES} bytes"));
+    let missing = call(&f.hub, "b", "b", "answer_hop_clarification", &args).unwrap_err().to_string();
+    assert_eq!(missing, "this computer has no lead bot");
+    let still_missing = call(&f.hub, "b", "b", "answer_hop_clarification", &args).unwrap_err().to_string();
+    assert_eq!(still_missing, missing, "an undelivered answer does not consume the action");
+    assert!(lead_action_notices(&f, "Answer", refusal, text).is_empty());
+    assert!(f.hub.team.current_permit("b").is_err());
+
+    set_a_as_lead(&f, true);
+    let delivered = call(&f.hub, "b", "b", "answer_hop_clarification", &args).unwrap();
+    assert_eq!(delivered["refusal"], refusal);
+    assert_eq!(delivered["status"], "answered");
+    let duplicate = call(&f.hub, "b", "b", "answer_hop_clarification", &args).unwrap_err().to_string();
+    assert_eq!(duplicate, format!("hop review {refusal} was already answered"));
+
+    let marker = format!("The blocked bot answered your question. Refusal {refusal}.");
+    assert_one_lead_action_notice(&f, "Answer", refusal, text, &marker).await;
+    assert!(f.hub.team.current_permit("b").is_err(), "an answer creates no send permit");
     f.shutdown().await;
 }
 

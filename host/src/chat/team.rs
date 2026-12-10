@@ -834,9 +834,8 @@ fn wake(hub: &Arc<Hub>, actor: &str, refusal: u64, hops: u8, control: bool, text
     Ok(())
 }
 
-fn require_hop_review(hub: &Hub) -> Result<()> {
-    anyhow::ensure!(hub.hop_review_enabled(), "hop review is off on this computer");
-    Ok(())
+fn require_hop_review(hub: &Hub) -> Result<u64> {
+    hub.team.enabled_review_epoch().ok_or_else(|| anyhow!("hop review is off on this computer"))
 }
 
 fn review_text_args(args: &Value) -> Result<(u64, &str)> {
@@ -850,7 +849,10 @@ fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Valu
     require_hop_review(hub)?;
     let (refusal, text) = review_text_args(args)?;
     let stored = hub.team.explain(turn, refusal, text)?;
-    let Some(lead) = local_lead(hub) else { bail!("this computer has no lead bot") };
+    let Some(lead) = local_lead(hub) else {
+        hub.team.abort_unsent_explanation(turn, refusal);
+        bail!("this computer has no lead bot");
+    };
     let heading = format!("Explanation from {} for refusal {refusal}.", source.name);
     let prompt = format!(
         "The blocked bot explained why its outbound send should go through. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
@@ -906,7 +908,10 @@ fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args
     require_hop_review(hub)?;
     let (refusal, text) = review_text_args(args)?;
     let stored = hub.team.answer(turn, refusal, text)?;
-    let Some(lead) = local_lead(hub) else { bail!("this computer has no lead bot") };
+    let Some(lead) = local_lead(hub) else {
+        hub.team.abort_unsent_answer(turn, refusal);
+        bail!("this computer has no lead bot");
+    };
     let heading = format!("Answer from {} for refusal {refusal}.", source.name);
     let prompt = format!(
         "The blocked bot answered your question. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
@@ -943,14 +948,14 @@ fn deny_hop_reset(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Va
 }
 
 fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    require_hop_review(hub)?;
+    let epoch = require_hop_review(hub)?;
     if !source.lead {
         bail!("only the lead bot can approve an outbound chain");
     }
     let refusal = refusal_arg(args)?;
     let actor = hub.team.lift_actor(refusal)?;
     same_bot(args, &actor)?;
-    let hops = hub.team.approve(refusal)?;
+    let hops = hub.team.approve_in_epoch(epoch, refusal)?;
     if let Err(error) = wake(
         hub,
         &actor,

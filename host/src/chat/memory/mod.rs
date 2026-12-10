@@ -23,6 +23,8 @@ pub use import::{add_facts, import_old_memory};
 pub use tools::READS as MEMORY_READS;
 pub use tools::{INSTRUCTIONS, MEMORY_OFF, call as tool_call, tools};
 
+use rusqlite::OptionalExtension;
+
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
@@ -143,15 +145,13 @@ pub fn codync_switched(hub: &Hub, cfg: &BotConfig) {
 fn tell_sessions(hub: &Hub, cfg: &BotConfig, note: &str) {
     let sessions = opening_key(&cfg.id, "");
     for key in hub.store.kv_prefix(&sessions) {
-        let session = &key[sessions.len()..];
-        add_note(&hub.store, &cfg.id, session, note.to_owned());
         // Its instructions still say otherwise, so it is kept to be told again after a compaction (`compacted`).
         // Only each switch's latest state is kept, so a compaction never tells an older one after it.
-        let switched = switched_key(&cfg.id, session);
-        let mut all = notes(&hub.store, &switched);
-        all.retain(|n| !same_switch(n, note));
-        all.push(note.to_owned());
-        save_notes(&hub.store, &cfg.id, &switched, &all);
+        edit_notes(&hub.store, &cfg.id, &key[sessions.len()..], |waiting, switched| {
+            waiting.push(note.to_owned());
+            switched.retain(|n| !same_switch(n, note));
+            switched.push(note.to_owned());
+        });
     }
 }
 
@@ -227,21 +227,34 @@ fn switched_key(bot: &str, session: &str) -> String {
 }
 
 fn add_note(store: &Store, bot: &str, session: &str, note: String) {
-    let key = note_key(bot, session);
-    let mut notes = notes(store, &key);
-    notes.push(note);
-    save_notes(store, bot, &key, &notes);
+    edit_notes(store, bot, session, |waiting, _| waiting.push(note));
 }
 
-fn save_notes(store: &Store, bot: &str, key: &str, notes: &[String]) {
-    let value = serde_json::to_string(notes).expect("notes are plain strings");
-    if let Err(error) = store.kv_set(key, &value) {
+/// Changes a session's waiting notes and its switch ledger in one transaction: `updateBot` saving a switch, a
+/// compaction rebuilding the notes and a message taking them run apart, and none may lose another's change.
+fn edit_notes(store: &Store, bot: &str, session: &str, edit: impl FnOnce(&mut Vec<String>, &mut Vec<String>)) {
+    let keys = [note_key(bot, session), switched_key(bot, session)];
+    let saved = store.with_immediate(|tx| {
+        let read = |key: &str| -> anyhow::Result<Vec<String>> {
+            let value: Option<String> =
+                tx.query_row("SELECT v FROM kv WHERE k = ?1", [key], |r| r.get(0)).optional()?;
+            Ok(value.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+        };
+        let (mut waiting, mut switched) = (read(&keys[0])?, read(&keys[1])?);
+        edit(&mut waiting, &mut switched);
+        for (key, list) in keys.iter().zip([waiting, switched]) {
+            if list.is_empty() {
+                tx.execute("DELETE FROM kv WHERE k = ?1", [key])?;
+            } else {
+                let value = serde_json::to_string(&list).expect("notes are plain strings");
+                tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", [key, &value])?;
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) = saved {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't keep a memory note for the bot");
     }
-}
-
-fn notes(store: &Store, key: &str) -> Vec<String> {
-    store.kv_get(key).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
 /// The most files a notice names; more are counted.
@@ -279,13 +292,10 @@ pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Du
     let revision = current_revision(store, &cfg.id);
     let heard = store.kv_get(&announced_key(&cfg.id, session)).unwrap_or_default();
     let moved = !revision.is_empty() && heard != revision;
-    let key = note_key(&cfg.id, session);
-    let mut parts = notes(store, &key);
+    let mut parts = Vec::new();
+    edit_notes(store, &cfg.id, session, |waiting, _| parts = std::mem::take(waiting));
     if !moved && parts.is_empty() {
         return None;
-    }
-    if !parts.is_empty() {
-        let _ = store.kv_delete(&key);
     }
     // With Codync's memory off the bot has none of its files to read: only the notes put back go out.
     let changed = if moved && on(cfg) { changed_since(store, cfg, &heard) } else { Vec::new() };
@@ -366,11 +376,10 @@ fn rev_number(revision: &str) -> i64 {
 /// its opening holds, and hears anything newer again, the switches too.
 pub fn compacted(store: &Store, bot: &str, session: &str) -> anyhow::Result<()> {
     // The ledger holds each switch's latest state, so it replaces the switch notes still waiting, in its order.
-    let key = note_key(bot, session);
-    let mut waiting = notes(store, &key);
-    waiting.retain(|n| !is_switch(n));
-    waiting.extend(notes(store, &switched_key(bot, session)));
-    save_notes(store, bot, &key, &waiting);
+    edit_notes(store, bot, session, |waiting, switched| {
+        waiting.retain(|n| !is_switch(n));
+        waiting.extend(switched.iter().cloned());
+    });
     match store.kv_get(&opening_key(bot, session)) {
         Some(opening) => mark_announced(store, bot, session, &opening),
         None => Ok(()),

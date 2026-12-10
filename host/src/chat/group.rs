@@ -62,6 +62,14 @@ pub enum TurnKind {
     Question,
 }
 
+impl TurnKind {
+    /// Whether only this turn delivers what it carries (a request, a reply, a thread's question): it runs however
+    /// long it waited, where a room's or a report's turn gives way to a newer one or to the room moving on.
+    pub const fn keeps_its_place(self) -> bool {
+        matches!(self, Self::Request | Self::Reply | Self::Question)
+    }
+}
+
 /// What a member's turn in a room is asked for.
 pub struct Asked {
     pub kind: TurnKind,

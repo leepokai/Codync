@@ -178,7 +178,7 @@ impl Rooms {
     }
 
     #[cfg(test)]
-    pub(super) fn set_member_timeout(&self, timeout: Duration) {
+    pub(in crate::chat) fn set_member_timeout(&self, timeout: Duration) {
         *self.member_timeout.locked() = timeout;
     }
 }

@@ -628,6 +628,36 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
 
 /// The sender's reply turn takes its replies and is marked running in one write: a crash between the two would
 /// otherwise neither relay nor resume them, or (the other way round) do both.
+/// A reply to a request sent from a conversation is read there even when the room stopped waiting for its turn (ten
+/// minutes behind a long turn of the sender's there): nothing else would deliver it.
+#[tokio::test]
+async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
+    let f = Fixture::new();
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let reply = |id: &str, text: &str| BotReply {
+        request_id: id.into(),
+        quote: "ping".into(),
+        from_name: "c".into(),
+        outcome: Ok(text.into()),
+        hops: 1,
+        access: Access::Allow,
+        entry: None,
+    };
+    let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
+    // The sender's turn there runs on, past the room's patience.
+    send_reply(&f.hub, "a", Some(&conversation.id), reply("r1", "BLOCK on this one"));
+    f.until(|| read("BLOCK on this one")).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The next reply's turn waits behind it, longer than the room waits for it.
+    send_reply(&f.hub, "a", Some(&conversation.id), reply("r2", "pong from c"));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.until(|| read("pong from c")).await;
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();

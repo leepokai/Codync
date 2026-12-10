@@ -45,10 +45,10 @@ impl Actor {
                 let _ = reply.send(self.recall(&entry_id, ask));
             }
             Cmd::Group(turn) => {
-                // The room asks again: this turn answers for any still waiting there, but not a request, which is
-                // answered only by a turn of its own.
+                // The room asks again: this turn answers for any still waiting there, but not a request, a reply or a
+                // thread's question, which only a turn of its own delivers.
                 self.queue.retain(
-                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && g.asked.kind != TurnKind::Request),
+                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
                 );
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
@@ -475,10 +475,10 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this. A request is asked
-                    // until it ends, however long it waited behind another turn.
+                    // A newer message in the room (or Stop) ended the room turn that queued this. A request, a reply
+                    // or a thread's question is asked all the same, however long it waited behind another turn.
                     let kind = turn.asked.kind;
-                    if kind != TurnKind::Request
+                    if !kind.keeps_its_place()
                         && (turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch))
                     {
                         continue;

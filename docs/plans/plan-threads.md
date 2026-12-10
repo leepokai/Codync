@@ -406,7 +406,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | Event | Properties |
 | --- | --- |
 | `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
-| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
+| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`, `copy`: the throwaway copy of its folder couldn't be made) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |

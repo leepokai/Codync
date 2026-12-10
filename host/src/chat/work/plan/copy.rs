@@ -4,7 +4,7 @@
 //!
 //! A folder in a git repository (with a commit) gets a clone of its own (`--shared`, no remote), checked out at a
 //! commit of the files as they are now (`git stash create`: committed and uncommitted changes to tracked files;
-//! untracked files are left out). Any other
+//! untracked files are left out), made on a copy of the index so a git command running there doesn't stop it. Any other
 //! folder is copied file by file, up to [`MOST_FILES`] and [`MOST_BYTES`]. Copies live outside Codync's data folder
 //! (which a plan thread may not read), in the user's cache folder.
 
@@ -61,8 +61,7 @@ pub fn make(folder: &str, task: &str) -> Result<String> {
 
 /// A detached worktree of `top`'s checkout at a commit of its files as they are now.
 fn git_copy(top: &Path, dest: &Path) -> Result<()> {
-    // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
-    let state = git(top, &["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"])?;
+    let state = stash_commit(top, &dest.with_extension("index"))?;
     let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
     // A clone of its own (refs, stash, config), reading the user's objects in place and with no remote: nothing the
     // agent does to the copy's repository reaches theirs.
@@ -73,10 +72,44 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A commit of `top`'s tracked files as they are now (empty when nothing changed), made on a copy of its index kept at
+/// `index`: `git stash create` writes the index, so on theirs it fails while any other git command holds
+/// `index.lock` (a bot's folder being saved after a turn).
+fn stash_commit(top: &Path, index: &Path) -> Result<String> {
+    let theirs = top.join(git(top, &["rev-parse", "--git-path", "index"])?);
+    // The copy keeps the index's time: git reads a file again only when it is not older than its index.
+    let written = std::fs::metadata(&theirs).and_then(|m| m.modified()).context("reading the git index")?;
+    std::fs::copy(&theirs, index).context("copying the git index")?;
+    let state = std::fs::File::options()
+        .write(true)
+        .open(index)
+        .and_then(|file| file.set_modified(written))
+        .context("dating the copy of the git index")
+        .and_then(|()| {
+            // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
+            let mut stash = crate::git::blocking_command(top);
+            stash.env("GIT_INDEX_FILE", index);
+            stash.args(["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"]);
+            output(stash)
+        });
+    if let Err(error) = std::fs::remove_file(index) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove the copy of a git index");
+    }
+    state
+}
+
 /// Runs git in `dir`; its trimmed output.
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::git::blocking_command(dir).args(args).output().context("running git")?;
+    let mut command = crate::git::blocking_command(dir);
+    command.args(args);
+    output(command)
+}
+
+/// Runs the git `command`; its trimmed output.
+fn output(mut command: std::process::Command) -> Result<String> {
+    let out = command.output().context("running git")?;
     if !out.status.success() {
+        let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
         bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
@@ -116,7 +149,10 @@ pub fn remove(cwd: &str) {
     let root = root();
     let Some(copy) = Path::new(cwd).strip_prefix(&root).ok().and_then(|rel| rel.components().next()) else { return };
     let copy = root.join(copy);
-    if let Err(error) = std::fs::remove_dir_all(&copy) {
+    // Not found: a copy that failed before it made anything.
+    if let Err(error) = std::fs::remove_dir_all(&copy)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
         tracing::warn!(copy = %copy.display(), error = format!("{error:#}"), "couldn't remove a plan copy");
     }
 }
@@ -158,9 +194,12 @@ mod tests {
         run(&["add", "f.txt"]);
         run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
         std::fs::write(repo.join("f.txt"), "two").expect("written");
+        // Another git command at work on the repository holds its index.
+        std::fs::write(repo.join(".git/index.lock"), "").expect("locked");
         let task = format!("t{}", uuid::Uuid::new_v4().simple());
         let copy = make(&repo.to_string_lossy(), &task).expect("copied");
         assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        std::fs::remove_file(repo.join(".git/index.lock")).expect("their lock is left alone");
         // The copy's repository is its own: what the agent does to it never reaches the user's.
         let in_copy = |args: &[&str]| git(Path::new(&copy), args);
         assert_eq!(in_copy(&["remote"]).expect("git"), "", "no remote to push to");

@@ -591,6 +591,49 @@ mod tests {
         url
     }
 
+    /// A Gemini stand-in that answers `busy` (503) to the first `fails` requests, then a transcript;
+    /// its address and the number of requests it got.
+    async fn busy_gemini(fails: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use axum::{Json, Router, http::StatusCode as Code, response::IntoResponse, routing};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        let answer = move || {
+            let n = seen.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < fails {
+                    let busy = json!({"error": {"message": "This model is currently experiencing high demand."}});
+                    return (Code::SERVICE_UNAVAILABLE, Json(busy)).into_response();
+                }
+                Json(json!({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]})).into_response()
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, Router::new().route("/v1beta/models/{call}", routing::post(answer))).await.unwrap();
+        });
+        (url, hits)
+    }
+
+    #[tokio::test]
+    async fn a_busy_gemini_is_asked_again() {
+        let (url, hits) = busy_gemini(1).await;
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let v = send("Gemini", gemini_generate(&access, "gemini-test").json(&json!({}))).await.unwrap();
+        assert_eq!(v["candidates"][0]["content"]["parts"][0]["text"], "hello");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_gemini_that_stays_busy_is_tried_three_times_then_its_message_shown() {
+        let (url, hits) = busy_gemini(usize::MAX).await;
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let e = send("Gemini", gemini_generate(&access, "gemini-test").json(&json!({}))).await.unwrap_err();
+        assert_eq!(e.to_string(), "This model is currently experiencing high demand.");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
     #[tokio::test]
     async fn the_openai_engine_moves_to_a_saved_server_and_back() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();

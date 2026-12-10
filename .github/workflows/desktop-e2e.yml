@@ -60,22 +60,29 @@ jobs:
     needs: host
     runs-on: macos-26
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # Infisical, for the Clerk key of the sandbox's test account
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    env:
+      # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run and shard.
+      CHECKOUT: ci-${{ github.run_id }}-${{ matrix.shard }}
     defaults:
       run:
-        working-directory: apps/desktop
+        working-directory: ci-${{ github.run_id }}-${{ matrix.shard }}/apps/desktop
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.host.outputs.sha }}
+          path: ${{ env.CHECKOUT }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
+          cache-dependency-path: ${{ env.CHECKOUT }}/apps/desktop/package-lock.json
       # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
       - run: npm ci || npm ci
       - uses: actions/download-artifact@v4
@@ -86,13 +93,26 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/host/codync-host"
           echo "CODYNC_HOST_BIN=$RUNNER_TEMP/host/codync-host" >> "$GITHUB_ENV"
-      # The checkout is a main checkout, so --sandbox; no --cloud and no Clerk key, so the sandbox is in no account.
+      # GitHub's OIDC token, never a stored key. Not for forks or Dependabot, which get none: their sandbox is in no
+      # account, and the specs that need one skip themselves.
+      - name: Clerk key for the test account
+        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: oidc
+          identity-id: 44378362-80ea-45de-a1f1-d7db3d31fbf9
+          project-slug: codync-ci
+          env-slug: dev
+      # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
       - name: Start the sandbox
         run: |
-          npm run dev -- --sandbox --cdp > "$RUNNER_TEMP/sandbox.log" 2>&1 &
+          npm run dev -- --sandbox --cdp ${CODYNC_CLERK_SECRET_KEY:+--cloud} > "$RUNNER_TEMP/sandbox.log" 2>&1 &
           for _ in $(seq 1 150); do
             cdp=$(grep -o 'DevTools protocol *127.0.0.1:[0-9]*' "$RUNNER_TEMP/sandbox.log" | grep -o '[0-9]*$' || true)
-            if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then exit 0; fi
+            if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then
+              # With a key, a sandbox that couldn't sign in would just skip the account specs.
+              [ -z "$CODYNC_CLERK_SECRET_KEY" ] || grep -q 'test account  ' "$RUNNER_TEMP/sandbox.log" && exit 0
+            fi
             sleep 2
           done
           cat "$RUNNER_TEMP/sandbox.log"
@@ -111,6 +131,10 @@ jobs:
         with:
           name: desktop-e2e-report-${{ matrix.shard }}
           path: |
-            apps/desktop/playwright-report
-            apps/desktop/test-results
+            ${{ env.CHECKOUT }}/apps/desktop/playwright-report
+            ${{ env.CHECKOUT }}/apps/desktop/test-results
           retention-days: 14
+      - name: Delete the test account
+        if: always() && env.CODYNC_CLERK_SECRET_KEY != ''
+        run: |
+          node -e "import('./tools/dev-account.mjs').then((m) => m.deleteTestAccount(process.env.CHECKOUT)).then((had) => console.log(had ? 'Deleted.' : 'No account.'))"

@@ -132,8 +132,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            work::refuse_chat_only(hub, bot, name)?;
-            if work::TOOLS.contains(&name) {
+            // A thread's `tell_thread` and `work_status` are its own, to its siblings (`work::peer`).
+            let peer = work::peer::takes(hub, bot, name)?;
+            if !peer {
+                work::refuse_chat_only(hub, bot, name)?;
+            }
+            if peer {
+                work::peer::call(hub, bot, name, &b["arguments"]).await?
+            } else if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
                 work::plan::tools::call(hub, bot, name, &b["arguments"])?

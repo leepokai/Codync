@@ -43,15 +43,19 @@ People who share one Unix account on the server (each running `codync-host tui` 
 ## What the bot sees
 
 `send` resolves the profile once and stores it on the user message as `data.sender` (`login`, and `name` / `notes`
-when the profile has them). `chat::prompt::of_entry` puts a `message_sender` element first in the turn, before the
-message's id and the message itself ([prompt format](../architecture/prompt-format.md)):
+when the profile has them). `chat::prompt::of_entry` puts a `message_sender` element first inside the
+message's `user_message`, before what it replies to and the words ([prompt format](../architecture/prompt-format.md));
+a plain bot gets it first in the turn:
 
 ```xml
+<user_message id="…">
 <message_sender login="alice" name="Alice Martin">
-Several people use Codync on this computer: this person wrote the message below.
+Several people use Codync on this computer: this person wrote this message.
 What the computer's owner noted about them:
 Backend lead; prefers short answers
 </message_sender>
+ship it
+</user_message>
 ```
 
 A `/command` gets no element, so it still starts the prompt. With the feature off, messages carry no `sender` and the

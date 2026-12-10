@@ -445,8 +445,13 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
     (out, picked)
 }
 
-/// What the thread was told (its task, a later one that follows it): quoted text, not a message of the user's.
+/// What the thread was told (its task, a later one that follows it, another thread's message): quoted text, not a
+/// message of the user's. Another thread's says whose it is above it.
 fn told(out: &mut Vec<Line<'static>>, e: &Entry, width: usize, full: bool) {
+    if let Some(title) = e.data["fromThread"]["title"].as_str() {
+        let from = format!("↪ {}", fill(&tr("From thread {name}"), &[("name", title)]));
+        out.push(Line::from(vec![Span::styled(" ▏ ", theme().dim), Span::styled(from, theme().dim)]));
+    }
     quoted(out, e.text(), width, full);
 }
 
@@ -883,5 +888,17 @@ mod tests {
         let lines = draw(&app, &ThreadSheet::new("a".into(), "w".into(), "thread-w".into()));
         assert!(at(&lines, "↳ From plan · Plan login · v2").is_some(), "{lines:?}");
         assert!(at(&lines, "Planning").is_none());
+    }
+
+    #[test]
+    fn another_threads_message_says_whose_it_is() {
+        let data = json!({"text": "I split auth.rs.", "from": "host", "fromThread": {"taskId": "t7", "title": "Refactor auth"}});
+        let row = json!({"id": "e1", "botId": "t", "seq": 1, "turn": 1, "kind": "user", "data": data});
+        let (_, entry) = Entry::parse(&row).expect("an entry");
+        let mut out = Vec::new();
+        told(&mut out, &entry, 60, true);
+        let drawn = text(&out);
+        assert!(drawn[0].contains("↪ From thread Refactor auth"), "{drawn:?}");
+        assert!(drawn[1].contains("I split auth.rs."), "{drawn:?}");
     }
 }

@@ -1,6 +1,6 @@
 # Triagers
 
-Maintainer-recognized community triagers for `leepokai/Codync`. **Only `@leepokai` may edit this file.** Changes to `triage.md` from external pull requests are flagged as sensitive by `tools/pr-security-scan.py` and held for the maintainer.
+Maintainer-recognized community triagers for `leepokai/Codync`. **Only `@leepokai` may edit this file.** Changes to `.github/triage.md` from external pull requests are flagged as sensitive by `tools/pr-security-scan.py` and held for the maintainer.
 
 ## Background
 

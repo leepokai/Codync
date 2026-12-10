@@ -122,6 +122,7 @@ class WorkWordsTest {
             taskLine(task(WorkStatus.Working, activity = "Thinking…").copy(phase = phase, awaiting = awaiting), english)
         assertEquals("In the background", line(ThreadPhase.Background))
         assertEquals("Waiting for the chat's answer", line(ThreadPhase.Awaiting, ThreadAwaiting.Chat))
+        assertEquals("Waiting for another thread", line(ThreadPhase.Awaiting, ThreadAwaiting.Thread))
         assertEquals("Waiting to resend", line(ThreadPhase.Awaiting, ThreadAwaiting.Resend))
         assertEquals("Writing its report", line(ThreadPhase.Settling))
         assertEquals("a turn's activity says more", "Thinking…", line(ThreadPhase.Turn))

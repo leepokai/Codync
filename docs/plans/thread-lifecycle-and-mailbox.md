@@ -8,7 +8,7 @@ outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). De
 **What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it
 differs from §1 below, which stays as the design for the rest:
 
-- `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | resend)` | `settling`, with `Next`
+- `chat/work/phase.rs`: `Phase` = `turn` | `background` | `awaiting(user | chat | thread | resend)` | `settling`, with `Next`
   (whose move). Only `settling` is saved (`Task::settling`); the rest is derived from the thread's runtime each time
   it is read, as `needsYou` already was. `awaiting(chat)` lasts while an `ask_chat` question is open, past the thread's turn
   (`ask_chat` and `request_decision` return at once; a thread whose turn ends with one open waits for its answer,

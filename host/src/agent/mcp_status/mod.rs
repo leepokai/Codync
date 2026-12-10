@@ -102,8 +102,7 @@ async fn fetch(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, backg
         let started = Instant::now();
         let read = read_agent(hub, backend, login_profile).await;
         report(hub, backend, background, started, &read);
-        let servers = read.map_err(|(_, error)| error)?;
-        let kept = Kept { at: now_ms(), servers };
+        let kept = read.map_err(|(_, error)| error)?;
         kept.save(&hub.store, backend, login_profile);
         Ok(kept.answer())
     };
@@ -114,39 +113,48 @@ async fn read_agent(
     hub: &Arc<Hub>,
     backend: &str,
     login_profile: Option<&str>,
-) -> Result<Vec<Server>, (Failure, anyhow::Error)> {
+) -> Result<Kept, (Failure, anyhow::Error)> {
     let failed = |e| (Failure::Failed, e);
     let is_api_key = crate::agent::login_profiles::reads_vault(&hub.store, backend, login_profile);
-    if is_api_key {
+    if crate::agent::auth::launch_reads_vault(&hub.store, backend, login_profile).map_err(failed)? {
         crate::market::vault::unlock(hub.clone()).await.map_err(failed)?;
     }
-    let env = crate::agent::login_profiles::env(&hub.store, backend, login_profile).map_err(failed)?;
+    // The environment an agent start gets (settings saved for the agent too, its homes included); the grants live
+    // until the read is done.
+    let (env, _grants) = crate::agent::auth::launch_env(&hub.store, backend, login_profile).map_err(failed)?;
     // The slot gets the user's setup first, as an agent's start would give it, and can't be removed meanwhile.
     let _running = crate::agent::login_profiles::prepare(hub, backend, login_profile).await.map_err(failed)?;
-    let mut servers = match backend {
-        "claude" => claude::read(env.0).await,
-        "codex" => codex::read(env.0, !is_api_key).await,
+    let (servers, account_read) = match backend {
+        "claude" => claude::read(env).await.map(|servers| (servers, true)),
+        "codex" => codex::read(env, !is_api_key).await,
         _ => Err((Failure::Failed, anyhow::anyhow!("no MCP view for `{backend}`"))),
     }?;
+    let mut answer = merge(servers, account_read, Kept::read(&hub.store, backend, login_profile), now_ms());
     // An API key profile runs on the user's home with no account slot of its own: never attribute the default
     // account's cloud connectors to it.
     if is_api_key {
-        servers.retain(|s| s.group != Group::Account);
+        answer.servers.retain(|s| s.group != Group::Account);
     }
-    servers.truncate(MAX_SERVERS);
-    Ok(servers)
+    answer.servers.truncate(MAX_SERVERS);
+    Ok(answer)
 }
 
-fn report(
-    hub: &Hub,
-    backend: &str,
-    background: bool,
-    started: Instant,
-    read: &Result<Vec<Server>, (Failure, anyhow::Error)>,
-) {
+/// What a read answers. When the account's list failed alone, its last good one stays, never an empty one in its place,
+/// still dated when it was read.
+fn merge(mut servers: Vec<Server>, account_read: bool, last: Option<Kept>, now: i64) -> Kept {
+    match last {
+        Some(last) if !account_read => {
+            servers.splice(0..0, last.servers.into_iter().filter(|s| s.group == Group::Account));
+            Kept { at: last.at, servers }
+        }
+        _ => Kept { at: now, servers },
+    }
+}
+
+fn report(hub: &Hub, backend: &str, background: bool, started: Instant, read: &Result<Kept, (Failure, anyhow::Error)>) {
     let mut properties = json!({"agent": backend, "background": background, "seconds": started.elapsed().as_secs()});
     match read {
-        Ok(servers) => {
+        Ok(Kept { servers, .. }) => {
             properties["outcome"] = json!("loaded");
             properties["servers"] = json!(servers.len());
             properties["account_servers"] = json!(servers.iter().filter(|s| s.group == Group::Account).count());
@@ -252,6 +260,25 @@ mod tests {
         assert!(Kept::read(&store, "claude", None).is_none(), "another login keeps its own");
         store.kv_set(&key("claude", None), "not json").expect("set");
         assert!(Kept::read(&store, "claude", None).is_none());
+    }
+
+    #[test]
+    fn a_failed_account_list_keeps_the_last_one_and_its_time() {
+        let server = |name: &str, group| Server {
+            name: name.into(),
+            group,
+            state: State::Connected,
+            detail: String::new(),
+            reason: None,
+        };
+        let last =
+            || Some(Kept { at: 5, servers: vec![server("Gmail", Group::Account), server("old", Group::Shared)] });
+        let new = || vec![server("new", Group::Shared)];
+
+        let servers = vec![server("Gmail", Group::Account), server("new", Group::Shared)];
+        assert_eq!(merge(new(), false, last(), 9), Kept { at: 5, servers });
+        assert_eq!(merge(new(), true, last(), 9), Kept { at: 9, servers: new() });
+        assert_eq!(merge(new(), false, None, 9), Kept { at: 9, servers: new() });
     }
 
     #[test]

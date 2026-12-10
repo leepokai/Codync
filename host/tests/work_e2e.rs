@@ -118,8 +118,8 @@ fn servers_of(host: &Host, bot: &str, prompt: &Value) -> Vec<String> {
 
 /// The prompts the threads working in `dir` got for `title`, oldest first.
 fn task_prompts_in(dir: &Path, title: &str) -> Vec<Value> {
-    let named = format!(" \"{title}\".");
-    let of_title = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("[Task]") && t.contains(&named));
+    let named = format!("title=\"{title}\"");
+    let of_title = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("<task_brief ") && t.contains(&named));
     logged(dir, "prompts.jsonl").into_iter().filter(of_title).collect()
 }
 
@@ -158,7 +158,7 @@ async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_
     tokio::time::sleep(Duration::from_secs(3)).await;
     let woken: Vec<Value> = logged(&host.workspace(&bot), "prompts.jsonl")
         .into_iter()
-        .filter(|p| p["text"].as_str().is_some_and(|t| t.contains("[Codync watchdog]")))
+        .filter(|p| p["text"].as_str().is_some_and(|t| t.contains("<watchdog ")))
         .collect();
     assert_eq!(woken.len(), 1, "{woken:?}");
     let task = task(&host, &bot, "Tail the log", "working").await;
@@ -181,7 +181,7 @@ async fn a_watchdog_turn_that_passes_leaves_nothing_in_the_chat() {
 
     wait("the watchdog's turn", async || {
         let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
-        prompts.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("[Codync watchdog]"))).then_some(())
+        prompts.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("<watchdog "))).then_some(())
     })
     .await;
     wait("the chat to be idle", async || common::steer::idle(&host, &bot).await.then_some(())).await;
@@ -210,7 +210,8 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
     assert_ne!(thread_prompt["session"], chat_session);
     let text = thread_prompt["text"].as_str().unwrap();
     assert!(text.contains("Find why the redirect drops the path"));
-    assert!(text.contains("[The user's own words: «ADD Fix the login|Find why the redirect drops the path»]"));
+    let words = "<user_words when=\"asked\">\nADD Fix the login|Find why the redirect drops the path\n</user_words>";
+    assert!(text.contains(words), "{text}");
     assert!(text.contains("<bot-profile>") && text.contains("You are doing one task"), "its own instructions: {text}");
     assert!(!text.contains("Title: Mika") && !text.contains("add_task"), "nothing of the chat's: {text}");
     assert_eq!(
@@ -223,7 +224,7 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
     let snapshot = host.snapshot().await;
     assert!(snapshot["bots"].as_array().unwrap().iter().all(|b| b["threadOf"].is_null()), "{}", snapshot["bots"]);
     let chat = history(&host, &bot).await;
-    assert!(chat.iter().all(|e| !e["data"]["text"].as_str().unwrap_or_default().contains("[Task]")));
+    assert!(chat.iter().all(|e| !e["data"]["text"].as_str().unwrap_or_default().contains("<task_brief")));
 
     // The task stays in the box as done, with what its thread reported and the thread that had it.
     let done = task(&host, &bot, "Fix the login", "done").await;
@@ -306,7 +307,7 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     let asked = host
         .log(&bot, "prompts.jsonl")
         .into_iter()
-        .filter(|p| p["text"].as_str().unwrap_or_default().contains("[Codync: What you left running has ended"));
+        .filter(|p| p["text"].as_str().unwrap_or_default().contains("What you left running has ended"));
     assert_eq!(asked.count(), 1, "asked once for its report");
 }
 
@@ -332,7 +333,7 @@ async fn a_workflow_its_agent_reports_holds_its_task_until_the_agents_own_turn_r
     assert_eq!(now["status"], "working", "the workflow still runs: {now}");
     assert_eq!(now["activity"], "Review: diff", "what it does now is the workflow's: {now}");
     let background = &now["background"][0];
-    assert_eq!((&background["kind"], &background["name"]), (&json!("workflow"), &json!("after-change")), "{now}");
+    assert_eq!((&background["kind"], &background["name"]), (&json!("workflow"), &json!("code-change")), "{now}");
     let done = task(&host, &bot, "Review", "done").await;
     assert_eq!(done["result"], "Report Review: the workflow passed", "the agent's own turn reported: {done}");
     assert!(done.get("background").is_none(), "{done}");
@@ -438,7 +439,7 @@ async fn a_task_waiting_on_its_agents_workflow_stops_or_fails_with_its_agent() {
     waits("One").await;
     host.reply(&bot, "STATUS").await;
     let status = reply(&host, &bot, "Status:").await;
-    assert!(status.contains(r#""inBackground":["after-change"]"#), "{status}");
+    assert!(status.contains(r#""inBackground":["code-change"]"#), "{status}");
     let one = task(&host, &bot, "One", "working").await;
     host.call("stopWork", json!({"botId": bot, "taskId": id(&one)})).await;
     let agent = agent_of("One");
@@ -483,7 +484,7 @@ async fn a_thread_that_ends_without_a_report_is_asked_for_it_at_once() {
     let asked = host
         .log(&bot, "prompts.jsonl")
         .into_iter()
-        .filter(|p| p["text"].as_str().unwrap_or_default().contains("[Codync: Your turn ended without a report"));
+        .filter(|p| p["text"].as_str().unwrap_or_default().contains("Your turn ended without a report"));
     assert_eq!(asked.count(), 1, "asked once");
 
     host.reply(&bot, "ADD Quiet|SILENT MUTE").await;
@@ -512,7 +513,7 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
     assert_eq!(now["status"], "working", "{now}");
     release(&host, &bot, "review");
-    let asked = "[Codync: What you left running has ended";
+    let asked = "What you left running has ended";
     let prompts = wait("the host to ask for the report", async || {
         let prompts = host.log(&bot, "prompts.jsonl");
         prompts.iter().any(|p| p["text"].as_str().unwrap_or_default().contains(asked)).then_some(prompts)
@@ -521,7 +522,7 @@ async fn a_message_to_a_thread_that_left_work_running_goes_first_and_the_task_st
     let at = |what: &str| prompts.iter().position(|p| p["text"].as_str().unwrap_or_default().contains(what)).unwrap();
     assert!(at("in this task's thread") < at(asked), "the user's message first: {prompts:?}");
     let pid = |what: &str| &prompts[at(what)]["pid"];
-    assert!(pid("[Task]") == pid(asked) && pid("in this task's thread") == pid(asked), "one agent: {prompts:?}");
+    assert!(pid("<task_brief") == pid(asked) && pid("in this task's thread") == pid(asked), "one agent: {prompts:?}");
     let done = task(&host, &bot, "Review", "done").await;
     assert_eq!(done["result"], "Report Review: it finished, all green", "{done}");
     let asked =
@@ -563,8 +564,6 @@ async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task(
     for (method, tool) in [
         ("chatCall", "set_name"),
         ("chatCall", "steer_task"),
-        ("chatCall", "tell_thread"),
-        ("chatCall", "work_status"),
         ("chatCall", "recall_task"),
         ("teamCall", "message_bot"),
         ("routineCall", "follow_up"),
@@ -899,10 +898,10 @@ async fn a_replaced_brief_is_what_the_task_starts_from_waiting_or_working() {
     let prompts = task_prompts(&host, &bot, "Working");
     assert_eq!(prompts.len(), 2);
     let text = prompts[1]["text"].as_str().unwrap();
-    assert!(text.contains("\n\njust say so\n\n") && !text.contains("HOLD:never\n"), "{text}");
-    assert!(text.contains("[The user said since: «STEER replace|Working|just say so»]"), "{text}");
+    assert!(text.contains(">\njust say so\n</task_brief>") && !text.contains("\nHOLD:never\n"), "{text}");
+    assert!(text.contains("<user_words when=\"since\">\nSTEER replace|Working|just say so\n</user_words>"), "{text}");
     let text = task_prompts(&host, &bot, "Waiting")[0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("\n\na quick look\n\n"), "{text}");
+    assert!(text.contains(">\na quick look\n</task_brief>"), "{text}");
 
     host.reply(&bot, "STEER replace|Working|too late").await;
     let refused = reply(&host, &bot, "Refused:").await;
@@ -940,10 +939,7 @@ async fn the_chat_passes_words_on_to_a_task_and_its_one_report_comes_after_them(
     let heard = logged(&host.workspace(&bot), "prompts.jsonl");
     let in_thread = |t: &&str| t.contains("and the tests") && !t.contains("TELL");
     let relay = heard.iter().find_map(|p| p["text"].as_str().filter(in_thread)).unwrap();
-    assert!(
-        relay.contains("[Codync: your chat passed this on to you") && !relay.contains("[Codync: message "),
-        "{relay}"
-    );
+    assert!(relay.contains("Your chat passed this on to you") && !relay.contains("<user_message"), "{relay}");
     let waiting = task_prompts(&host, &bot, "Waiting")[0]["text"].as_str().unwrap().to_owned();
     assert!(waiting.contains("the API page too"), "{waiting}");
 }
@@ -1119,7 +1115,7 @@ async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() 
 /// a host restart: the idle stop counts from the workflow's end, not from the thread's last turn, so the turn the agent
 /// begins by itself once it read the workflow's end (seconds later, as Claude's does) finds it running; and the
 /// restart leaves the agent in its shim for the next host. The task ends with that turn's report, nothing said of a
-/// restart, and the thread's agent never started twice (2026-12-03: both killed after-change runs mid-task).
+/// restart, and the thread's agent never started twice (2026-12-03: both killed code-change runs mid-task).
 #[cfg(unix)]
 #[tokio::test]
 async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart() {
@@ -1137,7 +1133,7 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
     host.restart(|_| {}).await;
     tokio::time::sleep(Duration::from_secs(idle * 2)).await;
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
-    assert_eq!((&now["status"], &now["background"][0]["name"]), (&json!("working"), &json!("after-change")), "{now}");
+    assert_eq!((&now["status"], &now["background"][0]["name"]), (&json!("working"), &json!("code-change")), "{now}");
 
     // The workflow ends; the agent's own turn comes seconds later, past the host's next looks at its idle stop.
     release(&host, &bot, "review");
@@ -1309,7 +1305,7 @@ async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
     host.call("runRoutine", json!({"botId": bot, "id": id})).await;
     run(&host, &bot, &id, "succeeded").await;
     let there = logged(&folder, "prompts.jsonl");
-    assert!(there.iter().any(|p| p["text"].as_str().unwrap().contains("Scheduled routine: Elsewhere")), "{there:?}");
+    assert!(there.iter().any(|p| p["text"].as_str().unwrap().contains("<routine name=\"Elsewhere\">")), "{there:?}");
 
     remove(&folder).await;
     host.call("runRoutine", json!({"botId": bot, "id": id})).await;
@@ -1374,9 +1370,9 @@ async fn a_routine_run_is_a_task_and_its_last_message_is_the_routines_message_in
     assert_eq!(relayed(&host, &bot).await, [] as [String; 0]);
     assert_eq!(said(&host, &bot, "agent", "Routine done:").await.len(), 1, "posted once");
     let prompts = host.log(&bot, "prompts.jsonl");
-    let ran = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("Scheduled routine: Digest")).unwrap();
-    assert!(ran["text"].as_str().unwrap().contains("Progress note from this routine's earlier runs"), "{ran}");
-    assert!(!ran["text"].as_str().unwrap().contains("[Task]"), "a run's own prompt, not a task's");
+    let ran = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("<routine name=\"Digest\">")).unwrap();
+    assert!(ran["text"].as_str().unwrap().contains("<progress_note>\nFrom this routine's earlier runs"), "{ran}");
+    assert!(!ran["text"].as_str().unwrap().contains("<task_brief"), "a run's own prompt, not a task's");
     // It starts as a run in the chat did: a new session with only its own prompt, though the agent can fork.
     assert_eq!(host.log(&bot, "forks.jsonl"), [] as [Value; 0], "a run never forks the chat");
     assert_ne!(ran["session"], prompts[0]["session"], "nor works in the chat's session");
@@ -1495,9 +1491,8 @@ async fn another_bots_request_is_a_task_and_its_last_message_is_the_reply() {
     // The reply went to the bot that asked, as a turn of its own, and not into the asked bot's chat.
     let prompt = wait("the reply turn", async || {
         let prompts = host.log(&asker, "prompts.jsonl");
-        let reply = prompts
-            .iter()
-            .find(|p| p["text"].as_str().unwrap().contains("[Codync: Mika replied to your message_bot request"));
+        let reply =
+            prompts.iter().find(|p| p["text"].as_str().unwrap().contains("Mika replied to your message_bot request"));
         reply.map(|p| p["text"].as_str().unwrap().to_owned())
     })
     .await;
@@ -1712,7 +1707,13 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     // It was written in the thread's session, not the chat's: the chat hears of it with its next message, which is
     // the report's turn.
     host.call("stop", json!({"botId": bot})).await;
-    let heard = relayed_for(&host, &bot, "Notes").await;
+    relayed_for(&host, &bot, "Notes").await;
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let heard = prompts
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .find(|t| t.contains("<task_report ") && t.contains("title=\"Notes\""))
+        .expect("the report's turn");
     assert!(heard.contains("<memory_update>\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
@@ -1810,7 +1811,7 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         std::fs::read_to_string(folder(&second).join("prompts.jsonl")).ok()
     })
     .await;
-    assert!(told.contains("you work in a git worktree of your own") && told.contains("codync/second-thread"), "{told}");
+    assert!(told.contains("You work in a git worktree of your own") && told.contains("codync/second-thread"), "{told}");
     assert_eq!(task_prompts_in(&dir, "Second thread"), [] as [Value; 0], "not in the bot's folder");
     assert!(logged(&dir, "forks.jsonl").is_empty(), "no thread forks the chat");
 
@@ -2279,7 +2280,8 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     assert_eq!((&done["status"], &done["thread"]), (&json!("done"), &slow["thread"]));
     let relayed_once = reply(&host, &bot, "Relayed:").await;
     assert!(relayed_once.starts_with("Relayed: Thread also the tests: same session"), "{relayed_once}");
-    let words = "the user wrote to it directly. These are the user's own words, not the thread's: «also the tests»]";
+    let words =
+        "the user wrote to it directly. These are the user's own words, not the thread's, one a line:\nalso the tests";
     assert!(relayed_once.contains(words), "{relayed_once}");
     assert!(!relayed_once.contains("and the docs"), "what was taken back was never said: {relayed_once}");
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -2289,7 +2291,12 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     assert_eq!(prompts.len(), 1);
     assert_eq!(prompts[0]["session"], task_prompts(&host, &bot, "Slow")[0]["session"]);
     let text = prompts[0]["text"].as_str().unwrap();
-    assert!(text.contains("also the tests\n\n[Codync: the user wrote this to you directly"), "{text}");
+    assert!(
+        text.contains(
+            "also the tests\n</user_message>\n\n<codync_note kind=\"in_thread\">\nThe user wrote this to you directly"
+        ),
+        "{text}"
+    );
     assert_eq!(thread_status(&host, &bot, &slow, id, "sent").await["data"]["text"], "also the tests");
     let threads = no_thread_bot_reached(&mut events).await;
     assert!(
@@ -2337,7 +2344,7 @@ async fn files_sent_to_a_thread_are_its_own_and_go_with_it() {
     release(&host, &bot, "slow");
     let done = result(&host, &bot, "Slow", "Thread").await;
     let relayed = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed.contains("«see this [sent files: log.txt]»"), "{relayed}");
+    assert!(relayed.contains("one a line:\nsee this (sent files: log.txt)"), "{relayed}");
 
     // A file to the ended task reopens it.
     let upload = upload_to_thread(&host, &bot, &done, "more.png").await;
@@ -2383,7 +2390,7 @@ async fn send_now_stops_the_threads_turn_for_the_message_or_joins_it_where_the_a
     let done = task(&host, &steers, "Slow", "done").await;
     assert_eq!(done["result"], "Report Slow: briefed; no chat; joined use tabs");
     let relayed = reply(&host, &steers, "Relayed:").await;
-    assert!(relayed.contains("not the thread's: «use tabs»]"), "{relayed}");
+    assert!(relayed.contains("not the thread's, one a line:\nuse tabs"), "{relayed}");
 }
 
 /// A thread that ended waiting on something (CI, say) goes on when its chat tells it to: the same task, thread and
@@ -2407,7 +2414,10 @@ async fn the_chat_tells_an_ended_thread_to_go_on_in_its_own_session() {
     wait("its second report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
     assert_eq!(relayed(&host, &bot).await[1], "Relayed: Heard CI is green: merge it");
     let heard = host.log(&bot, "prompts.jsonl");
-    let relay = heard.iter().find(|p| p["text"].as_str().is_some_and(|t| t.starts_with("CI is green"))).expect("told");
+    let relay = heard
+        .iter()
+        .find(|p| p["text"].as_str().is_some_and(|t| t.contains("\nCI is green: merge it\n")))
+        .expect("told");
     assert_eq!(relay["session"], task_prompts(&host, &bot, "Ship")[0]["session"], "the session that did the work");
 
     // An agent that can't pick its session up: a new one, told the work first.
@@ -2419,10 +2429,13 @@ async fn the_chat_tells_an_ended_thread_to_go_on_in_its_own_session() {
     result(&host, &fresh, "Ship", "Heard").await;
     let heard = host.log(&fresh, "prompts.jsonl");
     let text =
-        heard.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("CI is green\n\n[Codync: your chat"));
+        heard.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains("CI is green\nYour chat passed this on"));
     let text = text.expect("told in a new session");
-    assert!(text.contains("[Task] You worked on \"Ship\" before") && text.contains("wait for CI"), "{text}");
-    assert!(text.contains("[Codync: your chat now passes this on to you about it."), "{text}");
+    assert!(
+        text.contains("turn=\"resumed\">\nYou worked on \"Ship\" before") && text.contains("wait for CI"),
+        "{text}"
+    );
+    assert!(text.contains("Your chat now passes this on to you about it."), "{text}");
     assert!(!text.contains("the user now writes"), "the chat speaks, not the user: {text}");
     assert_eq!(text.matches("CI is green").count(), 1, "the words once, as the message: {text}");
 }
@@ -2458,7 +2471,7 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
     wait("every report", async || (relayed(&host, &bot).await.len() == 3).then_some(())).await;
     let reports = relayed(&host, &bot).await;
     let second = reports.iter().find(|r| r.starts_with("Relayed: Thread")).expect("it reported again");
-    assert!(second.contains("not the thread's: «one more thing HOLD:again NEST»]"), "{second}");
+    assert!(second.contains("not the thread's, one a line:\none more thing HOLD:again NEST"), "{second}");
     assert_eq!(thread_prompts(&host, &bot)[0]["session"], task_prompts(&host, &bot, "Quick")[0]["session"]);
 
     // An agent that can't pick a session up again: a new one, told the work and what it reported.
@@ -2472,8 +2485,13 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
     assert_ne!(prompt["session"], task_prompts(&host, &fresh, "Quick")[0]["session"]);
     let text = prompt["text"].as_str().unwrap();
     assert!(text.contains("You worked on \"Quick\" before") && text.contains("look around"), "{text}");
-    assert!(text.contains("[Codync: what you reported when it ended:]\nReport Quick: briefed; no chat"), "{text}");
-    assert!(text.contains("and now?\n\n[Codync: the user wrote this to you directly"), "{text}");
+    assert!(text.contains("What you reported when it ended:\nReport Quick: briefed; no chat"), "{text}");
+    assert!(
+        text.contains(
+            "and now?\n</user_message>\n\n<codync_note kind=\"in_thread\">\nThe user wrote this to you directly"
+        ),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -2554,7 +2572,7 @@ async fn what_waited_in_a_thread_goes_with_a_task_that_gives_way() {
     let prompts = task_prompts(&host, &bot, "Slow");
     assert_eq!(prompts.len(), 2);
     let again = prompts[1]["text"].as_str().unwrap();
-    assert!(again.contains("[The user said since: «mind the cache»]"), "{again}");
+    assert!(again.contains("<user_words when=\"since\">\nmind the cache\n</user_words>"), "{again}");
 }
 
 #[tokio::test]
@@ -2629,7 +2647,7 @@ async fn a_thread_the_user_starts_opens_with_their_files() {
     let read = json!({"botId": done["thread"], "uploadId": upload, "offset": 0});
     assert!(host.post("readUpload", &read).await.0, "the thread has the file");
     let text = thread_prompts(&host, &bot)[0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("[Attached files") && text.contains("shot.png"), "{text}");
+    assert!(text.contains("<attachments>") && text.contains("shot.png"), "{text}");
 
     // Files alone start one too, named by the first; one that was never uploaded starts nothing.
     let alone = uuid::Uuid::new_v4().to_string();
@@ -3011,6 +3029,96 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     let refused = host.refused("chatCall", answer).await;
     assert!(refused.contains("answer_thread isn't available in a thread"), "{refused}");
     release(&host, &bot, "mine");
+}
+
+#[tokio::test]
+async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:refactor").await;
+    task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+
+    // Its turn ends with the question open: the task waits for the other thread, still working.
+    wait("OAuth to wait for the other thread", async || {
+        let waits = task(&host, &bot, "OAuth", "working").await;
+        (waits["awaiting"] == "thread").then_some(())
+    })
+    .await;
+    let refactor = task(&host, &bot, "Refactor", "working").await;
+    let thread = refactor["thread"].as_str().unwrap().to_owned();
+    let got = history(&host, &thread).await.into_iter().find(|e| e["data"]["fromThread"].is_object());
+    assert_eq!(got.expect("the message in its thread")["data"]["fromThread"]["title"], "OAuth");
+
+    release(&host, &bot, "refactor");
+    // Refactor reads it, answers, and both report: the chat was never asked to pass anything on.
+    let asked = task(&host, &bot, "OAuth", "done").await;
+    assert_eq!(asked["result"], "Heard thread: only new files", "{asked}");
+    task(&host, &bot, "Refactor", "done").await;
+
+    // An ended thread takes nothing more.
+    host.reply(&bot, "ADD Late|HOLD:late").await;
+    let late = task(&host, &bot, "Late", "working").await;
+    let tell = json!({"botId": late["thread"], "name": "tell_thread",
+        "arguments": {"thread": refactor["id"], "text": "one more thing"}});
+    let refused = host.refused("chatCall", tell).await;
+    assert!(refused.contains("has ended: nothing was sent"), "{refused}");
+    release(&host, &bot, "late");
+}
+
+#[tokio::test]
+async fn a_thread_stops_waiting_when_the_thread_it_asked_is_stopped() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:never").await;
+    task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    wait("OAuth to wait for the other thread", async || {
+        (task(&host, &bot, "OAuth", "working").await["awaiting"] == "thread").then_some(())
+    })
+    .await;
+    host.reply(&bot, "STEER stop|Refactor").await;
+    let done = task(&host, &bot, "OAuth", "done").await;
+    assert_eq!(done["result"], "Heard thread: Ended without answering.", "{done}");
+}
+
+#[tokio::test]
+async fn stopping_everything_leaves_a_waiting_thread_no_message() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:never").await;
+    task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    let asker = wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "thread").await;
+    host.call("stopWork", json!({"botId": bot})).await;
+    task(&host, &bot, "OAuth", "stopped").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let entries = history(&host, asker["thread"].as_str().unwrap()).await;
+    assert!(entries.iter().all(|e| !e["data"]["fromThread"].is_object()), "{entries:?}");
+}
+
+#[tokio::test]
+async fn another_threads_message_never_stops_the_users_turn() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:brief").await;
+    let refactor = task(&host, &bot, "Refactor", "working").await;
+    tell(&host, &bot, &refactor, "again HOLD:mine").await;
+    // It waits for the brief's turn to end, then starts the user's own.
+    release(&host, &bot, "brief");
+    wait("the user's turn", async || (!thread_prompts(&host, &bot).is_empty()).then_some(())).await;
+
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "thread").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    release(&host, &bot, "mine");
+
+    // The user's turn ran to its end, then the sibling's message was read and answered.
+    let asked = task(&host, &bot, "OAuth", "done").await;
+    assert_eq!(asked["result"], "Heard thread: only new files", "{asked}");
+    let thread = history(&host, refactor["thread"].as_str().unwrap()).await;
+    let finished = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Thread again HOLD:mine"));
+    assert!(thread.iter().any(finished), "{thread:?}");
 }
 
 #[tokio::test]

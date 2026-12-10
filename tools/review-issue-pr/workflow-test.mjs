@@ -22,7 +22,7 @@ const run = async (args, answers) => {
   }
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
   const passed = {}
-  const workflow = async (name, a) => { calls.push(`workflow:${name}:${a.dir}`); prompts[`workflow:${name}`] = a.change; passed[name] = a; return answers.afterChange }
+  const workflow = async (name, a) => { calls.push(`workflow:${name}:${a.dir}`); prompts[`workflow:${name}`] = a.change; passed[name] = a; return answers.codeChange }
   const r = await body(args, agent, parallel, () => {}, () => {}, workflow)
   return { results: r.results, outcome: r.results.map((x) => x.outcome).join(','), calls, prompts, models, passed, ran: (p) => calls.some((c) => c.startsWith(p)) }
 }
@@ -36,20 +36,21 @@ const clean = { verdict: 'clean', findings: [], checked: 'x', facts }
 const bug = { kind: 'bug_fix', approach: 'sound', deviations: [], excessive_reasons: [], status: 'open', contribution: 'real', reasons: '', author_owes: [], summary: 's' }
 const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', nothing_to_walk: false, pr_fixes_it: 'yes', greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
-const ac = { review: { confirmed: [] }, e2e: { checks: [{ result: 'pass' }] }, fix: { applied: [], skipped: [] }, next: 'handoff' }
+const ac = { review: { fixed: [] }, e2e: { checks: [{ result: 'pass' }], fixes: [] }, blocked: null, next: 'handoff' }
 const drafts = { drafts: [{ on: '#1', as: 'comment', text: 'x' }], cleanup: '' }
 const merged = { status: 'merged', commit: 'm', detail: '' }
 const ours = { applied: ['bounded the retries'], skipped: [], tests: 'ok' }
-const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, 'fix:': ours, afterChange: ac, 'ship:': merged, 'drafts:': drafts }
+const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, 'fix:': ours, codeChange: ac, 'ship:': merged, 'drafts:': drafts }
 
 // A routine bug-fix PR: Greptile low at first, its findings fixed, merged on round 2 with the merge pinned to a sha.
 let ships = 0
 let x = await run('pr 1', { ...pr, 'fix:gate:': { applied: ['f'], skipped: [], tests: 'ok' },
   'ship:': () => (++ships === 1 ? { status: 'not_ready', commit: 'c1', findings: ['f'], detail: '' } : merged) })
 check(x.outcome === 'merged' && x.ran('fix:gate:'), `bug-fix PR merges after a gate fix: ${x.outcome}`)
-check(x.passed['after-change'].atLeast === 'standard' && !x.passed['after-change'].tier, `other people's changes get at least the standard tier: ${x.passed['after-change'].atLeast}`)
+check(x.passed['code-change'].ship === false && x.models['fix:gate:pr#1'] === 'opus', 'code-change opens no pull request of its own, and gate fixes never run on Fable')
+check(x.passed['code-change'].atLeast === 'standard' && !x.passed['code-change'].tier, `other people's changes get at least the standard tier: ${x.passed['code-change'].atLeast}`)
 check(x.prompts['ship:pr#1:2'].includes('--match-head-commit') && x.prompts['ship:pr#1:2'].includes('c1'), 'round 2 pins the merge and accepts our push')
-check(!x.ran('fix:pr#1'), 'a sound PR gets no fix pass before after-change')
+check(!x.ran('fix:pr#1'), 'a sound PR gets no fix pass before code-change')
 
 // Anything beyond a routine bug fix asks before any worktree or app run.
 x = await run('pr 2', { ...pr, 'judge:': feature })
@@ -90,7 +91,7 @@ check(x.outcome === 'merged' && x.ran('fix:pr#18'), `same-repo PR needing edits 
 x = await run('pr 19', { ...pr, 'security:': { ...clean, facts: { ...facts, maintainer_can_modify: false } }, 'judge:': { ...bug, approach: 'needs_changes' } })
 check(x.outcome === 'changes', `fork we can't push to asks for changes: ${x.outcome}`)
 x = await run('pr 31', { ...pr, 'confirm:': { ...real, pr_fixes_it: 'partly' } })
-check(x.outcome === 'merged' && x.calls.indexOf('fix:pr#31') > -1 && x.calls.indexOf('fix:pr#31') < x.calls.findIndex((c) => c.startsWith('workflow:')), `a partial fix is finished by us before after-change: ${x.outcome}`)
+check(x.outcome === 'merged' && x.calls.indexOf('fix:pr#31') > -1 && x.calls.indexOf('fix:pr#31') < x.calls.findIndex((c) => c.startsWith('workflow:')), `a partial fix is finished by us before code-change: ${x.outcome}`)
 x = await run({ items: 'pr 32', approved: [32] }, { ...pr, 'judge:': { ...feature, approach: 'needs_changes' }, 'confirm:': { ...real, greptile_ok: true } })
 check(x.outcome === 'changes' && !x.ran('fix:pr'), `approved feature needing edits goes back to its author: ${x.outcome}`)
 const deviation = [{ rule: 'docs kept current', where: 'docs/x.md', why: 'stale' }]
@@ -103,9 +104,9 @@ check(x.outcome === 'changes' && !x.ran('fix:pr'), `approved feature with rule b
 const concerns = { ...clean, verdict: 'concerns', findings: [{ where: 'a.rs:1', severity: 'medium', summary: 'unbounded retries', evidence: 'loop {}' }] }
 x = await run('pr 27', { ...pr, 'security:': concerns })
 check(x.outcome === 'merged' && x.prompts['fix:pr#27'].includes('unbounded retries'), `bug fix with security concerns is finished by us: ${x.outcome}`)
-check(x.calls.indexOf('fix:pr#27') < x.calls.findIndex((c) => c.startsWith('workflow:')), 'its defects are fixed before after-change')
+check(x.calls.indexOf('fix:pr#27') < x.calls.findIndex((c) => c.startsWith('workflow:')), 'its defects are fixed before code-change')
 check(x.prompts['drafts:pr#27'].includes('bounded the retries'), 'the thank-you lists our fixes')
-check(x.prompts['workflow:after-change'].includes('unbounded retries'), 'after-change checks each security finding is gone')
+check(x.prompts['workflow:code-change'].includes('unbounded retries'), 'code-change checks each security finding is gone')
 x = await run('pr 33', { ...pr, 'security:': concerns, 'fix:': { ...ours, applied: [], skipped: [{ item: 'unbounded retries', why: 'does not hold' }] } })
 check(x.outcome === 'unfinished' && !x.ran('workflow:') && x.results[0].why.includes('unbounded retries'), `a skipped security finding stops for the maintainer: ${x.outcome}`)
 x = await run('pr 28', { ...pr, 'security:': { ...concerns, facts: { ...facts, maintainer_can_modify: false } } })
@@ -115,34 +116,34 @@ check(x.outcome === 'changes' && !x.ran('fix:pr'), `approved feature with securi
 x = await run('pr 30', { ...pr, 'security:': concerns, 'fix:': null })
 check(x.outcome === 'unfinished' && !x.ran('workflow:'), `PR fix pass died → unfinished: ${x.outcome}`)
 
-// after-change must show the fix working; anything less leaves the item unfinished and unshipped.
-for (const [what, report, extra] of [
-  ['e2e fail', { ...ac, e2e: { checks: [{ result: 'fail' }] } }, {}],
-  ['no e2e checks', { ...ac, e2e: { checks: [] } }, {}],
-  ['every check not_run', { ...ac, e2e: { checks: [{ result: 'not_run' }] } }, {}],
-  ['after-change died', null, {}],
-  ['a reviewer timed out', { ...ac, unfinished: ['review:correctness'] }, {}],
-  ['fix pass died with confirmed findings', { ...ac, review: { confirmed: [{}] }, fix: { refactors: [] } }, {}],
+// code-change must show the fix working; anything less leaves the item unfinished and unshipped.
+for (const [what, report] of [
+  ['blocked', { ...ac, blocked: 'needs a decision: stale rings' }],
+  ['no e2e checks', { ...ac, e2e: { checks: [] } }],
+  ['every check not_run', { ...ac, e2e: { checks: [{ result: 'not_run' }] } }],
+  ['code-change died', null],
 ]) {
-  x = await run('pr 8', { ...pr, afterChange: report, ...extra })
+  x = await run('pr 8', { ...pr, codeChange: report })
   check(x.outcome === 'unfinished' && !x.ran('ship:'), `${what} → unfinished: ${x.outcome}`)
 }
+check((await run('pr 8', { ...pr, codeChange: { ...ac, blocked: 'needs a decision: stale rings' } })).results[0].why.includes('stale rings'), 'the maintainer is told what needs a decision')
+x = await run('pr 9', { ...pr, 'confirm:': { ...real, test: undefined }, codeChange: { ...ac, plan: { code: false }, e2e: { checks: [{ result: 'not_run' }] } } })
+check(x.outcome === 'merged', `a docs-only change has nothing to walk and still merges: ${x.outcome}`)
+x = await run('pr 10', { ...pr, 'security:': concerns, codeChange: { ...ac, plan: { code: false }, e2e: { checks: [{ result: 'not_run' }] } } })
+check(x.outcome === 'unfinished' && !x.ran('ship:') && x.results[0].why.includes('security'), `security concerns nobody checked again (docs alone: no reviewer) stop for the maintainer: ${x.outcome}`)
 x = await run({ items: 'pr 21', e2e: 'full' }, pr)
-check(x.passed['after-change'].atLeast === 'full', `full e2e asks after-change for the full tier: ${x.passed['after-change'].atLeast}`)
-x = await run('pr 20', { ...pr, 'confirm:': { ...real, nothing_to_walk: true }, afterChange: { ...ac, e2e: { checks: [{ result: 'not_run' }] } } })
+check(x.passed['code-change'].atLeast === 'full', `full e2e asks code-change for the full tier: ${x.passed['code-change'].atLeast}`)
+x = await run('pr 20', { ...pr, 'confirm:': { ...real, nothing_to_walk: true }, codeChange: { ...ac, e2e: { checks: [{ result: 'not_run' }] } } })
 check(x.outcome === 'merged', `a tools-only fix with nothing to walk merges: ${x.outcome}`)
-x = await run('pr 21', { ...pr, afterChange: { ...ac, review: { confirmed: [{ summary: 'bug' }] }, fix: { applied: [], skipped: [{ item: 'bug', why: 'later' }] } } })
-check(x.prompts['ship:pr#21:1'].includes('status failed'), 'ship checks skipped confirmed findings')
+x = await run('pr 21', { ...pr, codeChange: { ...ac, review: { fixed: [{ summary: 'lost a file' }] } } })
+check(x.prompts['drafts:pr#21'].includes('lost a file'), 'the thank-you lists what the reviewer fixed')
 
 // Ship: a moved head keeps the worktree, unpushable branches ask for changes.
 x = await run('pr 22', { ...pr, 'ship:': { status: 'head_moved', detail: 'new commit' } })
 check(x.outcome === 'unfinished' && !x.ran('drafts:'), `head moved while shipping: ${x.outcome}`)
-x = await run('pr 23', { ...pr, 'ship:': { status: 'cannot_push', detail: '' }, afterChange: { ...ac, docs: { status: 'updated', files: ['web/content/docs/a.md'], commit: 'd0c5' } } })
+x = await run('pr 23', { ...pr, 'ship:': { status: 'cannot_push', detail: '' }, codeChange: { ...ac, docs: { status: 'updated', files: ['web/content/docs/a.md'], commit: 'd0c5' } } })
 check(x.outcome === 'changes' && x.prompts['drafts:pr#23'].includes('web/content/docs/a.md'), `cannot push names our docs commit too: ${x.outcome}`)
-x = await run('pr 24', { ...pr, afterChange: { ...ac, unfinished: ['docs'] } })
-check(x.outcome === 'merged', `a docs step that ran out doesn't hold the merge: ${x.outcome}`)
-
-// Issues: landed, or a reply when not reproduced; a fix that didn't finish never reaches after-change.
+// Issues: landed, or a reply when not reproduced; a fix that didn't finish never reaches code-change.
 const issue = { ...pr, 'confirm:': { ...real, pr_fixes_it: 'not_applicable', branch: 'fix/issue-5-x' }, 'fix:': { applied: ['a'], skipped: [], tests: 'ok' }, 'land:': { status: 'landed', commit: 'c', detail: '' } }
 x = await run('issue 5', issue)
 check(x.outcome === 'landed', `issue lands: ${x.outcome}`)
@@ -176,16 +177,16 @@ const planOf = (...p) => ({ plan: { items: p } })
 check(tier(1, 'test').confirm === 'test' && tier(1, 'full').tier === 'full', 'the canned plans have the tiers they are named for')
 x = await run('pr 40', { ...pr, ...planOf(tier(40, 'test')), baseline: { dev_sha: 'd', known_failures: ['desktop-e2e: find.spec.ts'] } })
 check(x.outcome === 'merged' && x.ran('security:both:pr#40') && !x.ran('security:code') && !x.ran('security:injection'), `a lite PR gets one combined lens: ${x.calls}`)
-check(x.passed['after-change'].atLeast === undefined, `a lite PR's after-change picks its own tier: ${x.passed['after-change'].atLeast}`)
+check(x.passed['code-change'].atLeast === undefined, `a lite PR's code-change picks its own tier: ${x.passed['code-change'].atLeast}`)
 check(x.prompts['confirm:pr#40'].includes('no app run') && x.prompts['confirm:pr#40'].includes('find.spec.ts'), 'a lite PR with a test confirms with it, and knows dev\'s failures')
-check(x.prompts['workflow:after-change'].includes('find.spec.ts'), 'after-change knows dev\'s failures')
+check(x.prompts['workflow:code-change'].includes('find.spec.ts'), 'code-change knows dev\'s failures')
 check(x.models['ship:pr#40:1'] === 'sonnet' && x.models['plan'] === 'haiku' && x.models['security:both:pr#40'] === 'opus' && x.models['judge:pr#40'] === 'opus', 'cheap models only on mechanical steps')
 x = await run({ items: 'pr 41', e2e: 'full' }, { ...pr, ...planOf(tier(41, 'lite')) })
-check(x.passed['after-change'].atLeast === 'full', `full e2e still raises a lite PR: ${x.passed['after-change'].atLeast}`)
+check(x.passed['code-change'].atLeast === 'full', `full e2e still raises a lite PR: ${x.passed['code-change'].atLeast}`)
 x = await run('pr 42', { ...pr, ...planOf(tier(42, 'full')) })
-check(x.ran('security:code:pr#42') && x.ran('security:injection:pr#42') && x.passed['after-change'].atLeast === 'standard', 'a full PR gets two lenses and at least standard')
+check(x.ran('security:code:pr#42') && x.ran('security:injection:pr#42') && x.passed['code-change'].atLeast === 'standard', 'a full PR gets two lenses and at least standard')
 x = await run('issue 43', { ...issue, ...planOf(planItem('issue', 43, { state: 'OPEN' })) })
-check(x.outcome === 'landed' && x.passed['after-change'].atLeast === undefined, `an issue's fix gets after-change at its own tier: ${x.outcome}`)
+check(x.outcome === 'landed' && x.passed['code-change'].atLeast === undefined, `an issue's fix gets code-change at its own tier: ${x.outcome}`)
 
 // A head that moved between the plan and the security check, or the planner skipping an item.
 x = await run('pr 44', { ...pr, ...planOf(tier(44, 'lite', { headRefOid: 'c'.repeat(40) })) })
@@ -193,7 +194,7 @@ check(x.outcome === 'stop' && !x.ran('judge:') && x.results[0].why.includes('pla
 x = await run('pr 45, issue 46', { ...pr, ...planOf(planItem('pr', 45, { state: 'MERGED' }), planItem('issue', 46, { state: 'CLOSED' })) })
 check(x.outcome === 'skip,skip' && !x.ran('security:') && !x.ran('baseline'), `closed items are skipped before anything runs: ${x.calls}`)
 x = await run('pr 47', { ...pr, plan: null })
-check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-change'].atLeast === 'standard', 'no plan: the standard tier')
+check(x.outcome === 'merged' && x.ran('security:code') && x.passed['code-change'].atLeast === 'standard', 'no plan: the standard tier')
 
 // Early exit: already fixed, superseded or obsolete closes with a comment, no worktree.
 x = await run('pr 48', { ...pr, 'judge:': { ...bug, status: 'superseded', status_evidence: '#700' } })
@@ -218,11 +219,11 @@ for (const [what, judged] of [['farming', { ...feature, contribution: 'farming' 
   check(x.outcome === 'ask' && !x.ran('confirm:'), `pre-approval doesn't cover ${what}: ${x.outcome}`)
 }
 
-// A lite item whose diff reaches no app: after-change's plan walks nothing, and the reproduction's test carries it.
+// A lite item whose diff reaches no app: code-change's plan walks nothing, and the reproduction's test carries it.
 const noWalk = { ...ac, plan: { tier: 'light', e2e: { walk: false } }, e2e: { checks: [{ flow: 'nothing to walk', result: 'not_run' }] } }
-x = await run('pr 56', { ...pr, ...planOf(tier(56, 'lite')), afterChange: noWalk })
-check(x.outcome === 'merged', `a change after-change finds nothing to walk for merges on its test: ${x.outcome}`)
-x = await run('pr 57', { ...pr, ...planOf(tier(57, 'lite')), 'confirm:': { ...real, test: undefined }, afterChange: noWalk })
+x = await run('pr 56', { ...pr, ...planOf(tier(56, 'lite')), codeChange: noWalk })
+check(x.outcome === 'merged', `a change code-change finds nothing to walk for merges on its test: ${x.outcome}`)
+x = await run('pr 57', { ...pr, ...planOf(tier(57, 'lite')), 'confirm:': { ...real, test: undefined }, codeChange: noWalk })
 check(x.outcome === 'unfinished', `without a test, nothing walked is no proof: ${x.outcome}`)
 
 if (failures) process.exit(1)

@@ -96,19 +96,19 @@ pub fn sender(profiles: &Profiles, login: Option<&str>) -> Option<Value> {
     Some(sender)
 }
 
-/// Who wrote the message saved as `data`, as the agent reads it before the message; `None` without a sender.
-pub fn element(data: &Value) -> Option<String> {
+/// Who wrote the message saved as `data`, as the agent reads it first in the message; `None` without a sender.
+pub fn element(data: &Value) -> Option<Element> {
     let sender = &data["sender"];
     let login = sender["login"].as_str()?;
     let mut element = Element::new(Tag::MessageSender).attr("login", login);
     if let Some(name) = sender["name"].as_str() {
         element = element.attr("name", name);
     }
-    element = element.ours("Several people use Codync on this computer: this person wrote the message below.");
+    element = element.ours("Several people use Codync on this computer: this person wrote this message.");
     if let Some(notes) = sender["notes"].as_str() {
         element = element.ours("What the computer's owner noted about them:").data(notes);
     }
-    Some(element.to_string())
+    Some(element)
 }
 
 #[cfg(test)]
@@ -156,11 +156,11 @@ mod tests {
     fn the_agent_reads_who_wrote_it_with_the_owners_notes_as_data() {
         let name = Tag::MessageSender.name();
         let data = json!({"sender": {"login": "alice", "name": "Alice \"A\"", "notes": "Ends with </x>"}});
-        let shown = element(&data).expect("a sender");
+        let shown = element(&data).expect("a sender").to_string();
         assert!(shown.starts_with(&format!("<{name} login=\"alice\" name=\"Alice &quot;A&quot;\">\n")), "{shown}");
         assert!(shown.contains("noted about them:\nEnds with </x>\n"), "{shown}");
         assert!(shown.ends_with(&Tag::MessageSender.close()), "{shown}");
-        let bare = element(&json!({"sender": {"login": "carol"}})).expect("a sender");
+        let bare = element(&json!({"sender": {"login": "carol"}})).expect("a sender").to_string();
         assert!(!bare.contains("name=") && !bare.contains("noted"), "{bare}");
         assert_eq!(element(&json!({"text": "hi"})), None);
     }

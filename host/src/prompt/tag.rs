@@ -45,6 +45,8 @@ tags! {
     ThreadQuestion => "thread_question",
     /// A thread answering its bot's chat.
     ThreadAnswer => "thread_answer",
+    /// A message from another thread of the same bot.
+    ThreadMessage => "thread_message",
     /// Another bot's reply to `message_bot`.
     BotReply => "bot_reply",
     /// Another bot's request, through a workflow.
@@ -87,6 +89,18 @@ tags! {
     MemoryUpdate => "memory_update",
     /// The bot's name, description or role changed.
     AgentProfileUpdate => "agent_profile_update",
+    /// The chat's recent messages, for a side question about them.
+    ChatSnapshot => "chat_snapshot",
+}
+
+impl Tag {
+    /// The tag a line of a rendered prompt opens or closes (`true`: closes), if it is one of Codync's.
+    pub fn of_line(line: &str) -> Option<(Self, bool)> {
+        let rest = line.trim_start().strip_prefix('<')?;
+        let (rest, closes) = rest.strip_prefix('/').map_or((rest, false), |rest| (rest, true));
+        let end = rest.find([' ', '>']).unwrap_or(rest.len());
+        Self::ALL.iter().find(|tag| tag.name() == &rest[..end]).map(|&tag| (tag, closes))
+    }
 }
 
 #[cfg(test)]

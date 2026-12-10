@@ -45,7 +45,7 @@ test('Reply quotes the part of a message that is selected, and the whole message
     await typeMessage(page, 'why this one?')
     await expect(page.locator('.message.user .bubble-quote').last()).toHaveText('“beta”')
     // The agent is told which part the reply is about (the scripted agent answers with what it was sent).
-    await expect(page.locator('.message.agent', { hasText: 'this replies to this part of your message: "beta"' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.message.agent', { hasText: /This replies to this part of your message:\s*beta/ })).toBeVisible({ timeout: 20_000 })
     const { entries } = await api<{ entries: Entry[] }>(page, 'history', { botId, limit: 10 })
     expect(entries.find((e) => e.kind === 'user' && e.data.text === 'why this one?')?.data.replyTo).toMatchObject({ text: 'beta', part: true })
 

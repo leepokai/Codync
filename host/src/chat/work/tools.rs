@@ -396,7 +396,8 @@ fn checked_folder(folder: &str) -> Result<String, Refusal> {
 /// The user's own typed message the bot's running turn answers.
 fn users_words(hub: &Hub, bot: &str) -> Option<String> {
     let entry = hub.store.entry(&hub.runtime(bot).message?)?;
-    entry.data["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned)
+    let words = crate::chat::calls::words_of(&entry.data);
+    Some(words.trim()).filter(|t| !t.is_empty()).map(str::to_owned)
 }
 
 /// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to (a plan thread aside,
@@ -675,7 +676,7 @@ mod tests {
 
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
-        assert!(refuse_chat_only(&hub, "thread-1", TELL).is_err(), "a thread can't tell its siblings");
+        assert!(refuse_chat_only(&hub, "thread-1", TELL).is_err(), "a thread has its own, for its siblings (`peer`)");
         hub.ceilings.set("b1", codync_network::Access::Ask);
         assert!(hub.ceilings.check_tool("b1", TELL).is_err(), "it acts later: held under a ceiling");
     }

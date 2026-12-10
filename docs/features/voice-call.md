@@ -356,7 +356,8 @@ carries audio and talks to these methods:
   `search_memory(query)`. A failure is the tool's answer. The engines hold replies while a tool runs, so the model
   gets each result first.
 - **The user's own words:** `send_to_bot` attaches what the user said since the bot last heard from the call, word
-  for word from the transcript ("[The user's own words on the call: «…»]"), so the bot sees both, and the message
+  for word from the transcript (the message's `callWords`, which the bot reads as a `<user_words when="on_call">` after
+  the voice's words), so the bot sees both, and the message
   is marked `from: voice`: the voice may rephrase or translate, so memory never quotes it.
 - **`callLines`** `{callId, lines: [{from: user | voice, text, at, id}]}` appends the transcript as it is spoken, turn
   by turn: Gemini's `inputAudioTranscription` / `outputAudioTranscription`, OpenAI's input transcription and

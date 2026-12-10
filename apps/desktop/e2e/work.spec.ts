@@ -9,7 +9,7 @@ const threadPrompts = (botId: string, title: string) =>
   readFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'prompts.jsonl'), 'utf8')
     .split('\n').filter(Boolean)
     .map((line) => JSON.parse(line) as { session: string; text: string })
-    .filter((p) => p.text.includes('[Task]') && p.text.includes(`"${title}"`))
+    .filter((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))
 
 // The event box (docs/plans/event-box.md) on the scripted agent host/tests/fixtures/work_agent.py:
 //   - A message line `ADD <title>|<brief>` in the bot's chat adds a task (reply `Added: {"taskId":…}`); titles are

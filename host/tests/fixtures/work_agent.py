@@ -70,6 +70,8 @@ import sys
 import threading
 import time
 
+from prompt_tags import check, find, first, has, note, strip_tags
+
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -169,15 +171,26 @@ def task_id(title):
 
 
 def relayed(text):
-    """What the chat says of the reports in `text`: each task's report, or why it didn't finish. In a group chat the
-    reports follow the room's lines, and the turn's closing line follows them."""
-    if "\n\nIt's your turn, " in text:
-        text = text[text.index("[Codync: your task ") :].split("\n\nIt's your turn, ", 1)[0]
-    reports = text.split("\n\n[Codync: task reports, not the user", 1)[0].removeprefix("[Codync: your task ")
-    parts = [part.partition("]") for part in reports.split("\n\n[Codync: your task ")]
-    # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
-    heads = [re.sub(r'^("[^"]*") \([^)]*\)', r"\1", head) for head, _, _ in parts]
-    return "Relayed: " + " | ".join(body.strip() or head for head, (_, _, body) in zip(heads, parts))
+    """What the chat says of the reports in `text`: each task's report (with what the tags inside it say: where its
+    worktree is, what the user told its thread), or why it didn't finish."""
+    said = []
+    for report in find(text, "task_report"):
+        head, _, body = re.sub(r"^</?[a-z_]+(?: [^>]*)?>\n?", "", report.body, flags=re.M).partition("\n")
+        # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
+        said.append(body.strip() or re.sub(r'^Your task ("[^"]*") \([^)]*\)', r"\1", head))
+    return "Relayed: " + " | ".join(said)
+
+
+def words_of(text):
+    """The words a message carries, without Codync's lines around them: a user's or an app's message (whose first line
+    names the app), or what a chat passed on (whose last line is Codync's)."""
+    message = first(text, "user_message") or first(text, "outside_app")
+    if message:
+        return message.lines()[1:] if message.attrs.get("name") else message.lines()
+    passed = first(text, "passed_on")
+    if passed:
+        return passed.lines()[:-1]
+    return [line for line in text.splitlines() if line]
 
 
 def hold(text, word="HOLD"):
@@ -217,29 +230,23 @@ def tell_sibling(thread, words, reply=False):
     return said(result, "Sent: ")[:60]
 
 
-# Another thread's message, as the host tags it (`Tag::ThreadMessage`).
-THREAD_MESSAGE = "thread_message"
-THREAD_MESSAGE_OPEN = f"<{THREAD_MESSAGE} "
-
-
 def heard_sibling(text):
     """A turn on another thread's message: a question is answered."""
-    head, body = text.split(THREAD_MESSAGE_OPEN, 1)[1].split(f"</{THREAD_MESSAGE}>", 1)[0].split(">", 1)
-    thread = re.search(r'thread="([^"]*)"', head).group(1)
-    words = body.strip().splitlines()[-1]
-    if "It waits for your answer" in body:
-        return f"Answered {words}: " + tell_sibling(thread, "only new files")
+    message = first(text, "thread_message")
+    words = message.lines()[-1]
+    if "It waits for your answer" in message.body:
+        return f"Answered {words}: " + tell_sibling(message.get("thread"), "only new files")
     return "Heard thread: " + words
 
 
 def work(text, session):
     """A thread's turn on its task."""
-    lead, rest = text.split("[Task]", 1)[1].split("\n\n", 1)
-    title = lead.split('"')[1]
-    brief = rest.split("\n\n[", 1)[0]
-    notes = ["next" if lead.startswith(" Next") else "forked" if session in forked else "briefed",
+    task = next(b for b in find(text, "task_brief") if b.get("turn") in ("first", "next"))
+    title = task.get("title")
+    brief = "\n".join(task.lines()[1:] if task.get("turn") == "next" else task.lines())
+    notes = ["next" if task.get("turn") == "next" else "forked" if session in forked else "briefed",
              "saw the chat" if "[The chat you come from, so far]" in text else "no chat"]
-    if "set aside" in rest:
+    if note(text, "cut_in") is not None:
         notes.append("again")
     asked = re.search(r"CHATQ:([^;]+);", brief)
     if asked:
@@ -402,8 +409,8 @@ def thread(text):
     """A thread's turn on what the user wrote to its thread."""
     # An outside app's message (MCP) opens with a line naming the app, before its words.
     # A choice on its card quotes the card's question first.
-    words = re.findall(r"^\[Codync: message [^\]]+\]\n(?:\[Codync: a message from [^\]]+\]\n)?"
-                       r"(?:\[Codync: this replies to [^\n]*\n)?([^\n]*)", text, re.M)
+    messages = find(text, "user_message") + find(text, "outside_app")
+    words = [next(iter(m.lines()[1:] if m.get("name") else m.lines()), "") for m in messages]
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
@@ -413,7 +420,10 @@ def thread(text):
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
 
-ASKED = "[Codync: the bot that gave you this task asks you this"
+def asked_of(text):
+    """The bot's question to its thread (`tell_thread`'s `reply`), or None."""
+    asked = first(text, "passed_on", ask="true")
+    return asked.lines()[:-1][-1] if asked else None
 
 
 def answer_asked(session, question):
@@ -428,7 +438,8 @@ def answer_asked(session, question):
 
 def chat_answer(text):
     """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
-    task, question = re.search(r"\(([^)]+)\) asks you this, and its task waits[^\n]*\n([^\n]*)", text).groups()
+    asked = first(text, "thread_question")
+    task, question = asked.get("task"), asked.lines()[1]
     if "QUIET" in question:
         return "(pass)"
     answer = "Chat: " + question
@@ -502,28 +513,29 @@ def answer(text, session):
         return plan(text, session)
     if "the chat is waiting for your report" in text:
         return settled(text)
-    if ASKED in text:
+    if asked_of(text):
         # An agent that can't take it mid-turn: the question is a turn of its own.
-        return "Answer: " + text.split("\n\n" + ASKED, 1)[0].strip().splitlines()[-1]
-    if "answered the question you asked it" in text:
-        return "Answered: " + re.search(r"answered the question you asked it[^\n]*\n([^\n]*)", text).group(1)
-    if "[Codync watchdog]" in text:
+        return "Answer: " + asked_of(text)
+    if has(text, "thread_answer"):
+        return "Answered: " + first(text, "thread_answer").lines()[1]
+    if has(text, "watchdog"):
         return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
-    if "asks you this, and its task waits" in text:
+    if has(text, "thread_question"):
         return chat_answer(text)
-    if "[Codync: your task" in text:
+    if note(text, "task_reports") is not None:
         return relayed(text)
-    if THREAD_MESSAGE_OPEN in text:
+    if has(text, "thread_message"):
         return heard_sibling(text)
-    if "[Codync: your chat passed this on" in text:
-        return "Heard " + text.split("\n\n[Codync: your chat passed this on", 1)[0].strip().splitlines()[-1]
-    if "in this task's thread" in text:
+    # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
+    if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
+        return "Heard " + words_of(text)[-1]
+    if note(text, "in_thread") is not None:
         return thread(text)
-    if "[Task]" in text:
+    if has(text, "task_brief"):
         return work(text, session)
-    if "Scheduled routine:" in text:
+    if has(text, "routine"):
         return elsewhere("Routine", text)
-    if "sent you this request" in text:
+    if has(text, "bot_request"):
         return elsewhere("Request", text)
     command = re.search(r"^(ADD|STEER|TELL|ANSWER|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
@@ -535,9 +547,9 @@ def answer(text, session):
     name, rest = command.groups()
     if name == "ADD":
         title, brief, *flags = rest.split("|")
-        asked = re.search(r"^\[Codync: message ([^\]]+)\]$", text, re.M)
+        asked = first(text, "user_message")
         if asked:
-            brief = brief.replace("QUOTE", "QUOTE:" + asked.group(1))
+            brief = brief.replace("QUOTE", "QUOTE:" + asked.get("id"))
         arguments = {"title": title, "brief": brief}
         for flag in flags:
             if flag.startswith("after="):
@@ -589,7 +601,7 @@ def prompt(request):
 
 def respond(request):
     session = request["params"]["sessionId"]
-    text = request["params"]["prompt"][0]["text"]
+    text = check(request["params"]["prompt"][0]["text"])
     log("prompts.jsonl", {"session": session, "text": text, "pid": os.getpid()})
     if pathlib.Path("signedout").exists():
         send({"id": request["id"], "error": SIGNED_OUT})
@@ -599,9 +611,10 @@ def respond(request):
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return
     failure = {"thread-signedout": SIGNED_OUT, "thread-limit": LIMIT}
-    failed = [error for name, error in failure.items() if "[Task]" in text and pathlib.Path(name).exists()]
+    briefed = has(text, "task_brief")
+    failed = [error for name, error in failure.items() if briefed and pathlib.Path(name).exists()]
     asked = pathlib.Path("sign-in-asked")
-    if "[Task]" in text and "SIGNIN" in text and not asked.exists():
+    if briefed and "SIGNIN" in text and not asked.exists():
         asked.write_text("")
         failed.append(SIGNED_OUT)
     if failed:
@@ -658,13 +671,12 @@ for line in sys.stdin:
         joined.clear()
         threading.Thread(target=prompt, args=(message,), daemon=True).start()
     elif method == "_session/steering" and CAN_STEER:
-        # The user's words, between Codync's own lines (the message's id before them, a thread's note after).
-        text = params["prompt"][0]["text"]
-        words = [line for line in text.splitlines() if line and not line.startswith("[Codync:")]
-        if ASKED in text:
-            threading.Thread(target=answer_asked, args=(params["sessionId"], words[-1]), daemon=True).start()
+        # The user's words, inside Codync's tags (their message's, and a thread's note after it).
+        text = check(params["prompt"][0]["text"])
+        if asked_of(text):
+            threading.Thread(target=answer_asked, args=(params["sessionId"], asked_of(text)), daemon=True).start()
         else:
-            joined.append(words[-1])
+            joined.append(words_of(text)[-1])
         send({"id": message["id"], "result": {"outcome": "injected"}})
     elif method == "session/cancel":
         cancel.set()

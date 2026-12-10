@@ -12,6 +12,7 @@ use crate::agent::bot::NoticeStyle;
 use crate::analytics::SideEnd;
 use crate::chat::oneshot::{Held, Unheld};
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use anyhow::Result;
 use serde_json::json;
@@ -74,13 +75,19 @@ const SYSTEM: &str = "\
 Answer from the conversation so far, based on progress up to this snapshot. Do not call any tool. If the answer \
 needs information that is not in the conversation, say so. Never claim to have done anything.";
 
-/// The side agent's one message: the snapshot, the message the question replies to (if any), then the question.
+/// The side agent's one message: the snapshot (a `<chat_snapshot>`), the message the question replies to (if any, a
+/// `<replying_to>`), then the question (a `<user_message>`).
 fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
     let conversation = if snapshot.trim().is_empty() { "No messages yet." } else { snapshot.trim() };
-    let quote = quote.map(str::trim).filter(|q| !q.is_empty()).map_or_else(String::new, |q| {
-        format!("The question replies to this message:\n{}\n\n", codync_agent::acp::truncate(q, LINE_CHARS))
+    let snapshot = Element::new(Tag::ChatSnapshot).ours("Conversation so far, oldest first:").data(conversation);
+    let quote = quote.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
+        Element::new(Tag::ReplyingTo)
+            .ours("The question replies to this message:")
+            .data(&codync_agent::acp::truncate(q, LINE_CHARS))
+            .to_string()
     });
-    format!("Conversation so far, oldest first:\n\n{conversation}\n\n{quote}Question: {question}")
+    let question = Element::new(Tag::UserMessage).ours("Question:").data(question).to_string();
+    [Some(snapshot.to_string()), quote, Some(question)].into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
 /// Asks the throwaway agent `question` about the chat's snapshot and returns its answer and what held it.

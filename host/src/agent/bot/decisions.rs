@@ -252,7 +252,7 @@ impl Actor {
         // The tool delivered the label even when the old client typed a number. Carry both without losing either.
         let input = match typed {
             Some(entry) if via == Via::Text => {
-                format!("{}\n[Selected: {choice}]", entry.data["text"].as_str().unwrap_or_default())
+                format!("{}\n{}", entry.data["text"].as_str().unwrap_or_default(), selected(&choice))
             }
             _ => choice.clone(),
         };
@@ -382,7 +382,7 @@ impl Actor {
         }
         let prompt = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &entry);
         // The bot gets the option even when the user typed its number.
-        Some(if via == Via::Text { format!("{prompt}\n[Selected: {choice}]") } else { prompt })
+        Some(if via == Via::Text { format!("{prompt}\n{}", selected(&choice)) } else { prompt })
     }
 
     /// The open card's question, as the late answer's `replyTo`.
@@ -410,4 +410,9 @@ fn typed_answer(card: &Entry, entry: &Entry) -> Option<(String, Via)> {
     let text = entry.data["text"].as_str().unwrap_or_default();
     decision::answer_card(card, text, true)
         .filter(|(_, via)| plain && (*via != Via::Custom || entry.data["call"].is_null()))
+}
+
+/// The option a typed answer picks on a card, after the answer: a `<decision_answer>`.
+fn selected(choice: &str) -> String {
+    crate::prompt::Element::new(crate::prompt::Tag::DecisionAnswer).ours("Selected:").data(choice).to_string()
 }

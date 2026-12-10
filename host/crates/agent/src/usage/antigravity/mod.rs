@@ -34,20 +34,21 @@ async fn collect_with_default_slot(
 ) -> Option<Vec<Window>> {
     // One reading of the default login at a time, whichever reader it ends on: a second refresh while `agy usage`
     // runs must not go on to the registry build or the app, which may hold another login, and land its numbers.
-    let _default_login = super::reading::Reading::start("antigravity:default")?;
+    // Held under the agent's own key, so the app's `busy("antigravity")` sees the whole reading.
+    let _default_login = super::reading::Reading::start("antigravity")?;
     usage_home::sweep_once().await;
     let cli = usage_cli().await;
     if let Some(cli) = &cli {
         if let Some(slot) = default_slot.filter(|slot| crate::accounts::antigravity_cli_signed_in(slot)) {
             if let Some(windows) =
-                guarded_optional_for(app, "antigravity", "antigravity", cli::file_login_reading(cli, slot)).await
+                guarded_optional_for(app, "antigravity:cli", "antigravity", cli::file_login_reading(cli, slot)).await
             {
                 return Some(windows);
             }
         } else if cfg!(not(windows))
             && !explicit_gemini_home
             && let Some(windows) =
-                guarded_optional_for(app, "antigravity", "antigravity", cli::keychain_login_reading(cli)).await
+                guarded_optional_for(app, "antigravity:cli", "antigravity", cli::keychain_login_reading(cli)).await
         {
             return Some(windows);
         }
@@ -572,7 +573,9 @@ exit 2
     #[cfg(unix)]
     #[tokio::test]
     async fn a_second_default_reading_waits_for_the_first_instead_of_another_reader() {
-        let _first = super::super::reading::Reading::start("antigravity:default").expect("nothing reads yet");
+        // The search-path lock keeps the other default-login tests from reading meanwhile.
+        let _path = crate::backends::TestSearchPath::set(std::env::temp_dir());
+        let _first = super::super::reading::Reading::start("antigravity").expect("nothing reads yet");
         let app = StubApp::new();
         assert_eq!(collect_with_default_slot(&app, None, true).await, None);
         assert_eq!(app.starts.load(std::sync::atomic::Ordering::SeqCst), 0, "no registry build was started");

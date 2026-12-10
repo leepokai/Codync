@@ -280,6 +280,19 @@ terminal computer selection has no corresponding icon button.
 
 Dialog scrims cover the entire presentation surface, including the iPhone status-bar and home-indicator safe areas, throughout opening and closing. The shared iPhone overlay fades a full-screen canvas without scaling its backdrop; Desktop dialogs keep their viewport-sized backdrop fixed and scale only the card. Terminal dialogs already dim the complete terminal buffer.
 
+## Android looks like iOS
+
+The Android app looks and behaves as much like the iPhone app as it can, down to the
+system pieces: where iOS uses a system component (the sheet with its grabber and glass
+Close, the menus, the confirmation dialog and alert, the glass buttons, the tab bar), the
+`design` module draws iOS's version of it, with the same layout, sizes, button order,
+colors (the system red for destructive answers) and motion, never Material's or Android's
+own (`AlertDialog`, `ModalBottomSheet`, `DropdownMenu`, `Button`). Port a component by
+looking at the iOS one on the simulator (screenshot it, light and dark) and matching it;
+Android-only behavior stays where the platform demands it (Back closes what's open,
+system permissions, the share sheet). detekt rejects Material imports beyond `Text` and
+names the `design` component to use ([lint rules](../guides/clean-code.md#lint-rules)).
+
 ## Phone dialogs
 
 On the phones a confirmation (delete, stop, sign out, start over, a choice such as which

@@ -35,8 +35,8 @@ jobs:
         run: |
           set -e
           for test in tools/*-test.py; do
-            # macOS only: seed-worktree.yml.
-            [ "$test" = tools/seed-worktree-test.py ] && continue
+            # macOS only: macos-tool-tests.yml.
+            case "$test" in tools/seed-worktree-test.py | tools/cleanup-dev-leftovers-test.py) continue ;; esac
             echo "== $test"
             python3 "$test"
           done

@@ -1,0 +1,56 @@
+name: Tool tests
+
+# The self-checks of the repository's own tools and workflows, plus the user manual: what no part's own CI workflow
+# runs. The few that repo-lint.yml also runs (on pushes to dev too) repeat here.
+on:
+  pull_request:
+
+# A newer push to the same PR supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # after-change's plan picks tests from git history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The tests that build scratch repositories commit in them.
+      - run: |
+          git config --global user.name ci
+          git config --global user.email ci@invalid
+      # Globbed, so a new tool test runs without an edit here.
+      - name: Python tools
+        run: |
+          set -e
+          for test in tools/*-test.py; do
+            # macOS only: seed-worktree.yml.
+            [ "$test" = tools/seed-worktree-test.py ] && continue
+            echo "== $test"
+            python3 "$test"
+          done
+      - name: Node tools and agent workflows
+        run: |
+          set -e
+          for test in tools/*-test.mjs tools/*/*-test.mjs; do
+            echo "== $test"
+            node "$test"
+          done
+      - name: Git hooks (ShellCheck)
+        run: shellcheck -s sh .githooks/*
+      - name: User manual (pages compile, links and anchors)
+        working-directory: web
+        run: |
+          npm ci
+          npm run check:docs

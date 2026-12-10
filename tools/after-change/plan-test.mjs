@@ -1,7 +1,7 @@
 // Self-check for the after-change tier rules and test picking, and for the workflow's routing on each tier:
 //   node tools/after-change/plan-test.mjs
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -96,17 +96,7 @@ check(!versionOnly('host/src/compat.rs', '-let version = 1\n+let version = 2'), 
 
 // Every rule names paths that exist, and every Maestro flow has a tag to be picked by.
 const root = fileURLToPath(new URL('../..', import.meta.url))
-// The pre-commit hook runs this in a copy of the staged tree outside any repository: there every file is a tracked one.
-const listTracked = () => {
-  try {
-    return execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', env: gitEnv, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n')
-  } catch {
-    return readdirSync(root, { recursive: true, withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => join(e.parentPath, e.name).slice(root.length))
-  }
-}
-const tracked = listTracked()
+const tracked = execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', env: gitEnv }).split('\n')
 for (const r of RULES) check(tracked.some((f) => r.test.test(f)), `rule ${r.area} ${r.test} matches a tracked path`)
 check(classify('apps/desktop/src/main/index.ts').full, 'classify finds the main process')
 for (const f of inventory(root).flows) check(f.tags.length, `flow ${f.name} has tags`)

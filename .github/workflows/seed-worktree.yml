@@ -1,0 +1,27 @@
+name: Worktree seeding
+
+# The worktree seeding hook uses macOS clones. A macOS runner only when it changes: five run at once at most.
+on:
+  pull_request:
+    paths: ["tools/seed-worktree*", ".githooks/post-checkout", ".github/workflows/seed-worktree.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  seed-worktree:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The test builds scratch repositories and commits in them.
+      - run: |
+          git config --global user.name ci
+          git config --global user.email ci@invalid
+          python3 tools/seed-worktree-test.py

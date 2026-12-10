@@ -47,7 +47,7 @@ Assign one editor ownership of the scoped files/hunks, or do the editing yoursel
 
 In the light tier, run this pass only for a confirmed finding. In one pass, fix confirmed findings at their root cause, apply worthwhile refactors, and clean up the change's own dead code, duplication, unclear names/comments and unused imports. Keep unrelated work out. Record applied changes and skipped suggestions with reasons. Follow the repository's release/version rules when shipped code changes; do not bump for this skill or documentation alone.
 
-Run the affected builds/tests after the edits. Reuse still-valid results; rerun when new edits or failures warrant it. Do not proceed to app E2E with an unresolved build/test failure. Preserve enough separation to commit refactors apart from behavior changes as required by the repository.
+Run only the tests of what you touched after the edits; the pull request's CI runs every full check. Reuse still-valid results; rerun when new edits or failures warrant it. Do not proceed to app E2E with an unresolved build/test failure. Preserve enough separation to commit refactors apart from behavior changes as required by the repository.
 
 ## E2E
 
@@ -77,6 +77,8 @@ Report:
 - Docs: the docs commit and files, or why no doc changed or the step was skipped.
 - Next: readiness to commit, any unresolved failures or material skipped fixes, and any task-owned processes still running.
 
-Do not label missing validation as passed. Follow the existing task's commit/merge/push authorization and the repository's handoff rules; the skill itself does not authorize publishing unrelated work. Only the coordinator performs git handoff. Passing on the worktree is enough, even when `dev` has moved on: a rebase needs only its conflicts resolved and what they touched still building.
+Do not label missing validation as passed. Follow the existing task's commit/merge/push authorization and the repository's handoff rules; the skill itself does not authorize publishing unrelated work. Only the coordinator performs git handoff.
 
-Keep the change's development app running through review and until its merge is successfully pushed. On merge/push failure, preserve the worktree and its app. After successful push, if the change touched `cloud/`, deploy it to dev right away from the worktree, now the clean tree at `origin/dev` (never the shared main checkout): only when `git rev-parse HEAD` equals `git rev-parse origin/dev` and `git status --porcelain -- cloud` prints nothing, else stop and report; new migrations, bindings and secrets first, then `npm run deploy:dev` in `cloud/` ([releasing cloud changes](../../../docs/guides/environments-and-deployment.md#releasing-cloud-changes)). Then stop the task-owned app, Vite, sandbox host and local cloud (`node tools/stop-port.mjs --sandbox`), verify they exited, leave the worktree, and follow the clean-code guide's worktree/sandbox cleanup. Confirm the worktree contains no unmerged or other agents' work before removal; never remove the shared checkout. Stop other temporary processes you started when no longer needed.
+The handoff is a pull request into `dev`, never a local merge or a push to `dev`: commit, push the branch, `gh pr create --base dev` with the template filled in (this report under *Notes*), wait with `python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>`, fix what fails (two rounds at most), merge with `gh pr merge <n> --merge --match-head-commit <sha>`, then deploy `cloud/` if it changed and clean up. Follow [into `dev` through a pull request](../../../docs/guides/clean-code.md#into-dev-through-a-pull-request) step by step.
+
+Keep the change's development app running through review and until its PR is merged; if the PR can't merge, preserve the worktree and its app. Stop other temporary processes you started when no longer needed.

@@ -291,7 +291,7 @@ const route = (it, sec, repro, verdict, routine) => {
 // after-change must show the fix working end to end: a missing or empty report is never a clean one.
 const afterChangeGap = (report, repro) => {
   if (!report) return 'after-change did not finish'
-  // A Docs step that ran out (a pre-commit lock wait) leaves the docs stale, not the change unshipped: its report says so.
+  // A Docs step that ran out leaves the docs stale, not the change unshipped: its report says so.
   const unfinished = report.unfinished?.filter((label) => label !== 'docs') ?? []
   if (unfinished.length) return `after-change left ${unfinished.join(', ')} unfinished`
   const checks = report.e2e?.checks ?? []
@@ -332,7 +332,7 @@ const fixesText = (fixed) => `${fixed.applied.join('; ')}${fixed.skipped.length 
 
 const landIssue = (it, repro, report) => agent(`Land the fix for issue #${it.number} from the worktree ${repro.worktree} (branch ${repro.branch}). ${PATHS}${skippedFindings(report)}
 Commit it there (Conventional Commit in English that says what changed for the user; the body ends with "Refs #${it.number}", never Fixes or Closes), then follow this handoff exactly: ${report.next}
-Status landed with the commit that reached origin/dev; failed (and keep the worktree) when the commit, rebase or push fails.`,
+The pull request's body names the issue as "Refs #${it.number}" too. Status landed with the merge commit that reached origin/dev; failed (and keep the worktree) when the commit or push fails or the gate still fails after the handoff's fix rounds.`,
   { label: `land:${label(it)}`, phase: 'Merge', schema: SHIP, model: SHIP_MODEL })
 
 const ship = (it, sec, repro, report, pushed, round) => {

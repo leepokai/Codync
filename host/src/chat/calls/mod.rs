@@ -41,6 +41,16 @@ pub const CALL_ENTRIES: i64 = 500;
 /// which the bot reads after the voice's words (`chat::prompt::of_message`).
 pub const CALL_WORDS: &str = "callWords";
 
+/// A message's words for what reads them as plain text (a task's brief, a handoff): its text, then what the user said
+/// on the call, word for word, when the voice's words aren't all of it.
+pub fn words_of(data: &Value) -> String {
+    let text = data["text"].as_str().unwrap_or_default();
+    match data[CALL_WORDS].as_str() {
+        Some(said) => format!("{text}\n\nThe user's own words on the call: {said}"),
+        None => text.to_owned(),
+    }
+}
+
 /// One read-modify-write of a call's state at a time (lines and hand-offs arrive together).
 static STATE: Mutex<()> = Mutex::new(());
 
@@ -396,6 +406,13 @@ fn parse_title(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_reads_a_voice_message_as_text_gets_the_users_own_words_on_the_call_too() {
+        let said = json!({"text": "Make the home page blue", "from": "voice", CALL_WORDS: "首頁 改成藍色"});
+        assert_eq!(words_of(&said), "Make the home page blue\n\nThe user's own words on the call: 首頁 改成藍色");
+        assert_eq!(words_of(&json!({"text": "hi"})), "hi");
+    }
 
     #[test]
     fn call_ids_are_plain() {

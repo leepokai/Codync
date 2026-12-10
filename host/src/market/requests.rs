@@ -252,16 +252,16 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> 
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
     let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("Could not complete request"))?;
     let lane = Lane::main(&e.bot_id);
+    let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
         &format!("connection-ack-{id}"),
         &lane,
         EntryKind::User,
         0,
-        // Written for the user, not by them: memory doesn't take it as their words.
-        &json!({"text":note,"status":"queued","from":"host"}),
+        // Written for the user, not by them: memory doesn't take it as their words. A resend reads `told`.
+        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host"}),
     )?;
     if added {
-        let text = kind.element().data(note).to_string();
         hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
     }
     Ok(json!({"entry":entry}))
@@ -398,6 +398,10 @@ pub(super) mod tests {
         let history = hub.store.history("bot", i64::MAX, 100).unwrap();
         let history = serde_json::to_string(&history).unwrap();
         assert!(history.contains("type_login") && !history.contains("hunter2-private"));
+        // The chat shows the note as written; a resend of it reads the tagged note the bot heard.
+        let ack = hub.store.entry(&format!("connection-ack-{id}")).unwrap();
+        let told = NoteKind::Login.element().data(ack.data["text"].as_str().unwrap()).to_string();
+        assert_eq!(ack.data[crate::chat::prompt::TOLD], told);
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

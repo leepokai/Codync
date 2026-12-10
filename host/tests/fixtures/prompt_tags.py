@@ -12,8 +12,12 @@ TAG_LIST = pathlib.Path(__file__).resolve().parents[2] / "src" / "prompt" / "tag
 NAMES = frozenset(re.findall(r'^\s*[A-Z]\w* => "([a-z_]+)",$', TAG_LIST.read_text(encoding="utf-8"), re.M))
 assert NAMES, f"no tag names in {TAG_LIST}"
 
-# What prompts held before the tags: a prompt that still has one is a host this fake agent can't read.
-LEGACY = re.compile(r"\[Codync[: ]|\[Task\]|«|»|\[Group chat|\[The user's own words|\[Attached files|\[Selected:")
+# The wrappers prompts had before the tags, at the start of a line: a prompt that still has one is a host this fake
+# agent can't read. Quote marks alone (`«bonjour»`) are a message's own words, not a wrapper.
+LEGACY = re.compile(
+    r"^(?:\[Codync[: ]|\[Task\]|\[Group chat|\[The user's own words|\[Attached files|\[Selected:|\[Your chat passed on)",
+    re.M,
+)
 
 
 def check(text):

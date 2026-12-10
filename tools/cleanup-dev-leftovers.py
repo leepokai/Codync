@@ -286,16 +286,31 @@ def gone_worktree(path, roots, exists=os.path.exists):
     return any(path.startswith(str(trash) + "/") for trash in trash_roots())
 
 
+def borrowed(proc, roots, exists=os.path.exists):
+    """Whether `proc` works in a worktree that is still there: run from another one's build (`CODYNC_HOST_BIN`), it is
+    the sandbox of the worktree it works in, and goes with that one only."""
+    for root, depth in roots:
+        prefix = str(root) + "/"
+        if proc["cwd"].startswith(prefix):
+            parts = proc["cwd"][len(prefix):].split("/")
+            return len(parts) >= depth and exists(root.joinpath(*parts[:depth], ".git"))
+    return False
+
+
 def stray_processes(procs, roots, exists=os.path.exists):
     """Processes left by a worktree folder that is gone: its program is there (a sandbox's host and app, its esbuild,
-    a watch build), or it works there (`npm run dev`, Electron run from the main checkout's node_modules). Never one
-    [`spared`] keeps: the shared Android emulator, adb or an agent's shell, started in a folder that went since."""
+    a watch build) and it isn't [`borrowed`], or it works there (`npm run dev`, Electron run from the main checkout's
+    node_modules). Never one [`spared`] keeps: the shared Android emulator, adb or an agent's shell, started in a
+    folder that went since."""
     keep = spared(procs)
     return [
         proc
         for proc in procs
         if proc["pid"] not in keep
-        and (gone_worktree(program(proc["command"], proc["cwd"]), roots, exists) or gone_worktree(proc["cwd"], roots, exists))
+        and (
+            gone_worktree(proc["cwd"], roots, exists)
+            or (gone_worktree(program(proc["command"], proc["cwd"]), roots, exists) and not borrowed(proc, roots, exists))
+        )
     ]
 
 
@@ -388,15 +403,20 @@ def remove_codync_files(path):
             folder.rmdir()
 
 
-def leftovers_in(procs, path):
-    """What runs in the worktree `path` and stops with it: its program is there or it works there, not [`spared`]."""
+def leftovers_in(procs, path, roots, exists=os.path.exists):
+    """What runs in the worktree `path` and stops with it: it works there, or its program is there and it isn't
+    [`borrowed`]; not [`spared`]."""
     keep = spared(procs)
-    return [p for p in procs if p["pid"] not in keep and (runs_from(p, path) or works_in(p, path))]
+    return [
+        p
+        for p in procs
+        if p["pid"] not in keep and (works_in(p, path) or (runs_from(p, path) and not borrowed(p, roots, exists)))
+    ]
 
 
 def remove_worktree(wt, main, procs):
     path = wt["path"]
-    stop(leftovers_in(procs, path))
+    stop(leftovers_in(procs, path, worktree_roots(main)))
     unlink_shared(path, main)
     remove_codync_files(path)
     # Forced only for files deleted, all that `dirty` passed over: what a removal cut short left.
@@ -440,10 +460,10 @@ def clean_worktrees(r, main, args, procs):
             continue
         r.do(f"remove worktree {path} and its branch {wt['branch']}", lambda wt=wt: remove_worktree(wt, main, procs))
     for folder in [f for f in half_removed(roots, live, main / ".git") if picked(f, args)]:
-        r.do(f"delete {folder}: no checkout any more (a removal cut short)", lambda f=folder: delete_folder(f, procs))
+        r.do(f"delete {folder}: no checkout any more (a removal cut short)", lambda f=folder: delete_folder(f, procs, roots))
     for trash in trash_roots():
         for entry in trash.iterdir() if trash.is_dir() else []:
-            r.do(f"delete {entry} (a removed worktree a Codync host didn't finish deleting)", lambda e=entry: delete_folder(e, procs))
+            r.do(f"delete {entry} (a removed worktree a Codync host didn't finish deleting)", lambda e=entry: delete_folder(e, procs, roots))
     r.do("git worktree prune", lambda: git(main, "worktree", "prune"))
 
 
@@ -483,8 +503,8 @@ def checkout_record(dotgit):
     return Path(text.removeprefix("gitdir:").strip()) if text.startswith("gitdir:") else dotgit
 
 
-def delete_folder(folder, procs):
-    stop(leftovers_in(procs, folder))
+def delete_folder(folder, procs, roots):
+    stop(leftovers_in(procs, folder, roots))
     shutil.rmtree(folder)
 
 

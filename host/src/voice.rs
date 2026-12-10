@@ -127,15 +127,44 @@ fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
     anyhow!(v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned))
 }
 
+/// Waits before asking again after a busy (503) or rate-limited (429) answer.
+const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(2)];
+/// The most of a `Retry-After` that is waited for.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(5);
+
 /// `who` answers: the provider, or the user's own server (`Access::name`).
+/// Busy answers are retried within the request's timeout, never past it.
 async fn send(who: &'static str, req: reqwest::RequestBuilder) -> Result<Value> {
-    let res = req.timeout(TIMEOUT).send().await.map_err(|_| Unreachable(who))?;
+    let (client, req) = req.timeout(TIMEOUT).build_split();
+    let mut req = req.map_err(|_| Unreachable(who))?;
+    let deadline = tokio::time::Instant::now() + req.timeout().copied().unwrap_or(TIMEOUT);
+    let mut waits = RETRY_WAITS.into_iter();
+    let res = loop {
+        let again = req.try_clone();
+        let res = client.execute(req).await.map_err(|_| Unreachable(who))?;
+        let busy = matches!(res.status(), StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS);
+        let Some((mut next, wait)) = again.zip(waits.next()).filter(|_| busy) else { break res };
+        let wait = retry_after(&res).map_or(wait, |after| after.min(RETRY_AFTER_MAX));
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now() + wait);
+        if left < TIMEOUT / 3 {
+            break res;
+        }
+        tokio::time::sleep(wait).await;
+        *next.timeout_mut() = Some(left);
+        req = next;
+    };
     let status = res.status();
     let body = res.bytes().await.unwrap_or_default();
     if !status.is_success() {
         return Err(refused(who, status, &body));
     }
     Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+/// `Retry-After` in seconds (the HTTP-date form is left to the default wait).
+fn retry_after(res: &reqwest::Response) -> Option<Duration> {
+    let secs = res.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
+    Some(Duration::from_secs(secs))
 }
 
 /// A credential for one call's audio session: an `OpenAI` client secret (10 minutes)

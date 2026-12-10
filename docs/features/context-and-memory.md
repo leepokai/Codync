@@ -227,7 +227,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   Codync's memory is on whenever the harness's is off, so turning the harness's on (or Codync's back on beside it)
   leaves both on: every client asks first in a dialog ("Turn on <harness>'s own memory?" / "Turn on Codync's
   memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
-  reach the harness's), Cancel changes nothing, and while both stay on a line under "Codync's memory" says so
+  reach the harness's), Cancel (on the phones a tap outside the question) changes nothing, and while both stay on a line under "Codync's memory" says so
   (the terminal UI: the section's note; `memory_both_on_answered`).
   Changing it restarts the agent, which resumes its session where it can, and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section

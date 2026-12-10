@@ -10,10 +10,12 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### zh-Hant
 - 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改用 iPhone 系統的對話框；點對話框外面即可取消。
 
 ### en-US
 - Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A routine that runs again and again now takes one line in the chat, with a count.
+- Confirmations (delete, stop, sign out, start over and the like) and error notices now use the iPhone's system dialogs; tap outside one to cancel.
 
 ## 2.60.0
 ### zh-Hant

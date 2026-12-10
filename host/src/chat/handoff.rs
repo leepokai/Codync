@@ -124,8 +124,10 @@ pub fn draft(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Resul
 
 /// Builds `session`'s handoff for an automatic rollover, keeps it until a fresh session accepts it, and posts it as
 /// a settled card. The text is what the next turn's fresh session carries.
-pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason) -> Result<String> {
-    let text = build(&hub.store, &cfg.id, session)?;
+/// `automatic` as of before `before_seq`: the batch whose prompt is still being prepared is not conversation the
+/// replaced session ever heard, so it is neither quoted nor bookmarked in its handoff.
+pub fn automatic(hub: &Hub, cfg: &BotConfig, session: &str, reason: Reason, before_seq: Option<i64>) -> Result<String> {
+    let text = build_before(&hub.store, &cfg.id, session, before_seq)?;
     // The durable record comes first: a restart after the visible card must still carry the handoff exactly once.
     let kept = Automatic { session: session.to_owned(), text: text.clone(), receiving: None };
     hub.store.kv_set(&automatic_key(&cfg.id), &serde_json::to_string(&kept)?)?;
@@ -202,7 +204,11 @@ pub fn clear_automatic(store: &Store, bot: &str) {
 }
 
 fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
-    let mut entries = store.history(bot, i64::MAX, READ)?;
+    build_before(store, bot, session, None)
+}
+
+fn build_before(store: &Store, bot: &str, session: &str, before_seq: Option<i64>) -> Result<String> {
+    let mut entries = store.history(bot, before_seq.unwrap_or(i64::MAX), READ)?;
     // A `/side` question and its answer are asides (`chat::side`): not requests a new session takes up.
     entries.retain(|e| e.data["side"] != true);
     let user = EntryKind::User.as_str();
@@ -342,7 +348,7 @@ mod tests {
         let lane = Lane::main("b");
         hub.store.insert_entry(&lane, EntryKind::User, 1, &json!({"text": "finish the migration"})).unwrap();
 
-        let text = automatic(&hub, &cfg, "s1", Reason::Full).unwrap();
+        let text = automatic(&hub, &cfg, "s1", Reason::Full, None).unwrap();
         assert_eq!(
             automatic_pending(&hub.store, "b").map(|kept| kept.text),
             Some(text),
@@ -384,6 +390,24 @@ mod tests {
     }
 
     #[test]
+    fn an_automatic_handoff_leaves_the_unwritten_turn_out() {
+        let dir = std::env::temp_dir().join(format!("codync-handoff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let main = Lane::main("b");
+        store.insert_entry(&main, EntryKind::User, 1, &json!({"text": "first"})).unwrap();
+        let pending = store.insert_entry(&main, EntryKind::User, 2, &json!({"text": "again"})).unwrap();
+        store.insert_entry(&main, EntryKind::User, 3, &json!({"text": "and once more"})).unwrap();
+
+        let handoff = build_before(&store, "b", "s1", Some(pending.seq)).unwrap();
+        assert!(handoff.contains("first"), "{handoff}");
+        assert!(!handoff.contains("again"), "the first unwritten message was never in the replaced session: {handoff}");
+        assert!(!handoff.contains("once more"), "the rest of its batch wasn't either: {handoff}");
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn an_automatic_rollover_posts_a_settled_card_and_returns_its_handoff() {
         let dir = std::env::temp_dir().join(format!("codync-handoff-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -393,7 +417,7 @@ mod tests {
         store.insert_entry(&Lane::main("b"), EntryKind::User, 1, &json!({"text": "finish the migration"})).unwrap();
         let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
 
-        let handoff = automatic(&hub, &cfg, "s1", Reason::Full).unwrap();
+        let handoff = automatic(&hub, &cfg, "s1", Reason::Full, None).unwrap();
         assert!(handoff.contains("finish the migration"), "{handoff}");
         let entries = hub.store.history("b", i64::MAX, 10).unwrap();
         let card = entries.iter().find(|e| e.data["handoff"].is_object()).unwrap();

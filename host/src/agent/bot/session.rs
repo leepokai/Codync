@@ -245,6 +245,8 @@ impl Actor {
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
     /// sets `turn_session`.
     async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
+        // No prompt is out in whatever session the last turn used: setup owns this turn's session from here.
+        self.turn_session = None;
         let profile = self.cfg.login_profile.as_deref();
         if !self.cfg.connectors.is_empty()
             || crate::agent::auth::launch_reads_vault(&self.hub.store, &self.cfg.backend, profile)?
@@ -388,6 +390,12 @@ impl Actor {
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
                         self.on_session_wide(update);
+                    }
+                    // A live reading taken while the session reopened may already have rolled its conversation
+                    // over. Reopening must not send the pending prompt to the session that rollover replaced:
+                    // start this setup again, so the automatic handoff reaches the fresh session instead.
+                    if slot.is_none() && self.session_id.as_deref() != Some(sid.as_str()) {
+                        return Box::pin(self.ensure_session(slot)).await;
                     }
                     if let Some(s) = snapshot {
                         // Its system prompt names the bot and holds memory as rendered, and the conversation keeps

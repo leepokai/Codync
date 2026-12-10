@@ -399,9 +399,13 @@ impl Actor {
                 }
             }
         }
-        // A session already in a turn is decided at that turn's end. Any other session is already at a safe
-        // boundary even while the actor is busy elsewhere: acting now keeps the safety net from lagging behind.
-        if used > 0 && (self.turn.is_none() || self.turn_session.as_deref() != Some(sid)) {
+        // A session already in a running turn is decided at that turn's end. Before its prompt the turn is still
+        // at a safe boundary, as is any other session while the actor is busy elsewhere: acting now keeps the safety
+        // net from lagging behind.
+        let in_running_turn = self.turn.is_some()
+            && self.turn_session.as_deref() == Some(sid)
+            && (self.prompt_id.is_some() || self.agent_turn.is_some());
+        if used > 0 && !in_running_turn {
             let kind = self.usage_session_kind(sid);
             let session_needed = self.report_needed();
             self.protect_conversation(sid, kind, session_needed);
@@ -703,7 +707,17 @@ impl Actor {
             self.forget_session();
             return;
         }
-        match handoff::automatic(&self.hub, &self.cfg, session, reason) {
+        match handoff::automatic(
+            &self.hub,
+            &self.cfg,
+            session,
+            reason,
+            if self.prompt_id.is_none() {
+                self.turn_entries.iter().filter_map(|id| self.hub.store.entry(id)).map(|e| e.seq).min()
+            } else {
+                None
+            },
+        ) {
             Ok(_) => {
                 if reason == handoff::Reason::Long {
                     crate::analytics::context_compacted(

@@ -4,6 +4,8 @@
 shows them in `usage_update`; `grok` requires the status-line negotiation, reports use in a `_x.ai/session_notification`
 and its window in model metadata on session answers;
 `grok-resume` is the same Grok fixture without load support, so reopening uses `session/resume`;
+`grok-full` reopens to a reading already past the rollover trigger; `grok-full-late` sends that reading just after
+the reopen response instead of before it;
 `listing` lists a `/compress` command (as Qwen Code does), which compacts showing it only in `usage_update`; `quiet`
 lists it too but shows nothing of its compaction until the next prompt's usage; `flaky` resumes sessions and fails its
 first prompt ever (across restarts), as a rate limit does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
@@ -22,7 +24,7 @@ import threading
 import time
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "reporting"
-grok_mode = mode in ("grok", "grok-resume")
+grok_mode = mode in ("grok", "grok-resume", "grok-full", "grok-full-late")
 parent = os.getppid()
 sessions = 0
 compactions = 0
@@ -86,10 +88,12 @@ for line in sys.stdin:
     params = request.get("params", {})
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
+    send_status_after = False
+    exit_after_response = False
     if method == "initialize":
         if grok_mode and params.get("clientCapabilities", {}).get("_meta", {}).get("x.ai/statusLine") is not True:
             raise SystemExit("grok mode needs the x.ai/statusLine client capability")
-        capabilities = {"loadSession": mode in ("claude", "flaky", "resumable", "grok"), "sessionCapabilities": {}}
+        capabilities = {"loadSession": mode in ("claude", "flaky", "resumable", "grok", "grok-full", "grok-full-late"), "sessionCapabilities": {}}
         if grok_mode:
             capabilities["sessionCapabilities"].update({"resume": {}, "close": {}})
         if mode == "standard":
@@ -111,8 +115,12 @@ for line in sys.stdin:
             result["models"] = {"currentModelId": "grok-4.6", "availableModels": [
                 {"modelId": "grok-4.6", "_meta": {"totalContextTokens": 500000}}]}
         if grok_mode and method in ("session/load", "session/resume"):
-            # Attaching asks for a fresh transient snapshot, which can reach the client before the reopen response.
-            grok_status(params["sessionId"], 1200, 600000)
+            # Attaching asks for a fresh transient snapshot. Grok may write it beside the reopen response in either order.
+            tokens = 500000 if mode in ("grok-full", "grok-full-late") else 1200
+            if mode == "grok-full-late":
+                send_status_after = True
+            else:
+                grok_status(params["sessionId"], tokens, 600000)
     elif method == "session/prompt":
         session = params["sessionId"]
         text = params["prompt"][0]["text"]
@@ -157,6 +165,7 @@ for line in sys.stdin:
             size = re.search(r"SIZE (\d+)", commands)
             update(session, {"sessionUpdate": "usage_update", "used": int(usage.group(1)),
                              "size": int(size.group(1)) if size else 200000})
+        exit_after_response = "EXIT_AFTER" in commands
         if "HOLD" in commands:
             while not os.path.exists("release"):
                 if os.getppid() != parent:
@@ -169,6 +178,10 @@ for line in sys.stdin:
         result = {}
     if "id" in request:
         send({"id": request["id"], "result": result})
+    if exit_after_response:
+        sys.exit()
+    if send_status_after:
+        grok_status(params["sessionId"], 500000, 600000)
     if method == "session/new" and mode in ("listing", "quiet"):
         update(result["sessionId"], {"sessionUpdate": "available_commands_update", "availableCommands": [
             {"name": "about", "description": "Show version info"},

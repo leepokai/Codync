@@ -390,6 +390,39 @@ async fn a_late_full_reading_waits_for_the_background_report_before_rollover() {
     );
 }
 
+/// A full reading emitted inside the agent-owned report turn is still inside that turn even though the host wrote
+/// no prompt for it: rollover follows the report, so the handoff carries it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_full_reading_inside_the_background_report_turn_waits_for_it_before_rollover() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 100_000})).await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review TURN_CONTEXT:150000/200000").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the workflow, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    release(&host, &bot, "review");
+
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the workflow passed", "{done}");
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    let handoff = entries["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["data"]["handoff"].is_object())
+        .expect("the rollover follows the report");
+    assert!(
+        handoff["data"]["handoff"]["text"].as_str().unwrap_or_default().contains("Report Review: the workflow passed"),
+        "the handoff carries the finished report: {handoff}"
+    );
+}
+
 /// Work its agent reports running in the background (Claude's adapter, `asyncTasks`, asked for by a thread only)
 /// holds its task between turns without a word to the thread: it shows on the task, the agent stays, and the turn the
 /// agent begins by itself once that work ends is the thread's, whose last message is the report.

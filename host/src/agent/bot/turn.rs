@@ -152,6 +152,22 @@ impl Actor {
         }
     }
 
+    /// Takes in what arrived before this turn's prompt: requests get the answer they would have had a moment ago,
+    /// and session facts (usage, options, commands) are applied rather than treated as reply text.
+    async fn drain_pre_prompt(&mut self) {
+        // Let the agent's reader enqueue anything already beside the session answer this setup just took.
+        tokio::task::yield_now().await;
+        while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
+            match inc {
+                Incoming::Request(request) => self.answer_outside_turn(request).await,
+                Incoming::Update(update) => {
+                    self.on_session_wide(&update);
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -230,7 +246,51 @@ impl Actor {
             self.forget_session();
         }
         let slot = self.slot();
-        self.ensure_turn_session(slot.as_deref()).await?;
+        let mut replacements = 0;
+        let sid = loop {
+            self.ensure_turn_session(slot.as_deref()).await?;
+            let session = self.turn_session.clone();
+            self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
+            if let Some(sid) = session {
+                self.sync_mode(&sid).await?;
+                self.sync_fast_mode(&sid).await;
+            }
+            if hidden && self.session_fresh {
+                // A new session must never silently repeat an interrupted turn, and has nothing to compact.
+                self.compacting = None;
+                self.raw_prompt = false;
+                self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
+                self.turn = None;
+                self.end_host_turn(false);
+                self.set_inflight(false);
+                self.hub.end_turn(&self.cfg.id);
+                self.hub.set_runtime(&self.id(), |r| {
+                    r.status = BotStatus::Idle;
+                    r.activity = String::new();
+                    r.started_at = None;
+                    r.lane = None;
+                    r.message = None;
+                    r.session = None;
+                });
+                return Ok(());
+            }
+            // Session-start chatter (banners, command lists) isn't part of the reply.
+            // Some adapters (pi-acp) send it on a timer right after session/new.
+            if self.session_fresh {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            self.drain_pre_prompt().await;
+            let sid = self.turn_session.clone().ok_or_else(|| anyhow!("no session"))?;
+            let replaced = slot.is_none() && self.session_id.as_deref() != Some(sid.as_str());
+            if !replaced {
+                break sid;
+            }
+            replacements += 1;
+            if replacements == 3 {
+                return Err(anyhow!("the opening session rolled over repeatedly before its prompt"));
+            }
+            tracing::info!(bot = %self.cfg.id, session = sid, "the opening session rolled over before its prompt; preparing its replacement");
+        };
         if !hidden {
             self.tell_moved();
         }
@@ -249,48 +309,6 @@ impl Actor {
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
         // A question of its bot's among them: the thread's next message answers it.
         work::reply::heard(&self.hub, &self.cfg, entry_ids);
-        let session = self.turn_session.clone();
-        self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
-        if let Some(sid) = session {
-            self.sync_mode(&sid).await?;
-            self.sync_fast_mode(&sid).await;
-        }
-        if hidden && self.session_fresh {
-            // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            self.compacting = None;
-            self.raw_prompt = false;
-            self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
-            self.turn = None;
-            self.end_host_turn(false);
-            self.set_inflight(false);
-            self.hub.end_turn(&self.cfg.id);
-            self.hub.set_runtime(&self.id(), |r| {
-                r.status = BotStatus::Idle;
-                r.activity = String::new();
-                r.started_at = None;
-                r.lane = None;
-                r.message = None;
-                r.session = None;
-            });
-            return Ok(());
-        }
-        // Session-start chatter (banners, command lists) isn't part of the reply.
-        // Some adapters (pi-acp) send it on a timer right after session/new.
-        if self.session_fresh {
-            tokio::time::sleep(Duration::from_millis(400)).await;
-        }
-        // Requests that came in before this turn: a permission gets the answer it would have had a moment ago. Of the
-        // chatter, what is about the agent (its commands, options) counts.
-        while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
-            match inc {
-                Incoming::Request(request) => self.answer_outside_turn(request).await,
-                Incoming::Update(update) => {
-                    self.on_session_wide(&update);
-                }
-                _ => {}
-            }
-        }
-        let sid = self.turn_session.clone().ok_or_else(|| anyhow!("no session"))?;
         // The user's own `/command` for the agent goes as typed, so the agent runs it; what Codync would add waits
         // for the next message.
         let agent_command = from_user && self.active_group.is_none() && self.is_agent_command(text);

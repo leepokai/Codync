@@ -591,6 +591,26 @@ mod tests {
         url
     }
 
+    /// Gemini transcription and speech allow `TIMEOUT * 4`: an answer after `TIMEOUT` still arrives.
+    /// Real time (about 16 s): a paused clock would jump past the timeout while the socket waits.
+    #[tokio::test]
+    async fn a_slow_gemini_answer_is_not_cut_off_at_the_default_timeout() {
+        use axum::{Json, Router, routing};
+        let slow = || async {
+            tokio::time::sleep(TIMEOUT + Duration::from_secs(1)).await;
+            Json(json!({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]}))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, Router::new().route("/v1beta/models/{call}", routing::post(slow))).await.unwrap();
+        });
+        // A stand-in base address; the request itself is the Gemini one.
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let v = send("Gemini", gemini_generate(&access, "gemini-test").json(&json!({}))).await.unwrap();
+        assert_eq!(v["candidates"][0]["content"]["parts"][0]["text"], "hello");
+    }
+
     #[tokio::test]
     async fn the_openai_engine_moves_to_a_saved_server_and_back() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();

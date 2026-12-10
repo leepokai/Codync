@@ -7,6 +7,13 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.59.2
+### zh-Hant
+- 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
+
+### en-US
+- A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
+
 ## 2.59.1
 ### zh-Hant
 - 模型面板會顯示目前對話已用的上下文百分比（只有 agent 回報可靠的用量和上限時才顯示）；沒有內建摘要命令的 agent 快滿時，Codync 會在安全邊界用交接開始新 session，避免半途截斷。

@@ -468,6 +468,8 @@ def plan(text, session):
             notes.append(said(chat_tool("save_plan", {"text": "# Fix the login\n\n1. Read the form"}), "Saved: "))
         elif step == "propose":
             notes.append(said(chat_tool("propose_start_work", {}), "Proposed: "))
+        elif step == "ask":
+            notes.append(ask())
     return "Plan: " + "; ".join(notes)
 
 

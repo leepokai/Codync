@@ -148,3 +148,17 @@ fn a_waiting_task_keeps_it_for_its_thread_and_read_only_work_refuses() {
     assert!(set_options(&hub, "b1", "r", &mode("plan")).is_err(), "a routine's run");
     assert!(set_options(&hub, "b1", "i2", &mode("")).is_err(), "no mode named");
 }
+
+#[tokio::test]
+async fn a_refused_change_leaves_thread_settings_as_they_were() {
+    let hub = setup();
+    let on = BotConfig {
+        thread_agent: Some(Fallback { backend: "claude".into(), model: Some("sonnet".into()), ..Fallback::default() }),
+        ..owner(&hub)
+    };
+    hub.store.save_bot(&on).expect("saved");
+
+    assert!(set_options(&hub, "b1", "gone", &mode("bypassPermissions")).is_err(), "no such task");
+
+    assert_eq!(owner(&hub).thread_mode, None, "nothing was saved for the bot's threads");
+}

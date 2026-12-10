@@ -58,12 +58,10 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
     let Some(owner) = hub.store.bot(bot)?.filter(|row| !row.deleted).map(|row| row.config) else {
         anyhow::bail!("unknown bot")
     };
-    // Refused before anything is saved: work the user can't write to, and a plan thread (one in the archive is
-    // checked once it's back).
-    if let Some(task) = tasks::load(&hub.store, bot).iter().find(|t| t.id == id) {
-        check(task)?;
-    }
-    archive::bring_back(hub, bot, id)?;
+    // Refused before anything is saved: a task there is none of, work the user can't write to, and a plan thread
+    // (one in the archive stays there).
+    archive::bring_back_if(hub, bot, id, check)?;
+    check(tasks::find(&mut tasks::load(&hub.store, bot), id)?)?;
     let applied = if owner.thread_agent.is_some() && !options.follow {
         let mut patch = json!({"id": bot});
         if let Some(mode) = &options.mode {

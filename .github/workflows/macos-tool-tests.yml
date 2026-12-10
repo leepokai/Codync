@@ -1,0 +1,29 @@
+name: macOS tool tests
+
+# The tool tests that need macOS: the worktree seeding hook (APFS clones) and the dev leftovers cleanup (macOS
+# process listing). A macOS runner only when they change: five run at once at most.
+on:
+  pull_request:
+    paths: ["tools/seed-worktree*", ".githooks/post-checkout", "tools/cleanup-dev-leftovers*", ".github/workflows/macos-tool-tests.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The tests build scratch repositories and commit in them.
+      - run: |
+          git config --global user.name ci
+          git config --global user.email ci@invalid
+          python3 tools/seed-worktree-test.py
+          python3 tools/cleanup-dev-leftovers-test.py

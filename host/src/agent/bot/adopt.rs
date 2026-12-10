@@ -84,6 +84,9 @@ impl Actor {
         let last_turn = last_turn_at(self.conversation(&kept.session).last_turn, now_ms(), Instant::now());
         conn.loaded.insert(kept.session.clone(), last_turn);
         conn.started = last_turn;
+        if let Some(size) = kept.context_window {
+            conn.context_windows.insert(kept.session.clone(), size);
+        }
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
@@ -280,6 +283,7 @@ impl Actor {
             renamed: conn.renamed.get(&session).cloned(),
             background: self.hub.runtime(&self.cfg.id).background,
             automatic_handoff_carried: self.automatic_handoff_carried,
+            context_window: conn.context_windows.get(&session).copied(),
             session,
         };
         let idle = turn.is_none();

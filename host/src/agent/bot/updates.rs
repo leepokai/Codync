@@ -39,35 +39,10 @@ impl Actor {
                 if self.on_session_wide(&update) {
                     return;
                 }
-                // Usage and compaction are session facts, not reply text: accept them for the session they name even
-                // when the agent reports outside the currently running turn. An update without a session id keeps the
-                // old turn-scoped path below.
-                match (&update.event, update.session.as_deref()) {
-                    (Event::Usage(usage), Some(sid)) => {
-                        // Even bare telemetry is the agent answering: it isn't stalled while it reports.
-                        self.heard = Instant::now();
-                        if let Some(info) = &usage.claude_rate_limit {
-                            let profile =
-                                crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
-                            crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
-                        }
-                        if let Some(used) = usage.used {
-                            self.track_usage_for(sid, used, usage.size.unwrap_or(0));
-                        }
-                    }
-                    (Event::Compaction(compaction), Some(sid)) => {
-                        self.heard = Instant::now();
-                        if let Some(conn) = self.conn.as_mut() {
-                            conn.reports_compaction = true;
-                        }
-                        if compaction.done {
-                            self.compacted_for(sid, &compaction.id, compaction.summary.clone());
-                        }
-                    }
-                    _ if update.session.as_deref() == self.turn_session.as_deref() && self.turn.is_some() => {
-                        self.on_update(update.event);
-                    }
-                    _ => {}
+                // Usage and compaction are session facts, not reply text: `on_session_wide` has accepted them for
+                // the session they named. An update without a session id keeps the old turn-scoped path below.
+                if update.session.as_deref() == self.turn_session.as_deref() && self.turn.is_some() {
+                    self.on_update(update.event);
                 }
             }
             Some(Incoming::Notification { .. }) => {}
@@ -82,7 +57,8 @@ impl Actor {
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
-    /// itself, its commands, or work it runs in the background. Returns whether it was one.
+    /// itself, its commands, work it runs in the background, or a session fact such as usage or compaction. Returns
+    /// whether it was one.
     pub(super) fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
@@ -90,6 +66,26 @@ impl Actor {
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
             (Event::Task(task), sid) => self.on_task(task.clone(), sid),
+            (Event::Usage(usage), Some(sid)) => {
+                // Even bare telemetry is the agent answering: it isn't stalled while it reports.
+                self.heard = Instant::now();
+                if let Some(info) = &usage.claude_rate_limit {
+                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
+                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                }
+                if let Some(used) = usage.used {
+                    self.track_usage_for(sid, used, usage.size.unwrap_or(0));
+                }
+            }
+            (Event::Compaction(compaction), Some(sid)) => {
+                self.heard = Instant::now();
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.reports_compaction = true;
+                }
+                if compaction.done {
+                    self.compacted_for(sid, &compaction.id, compaction.summary.clone());
+                }
+            }
             _ => return false,
         }
         true

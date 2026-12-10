@@ -97,17 +97,17 @@ async fn context_use_reported_outside_a_turn_reaches_clients() {
     }
 }
 
-/// Grok's response completion carries no window: the session's model metadata supplies it, and the host records the
+/// Grok's session status can omit the window: the session's model metadata supplies it, and the host records the
 /// two as one context reading.
 #[tokio::test]
-async fn grok_response_usage_uses_the_model_metadata_window() {
+async fn grok_session_status_uses_the_model_metadata_window() {
     let host = Host::start().await;
-    let bot = host.fixture_bot("Grok-like", "instructions_agent.py", "grok").await;
-    host.reply(&bot, "GROK_USAGE 1000 20").await;
+    let bot = host.fixture_bot_with_backend("Grok-like", "grok", "instructions_agent.py", "grok").await;
+    host.reply(&bot, "GROK_CONTEXT 5020").await;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let shown = common::bot(&host.snapshot().await, &bot).clone();
-        if shown["context"] == json!({"used": 1020, "size": 500_000}) {
+        if shown["context"] == json!({"used": 5020, "size": 500_000}) {
             return;
         }
         assert!(Instant::now() < deadline, "the metadata window never reached the reading: {shown}");

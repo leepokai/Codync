@@ -59,6 +59,9 @@ pub(crate) struct Kept {
     /// Whether this turn's own prompt carries the durable automatic handoff its session is receiving.
     #[serde(default)]
     pub automatic_handoff_carried: bool,
+    /// The session's context window learned from model metadata, where usage reports don't carry one.
+    #[serde(default)]
+    pub context_window: Option<u64>,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -300,6 +303,7 @@ mod tests {
             renamed: None,
             background: Vec::new(),
             automatic_handoff_carried: false,
+            context_window: None,
         }
     }
 
@@ -327,13 +331,23 @@ mod tests {
     }
 
     #[test]
+    fn the_context_window_survives_the_record() {
+        let mut kept = kept(None);
+        kept.context_window = Some(500_000);
+        let read: Kept = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+        assert_eq!(read.context_window, Some(500_000));
+    }
+
+    #[test]
     fn a_turn_record_from_before_idle_agents_still_reads() {
         let mut saved = serde_json::to_value(kept(None)).unwrap();
         saved.as_object_mut().unwrap().remove("background");
         saved.as_object_mut().unwrap().remove("automatic_handoff_carried");
+        saved.as_object_mut().unwrap().remove("context_window");
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
         assert_eq!(read.background, Vec::new());
         assert!(!read.automatic_handoff_carried);
+        assert_eq!(read.context_window, None);
     }
 }

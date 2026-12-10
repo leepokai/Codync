@@ -69,15 +69,43 @@ fn usage_carries_claudes_rate_limit() {
 }
 
 #[test]
-fn a_grok_response_completion_is_end_of_turn_context_evidence() {
-    let params = json!({"sessionId": "s", "update": {"sessionUpdate": "response_completed",
-        "usage": {"input_tokens": 1000, "output_tokens": 20}}});
+fn a_grok_session_status_is_current_context_evidence() {
+    let params = json!({"sessionId": "s", "update": {"sessionUpdate": "session_status",
+        "context_window": {"context_tokens": 5020, "context_window_size": 500000}}});
     assert_eq!(
         Update::parse_notification("_x.ai/session_notification", &params),
         Some(Update {
             session: Some("s".into()),
-            event: Event::Usage(Usage { used: Some(1020), size: None, claude_rate_limit: None }),
+            transient: true,
+            event: Event::Usage(Usage { used: Some(5020), size: Some(500_000), claude_rate_limit: None }),
         })
+    );
+    let without_window = json!({"sessionId": "s", "update": {"sessionUpdate": "session_status",
+        "context_window": {"context_tokens": 5020}}});
+    assert_eq!(
+        Update::parse_notification("_x.ai/session_notification", &without_window),
+        Some(Update {
+            session: Some("s".into()),
+            transient: true,
+            event: Event::Usage(Usage { used: Some(5020), size: None, claude_rate_limit: None }),
+        })
+    );
+    let missing = json!({"sessionId": "s", "update": {"sessionUpdate": "session_status", "context_window": {}}});
+    assert_eq!(Update::parse_notification("_x.ai/session_notification", &missing), None);
+    let zero = json!({"sessionId": "s", "update": {"sessionUpdate": "session_status",
+        "context_window": {"context_tokens": 0}}});
+    assert_eq!(
+        Update::parse_notification("_x.ai/session_notification", &zero),
+        None,
+        "an absent reading must never become a zero reading"
+    );
+    let response = json!({"sessionId": "s", "update": {"sessionUpdate": "response_completed",
+        "usage": {"input_tokens": 1000, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 500,
+            "output_tokens": 20}}});
+    assert_eq!(
+        Update::parse_notification("_x.ai/session_notification", &response),
+        None,
+        "one response's accounting, with separate cache buckets, is not current context"
     );
     let turn = json!({"sessionId": "s", "update": {"sessionUpdate": "turn_completed",
         "usage": {"inputTokens": 1000, "outputTokens": 20}}});

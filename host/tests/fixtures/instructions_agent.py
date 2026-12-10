@@ -1,13 +1,15 @@
 """ACP fixture recording how a bot's instructions and compactions reach it.
 
 `standard` advertises ACP `systemPrompt`; `reporting` reports compactions with `compaction_update`; `silent` only
-shows them in `usage_update`; `grok` reports use in a `_x.ai/session_notification` and its window in model metadata;
+shows them in `usage_update`; `grok` requires the status-line negotiation, reports use in a `_x.ai/session_notification`
+and its window in model metadata on session answers;
+`grok-resume` is the same Grok fixture without load support, so reopening uses `session/resume`;
 `listing` lists a `/compress` command (as Qwen Code does), which compacts showing it only in `usage_update`; `quiet`
 lists it too but shows nothing of its compaction until the next prompt's usage; `flaky` resumes sessions and fails its
 first prompt ever (across restarts), as a rate limit does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
 them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
-`USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; `GROK_USAGE <in> <out>` reports it as Grok's
-response completion; one containing HOLD ends only once a `release`
+`USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; `GROK_CONTEXT <n>` reports it as Grok's
+session-status snapshot; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
 never gets one). One containing REJECT_ONCE is refused with a rate-limit error the first time. Control tokens inside
 a handoff are conversation it quotes, not commands. Every request is appended to `requests.jsonl` in the working directory.
@@ -20,6 +22,7 @@ import threading
 import time
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "reporting"
+grok_mode = mode in ("grok", "grok-resume")
 parent = os.getppid()
 sessions = 0
 compactions = 0
@@ -35,6 +38,14 @@ def send(value):
 
 def update(session, value):
     send({"method": "session/update", "params": {"sessionId": session, "update": value}})
+
+
+def grok_status(session, tokens, size=None):
+    window = {"context_tokens": tokens}
+    if size is not None:
+        window["context_window_size"] = size
+    send({"method": "_x.ai/session_notification", "params": {"sessionId": session, "update": {
+        "sessionUpdate": "session_status", "context_window": window}}})
 
 
 def new_session_id():
@@ -76,7 +87,11 @@ for line in sys.stdin:
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        capabilities = {"loadSession": mode in ("claude", "flaky", "resumable"), "sessionCapabilities": {}}
+        if grok_mode and params.get("clientCapabilities", {}).get("_meta", {}).get("x.ai/statusLine") is not True:
+            raise SystemExit("grok mode needs the x.ai/statusLine client capability")
+        capabilities = {"loadSession": mode in ("claude", "flaky", "resumable", "grok"), "sessionCapabilities": {}}
+        if grok_mode:
+            capabilities["sessionCapabilities"].update({"resume": {}, "close": {}})
         if mode == "standard":
             capabilities["sessionCapabilities"]["systemPrompt"] = {}
         if mode == "claude":
@@ -84,14 +99,20 @@ for line in sys.stdin:
         result = {"protocolVersion": 1, "agentCapabilities": capabilities}
         if mode == "codex":
             result["agentInfo"] = {"name": "codync-codex", "version": "0"}
-    elif method == "session/new":
-        sessions += 1
-        result = {"sessionId": new_session_id()}
-        if mode == "grok":
+    elif method in ("session/new", "session/load", "session/resume"):
+        if grok_mode and params.get("_meta", {}).get("clientStatusLine") is not True:
+            raise SystemExit("grok mode needs the clientStatusLine session capability")
+        if method == "session/new":
+            sessions += 1
+            result = {"sessionId": new_session_id()}
+        else:
+            result = {}
+        if grok_mode:
             result["models"] = {"currentModelId": "grok-4.6", "availableModels": [
                 {"modelId": "grok-4.6", "_meta": {"totalContextTokens": 500000}}]}
-    elif method == "session/load":
-        result = {}
+        if grok_mode and method in ("session/load", "session/resume"):
+            # Attaching asks for a fresh transient snapshot, which can reach the client before the reopen response.
+            grok_status(params["sessionId"], 1200, 600000)
     elif method == "session/prompt":
         session = params["sessionId"]
         text = params["prompt"][0]["text"]
@@ -128,11 +149,9 @@ for line in sys.stdin:
                 else:
                     update(session, {"sessionUpdate": "usage_update", "used": used, "size": size})
             continue
-        grok_usage = re.search(r"GROK_USAGE (\d+) (\d+)", commands)
-        if grok_usage:
-            send({"method": "_x.ai/session_notification", "params": {"sessionId": session, "update": {
-                "sessionUpdate": "response_completed",
-                "usage": {"input_tokens": int(grok_usage.group(1)), "output_tokens": int(grok_usage.group(2))}}}})
+        grok_context = re.search(r"GROK_CONTEXT (\d+)", commands)
+        if grok_context:
+            grok_status(session, int(grok_context.group(1)))
         usage = re.search(r"(?<!\w)USAGE (\d+)", commands)
         if usage:
             size = re.search(r"SIZE (\d+)", commands)

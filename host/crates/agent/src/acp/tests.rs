@@ -137,12 +137,12 @@ async fn a_first_session_turn_passes_on_once_the_session_request_is_answered() {
 }
 
 #[test]
-fn a_grok_response_completion_dispatches_as_usage() {
+fn a_grok_session_status_dispatches_as_usage() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let writer = Weak::<Writer>::new();
     let line = json!({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": {
-        "sessionId": "s", "update": {"sessionUpdate": "response_completed",
-            "usage": {"input_tokens": 1000, "output_tokens": 20}}
+        "sessionId": "s", "update": {"sessionUpdate": "session_status",
+            "context_window": {"context_tokens": 5020}}
     }})
     .to_string();
     assert!(dispatch(&line, &mut Calls::default(), &tx, &Pending::default(), &writer));
@@ -150,7 +150,7 @@ fn a_grok_response_completion_dispatches_as_usage() {
     let Incoming::Update(update) = incoming else { panic!("the notification becomes an update") };
     assert_eq!(update.session.as_deref(), Some("s"));
     assert!(
-        matches!(update.event, crate::events::Event::Usage(ref usage) if usage.used == Some(1020) && usage.size.is_none())
+        matches!(update.event, crate::events::Event::Usage(ref usage) if usage.used == Some(5020) && usage.size.is_none())
     );
 }
 

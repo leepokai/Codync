@@ -295,7 +295,7 @@ shows are the host's (`agent/bot/updates.rs`).
 | `UserText` | `user_message_chunk` | the user's words, replayed with a session's history |
 | `ToolStarted`, `ToolUpdated` | `tool_call`, `tool_call_update` | a `ToolCall`: title, kind, status, content (text, a file's before and after, a terminal), locations; only what was sent is `Some` |
 | `Plan` | `plan` | the plan's entries |
-| `Usage` | `usage_update`; Grok Build's `_x.ai/session_notification` `response_completed` | tokens in the context, the window, Claude's rate-limit reading |
+| `Usage` | `usage_update`; Grok Build's `_x.ai/session_notification` `session_status` | tokens in the context, the window, Claude's rate-limit reading |
 | `Compaction` | `compaction_update` | under way or done, with the summary where the agent says it |
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |

@@ -97,6 +97,11 @@ impl Actor {
     /// takes folders besides its own.
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
+        // Grok reads its per-session status-line opt-in here; a process started before Codync advertised the
+        // initialize capability can still turn the reading on when its session opens again.
+        if self.cfg.backend == "grok" {
+            merge_session_meta(&mut params, &json!({"clientStatusLine": true}));
+        }
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
@@ -339,7 +344,7 @@ impl Actor {
             self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Resuming session…".into());
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, &s.system);
+                merge_session_meta(&mut params, &claude_meta(&self.cfg, &s.system));
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -426,7 +431,7 @@ impl Actor {
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, system),
+            Instructions::ClaudeMeta => merge_session_meta(params, &claude_meta(&self.cfg, system)),
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }
@@ -518,6 +523,18 @@ impl Actor {
     }
 }
 
+/// Adds independently namespaced top-level keys to a session request's `_meta`, rather than letting the
+/// instructions of one agent erase the capability another part of the request already set.
+fn merge_session_meta(params: &mut Value, meta: &Value) {
+    if !params["_meta"].is_object() {
+        params["_meta"] = json!({});
+    }
+    let existing = params["_meta"].as_object_mut().expect("object checked above");
+    for (key, value) in meta.as_object().into_iter().flatten() {
+        existing.insert(key.clone(), value.clone());
+    }
+}
+
 /// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own work (routines,
 /// team), `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
 /// and plans: no routines, team or team management, and the computer only to look at it.
@@ -544,14 +561,14 @@ async fn watch_servers(conn: &mut Conn) {
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
-/// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history: returned for
-/// `on_session_wide`.
+/// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history, nor is a vendor
+/// notification whose contract says it is transient (Grok's attach-time status): returned for `on_session_wide`.
 fn drop_replay(conn: &mut Conn) -> Vec<Update> {
     let mut about_agent = Vec::new();
     while let Ok(inc) = conn.rx.try_recv() {
         // A request in it is refused as it drops.
         if let Incoming::Update(update) = inc
-            && matches!(update.event, Event::Commands(_))
+            && (update.transient || matches!(update.event, Event::Commands(_)))
         {
             about_agent.push(update);
         }
@@ -562,6 +579,18 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_meta_merges_independent_namespaces() {
+        let mut params = json!({"_meta": {"clientStatusLine": true}});
+        merge_session_meta(
+            &mut params,
+            &json!({"systemPrompt": {"append": "Be brief."}, "claudeCode": {"options": {}}}),
+        );
+        assert_eq!(params["_meta"]["clientStatusLine"], true);
+        assert_eq!(params["_meta"]["systemPrompt"], json!({"append": "Be brief."}));
+        assert!(params["_meta"]["claudeCode"]["options"].is_object());
+    }
 
     #[test]
     fn a_plan_thread_gets_the_computer_to_look_at_and_nothing_that_changes_things() {

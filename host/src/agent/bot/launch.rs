@@ -257,6 +257,10 @@ pub(crate) async fn start_agent(
     };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
+    // Grok's current context reading rides its status-line notification, which it sends only to a client that asks.
+    if backend == "grok" {
+        meta.insert("x.ai/statusLine".to_owned(), true.into());
+    }
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
     if background == Background::Reported
         && let Value::Object(asks) = acp::claude::background_tasks_meta()

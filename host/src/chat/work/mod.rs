@@ -248,6 +248,11 @@ pub fn unfinished_from(store: &Store, bot: &str, group: &str) -> bool {
     tasks::load(store, bot).iter().any(|t| !t.status.ended() && t.chat.group().is_some_and(|g| g.id == group))
 }
 
+/// Whether a task `bot` added from group `group` ended and its report hasn't reached the room yet.
+pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
+    tasks::load(store, bot).iter().any(|t| t.report.is_some() && t.chat.group().is_some_and(|g| g.id == group))
+}
+
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     let rows = store.thread_bots().unwrap_or_else(|error| {

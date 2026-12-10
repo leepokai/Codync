@@ -372,16 +372,18 @@ impl MessageLifetime {
         let cancelled = matches!(end, End::Cancelled(_));
         match &self.back {
             Back::Local { sender, origin } => {
+                let origin = origin.as_deref();
+                let access = self.entry.as_deref().map_or(Access::Allow, |e| conversation::carry(&self.hub, e, origin));
                 let reply = BotReply {
                     request_id: self.request_id.clone(),
                     quote: self.quote.clone(),
                     from_name: self.target_name.clone(),
                     outcome,
                     hops: self.hops,
-                    access: Access::Allow,
+                    access,
                     entry: self.entry.clone(),
                 };
-                send_reply(&self.hub, sender, origin.as_deref(), reply);
+                send_reply(&self.hub, sender, origin, reply);
             }
             Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
             Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),

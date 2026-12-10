@@ -52,6 +52,19 @@ pub fn ceiling(store: &Store, conversation: &str) -> Access {
         .fold(Access::Allow, crate::access::stricter)
 }
 
+/// The level a local bot's reply to the request `entry` goes back at: its conversation's ceiling, since the reply
+/// may repeat what a less trusted computer said there. A conversation it goes back to (`origin`) is held to it too.
+pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
+    let Some(asked) = hub.store.entry(entry) else { return Access::Allow };
+    let access = ceiling(&hub.store, &asked.bot_id);
+    if let Some(origin) = origin.filter(|id| get(&hub.store, id).is_some())
+        && let Err(error) = hold(&hub.store, origin, &asked.bot_id, access)
+    {
+        tracing::warn!(origin, error = format!("{error:#}"), "couldn't hold a conversation to a reply's ceiling");
+    }
+    access
+}
+
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.
 fn remember(store: &Store, bot: &str, conversation: &str, request: &str, status: RequestStatus) {
     let Some(name) = get(store, conversation).map(|c| c.name) else { return };
@@ -540,5 +553,23 @@ mod tests {
         assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
         hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
+    }
+
+    #[tokio::test]
+    async fn a_local_reply_carries_its_conversations_ceiling_to_where_it_goes() {
+        let hub = hub();
+        let (a, b, c) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"), bot("c", "Cy", "/tmp"));
+        for cfg in [&a, &b, &c] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let (ab, ac) =
+            (between(&hub, &a, Side::Bot(&b)).expect("made"), between(&hub, &a, Side::Bot(&c)).expect("made"));
+        let new = New { id: "r1", from: Side::Bot(&a), to: Side::Bot(&b), text: "look", hops: 1, origin: Some(&ac.id) };
+        let entry = open(&hub, &ab.id, &new).expect("asked");
+        assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Allow);
+        // B heard from a less trusted computer while it worked on this.
+        hold(&hub.store, &ab.id, "rev@laptop", Access::Ask).expect("held");
+        assert_eq!(carry(&hub, &entry, Some(&ac.id)), Access::Ask);
+        assert_eq!(ceiling(&hub.store, &ac.id), Access::Ask);
     }
 }

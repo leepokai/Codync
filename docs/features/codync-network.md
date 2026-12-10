@@ -396,7 +396,8 @@ A conversation with such a sender keeps its words in its session, so **every tur
 user's own messages included** (`team::conversation::ceiling`). That holds for a conversation its answer comes back
 to as well (a bot asked it from there). Each sender counts at the level its latest message came in at, and the
 strictest wins; a later message under `allow` lifts that sender's. The line the recipient's own chat gets about a
-request doesn't quote it.
+request doesn't quote it. A bot's reply to another bot here goes back at its conversation's ceiling, so what the
+less trusted computer said isn't acted on freely one bot further.
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

@@ -50,8 +50,12 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     lifetime.admitted = true;
     let started = record.status == RequestStatus::Sent;
     match recipient {
-        // Its threads picked up where they were, and will report to the conversation: it waits for them.
-        Ok(cfg) if started && crate::chat::work::unfinished_from(&hub.store, &cfg.id, &entry.bot_id) => {
+        // Its threads picked up where they were, or their reports are on their way again: it waits for them.
+        Ok(cfg)
+            if started
+                && (crate::chat::work::unfinished_from(&hub.store, &cfg.id, &entry.bot_id)
+                    || crate::chat::work::reporting_to(&hub.store, &cfg.id, &entry.bot_id)) =>
+        {
             lifetime.start();
             let request = BotRequest {
                 lead: String::new(),
@@ -90,7 +94,7 @@ fn relay(hub: &Hub, entry: &Entry) {
         from_name: hub.bot_name(&record.to),
         outcome,
         hops: record.hops,
-        access: Access::Allow,
+        access: conversation::carry(hub, &entry.id, record.origin.as_deref()),
         entry: Some(entry.id.clone()),
     };
     // A sender that was deleted has no turn to take it.

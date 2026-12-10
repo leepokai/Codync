@@ -289,12 +289,13 @@ const route = (it, sec, repro, verdict, routine) => {
 }
 
 // code-change must show the fix working end to end: a missing or empty report is never a clean one.
-const codeChangeGap = (report, repro) => {
+const codeChangeGap = (report, repro, concerns) => {
   if (!report) return 'code-change did not finish'
   // A failing walk, an unfinished step, or a problem its reviewer left for the maintainer.
   if (report.blocked) return `code-change: ${report.blocked}`
-  // A diff of docs alone: code-change had nothing to walk or review.
-  if (report.plan?.code === false) return null
+  // A diff of docs alone: code-change had nothing to walk or review. Then nobody checked again that the security
+  // findings are gone, and they are never dropped on the fix pass's word alone: the maintainer decides.
+  if (report.plan?.code === false) return concerns ? 'the security check had concerns and code-change reviewed nothing (a diff of docs alone): nobody checked again that they are gone' : null
   const checks = report.e2e?.checks ?? []
   if (!checks.length) return 'code-change ran no e2e check'
   // code-change's own plan may find no app the diff reaches (the terminal UI, a test-only change); the fix then
@@ -419,14 +420,15 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     // A skipped item may be a security finding, never dropped on the fix pass's word alone: the maintainer decides.
     if (concerns && fixed.skipped.length) return { outcome: 'unfinished', ...seen, fix: fixed, why: `the fix pass left ${JSON.stringify(fixed.skipped)} unfixed on a PR whose security check had concerns` }
   }
-  // code-change's reviewer checks again that each security finding is gone, so one the fix pass left out of its report still gets caught.
+  // code-change's reviewer checks again that each security finding is gone, so one the fix pass left out of its report still gets caught
+  // (a diff of docs alone has no reviewer: codeChangeGap stops it).
   const change = way === 'fix'
     ? `Fix for issue #${it.number} ("${sec.facts.title}") on branch ${repro.branch}: ${fixesText(fixed)}. Walk the reproduction again; it must pass now: ${repro.test ?? repro.evidence}`
     : `Pull request #${it.number} ("${sec.facts.title}") by ${sec.facts.author}, checked out as branch pr-${it.number} with origin/dev merged in. ${verdict.summary} The problem it fixes: ${repro.evidence}. ${fixed ? `Our fixes on its branch: ${fixesText(fixed)}. ` : ''}${concerns ? `Its security check found these; check again that each one is gone, and treat one that remains as a real finding: ${JSON.stringify(sec.findings)}. ` : ''}Walk: ${repro.test ?? 'the flows it changes'}.`
   // A lite item's change gets the tier its own diff picks; other people's larger changes at least standard.
   const atLeast = e2e === 'full' ? 'full' : plan.codeChangeAtLeast === 'standard' ? 'standard' : undefined
   const report = await workflow('code-change', { change: `${change} ${knownOnDev(baseline)} ${UNTRUSTED}`, base: 'origin/dev', dir: repro.worktree, ...(atLeast ? { atLeast } : {}) })
-  const gap = codeChangeGap(report, repro)
+  const gap = codeChangeGap(report, repro, concerns)
   if (gap) return { outcome: 'unfinished', ...seen, fix: fixed, codeChange: report, why: gap }
 
   phase('Merge')

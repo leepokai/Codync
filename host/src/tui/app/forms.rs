@@ -377,12 +377,14 @@ impl App {
         self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
-    /// Agents a bot can switch to: runnable ones on this computer first.
+    /// Agents a bot can switch to: runnable, enabled ones on this computer first.
     pub(super) fn agent_choices(&self) -> Vec<String> {
         let mut v: Vec<&Value> = self
             .backends
             .iter()
-            .filter(|b| b["available"].as_bool().unwrap_or(false) || b["registry"].is_string())
+            .filter(|b| {
+                b["enabled"] != false && (b["available"].as_bool().unwrap_or(false) || b["registry"].is_string())
+            })
             .collect();
         v.sort_by_key(|b| !b["installed"].as_bool().unwrap_or(false));
         v.iter().filter_map(|b| b["id"].as_str().map(str::to_owned)).collect()

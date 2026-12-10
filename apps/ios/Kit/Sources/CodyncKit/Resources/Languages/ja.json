@@ -265,6 +265,7 @@
   "Pin": "固定",
   "{name} (disabled)": "{name}（無効）",
   "Show disabled agents": "無効なエージェントを表示",
+  "Show disabled and not installed agents": "無効なエージェントと未インストールのエージェントを表示",
   "Uninstall": "アンインストール",
   "Uninstall {name}?": "{name}をアンインストールしますか？",
   "Disable {name}?": "{name}を無効にしますか？",

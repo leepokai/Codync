@@ -265,6 +265,7 @@
   "Pin": "置頂",
   "{name} (disabled)": "{name}（已停用）",
   "Show disabled agents": "顯示已停用的智能體",
+  "Show disabled and not installed agents": "顯示已停用和未安裝的智能體",
   "Uninstall": "卸載",
   "Uninstall {name}?": "卸載 {name}？",
   "Disable {name}?": "停用 {name}？",

@@ -265,6 +265,7 @@
   "Pin": "Épingler",
   "{name} (disabled)": "{name} (désactivé)",
   "Show disabled agents": "Afficher les agents désactivés",
+  "Show disabled and not installed agents": "Afficher les agents désactivés et non installés",
   "Uninstall": "Désinstaller",
   "Uninstall {name}?": "Désinstaller {name} ?",
   "Disable {name}?": "Désactiver {name} ?",

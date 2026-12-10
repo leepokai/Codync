@@ -265,6 +265,7 @@
   "Pin": "Anheften",
   "{name} (disabled)": "{name} (deaktiviert)",
   "Show disabled agents": "Deaktivierte Agenten anzeigen",
+  "Show disabled and not installed agents": "Deaktivierte und nicht installierte Agenten anzeigen",
   "Uninstall": "Deinstallieren",
   "Uninstall {name}?": "{name} deinstallieren?",
   "Disable {name}?": "{name} deaktivieren?",

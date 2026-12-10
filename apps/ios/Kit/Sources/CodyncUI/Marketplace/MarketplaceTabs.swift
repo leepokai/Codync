@@ -53,9 +53,9 @@ extension MarketplaceView {
         }
         if disabledCount > 0 {
             HStack(spacing: 12) {
-                Text(L10n.tr("Show disabled agents")).foregroundStyle(Palette.text)
+                Text(L10n.tr("Show disabled and not installed agents")).foregroundStyle(Palette.text)
                 Spacer(minLength: 8)
-                Toggle(L10n.tr("Show disabled agents"), isOn: $showDisabled)
+                Toggle(L10n.tr("Show disabled and not installed agents"), isOn: $showDisabled)
                     .labelsHidden()
                     .toggleStyle(.codync)
             }

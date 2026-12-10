@@ -23,11 +23,11 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
   /** What a login says on hover while it can't answer (its rest), already in the app's language. */
   note?: (login: Login) => string | null
 }): Seat[] {
-  // A disabled agent is hidden from new picks; the one in use stays, so its row can still be read and changed.
-  return backends.filter((b) => agentEnabled(b) || b.id === on.backend).flatMap((b) => {
+  // A disabled agent is hidden from the pickers, the one in use included.
+  return backends.filter(agentEnabled).flatMap((b) => {
     const current = b.id === on.backend ? on.loginProfile ?? null : undefined
     const ids = logins?.(b) ?? [null, ...loginProfileChoices(b, current ?? null).map((p) => p.id)]
-    const agent = !agentEnabled(b) ? tr(`${b.name} (disabled)`) : b.available ? b.name : tr(`${b.name} (not installed)`)
+    const agent = b.available ? b.name : tr(`${b.name} (not installed)`)
     return ids.map((id) => {
       const login = id
         ? b.loginProfiles?.find((p) => p.id === id)?.name ?? tr('New login profile')
@@ -49,13 +49,13 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
 }
 
 /**
- * The seats a chat or a new thread can run on now (`loginSeats`): the installed agents, each on its signed-in logins,
- * with the one in use (`on`). `profiles` false (a host that can't start a thread on a login) keeps each agent to its
- * default login, and `on`'s to its own.
+ * The seats a chat or a new thread can run on now (`loginSeats`): the installed, enabled agents, each on its
+ * signed-in logins. `profiles` false (a host that can't start a thread on a login) keeps each agent to its
+ * default login.
  */
 export function readySeats({ backends, on, pick, tr, note, profiles = true }: Omit<Parameters<typeof loginSeats>[0], 'logins'> & { profiles?: boolean }): Seat[] {
   return loginSeats({
-    backends: backends.filter((b) => (b.available && agentEnabled(b)) || b.id === on.backend), on, pick, tr, note,
+    backends: backends.filter((b) => b.available && agentEnabled(b)), on, pick, tr, note,
     logins: (b) => {
       const current = b.id === on.backend ? on.loginProfile ?? null : undefined
       if (!profiles) return [current ?? null]

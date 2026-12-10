@@ -935,6 +935,7 @@
   "Pin": "Fissa",
   "{name} (disabled)": "{name} (disattivato)",
   "Show disabled agents": "Mostra agenti disattivati",
+  "Show disabled and not installed agents": "Mostra agenti disabilitati e non installati",
   "Uninstall": "Disinstalla",
   "Uninstall {name}?": "Disinstallare {name}?",
   "Disable {name}?": "Disattivare {name}?",

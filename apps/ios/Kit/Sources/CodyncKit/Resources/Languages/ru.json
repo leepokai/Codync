@@ -265,6 +265,7 @@
   "Pin": "Закрепить",
   "{name} (disabled)": "{name} (отключён)",
   "Show disabled agents": "Показать отключённых агентов",
+  "Show disabled and not installed agents": "Показать отключённые и не установленные агенты",
   "Uninstall": "Удалить",
   "Uninstall {name}?": "Удалить {name}?",
   "Disable {name}?": "Отключить {name}?",

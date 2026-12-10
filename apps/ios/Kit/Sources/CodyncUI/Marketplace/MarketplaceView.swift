@@ -22,7 +22,7 @@ public struct MarketplaceView: View {
     @State var section = ExtensionSection.agents
     @State var showInstalled = false
     @State var showCredentials = false
-    /// Disabled agents stay out of Extensions too, until asked for (a search always finds them).
+    /// Disabled or not installed agents stay out of Extensions too, until asked for (a search always finds them).
     @State var showDisabled = false
     /// Bumped when a pin changes, so the lists redraw (pins live in `UserDefaults`, like pinned workflows).
     @State var pinRevision = 0
@@ -38,11 +38,11 @@ public struct MarketplaceView: View {
         (model.hello?.backends ?? []).filter { $0.available || $0.installed == true || $0.curated == true }
     }
 
-    /// How many agents are turned off on this computer (the Show disabled switch shows while there are any).
-    var disabledCount: Int { allAgents.filter { !$0.isEnabled }.count }
+    /// How many agents the default list hides on this computer (the Show switch shows while there are any).
+    var disabledCount: Int { allAgents.filter { !($0.installed == true && $0.isEnabled) }.count }
 
     var agents: [Backend] {
-        let shown = showDisabled || !query.isEmpty ? allAgents : allAgents.filter(\.isEnabled)
+        let shown = showDisabled || !query.isEmpty ? allAgents : allAgents.filter { $0.installed == true && $0.isEnabled }
         return query.isEmpty ? shown : shown.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 

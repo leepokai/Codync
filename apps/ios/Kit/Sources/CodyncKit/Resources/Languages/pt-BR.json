@@ -265,6 +265,7 @@
   "Pin": "Fixar",
   "{name} (disabled)": "{name} (desativado)",
   "Show disabled agents": "Mostrar agentes desativados",
+  "Show disabled and not installed agents": "Mostrar agentes desativados e não instalados",
   "Uninstall": "Desinstalar",
   "Uninstall {name}?": "Desinstalar {name}?",
   "Disable {name}?": "Desativar {name}?",

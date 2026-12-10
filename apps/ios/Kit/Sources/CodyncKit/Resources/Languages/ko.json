@@ -265,6 +265,7 @@
   "Pin": "고정",
   "{name} (disabled)": "{name}(비활성화됨)",
   "Show disabled agents": "비활성화된 에이전트 표시",
+  "Show disabled and not installed agents": "비활성화되고 설치되지 않은 에이전트 표시",
   "Uninstall": "제거",
   "Uninstall {name}?": "{name}을(를) 제거할까요?",
   "Disable {name}?": "{name}을(를) 비활성화할까요?",

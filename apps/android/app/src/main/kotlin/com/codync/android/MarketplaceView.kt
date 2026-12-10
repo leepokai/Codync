@@ -102,8 +102,8 @@ import kotlinx.coroutines.launch
     }
     val backends = agentBackends(state)
     val allAgents = backends.filter { it.available || it.installed || it.curated }
-    val disabledCount = allAgents.count { !it.isEnabled }
-    val agents = (if (showDisabled || query.isNotEmpty()) allAgents else allAgents.filter { it.isEnabled })
+    val disabledCount = allAgents.count { !(it.installed && it.isEnabled) }
+    val agents = (if (showDisabled || query.isNotEmpty()) allAgents else allAgents.filter { it.installed && it.isEnabled })
         .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
@@ -118,7 +118,7 @@ import kotlinx.coroutines.launch
         }
         if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
         if (section == ExtensionSection.Agents && disabledCount > 0) {
-            SwitchRow("Show disabled agents", null, showDisabled, { showDisabled = it })
+            SwitchRow("Show disabled and not installed agents", null, showDisabled, { showDisabled = it })
         }
         if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New",
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }

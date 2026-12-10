@@ -90,12 +90,12 @@ impl App {
                     .filter(|b| b["available"] == true || b["installed"] == true || b["curated"] == true)
                     .collect();
                 let node = pool.iter().any(|b| b["node"] == "missing").then_some(Row::Node);
-                // Disabled agents stay out of Extensions too, until asked for (a search always finds them);
+                // Disabled or not installed agents stay out of Extensions too, until asked for (a search always finds them);
                 // this terminal's pinned agents come first, in the order they were pinned.
                 let mut agents: Vec<&Value> = pool
                     .iter()
                     .copied()
-                    .filter(|b| m.show_disabled || !q.is_empty() || b["enabled"] != false)
+                    .filter(|b| m.show_disabled || !q.is_empty() || (b["enabled"] != false && b["installed"] == true))
                     .filter(|b| hit(b, &["name", "id"]))
                     .collect();
                 let pins = &self.pinned_agents;
@@ -448,15 +448,20 @@ mod tests {
     async fn disabled_agents_hide_in_extensions_until_shown_and_pinned_come_first() {
         let mut app = open();
         app.backends = vec![
-            json!({"id": "a", "name": "A", "available": true, "enabled": false}),
-            json!({"id": "b", "name": "B", "available": true}),
-            json!({"id": "c", "name": "C", "available": true}),
+            json!({"id": "a", "name": "A", "available": true, "installed": true, "enabled": false}),
+            json!({"id": "b", "name": "B", "available": true, "installed": true}),
+            json!({"id": "c", "name": "C", "available": true, "installed": true}),
+            json!({"id": "d", "name": "D", "available": true, "installed": false}),
         ];
         app.pinned_agents = vec!["c".into()];
-        assert_eq!(agent_ids(&app.market_rows(market(&app))), ["c", "b"], "pinned first, disabled hidden");
+        assert_eq!(
+            agent_ids(&app.market_rows(market(&app))),
+            ["c", "b"],
+            "pinned first, disabled and not installed hidden"
+        );
         let Some(Overlay::Market(mut m)) = app.overlays.pop() else { panic!("the marketplace is open") };
         m.show_disabled = true;
-        assert_eq!(agent_ids(&app.market_rows(&m)), ["c", "a", "b"]);
+        assert_eq!(agent_ids(&app.market_rows(&m)), ["c", "a", "b", "d"]);
         app.overlays.push(Overlay::Market(m));
         app.toggle_pinned_agent("b");
         assert_eq!(app.pinned_agents, ["b", "c"]);

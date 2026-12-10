@@ -54,7 +54,7 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent, pinn
       <SetupNotices agents={agents} onOpen={(b) => (b ? onAgent(b, true) : onAddNode())} />
       {needsNode ? <NodeNotice onAdd={onAddNode} /> : null}
       {disabledCount > 0 ? (
-        <SwitchRow title={tr('Show disabled agents')} on={showDisabled} onChange={onShowDisabled} />
+        <SwitchRow title={tr('Show disabled and not installed agents')} on={showDisabled} onChange={onShowDisabled} />
       ) : null}
       <div className="market-panel-scroll scroll-edges fade-in">
         {agents.length === 0 ? (

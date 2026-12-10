@@ -67,15 +67,15 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   }, [focus])
   const [showInstalled, setShowInstalled] = useState(false)
   const [showCredentials, setShowCredentials] = useState(false)
-  /** Disabled agents stay out of Extensions too, until asked for (a search always finds them). */
+  /** Disabled or not installed agents stay out of Extensions too, until asked for (a search always finds them). */
   const [showDisabled, setShowDisabled] = useState(false)
   const [pinnedIds] = usePref(agentPins(store.computer.id))
 
   const query = search.trim()
   const matches = (text: string | null | undefined) => (text ?? '').toLowerCase().includes(query.toLowerCase())
   const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true)
-  const disabledCount = allAgents.filter((b) => !agentEnabled(b)).length
-  const visibleAgents = showDisabled || query ? allAgents : allAgents.filter(agentEnabled)
+  const disabledCount = allAgents.filter((b) => !(b.installed === true && agentEnabled(b))).length
+  const visibleAgents = showDisabled || query ? allAgents : allAgents.filter((b) => b.installed === true && agentEnabled(b))
   const agents = query ? visibleAgents.filter((b) => matches(b.name)) : visibleAgents
   const shownSkills = query ? skills.filter((s) => matches(s.name) || matches(s.description)) : skills
   const installedCount = plugins.installedConnectors.length + plugins.installedSkills.length

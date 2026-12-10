@@ -1277,7 +1277,8 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   time: near the usage limit". The switch that turns that hold off is the usage guard's own setting, not this sheet's.
 - **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
   as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
-  again as its box allows; Copy title and Copy folder path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
+  again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
+  a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
   run and another bot's request keep the name their owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
   `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`). The Threads row's long press has

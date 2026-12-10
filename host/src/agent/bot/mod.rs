@@ -95,12 +95,17 @@ pub struct BotHandle {
     pub task: tokio::task::JoinHandle<()>,
 }
 
+fn owner_paused(hub: &Hub, cfg: &BotConfig) -> bool {
+    let owner = cfg.owner();
+    hub.paused(owner) || hub.pause.blocked(owner)
+}
+
 /// The pause flag and the active run ids, read together. The caller holds the pause transition for this
 /// whole read: the flag at one instant and the ids at another would cancel a run admitted in between,
 /// or spare one that was already active. A thread has no runs of its own, so its pair is the flag and
 /// an empty list, with no second read.
 pub(crate) fn startup_pair(hub: &Hub, cfg: &BotConfig) -> (bool, Vec<String>) {
-    let was_paused = hub.paused(cfg.owner()) || hub.pause.blocked(cfg.owner());
+    let was_paused = owner_paused(hub, cfg);
     let runs = if was_paused && !cfg.is_thread() { hub.routines.active_ids(&cfg.id) } else { Vec::new() };
     (was_paused, runs)
 }
@@ -109,8 +114,7 @@ pub(crate) fn startup_pair(hub: &Hub, cfg: &BotConfig) -> (bool, Vec<String>) {
 /// its own, so the transition that keeps a bot's flag and ids one read buys nothing here; a caller that already holds
 /// the work box's lock must not take it, and `update_bot` holds the transition before that box.
 pub(crate) fn startup_flag(hub: &Hub, cfg: &BotConfig) -> (bool, Vec<String>) {
-    let was_paused = hub.paused(cfg.owner()) || hub.pause.blocked(cfg.owner());
-    (was_paused, Vec::new())
+    (owner_paused(hub, cfg), Vec::new())
 }
 
 /// `startup` is `(was_paused, active run ids)` from [`startup_pair`], already captured by the caller.
@@ -700,10 +704,7 @@ impl Actor {
 
     /// The bot (or, for a thread, its bot) is paused: no turn of its starts, so nothing is spent.
     fn paused(&self) -> bool {
-        match self.cfg.thread_of.as_deref() {
-            Some(owner) => self.hub.paused(owner) || self.hub.pause.blocked(owner),
-            None => self.hub.paused(&self.cfg.id) || self.hub.pause.blocked(&self.cfg.id),
-        }
+        owner_paused(&self.hub, &self.cfg)
     }
 
     /// The pause generation a turn that begins now belongs to; none when the bot is paused.

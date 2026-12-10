@@ -351,12 +351,10 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         bail!("nothing to change");
     }
     let model = model_after(&fields, target.model.as_deref());
-    // The card says the settings go only when this change actually moves the model and the bot has settings to
-    // clear: a bot on the model's defaults loses nothing, and a card that said it did would ask the user to
-    // approve a reset that never happens. The audit below reads the same two facts off the same row.
-    let model_moves = !fields.contains_key("modelOptions") && model != target.model.as_deref();
-    let clears_settings =
-        model_moves && target.model_options.iter().any(|(id, value)| !id.is_empty() || !value.is_empty());
+    // An implicit reset belongs on the approval card and in the audit only when the model leaves saved settings behind.
+    let clears_settings = !fields.contains_key("modelOptions")
+        && model != target.model.as_deref()
+        && target.model_options.iter().any(|(id, value)| !id.is_empty() || !value.is_empty());
     let fallbacks: Vec<Fallback> =
         serde_json::from_value(fields.get("fallbacks").cloned().unwrap_or_default()).unwrap_or_default();
     let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
@@ -437,7 +435,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         // or a refusal never reaches this point. Routines count here too: a manager that changed nothing but
         // routines made a change, so it is audited like one.
         if let Ok(after) = agent_bot(hub, &id) {
-            audit_change(hub, &manager.bot, &target, &after, &audited_fields, routines_saved, model_moves);
+            audit_change(hub, &manager.bot, &target, &after, &audited_fields, routines_saved, clears_settings);
         }
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
@@ -457,7 +455,7 @@ fn audit_change(
     after: &BotConfig,
     fields: &Map<String, Value>,
     routines_saved: usize,
-    model_moves: bool,
+    clears_settings: bool,
 ) {
     let mode = if hub.ceilings.approves_by_itself(source) { "auto" } else { "approved" };
     let on = |m: &Option<String>| m.as_deref().unwrap_or("the agent's default").to_owned();
@@ -515,13 +513,8 @@ fn audit_change(
             _ => moves.push((*key).to_owned()),
         }
     }
-    // A model change clears the settings it left behind (`hub::patch`), though no field names them: without this
-    // line the target's timeline and the event would show a model move and no reset. A settings change of its own
-    // is recorded by the loop above.
-    // Only a setting that says something is worth a line: an empty map (or one an older app left with an empty id)
-    // records no reset the user would notice.
-    let clearable = before.model_options.iter().any(|(id, value)| !id.is_empty() || !value.is_empty());
-    if model_moves && clearable {
+    // An implicit reset has no field of its own. Record the reset shown on the approval card.
+    if clears_settings {
         names.push("modelOptions");
         moves.push(format!("modelOptions: {} -> default (the model changed)", settings(&before.model_options)));
     }

@@ -128,7 +128,8 @@ by every slot (its keyring names them by server, not by home).
 
 A login's account decides some MCP servers that no file on the computer lists: Claude Code's `claude.ai *` connectors,
 Codex's ChatGPT apps. `agentGear` only scans the user's home, so it can't show them. `agentMcp {backend, loginProfile?,
-refresh?}` asks the agent run on that login (`agent/mcp_status/`): Claude Code through `claude mcp list` (the
+refresh?}` asks the agent run on that login (`agent/mcp_status/`), in the environment a bot's agent would start with
+(`auth::launch_env`, so keys and homes saved for the agent count): Claude Code through `claude mcp list` (the
 `CLAUDE_CONFIG_DIR` of the slot; about 9 s), Codex through its `app-server` (`app/list`, the apps the account connected
 that are reachable, OpenAI's own `connector_openai_*` tools left out, and `mcpServerStatus/list` with `detail:
 toolsAndAuthOnly`; the apps list takes about 45 s on a login with many apps). It answers `{supported, checkedAt,
@@ -139,7 +140,8 @@ as `agentGear`. Other agents answer `supported: false` and keep the static conne
 
 The last answer is kept per agent and login (`kv` `mcp.<backend>/<profile>`): a kept answer comes at once, one older
 than 5 minutes is read again behind it, `refresh: true` and no kept answer wait for a read, and a failed read keeps the
-old answer and is an error to the client. Asks for the same login that come meanwhile share one read
+old answer and is an error to the client. When only Codex's `app/list` fails, the read answers the new shared servers
+with the kept account ones, under the kept `checkedAt`. Asks for the same login that come meanwhile share one read
 (`Hub::mcp_views`); signing in to a login or removing it drops its answer. Every read reports `agent_mcp_read` (`agent`,
 `outcome`, `reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
 
@@ -217,7 +219,7 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Not built
 
-- **Limits of an account** of an agent other than Claude Code and Codex: its row says **No reading yet**.
+- **Limits of an account** of an agent other than Claude Code, Codex and Google Antigravity: its row says **No reading yet**.
 - **A second real account on each agent.** Only Claude Code has had two accounts signed in at once here. The
   others are checked as far as the table says.
 - **Adopting a folder the user already has** (`~/.claude-work`) without a new sign-in.

@@ -57,24 +57,24 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     }
 
     @Test func aThreadsBackgroundWorkReadsAsSentAndItsCapsuleSaysWhatRuns() throws {
-        let work = try bot(#","work":[{"id":"t","title":"Review","status":"working","background":[{"id":"w1","kind":"workflow","name":"after-change","activity":"Review: diff","startedAt":7},{"id":"b1","kind":"future","name":"npm test","startedAt":9},{"name":"no id"}]},{"id":"o","title":"Old","status":"working"}]"#).work
+        let work = try bot(#","work":[{"id":"t","title":"Review","status":"working","background":[{"id":"w1","kind":"workflow","name":"code-change","activity":"Review: diff","startedAt":7},{"id":"b1","kind":"future","name":"npm test","startedAt":9},{"name":"no id"}]},{"id":"o","title":"Old","status":"working"}]"#).work
         #expect(work[0].background == [
-            .init(id: "w1", name: "after-change", activity: "Review: diff", startedAt: 7),
+            .init(id: "w1", name: "code-change", activity: "Review: diff", startedAt: 7),
             .init(id: "b1", name: "npm test", startedAt: 9),
         ], "one without an id is left out")
         #expect(work[1].background.isEmpty, "an older host says nothing")
         #expect(work[1].backgroundLabel == nil)
         var one = work[0]
         one.background.removeLast()
-        #expect(one.backgroundLabel?.text == "after-change · Review: diff")
+        #expect(one.backgroundLabel?.text == "code-change · Review: diff")
         #expect(one.backgroundLabel?.since == 7)
-        #expect(work[0].backgroundLabel?.text == "after-change, npm test")
+        #expect(work[0].backgroundLabel?.text == "code-change, npm test")
     }
 
     @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {
-        let work = try bot(#","work":[{"id":"a","title":"CI","status":"working","activity":"Thinking…","phase":"background","next":"thread"},{"id":"b","title":"Q","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},{"id":"c","title":"R","status":"working","phase":"settling","next":"host"},{"id":"d","title":"T","status":"working","activity":"Thinking…","phase":"turn"},{"id":"e","title":"N","status":"working","phase":"future"},{"id":"f","title":"L","status":"working","phase":"awaiting","awaiting":"resend"}]"#).work
+        let work = try bot(#","work":[{"id":"a","title":"CI","status":"working","activity":"Thinking…","phase":"background","next":"thread"},{"id":"b","title":"Q","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},{"id":"c","title":"R","status":"working","phase":"settling","next":"host"},{"id":"d","title":"T","status":"working","activity":"Thinking…","phase":"turn"},{"id":"e","title":"N","status":"working","phase":"future"},{"id":"f","title":"L","status":"working","phase":"awaiting","awaiting":"resend"},{"id":"g","title":"P","status":"working","phase":"awaiting","awaiting":"thread"}]"#).work
         #expect(work.map { $0.line(english) } == [
-            "In the background", "Waiting for the chat's answer", "Writing its report", "Thinking…", "Working", "Waiting to resend",
+            "In the background", "Waiting for the chat's answer", "Writing its report", "Thinking…", "Working", "Waiting to resend", "Waiting for another thread",
         ], "a phase this app doesn't know says what it did before")
         #expect(work[2].line(traditional) == "正在寫報告")
         #expect(work[0].phaseWords == "In the background")

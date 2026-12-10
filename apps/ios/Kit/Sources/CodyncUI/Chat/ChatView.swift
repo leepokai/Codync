@@ -257,6 +257,8 @@ public struct ChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, 12)
+        case .routineRuns(let e, let routine, let count):
+            RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
             if e.kind == "notice", let id = e.data.routineId {
                 RoutineNoticeRow(entry: e) { openRoutine(id) }
@@ -389,14 +391,21 @@ struct ChatItem: Identifiable {
         case exchanges(BotExchangeGroup)
         /// Approvals in a row that ended alike, as one line.
         case requests([Entry])
+        /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
+        case routineRuns(latest: Entry, routine: String, count: Int)
     }
 
     let id: String
     let kind: Kind
 
+    /// The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
+    /// which start a moment more or less than an hour apart, stay together.
+    private static let routineRunGap: TimeInterval = 65 * 60
+
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
     /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Runs of
-    /// bot exchanges with one peer fold into one item, and approvals in a row that ended alike into one.
+    /// bot exchanges with one peer fold into one item, approvals in a row that ended alike into one, and so do
+    /// one routine's runs in a row (up to `routineRunGap` apart, with no separator between them).
     static func build(_ entries: [Entry]) -> [ChatItem] {
         var out: [ChatItem] = []
         var lastDate: Date?
@@ -406,6 +415,18 @@ struct ChatItem: Identifiable {
             // Bot-originated messages carry an empty nonce. Their entry IDs
             // distinguish them; only real nonces identify optimistic echoes.
             let id = if case .entry(let e) = slot, e.kind == "user", let nonce = e.data.clientNonce, !nonce.isEmpty { "user-\(nonce)" } else { slot.id }
+            if case .entry(let e) = slot, let routine = e.routineRun, let last = out.last {
+                let line: (latest: Entry, count: Int)? = switch last.kind {
+                case .entry(let prev, _): (prev, 1)
+                case .routineRuns(let prev, _, let count): (prev, count)
+                default: nil
+                }
+                if let line, line.latest.routineRun == routine, date.timeIntervalSince(line.latest.date) <= routineRunGap {
+                    out[out.count - 1] = ChatItem(id: last.id, kind: .routineRuns(latest: e, routine: routine, count: line.count + 1))
+                    lastDate = date
+                    continue
+                }
+            }
             if lastDate.map({ date.timeIntervalSince($0) > 3600 }) ?? true {
                 out.append(ChatItem(id: "sep-\(id)", kind: .separator(date)))
                 lastAuthor = nil

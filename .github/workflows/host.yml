@@ -8,7 +8,7 @@ on:
     branches: [dev]
     paths: ["host/**", "apps/screen-linux/**", "packaging/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/host.yml"]
+    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", ".github/workflows/host.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag and dev runs always finish (dev runs queue, so
 # channel uploads never overlap).
@@ -27,6 +27,7 @@ jobs:
         # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: host
@@ -75,6 +76,7 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
           - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -145,6 +147,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     env:

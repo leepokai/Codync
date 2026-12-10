@@ -113,12 +113,13 @@ struct AgentMcpCard: View {
 
     /// Asks the host for the login on screen; SwiftUI cancels this task if the login changes or the view closes.
     private func reload(refresh: Bool) async {
+        // Another login's failure never stands for this one, offline too.
+        failed = false
         guard model.connection == .online else {
             refreshing = false
             return
         }
         let asked = login
-        failed = false
         refreshing = refresh
         defer { if login == asked { refreshing = false } }
         do {

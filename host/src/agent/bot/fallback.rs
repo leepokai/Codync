@@ -466,7 +466,7 @@ impl Actor {
     fn catch_up_text(&self, left: i64) -> Option<String> {
         let since = left.max(self.fresh());
         let ledger = self.ledger(since);
-        carry::catch_up(&carry::said(&self.main_messages(since)?), ledger.as_deref())
+        carry::catch_up(&carry::said(&self.main_messages(since)?), ledger.as_ref())
     }
 
     /// For an agent in a new session: the conversation so far with agent `from` (in its session `from_session`),
@@ -506,7 +506,7 @@ impl Actor {
             plan: plan.as_deref(),
             // An agent on its own (`BotConfig::plain`) has no search_history to read further back with.
             bookmark: entries.last().filter(|_| !self.cfg.plain).map(|e| e.id.as_str()),
-            ledger: ledger.as_deref(),
+            ledger: ledger.as_ref(),
             room,
             change,
         };
@@ -515,7 +515,7 @@ impl Actor {
     }
 
     /// The ledger of what agents did in the main chat after `after`, before this turn (`carry::ledger`).
-    fn ledger(&self, after: i64) -> Option<String> {
+    fn ledger(&self, after: i64) -> Option<crate::prompt::Element> {
         let bot = &self.base.id;
         // This turn's own calls go with the takeover (`so_far`). A room's turns are numbered apart from the main
         // chat's, and their calls aren't in it.

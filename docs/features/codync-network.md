@@ -194,7 +194,7 @@ that was off learns of a removal.
   Codex's `session_index.jsonl`): the title on each of the session's calls, cached with it; busy/idle each time
   another session lists it, never stored. Display only.
 - **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `message_bot` to a session's address leaves a letter;
-  `check_inbox` (`waitSecs` up to 50) returns them, each inside a random boundary with a note that they aren't the
+  `check_inbox` (`waitSecs` up to 50) returns them, each in a `<letter>` tag closed only by its random nonce ([prompt format](../architecture/prompt-format.md)), with a note that they aren't the
   user's words, with a `cursor`; they stay until the session's MCP server, once it wrote the result, acknowledges the
   read (`ack_inbox`, `network/sessions/inbox.rs`). A read never acknowledged (the agent was gone) comes back once,
   marked `again`, and goes a day later. Bots' replies to the session's own requests are letters too (`status`,

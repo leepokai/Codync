@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { selfMatching, skipsHooks, strayXcodeBuild } from './bash-guard.mjs'
 
-// An absolute build/dd counts only inside a checkout (a folder with .git); the pre-commit snapshot has none.
+// An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
 mkdirSync(join(checkout, '.git'))
 

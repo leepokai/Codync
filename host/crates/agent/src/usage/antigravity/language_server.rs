@@ -1,118 +1,15 @@
-//! Antigravity's quota: the `/usage` report of its ACP server, which is the login the agent runs on,
-//! or the language server of a running Antigravity app. No login goes to Google from here.
+//! The default login's quota from a running Antigravity app's language server.
 
 use serde_json::Value;
 use std::time::Duration;
 
-use super::{App, Window};
+use super::LIMITS;
+use crate::usage::Window;
 
 const BODY: &str =
     r#"{"metadata":{"ideName":"antigravity","extensionName":"antigravity","ideVersion":"unknown","locale":"en"}}"#;
 
-/// The running app answers until the registry build is here; then that build's `/usage` report, and the app
-/// again when it has none. `agy acp` (1.5.16) has no `/usage` command, and an `agy` user's reading downloads
-/// nothing: without the registry build only the app can answer.
-pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
-    if !crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir() {
-        return from_language_server().await;
-    }
-    if signed_in_or_unknown()
-        && let Some(windows) = super::acp_read::command_reading(app, "antigravity-acp", "usage", parse_report).await
-    {
-        return Some(windows);
-    }
-    from_language_server().await
-}
-
-/// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a
-/// browser, so its reading needs a login the registry build reads (off macOS kept only in files).
-#[cfg(windows)]
-fn signed_in_or_unknown() -> bool {
-    crate::backends::antigravity::gemini_dir(&[])
-        .is_some_and(|home| crate::accounts::antigravity_registry_signed_in(&home))
-}
-
-#[cfg(not(windows))]
-const fn signed_in_or_unknown() -> bool {
-    true
-}
-
-/// The `### Quota Limits` part of the ACP server's `/usage` report. `None`: it has no numbers this
-/// time, or its format changed. A plan with no limits at all is an empty reading.
-fn parse_report(text: &str) -> Option<Vec<Window>> {
-    let (_, limits) = text.split_once("### Quota Limits")?;
-    let mut group = "";
-    let mut windows = Vec::new();
-    for line in limits.lines() {
-        if let Some(name) = line.strip_prefix("- **").and_then(|rest| rest.strip_suffix("**")) {
-            group = name;
-        } else if let Some(window) = report_window(group, line) {
-            windows.push(window);
-        }
-    }
-    let none_to_report = ["Not applicable", "No quota limits"].iter().any(|text| limits.contains(text));
-    (!windows.is_empty() || none_to_report).then_some(windows)
-}
-
-/// `  - **Weekly Limit Remaining:** 42% remaining (resets Nov 06, 2026, 05:21 UTC)`.
-fn report_window(group: &str, line: &str) -> Option<Window> {
-    let (bucket, reading) = line.trim_start().strip_prefix("- **")?.split_once(":** ")?;
-    let (left, reset) = reading.split_once("% remaining")?;
-    let used = (100.0 - left.trim().parse::<f64>().ok()?).clamp(0.0, 100.0);
-    let (id, label) = report_names(group, bucket);
-    Some(Window::new(id, label, used, report_reset(reset)))
-}
-
-/// A limit as both sources name it. Its row keeps the id and label named for the model whichever
-/// source reads it.
-struct Limit {
-    /// The language server's `bucketId`.
-    bucket: &'static str,
-    /// Part of the ACP report's group name.
-    group: &'static str,
-    /// The ACP report's bucket, as [`report_names`] shortens it.
-    span: &'static str,
-    id: &'static str,
-    label: &'static str,
-}
-
-const LIMITS: [Limit; 5] = [
-    Limit { bucket: "gemini-5h", group: "Gemini Models", span: "5h", id: "five_hour", label: "Gemini 5h" },
-    Limit { bucket: "gemini-weekly", group: "Gemini Models", span: "7d", id: "seven_day", label: "Gemini 7d" },
-    Limit { bucket: "3p-5h", group: "Claude and GPT models", span: "5h", id: "claude_five_hour", label: "Claude 5h" },
-    Limit {
-        bucket: "3p-weekly",
-        group: "Claude and GPT models",
-        span: "7d",
-        id: "claude_seven_day",
-        label: "Claude 7d",
-    },
-    Limit { bucket: "gemini-argon-wtu-weekly", group: "Argon", span: "7d", id: "argon", label: "Argon Weekly" },
-];
-
-fn report_names(group: &str, bucket: &str) -> (String, String) {
-    let span = if bucket.contains("Five Hour") {
-        "5h"
-    } else if bucket.contains("Weekly") {
-        "7d"
-    } else {
-        bucket.trim_end_matches(" Limit Remaining")
-    };
-    if let Some(limit) = LIMITS.iter().find(|limit| group.contains(limit.group) && span == limit.span) {
-        return (limit.id.to_owned(), limit.label.to_owned());
-    }
-    // A group Google adds later still gets its row.
-    let label = format!("{} {span}", group.trim_end_matches(" Models").trim_end_matches(" models"));
-    (super::slug(&label), label)
-}
-
-fn report_reset(text: &str) -> Option<i64> {
-    let at = text.trim().strip_prefix("(resets ")?.strip_suffix(')')?;
-    let parsed = chrono::NaiveDateTime::parse_from_str(at, "%b %d, %Y, %H:%M UTC").ok()?;
-    Some(parsed.and_utc().timestamp_millis())
-}
-
-async fn from_language_server() -> Option<Vec<Window>> {
+pub(super) async fn from_language_server() -> Option<Vec<Window>> {
     let target = tokio::task::spawn_blocking(find_server).await.ok().flatten()?;
     let client = reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
@@ -299,7 +196,7 @@ fn summary(groups: &[Value]) -> Vec<Window> {
             let item = by_id.get(limit.bucket)?;
             let left = item["remainingFraction"].as_f64()?;
             let used = ((1.0 - left) * 100.0).clamp(0.0, 100.0);
-            Some(Window::new(limit.id, limit.label, used, epoch_ms(&item["resetTime"])))
+            Some(Window::new(limit.id, limit.label, used, super::epoch_ms(&item["resetTime"])))
         })
         .collect()
 }
@@ -315,71 +212,19 @@ fn models(body: &Value) -> Vec<Window> {
             let label = item["label"].as_str().filter(|s| !s.is_empty())?;
             let left = item["quotaInfo"]["remainingFraction"].as_f64()?;
             Some(Window::new(
-                super::slug(label),
+                crate::usage::slug(label),
                 label,
                 ((1.0 - left) * 100.0).clamp(0.0, 100.0),
-                epoch_ms(&item["quotaInfo"]["resetTime"]),
+                super::epoch_ms(&item["quotaInfo"]["resetTime"]),
             ))
         })
         .collect()
-}
-
-fn epoch_ms(v: &Value) -> Option<i64> {
-    if let Some(text) = v.as_str() {
-        return super::iso_ms(text);
-    }
-    let n = v.as_i64().or_else(|| v.as_f64().and_then(super::finite_i64))?;
-    Some(if n > 100_000_000_000 { n } else { n.saturating_mul(1000) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    const REPORT: &str = "### Session Usage\n- **Session total:** data not available yet\n\n### Quota Limits\n\
-        - **Gemini Models**\n  *(Models within this group: Gemini Flash, Gemini Pro)*\n  \
-        - **Weekly Limit Remaining:** 91% remaining (resets Nov 07, 2026, 05:50 UTC)\n  \
-        - **Five Hour Limit Remaining:** 100% remaining (resets Nov 05, 2026, 21:08 UTC)\n\
-        - **Claude and GPT models**\n  *(Models within this group: Claude Opus, Claude Sonnet, GPT-OSS)*\n  \
-        - **Weekly Limit Remaining:** 42% remaining (resets Nov 06, 2026, 05:21 UTC)\n\
-        - **Gemini 4 Argon**\n  *(For paid Pro plans, Argon quota is separate.)*\n  \
-        - **Gemini 4 Argon Weekly Limit:** 100% remaining\n\
-        - **Flash Lite Models**\n  - **Weekly Limit Remaining:** 25% remaining\n  \
-        - **Daily Limit Remaining:** Disabled: not on this plan\n";
-
-    #[test]
-    fn the_acp_report_is_the_share_used_named_like_the_language_servers_reading() {
-        let w = parse_report(REPORT).unwrap();
-        let names: Vec<_> = w.iter().map(|w| (w.id.as_str(), w.label.as_str())).collect();
-        assert_eq!(
-            names,
-            [
-                ("seven_day", "Gemini 7d"),
-                ("five_hour", "Gemini 5h"),
-                ("claude_seven_day", "Claude 7d"),
-                ("argon", "Argon Weekly"),
-                ("flash_lite_7d", "Flash Lite 7d"),
-            ]
-        );
-        assert!((w[0].percent - 9.0).abs() < 1e-9);
-        assert!((w[2].percent - 58.0).abs() < 1e-9);
-        assert_eq!(w[0].resets_at, super::super::iso_ms("2026-11-07T05:50:00Z"));
-        assert_eq!(w[3].resets_at, None, "no reset was reported");
-    }
-
-    #[test]
-    fn a_report_without_numbers_keeps_the_last_reading() {
-        assert_eq!(parse_report("### Quota Limits\n- Unable to retrieve quota status (offline)"), None);
-        assert_eq!(parse_report("### Quota Limits\n- data not available yet"), None);
-        assert_eq!(parse_report("something else entirely"), None, "the format changed");
-    }
-
-    #[test]
-    fn a_login_with_no_limits_is_an_empty_reading() {
-        assert_eq!(parse_report("### Quota Limits\n- Not applicable for current authentication method."), Some(vec![]));
-        assert_eq!(parse_report("### Quota Limits\n- No quota limits reported."), Some(vec![]));
-    }
 
     #[test]
     fn a_summary_is_the_share_used() {

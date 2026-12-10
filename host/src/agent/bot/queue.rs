@@ -7,6 +7,7 @@ use crate::agent::own_memory;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
 use crate::hub::BotStatus;
+use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
@@ -29,13 +30,13 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
-                // What the user writes to a thread waits behind the turn its card holds: only a press
-                // answers a thread's card, and a message neither answers nor ends it.
-                if self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text) {
+                // What the user writes where a card waits answers it (a thread's too): the agent reads it.
+                if !self.try_decision_message(&lane, &entry_id, &mut text) {
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
+            Cmd::PeerGone { thread, data } => work::peer::told_gone(&self.hub, &self.cfg, &thread, data),
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {
@@ -626,11 +627,14 @@ impl Actor {
             // continues the chain it was in.
             self.host_turn = Some(HostTurn::FollowUp);
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
-            format!(
-                "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
+            prompt::note(
+                NoteKind::Restart,
+                &format!(
+                    "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
+                ),
             )
         } else {
-            RESUME_PROMPT.to_owned()
+            prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
         if let Err(e) = self.start_turn(lane, &[], &prompt, true, done_tx).await {
             self.start_failed(&e);

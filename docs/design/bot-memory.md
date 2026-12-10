@@ -33,7 +33,7 @@ Built differently from the plan below, for now:
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
 - A memory notice is one line naming the files that changed, never their content: the bot reads them when they
-  matter, and a compaction renders the whole memory into its instructions again.
+  matter, and after a compaction it names them again (`memory::compacted`).
 - The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
   not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
 - The host compacts ahead of time any harness that reports its context use (ACP `usage_update`): Claude and Codex
@@ -327,7 +327,7 @@ The opening, in order:
 3. yours;
 4. this bot.
 
-It stays byte-identical until compaction or a new session.
+It stays byte-identical until a new session; a compaction keeps it.
 
 - **Claude transport.** Send the object form, which the adapter spreads into the SDK preset:
   `_meta: {"systemPrompt": {"append": …, "excludeDynamicSections": true}}`.

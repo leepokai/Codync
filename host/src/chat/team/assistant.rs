@@ -14,7 +14,7 @@ mod replies;
 use super::control::clients::Principal;
 use super::control::tasks::{Shape, Work};
 use super::{
-    Back, Exchange, MessageLifetime, RequestStatus, check_message, directory, message_args, recipient_bot, remote,
+    Back, MessageLifetime, RequestStatus, Side, check_message, directory, message_args, recipient_bot, remote,
     request_prompt,
 };
 use crate::access::{self as rules, Level, Row, Sender};
@@ -563,13 +563,22 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let back = Back::Assistant { request: request.clone() };
     let mut lifetime = MessageLifetime::new(hub, &request, message, back, &target.name, 1);
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
-    let exchange =
-        Exchange { request: &request, source, target: &target.id, text: message, peer_name: Some(name), hops: None };
-    lifetime.entries.push(exchange.notice(hub, &target.id, &format!("Message from {name}: {message}"), true)?);
+    let other = Side::Peer { id: source, name };
+    let conversation = super::conversation::between(hub, &target, other)?;
+    let new = super::conversation::New {
+        id: &request,
+        from: other,
+        to: Side::Bot(&target),
+        text: message,
+        hops: 1,
+        origin: None,
+    };
+    lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);
     let from = hub.network.handle_of(&target.id).unwrap_or_else(|| target.id.clone());
     let reply = Reply::queued(&asker.id, &asker.mailbox.key, &request, &target.name, &from, message);
     remote::keep_reply(hub, reply)?;
-    lifetime.deliver(&target.id, access, request_prompt(&asker.who, name, access, message))?;
+    let prompt = request_prompt(&asker.who, name, source, &request, access, message);
+    lifetime.deliver(&target.id, &conversation.id, access, prompt)?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",

@@ -71,8 +71,8 @@ quotes itself.
   and the room turn ends after the round: a member brings a teammate in by naming it, and a
   `(pass)` costs no extra rounds. Members speak one at a time; each round starts one member later.
 - A member's chat in the group lists every tool of its own chat. `message_bot` is refused there
-  (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead, since the answer
-  would land away from the room. `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
+  (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead (a
+  [two-bot conversation](#two-bots-conversations) takes it). `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
   `follow_up` works and comes back to the group ([follow-ups](follow-ups.md)); `add_task` and the rest of the box's
   tools work as in its own chat ([starting work from a group](#starting-work-from-a-group)).
 - A group's `description` ("About") tells its members what the room is for.
@@ -129,6 +129,27 @@ quotes itself.
 - Voice calls work in a group: each final reply is read with its speaker's name, a member's
   pending permission card is announced (a group has no status of its own), and the realtime
   operator is told the room's members.
+
+## Two bots' conversations
+
+When one bot messages another ([bot collaboration](bot-collaboration.md)), the host opens a group of just the two: bot
+record `kind: "group"` with `conversation: {peer?: {id, name}}`, a field no other bot has. `members` is both bots, or
+only this computer's one when the other side is elsewhere (then `peer`, which authors its entries with `peer.id`).
+`name` is "A ⇄ B" with their current names; clients show it as is, and the user can't rename it or change its members.
+It isn't `hidden`; its unread doesn't count toward badge totals, its waiting cards do. It is never returned for
+`createBot` with the same two members: the user's own group of them is another chat.
+
+Everything a group does works in it (composer, attachments, reply, reactions, `@`, cards), with these differences:
+
+- A request wakes only its recipient. @-mentions between the bots call no one.
+- Your message is answered in one round: those you @-mention, otherwise both in turn. With a `peer`, only this
+  computer's bot reads it.
+- Nothing waiting is dropped when you write: whoever is speaking finishes, your turn is next, then the requests and
+  reports that hadn't started.
+- **Stop** also cancels its open requests, and each asker is told.
+- A bot answers with `message_bot`, and the host sends its last words when it doesn't.
+
+Deleting either bot deletes the conversation.
 
 ## Starting work from a group
 

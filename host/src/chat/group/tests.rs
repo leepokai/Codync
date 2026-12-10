@@ -570,7 +570,8 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
     let hub = Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
     // The member's task works in its own folder: one that exists on every system (`/tmp` is no full path on Windows).
-    let member = BotConfig { cwd: dir.to_string_lossy().into_owned(), ..bot("a", "Alice") };
+    // No seat free: its tasks wait, so nothing starts a thread here.
+    let member = BotConfig { cwd: dir.to_string_lossy().into_owned(), max_threads: Some(0), ..bot("a", "Alice") };
     hub.store.save_bot(&member).unwrap();
     let group: BotConfig =
         serde_json::from_value(json!({"id": "g", "kind": "group", "name": "Crew", "members": ["a"], "cwd": "/tmp"}))
@@ -578,8 +579,6 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     hub.store.save_bot(&group).unwrap();
     let id = chats::id("g", "a");
     hub.store.save_bot(&crate::chat::work::as_side(&member, member.clone(), id.clone(), 0)).unwrap();
-    // The member's own chat is busy, so nothing starts a thread here.
-    hub.set_runtime("a", |rt| rt.status = BotStatus::Working);
     let args = json!({"title": "Ship the fix", "brief": "The room decided: patch the login redirect."});
     let add = async |args: serde_json::Value| crate::chat::work::call(&hub, &id, "add_task", &args).await;
     let refusal = "add_task works only while you answer in this group chat";

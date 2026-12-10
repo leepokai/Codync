@@ -220,9 +220,9 @@ async fn a_group_chat_posts_its_artifact_card_in_the_room() {
     assert_eq!(about["entry"]["data"]["replyTo"]["text"], "Artifact: Room report", "{about}");
 }
 
-/// Another bot's request keeps the artifact in the bot's Library, with no card in either chat.
+/// Another bot's request is answered in their conversation: the artifact's card goes there, not in either bot's chat.
 #[tokio::test]
-async fn other_bots_requests_post_no_artifact_card() {
+async fn another_bots_request_posts_its_artifact_card_in_their_conversation() {
     let host = Host::start().await;
     let (cwd, bot) = artifact_bot(&host).await;
     let bot = bot.as_str();
@@ -232,15 +232,19 @@ async fn other_bots_requests_post_no_artifact_card() {
     host.call("send", json!({"botId": caller, "text": "warm up"})).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
     host.call("send", json!({"botId": caller, "text": format!("DELEGATE {bot} make-artifact")})).await;
-    let answer = answer_until(&cwd, |answer| answer["published"] == true).await;
-    assert!(answer["card"].as_str().is_some_and(|card| card.starts_with("not posted")), "{answer}");
+    answer_until(&cwd, |answer| answer["published"] == true).await;
     let items = library(&host, bot).await;
     assert_eq!(items.len(), 1, "{items:?}");
-    assert!(items.iter().all(|i| i["artifact"]["entryId"].is_null()), "{items:?}");
+    let card = items[0]["artifact"]["entryId"].as_str().expect("its card");
     for chat in [bot, caller] {
         let entries = host.call("history", json!({"botId": chat})).await["entries"].as_array().unwrap().clone();
         assert!(entries.iter().all(|e| e["data"]["artifact"].is_null()), "no card in {chat}");
     }
+    let sync = common::snapshot(&host.base, &host.token).await;
+    let entries = sync["entries"].as_array().unwrap();
+    let posted = entries.iter().find(|e| e["id"] == card).expect("the card is synced");
+    let conversation = sync["bots"].as_array().unwrap().iter().find(|b| b["conversation"].is_object());
+    assert_eq!(posted["botId"], conversation.expect("their conversation")["id"]);
 }
 
 /// The fixture's answer to its first call once `ready` holds for it.

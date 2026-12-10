@@ -172,9 +172,7 @@ mod tests {
 
     #[test]
     fn a_thread_a_bot_started_has_no_dot_and_alerts_no_one() {
-        for source in
-            [None, Some(json!({"kind": "routine", "id": "r", "run": "run"})), Some(json!({"kind": "request"}))]
-        {
+        for source in [None, Some(json!({"kind": "routine", "id": "r", "run": "run"}))] {
             let (hub, dir) = hub();
             let thread = ended(&hub, "done", source.clone());
             assert!(!user_started(&hub.store, &thread));

@@ -7,12 +7,15 @@ use super::{Element, Tag};
 pub enum NoteKind {
     /// The host restarted and cut the agent's turn off.
     Restart,
+    /// What other bots asked this one in their conversations, which its own chat didn't see.
+    Conversations,
 }
 
 impl NoteKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Restart => "restart",
+            Self::Conversations => "conversations",
         }
     }
 }

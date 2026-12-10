@@ -85,7 +85,7 @@ All four clients show the same things; layout follows each platform.
     only cancels that, and the artifact stays open.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card
-    (published in another bot's request) has no message box: there is nothing to reply to. The message goes to the
+    has no message box: there is nothing to reply to. The message goes to the
     chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
     group it is in, `replies::artifact_card_for`).
   - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.

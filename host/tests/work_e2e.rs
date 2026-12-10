@@ -1474,23 +1474,18 @@ async fn a_routine_run_cut_off_by_a_host_restart_picks_up_and_posts_once() {
 }
 
 #[tokio::test]
-async fn another_bots_request_is_a_task_and_its_last_message_is_the_reply() {
+async fn a_task_added_while_answering_another_bot_reports_to_their_conversation_and_answers_it() {
     let host = Host::start().await;
     let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "hello").await;
 
-    host.reply(&asker, &format!("MESSAGE {bot}|Review the diff HOLD:review ASK SEND FOLLOW NEST")).await;
-    let working = task(&host, &bot, "Review the diff HOLD:review ASK SEND FOLLOW NEST", "working").await;
-    assert_eq!(working["source"], json!({"kind": "request", "id": asker}));
-    let notice = said(&host, &bot, "notice", "Message from Ada").await.remove(0);
-    assert_eq!(notice["data"]["status"], "sent", "the exchange reads as running");
-    // The asked bot's chat stays free while its thread answers.
-    host.reply(&bot, "are you there?").await;
-
-    release(&host, &bot, "review");
-    task(&host, &bot, "Review the diff HOLD:review ASK SEND FOLLOW NEST", "done").await;
-    // The reply went to the bot that asked, as a turn of its own, and not into the asked bot's chat.
+    // The asked bot answers in their conversation, and hands the longer work to a thread from there.
+    host.reply(&asker, &format!("MESSAGE {bot}|Review the diff NEST")).await;
+    let inner = task(&host, &bot, "Inner", "done").await;
+    let conversation = inner["group"]["id"].as_str().expect("added from the conversation").to_owned();
+    assert_eq!(inner["group"]["name"], "Ada ⇄ Mika");
+    // The report came back there, and what the bot said of it is the reply, as a turn of the asker's own.
     let prompt = wait("the reply turn", async || {
         let prompts = host.log(&asker, "prompts.jsonl");
         let reply = prompts
@@ -1499,45 +1494,14 @@ async fn another_bots_request_is_a_task_and_its_last_message_is_the_reply() {
         reply.map(|p| p["text"].as_str().unwrap().to_owned())
     })
     .await;
-    assert!(prompt.contains("Request done:"), "{prompt}");
-    // What a request's turn may not do in the chat it may not do here.
-    assert!(prompt.contains("Refused: request_decision works only in the current turn of your own chat"), "{prompt}");
-    assert!(prompt.contains("Refused: send_message isn't available in a thread"), "{prompt}");
-    assert!(prompt.contains("Refused: follow_up works only in a chat of yours"), "{prompt}");
-    assert!(prompt.contains("Refused: add_task isn't available in a thread"), "{prompt}");
-    let prompts = host.log(&bot, "prompts.jsonl");
-    let answered = prompts.iter().find(|p| p["text"].as_str().unwrap().contains("sent you this request")).unwrap();
-    assert!(
-        answered["text"].as_str().unwrap().contains("another bot asked you"),
-        "a request's instructions: {answered}"
-    );
-    let notice = said(&host, &bot, "notice", "Message from Ada").await.remove(0);
-    assert_eq!(notice["data"]["status"], "completed");
-    assert!(notice["data"]["botMessage"]["reply"].as_str().unwrap().starts_with("Request done:"), "{notice}");
-    assert_eq!(said(&host, &bot, "agent", "Request done:").await.len(), 0, "no bubble in the asked bot's chat");
-    assert_eq!(relayed(&host, &bot).await, [] as [String; 0], "and no turn of its own for it");
-
-    // A reply of exactly `(pass)` goes back as it is, as it did from a turn in the chat.
-    host.reply(&asker, &format!("MESSAGE {bot}|Quiet PASS")).await;
-    assert_eq!(task(&host, &bot, "Quiet PASS", "done").await["result"], "(pass)");
-    wait("the passed reply", async || {
-        let notices = said(&host, &bot, "notice", "Message from Ada").await;
-        notices.iter().any(|n| n["data"]["botMessage"]["reply"] == "(pass)").then_some(())
-    })
-    .await;
-
-    // A request stopped in the box is cancelled for the bot that asked; it can't be tried again.
-    host.reply(&asker, &format!("MESSAGE {bot}|Second HOLD:second")).await;
-    let second = task(&host, &bot, "Second HOLD:second", "working").await;
-    host.call("stopWork", json!({"botId": bot, "taskId": id(&second)})).await;
-    let stopped = task(&host, &bot, "Second HOLD:second", "stopped").await;
-    wait("the exchange to read cancelled", async || {
-        let notices = said(&host, &bot, "notice", "Message from Ada").await;
-        notices.iter().any(|n| n["data"]["status"] == "cancelled").then_some(())
-    })
-    .await;
-    let refused = host.refused("retryWork", json!({"botId": bot, "taskId": id(&stopped)})).await;
-    assert_eq!(refused, "another bot's request can't be tried again: that bot asks again");
+    assert!(prompt.contains("Relayed:"), "{prompt}");
+    assert_eq!(said(&host, &conversation, "agent", "Relayed:").await.len(), 1);
+    // The asked bot's own chat holds one row linking there, and none of the work.
+    let links = said(&host, &bot, "notice", "Review the diff").await;
+    assert_eq!(links.len(), 1, "{links:?}");
+    assert_eq!(links[0]["data"]["conversation"]["id"], conversation.as_str());
+    assert_eq!(links[0]["data"]["conversation"]["status"], "completed");
+    assert_eq!(relayed(&host, &bot).await, [] as [String; 0]);
 }
 
 #[tokio::test]
@@ -2171,10 +2135,11 @@ async fn a_thread_that_starts_on_a_fallback_never_forks_the_chats_own_agents_ses
     })
     .await;
 
-    // A request starts a task with no turn of the chat's in between: the chat is still on its own agent.
+    // Another bot's request is answered in their conversation, which starts a task with no turn of the chat's in
+    // between: the chat is still on its own agent.
     let asker = host.fixture_bot("Ada", "work_agent.py", "").await;
-    host.reply(&asker, &format!("MESSAGE {bot}|Review the diff")).await;
-    task(&host, &bot, "Review the diff", "done").await;
+    host.reply(&asker, &format!("MESSAGE {bot}|Review the diff NEST")).await;
+    task(&host, &bot, "Inner", "done").await;
     let forks = host.workspace(&bot).join("forks.jsonl");
     assert!(!forks.exists(), "{}", std::fs::read_to_string(&forks).unwrap_or_default());
 }

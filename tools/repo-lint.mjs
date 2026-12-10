@@ -82,7 +82,7 @@ const PROMPT_PENDING = {
   'host/src/chat/prompt.rs': { lines: 5, until: 'PR 2' },
   'host/src/chat/replies.rs': { lines: 1, until: 'PR 2' },
   'host/src/chat/team.rs': { lines: 3, until: 'PR 2' },
-  'host/src/chat/team/tests.rs': { lines: 5, until: 'PR 2' },
+  'host/src/chat/team/tests.rs': { lines: 4, until: 'PR 2' },
   'host/src/chat/uploads.rs': { lines: 1, until: 'PR 2' },
   'host/src/chat/work/external.rs': { lines: 1, until: 'PR 2' },
   'host/src/chat/work/prompts.rs': { lines: 42, until: 'PR 2' },

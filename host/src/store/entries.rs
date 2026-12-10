@@ -37,10 +37,6 @@ const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
 
-/// A request between this computer's bots (no other side named), which `chat::team::restart` settles at start.
-const LOCAL_REQUEST: &str = "kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
-    AND json_extract(data, '$.botMessage') IS NOT NULL AND json_extract(data, '$.botMessage.peerName') IS NULL";
-
 /// Why a request that was running when the host stopped has no reply.
 pub const INTERRUPTED: &str = "Interrupted by host restart. Partial work may have happened; check before retrying.";
 
@@ -412,21 +408,6 @@ impl Store {
         Ok(st.query_map(rusqlite::params_from_iter(args), row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The newest `limit` bot-to-bot notices in `bot_id`'s main chat that involve `peer_id`, oldest first.
-    pub fn bot_conversation(&self, bot_id: &str, peer_id: &str, limit: i64) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'notice'
-               AND json_type(data, '$.botMessage') = 'object'
-               AND ?2 IN (json_extract(data, '$.botMessage.sourceBotId'), json_extract(data, '$.botMessage.targetBotId'))
-             ORDER BY seq DESC LIMIT ?3"
-        ))?;
-        let mut rows: Vec<Entry> =
-            st.query_map(params![bot_id, peer_id, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
-        rows.reverse();
-        Ok(rows)
-    }
-
     /// Messages in `bot_id`'s chat after `after_seq`, oldest first: the
     /// user's, final replies and voice calls' transcripts; and in the `groups` it is in, the user's messages, calls'
     /// transcripts and its own replies (every chat shares one `seq`). Dreaming reads these.
@@ -530,31 +511,27 @@ impl Store {
         logged("last reply", row.optional()).flatten()
     }
 
-    /// Every exchange notice of requests between this computer's bots that one of them shows still open (`queued`,
-    /// `sent`), oldest first, so a request's sender's notice comes before its recipient's. Ended ones too: a host
-    /// that stopped between saving a request's two notices left only one of them ended.
-    pub fn unfinished_requests(&self) -> Result<Vec<Entry>> {
-        self.local_requests(&format!(
-            "json_extract(data, '$.delegationId') IN (SELECT json_extract(data, '$.delegationId') FROM entries
-              WHERE {LOCAL_REQUEST} AND json_extract(data, '$.status') IN ('queued', 'sent'))"
-        ))
+    /// The requests between bots still open (their message in the conversation), oldest first, which
+    /// `chat::team::restart` settles at start.
+    pub fn open_requests(&self) -> Result<Vec<Entry>> {
+        self.requests_where("json_extract(data, '$.request.status') IN ('queued', 'sent')")
     }
 
-    /// Local senders' exchange notices whose outcome their reply turn never took (`relaying`), oldest first.
+    /// Requests whose outcome their asker's turn never took (`relaying`), oldest first.
     pub fn unrelayed_replies(&self) -> Result<Vec<Entry>> {
-        self.local_requests("json_extract(data, '$.relaying') = 1")
+        self.requests_where("json_extract(data, '$.request.relaying') = 1")
     }
 
-    // ponytail: scans notices without an index, once per host start.
-    fn local_requests(&self, condition: &str) -> Result<Vec<Entry>> {
+    // ponytail: scans entries without an index, once per host start.
+    fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE {LOCAL_REQUEST} AND {condition} ORDER BY seq"))?;
+            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = 'agent' AND {condition} ORDER BY seq"))?;
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Permission and choice cards left `pending` (and sends left `queued`) by a crash or restart
-    /// can never be honored; returns how many were closed out. Requests between this computer's bots are left to
+    /// can never be honored; returns how many were closed out. Requests between bots are left to
     /// `chat::team::restart`, which sends them again or tells their senders.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
@@ -563,7 +540,7 @@ impl Store {
                 "SELECT id FROM entries WHERE {OPEN_CARD}
                   OR (kind = 'user' AND json_extract(data, '$.status') = 'queued')
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
-                      AND json_extract(data, '$.status') IN ('queued', 'sent') AND NOT ({LOCAL_REQUEST}))"
+                      AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
             st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
@@ -578,9 +555,6 @@ impl Store {
                 } else if e.kind == EntryKind::Notice.as_str() {
                     let heading = e.data["heading"].as_str().unwrap_or("Bot request");
                     e.data["text"] = format!("{heading}\n{INTERRUPTED}").into();
-                    if let Some(message) = e.data.get_mut("botMessage").and_then(Value::as_object_mut) {
-                        message.insert("detail".into(), INTERRUPTED.into());
-                    }
                     e.data["style"] = "error".into();
                     "failed"
                 } else if e.kind == EntryKind::User.as_str() {
@@ -754,39 +728,5 @@ mod tests {
         assert!(s.entry(&pending.id).unwrap().data["text"].as_str().unwrap().contains("host restarted"));
         assert_eq!(s.entry(&answered.id).unwrap().data["status"], "answered");
         assert_eq!(s.expire_pending().unwrap().closed, 0);
-    }
-
-    #[test]
-    fn bot_conversation_lists_one_peers_notices_oldest_first() {
-        let s = temp_store();
-        let notice = |bot: &str, source: &str, target: &str, text: &str| {
-            let data = json!({"text": text, "sourceBotId": source, "targetBotId": target,
-                "botMessage": {"sourceBotId": source, "targetBotId": target, "text": text}});
-            s.insert_entry(&Lane::main(bot), EntryKind::Notice, 1, &data).unwrap();
-        };
-        notice("a", "a", "b", "first");
-        notice("a", "a", "c", "other peer");
-        notice("a", "b", "a", "second");
-        notice("b", "a", "b", "other chat");
-        s.insert_entry(&Lane::main("a"), EntryKind::Notice, 1, &json!({"text": "plain"})).unwrap();
-        let old = s
-            .insert_entry(
-                &Lane::main("a"),
-                EntryKind::Notice,
-                1,
-                &json!({"text": "Messaged b: old", "heading": "Messaged b: old", "delegationId": "old",
-                "sourceBotId": "a", "targetBotId": "b", "status": "completed"}),
-            )
-            .unwrap();
-        let old_data = old.data.clone();
-        let texts: Vec<_> = s
-            .bot_conversation("a", "b", 10)
-            .unwrap()
-            .into_iter()
-            .map(|e| e.data["text"].as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(texts, ["first", "second"]);
-        assert_eq!(s.entry(&old.id).unwrap().data, old_data, "existing notice is untouched");
-        assert_eq!(s.bot_conversation("a", "b", 1).unwrap().len(), 1, "limit keeps the newest");
     }
 }

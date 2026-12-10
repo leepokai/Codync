@@ -4,6 +4,7 @@ use super::decisions::Picked;
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
+use crate::chat::group::TurnKind;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
 use crate::hub::BotStatus;
@@ -44,8 +45,11 @@ impl Actor {
                 let _ = reply.send(self.recall(&entry_id, ask));
             }
             Cmd::Group(turn) => {
-                // The room asks again: this turn answers for any still waiting there.
-                self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
+                // The room asks again: this turn answers for any still waiting there, but not a request, which is
+                // answered only by a turn of its own.
+                self.queue.retain(
+                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && g.asked.kind != TurnKind::Request),
+                );
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
             // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
@@ -58,13 +62,6 @@ impl Actor {
                     self.cancel_turn().await;
                 }
             }
-            // A thread or a group has no box: dropped, the request is cancelled before it ran.
-            Cmd::BotRequest(request) if self.cfg.is_thread() || self.cfg.is_group() => {
-                tracing::warn!(bot = %self.cfg.id, "a bot request reached a thread or a group");
-                drop(request);
-            }
-            // A task in its box, so the chat stays free.
-            Cmd::BotRequest(request) => work::add_request(&self.hub, &self.cfg.id, request),
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
             Cmd::SendToUser { text, quote, reply } => {
@@ -478,8 +475,12 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this.
-                    if turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch) {
+                    // A newer message in the room (or Stop) ended the room turn that queued this. A request is asked
+                    // until it ends, however long it waited behind another turn.
+                    let kind = turn.asked.kind;
+                    if kind != TurnKind::Request
+                        && (turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch))
+                    {
                         continue;
                     }
                     if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
@@ -487,12 +488,16 @@ impl Actor {
                         continue;
                     }
                     let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
-                    let reports = (turn.asked.kind == crate::chat::group::TurnKind::Report).then_some(turn.asked.hops);
+                    let carries =
+                        matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
+                            .then_some(turn.asked.hops);
+                    // Another computer's text holds the turn to what its rules allow.
+                    self.hub.ceilings.set(&self.cfg.id, turn.asked.access);
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
-                        // A task a report's turn adds carries the chain on, as in the bot's own chat.
+                        // A task such a turn adds carries the chain on, as in the bot's own chat.
                         Ok(()) => {
-                            if let Some(hops) = reports {
+                            if let Some(hops) = carries {
                                 self.hub.work.answering(&self.cfg.id, hops);
                             }
                         }
@@ -610,6 +615,8 @@ impl Actor {
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
             self.hub.work.answered(&self.cfg.id);
+            let card_open = self.open_card.is_some();
+            crate::chat::team::conversation::turn_ended(&self.hub, self.cfg.owner(), &turn, &result, card_open);
             let _ = turn.reply.send(result);
         }
     }

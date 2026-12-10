@@ -9,7 +9,7 @@
 - **Lead bot**: the host makes the first one per computer (`chat/lead.rs`), and the user may pick another (`setLead`) or delete it; on top of every roster, never hidden; its instructions ask for initiative, the *Check in* routine made with the first runs twice a day, and it opens a call with a turn of its own (`Cmd::Prompt`, no user message): [docs/features/lead-bot.md](../features/lead-bot.md).
 - **Follow-ups**: a bot sets itself one later turn in the chat it is in (`follow_up` on the `routines` MCP server: its own chat, or its chat in a group), to look at something again; when it is due the host starts that turn in that chat's session with the bot's note, and `(pass)` keeps it silent. Routines are the user's standing work, done by a thread of the bot away from the chat, each with a progress note its next run reads: [follow-ups](../features/follow-ups.md), [routines](../features/routines.md#progress-note).
 - **Work**: a bot hands long work to threads of its own through its event box, so its chat keeps answering; how the chat, its threads, the box, seats, locks and reports fit together is [below](#bots-threads-and-work), every rule in [docs/features/work.md](../features/work.md).
-- Bot collaboration: built-in `team` MCP (`chat/team.rs`) lists visible bots and sends one a request, a task in its box (`message_bot`); nothing waits, and the reply comes back to the sender as a turn of its own in its chat. Requests and replies are separate turns, bounded by the chain's hop count; native subagents stay with the harness. See [docs/features/bot-collaboration.md](../features/bot-collaboration.md).
+- Bot collaboration: built-in `team` MCP (`chat/team.rs`) lists visible bots and sends one a request (`message_bot`), in [the two bots' conversation](../features/groups-and-replies.md#two-bots-conversations), a group of just them (`chat/team/conversation.rs`) where the recipient answers from its chat there; nothing waits, and the reply comes back to the sender as a turn of its own where it asked. The user reads and writes there too. Native subagents stay with the harness. See [docs/features/bot-collaboration.md](../features/bot-collaboration.md).
 - **Talking between bots and threads is asynchronous**: a tool one agent (a bot's chat, a thread, an outside session) uses to reach another hands its words over and returns at once; what comes back (a task's report, a `message_bot` reply, the answer to `tell_thread`'s `reply`, from the chat or from [another thread](../features/work.md#threads-talking-to-each-other)) arrives later as a turn of its own in the asker's chat, never as the call's result. A call that waits on another agent holds its caller's turn, and so the chat the user is waiting on, for as long as the other side takes. So every new tool or protocol between agents is asynchronous by default, and one that waits says where it is defined why it must, how long it waits and what it returns when the wait runs out. A question to the user or to the chat is asynchronous too: `request_decision` puts its card up and returns, and the user's choice comes as the asker's next message; a thread's `ask_chat` hands its question to the chat and returns, and the chat's `answer_thread` comes as the thread's next message. A thread whose turn ends while its card or question is open waits for the answer (its task isn't over), and goes on with it in a turn of its own ([work](../features/work.md#asking-and-sharing-from-a-thread)). The exceptions, which wait on purpose: approval cards (`start_dev_server`, Manage's `create_bot` and `update_bot`, `save_workflow` and `run_workflow`), which must hold the action until the user allows it (270 s, under Codex's 300 s tool timeout; then nothing changes); the computer lock, a local resource (two minutes); an agent's own question over its protocol (ACP `elicitation/create`), whose request the agent itself keeps open until the card is answered or its turn ends; and the long polls of outside apps that nothing can wake, `thread_wait` and `check_inbox` (at most 50 s, 8 s over the cloud; then they return what they have and are called again).
 - **Brakes**: anything Codync does on its own to keep usage or work from running away (slowing down, pausing, refusing) is off by default, sits in the bot's Settings under **Limits** (a group's in the group's, the session wake-up limit on the Network page) and is adjustable (a switch and the number it acts at): [usage brakes](../features/usage-limits.md#usage-brakes), with the limits that aren't brakes.
 - **Context & memory**: frozen instruction snapshot per session + compaction epoch (Claude gets it as a system prompt), profile edits as update blocks of what changed, paragraphs a frozen prompt predates told once, memory changes as one line naming the files, memory in the host (a layer shared by all bots and one per bot, written by the user, the bots' tools and dreaming), busy-time messages folded into one turn or steered into the running one, interrupted turns resumed: [docs/features/context-and-memory.md](../features/context-and-memory.md).
@@ -28,7 +28,7 @@ event box) are the [Names](file-structure.md#names) table's.
                            │ add_task                 ▲
                            ▼                          │ report (Cmd::TaskReport), one turn
  routine run ─────────▶ event box (kv work.<bot>) ────┤
- message_bot request ──▶   │ dispatcher: maxThreads seats
+                           │ dispatcher: maxThreads seats
                            ▼                          │
  startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
 ```
@@ -46,7 +46,7 @@ sessions, so a turn anywhere is keyed by a bot id:
   left; its transcript stays. No client lists it as a bot.
 - **A group chat** (`chat/group/chats.rs`, id `groupchat-<group>.<bot>`, `BotConfig::is_group_chat`): the bot's chat
   in one group, one per member and group, answering that group's room turns. It is another chat of the bot's, with
-  its own chat's tools, rules and instructions (`message_bot` aside: the room talks by @-mention; its messages, files
+  its own chat's tools, rules and instructions (`message_bot` aside, except in a two-bot conversation: a room talks by @-mention; its messages, files
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
@@ -60,17 +60,19 @@ sessions, so a turn anywhere is keyed by a bot id:
 | --- | --- | --- | --- |
 | The bot (`add_task`, from its own chat or its chat in a group) | Yes | A report, which becomes a turn of the chat that added it (`Task::chat`: its own, or its chat in that group, where it speaks up; its own when it left the group) | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
-| Another bot's request (`message_bot`) | Yes | The asking bot's reply | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |
 
-The bot sees and steers only its own work (its tasks, runs and requests: `work_status`, `recall_task`,
+Another bot's `message_bot` request is not a task: it is a turn of the recipient's chat in their conversation, and
+what that turn hands to `add_task` is a task of the first row.
+
+The bot sees and steers only its own work (its tasks and runs: `work_status`, `recall_task`,
 `steer_task`, `tell_thread`); a thread the user or an app started is not its.
 
 **Seats.** **Threads at once** (`maxThreads`: 1 to 6, or Unlimited) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
 changes) starts a task that follows one that ended in that thread first, then the rest in order, while a seat is
-free, the bot's own turn is over (not for a task from a group chat), and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the
+free, the bot's own turn is over (not for a task from a group chat or a conversation), and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the
 rest wait with a reason on the wire (`wait`). A thread waiting on the user keeps its seat, and a task that follows
 goes on in its idle thread only when a seat is free: only a message the user writes to an ended thread, or a lowered ceiling, can leave the
 count above it ([the dispatcher](../features/work.md#the-dispatcher)).

@@ -137,9 +137,11 @@ pub(super) fn standings(
         })
         .collect();
     for (task, standing) in waiting.iter().zip(found.iter_mut()).filter(|(_, s)| s.is_none()) {
-        // The user started it by hand: it starts now, past the bot's ceiling and its own turn.
+        // The user started it by hand: it starts now, past the bot's ceiling and its own turn. One added from a group
+        // doesn't wait for the bot's own turn either: that chat isn't the one it reports to.
         let user = task.source.is_user();
-        *standing = Some(if !user && (free == 0 || !capacity.chat_free) {
+        let chat_busy = !capacity.chat_free && task.chat.is_own();
+        *standing = Some(if !user && (free == 0 || chat_busy) {
             in_line(&mut ahead)
         } else if capacity.near_limit && running > 0 && !task.past_limit {
             // Only one that would start now waits for usage: one that waits for a seat waits for that.
@@ -512,7 +514,7 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 }
                 message
             }),
-            Source::Routine { .. } | Source::Request { .. } => Ok(json!({"text": task.brief, "from": "host"})),
+            Source::Routine { .. } => Ok(json!({"text": task.brief, "from": "host"})),
         };
         message.and_then(|message| crate::chat::messages::post(hub, thread, message))
     };

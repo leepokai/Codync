@@ -64,14 +64,14 @@ struct ComputersView: View {
         .codyncSheet(item: $access) { target in
             AccessRequestView(computer: target.computer, pending: accounts.pendingAccess[target.id])
         }
-        .codyncDialog(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? "computer"),
+        .confirmation(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? "computer"),
                       isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                       message: "Its bots and conversations stay on that computer. You can pair again any time.") {
             [DialogAction("Remove", destructive: true) {
                 if let c = confirmForget { Task { await app.removeComputer(c.id) } }
             }]
         }
-        .codyncDialog("Revoke this iPhone's access to \(confirmRevoke?.name ?? "the computer")?",
+        .confirmation("Revoke this iPhone's access to \(confirmRevoke?.name ?? "the computer")?",
                       isPresented: Binding(get: { confirmRevoke != nil }, set: { if !$0 { confirmRevoke = nil } }),
                       message: "You can ask for access again; the computer will show a new code to confirm.") {
             [DialogAction("Revoke", destructive: true) {
@@ -79,11 +79,10 @@ struct ComputersView: View {
             }]
         }
         // What failed here (removing, revoking, refreshing) shows over this sheet, not under it at the root,
-        // where the same error clears with this one. In place: a failure right after a confirmation comes
-        // while that dialog's cover is still fading out, and a second cover can't present over it.
-        .codyncDialog("Something went wrong", isPresented: Binding(
+        // where the same error clears with this one.
+        .notice("Something went wrong", isPresented: Binding(
             get: { accounts.lastError != nil }, set: { if !$0 { accounts.lastError = nil } }
-        ), message: accounts.lastError, cancel: "OK", inPlace: true) { [] }
+        ), message: accounts.lastError)
     }
 
     private struct AccessTarget: Identifiable {
@@ -222,7 +221,7 @@ private struct ComputerRows: View {
             }
             return items
         }
-        .codyncDialog("Computer name", isPresented: $renaming, message: "Leave it empty to use the hostname.",
+        .textPrompt("Computer name", isPresented: $renaming, message: "Leave it empty to use the hostname.",
                       field: DialogField("Name", text: $newName)) {
             [DialogAction("Save") { store.setComputerName(newName.trimmingCharacters(in: .whitespacesAndNewlines)) }]
         }

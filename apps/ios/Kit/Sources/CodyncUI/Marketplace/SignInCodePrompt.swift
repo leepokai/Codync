@@ -38,7 +38,7 @@ final class SignInCodePrompt {
 extension View {
     /// Shows `prompt`'s code over this view; a view that goes away answers no.
     func signInCodeDialog(_ prompt: SignInCodePrompt) -> some View {
-        codyncDialog(
+        notice(
             prompt.code ?? "",
             isPresented: Binding(get: { prompt.code != nil }, set: { if !$0 { prompt.dismissed() } }),
             message: "Paste this code on the sign-in page that opens next."

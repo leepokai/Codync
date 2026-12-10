@@ -4,7 +4,7 @@
 # runs last, since it clears the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name="ci-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+name="ci-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}-$RANDOM$RANDOM"
 mkdir -p "$HOME/.codync-dev-$name"
 echo '{}' > "$HOME/.codync-dev-$name/sandbox.json"
 cleanup() {

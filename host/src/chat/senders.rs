@@ -48,9 +48,68 @@ pub enum Origin<'a> {
 pub enum Profiles {
     /// No file: messages carry no sender.
     Off,
-    /// The profiles by login. A file that can't be read still turns the feature on, with no profiles, so a typo
-    /// never hides who wrote a message.
-    On(HashMap<String, Profile>),
+    /// The profiles. A file that can't be read still turns the feature on, with no profiles, so a typo never hides
+    /// who wrote a message.
+    On(Directory),
+}
+
+/// The owner's profiles by login, with each other login and device key they list resolved to its one profile.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Directory {
+    profiles: HashMap<String, Profile>,
+    /// Each profile's other logins, to that profile's login.
+    logins: HashMap<String, String>,
+    /// Each profile's device keys, to that profile's login.
+    devices: HashMap<String, String>,
+}
+
+impl Directory {
+    fn new(profiles: HashMap<String, Profile>, path: &Path) -> Self {
+        let logins = owners(&profiles, |p| &p.logins, "login", path);
+        let devices = owners(&profiles, |p| &p.devices, "device", path);
+        Self { profiles, logins, devices }
+    }
+
+    /// The profile `login` names: its own first, else the one listing it in `logins`.
+    fn by_login(&self, login: &str) -> Option<(&String, &Profile)> {
+        self.profiles.get_key_value(login).or_else(|| self.profiles.get_key_value(self.logins.get(login)?.as_str()))
+    }
+
+    /// The profile listing the device `key`.
+    fn by_device(&self, key: &str) -> Option<(&String, &Profile)> {
+        self.profiles.get_key_value(self.devices.get(key)?.as_str())
+    }
+}
+
+/// Each entry of `list` to the profile that lists it. An entry two profiles list is left out, with a warning: the
+/// `HashMap`'s order would pick one at random, and a message is better unnamed than put on the wrong person.
+fn owners(
+    profiles: &HashMap<String, Profile>,
+    list: impl Fn(&Profile) -> &Vec<String>,
+    kind: &'static str,
+    path: &Path,
+) -> HashMap<String, String> {
+    let mut owners: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (id, profile) in profiles {
+        for entry in list(profile).iter().map(|entry| entry.trim()).filter(|entry| !entry.is_empty()) {
+            let listed_by = owners.entry(entry).or_default();
+            if !listed_by.contains(&id.as_str()) {
+                listed_by.push(id);
+            }
+        }
+    }
+    owners
+        .into_iter()
+        .filter_map(|(entry, mut listed_by)| {
+            if let [id] = listed_by[..] {
+                return Some((entry.to_owned(), id.to_owned()));
+            }
+            listed_by.sort_unstable();
+            let profiles = listed_by.join(", ");
+            tracing::warn!(kind, entry, profiles, path = %path.display(), "sender profiles list it twice: ignored");
+            None
+        })
+        .collect()
 }
 
 /// The file the owner writes.
@@ -69,17 +128,17 @@ pub async fn load(path: &Path) -> Profiles {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Profiles::Off,
         Err(e) => {
             tracing::warn!(error = format!("{e:#}"), path = %path.display(), "couldn't read sender profiles");
-            Profiles::On(HashMap::new())
+            Profiles::On(Directory::default())
         }
     }
 }
 
 fn parse(text: &str, path: &Path) -> Profiles {
     match serde_json::from_str(text) {
-        Ok(profiles) => Profiles::On(profiles),
+        Ok(profiles) => Profiles::On(Directory::new(profiles, path)),
         Err(e) => {
             tracing::warn!(error = format!("{e:#}"), path = %path.display(), "invalid sender profiles");
-            Profiles::On(HashMap::new())
+            Profiles::On(Directory::default())
         }
     }
 }
@@ -117,17 +176,15 @@ pub fn of_caller(hub: &Hub, profiles: &Profiles, caller: &Caller, declared: Opti
 /// The sender a message from `origin` carries, or `None` while the feature is off. A login or a device without a
 /// profile is still named: by its login, or by the device's own name.
 pub fn sender(profiles: &Profiles, origin: Origin) -> Option<Value> {
-    let Profiles::On(profiles) = profiles else { return None };
+    let Profiles::On(directory) = profiles else { return None };
     let (mut sender, profile) = match origin {
         Origin::Login(login) => {
             let login = checked(login)?;
-            let profile = profiles
-                .get_key_value(login)
-                .or_else(|| profiles.iter().find(|(_, p)| p.logins.iter().any(|other| other.trim() == login)));
+            let profile = directory.by_login(login);
             (json!({"login": profile.map_or(login, |(key, _)| key.as_str())}), profile)
         }
         Origin::Device { key, name } => {
-            let profile = profiles.iter().find(|(_, p)| p.devices.iter().any(|device| device.trim() == key));
+            let profile = directory.by_device(key);
             let name: String = name.trim().chars().filter(|c| !c.is_control()).take(64).collect();
             let mut sender = json!({"device": if name.is_empty() { "a paired device" } else { &name }});
             if let Some((login, _)) = profile {
@@ -221,9 +278,24 @@ mod tests {
         assert_eq!(sender(&on, unnamed), Some(json!({"device": "a paired device"})));
     }
 
+    /// A login or device listed twice once went to whichever profile the `HashMap` met first.
+    #[test]
+    fn a_login_or_device_two_profiles_list_names_neither() {
+        let on = profiles(
+            r#"{"alice": {"name": "Alice", "logins": ["shared", "al"], "devices": ["tablet", "alice-phone"]},
+                "bob": {"name": "Bob", "logins": ["shared"], "devices": ["tablet"]}}"#,
+        );
+        assert_eq!(sender(&on, login("shared")), Some(json!({"login": "shared"})));
+        let tablet = Origin::Device { key: "tablet", name: "Team iPad" };
+        assert_eq!(sender(&on, tablet), Some(json!({"device": "Team iPad"})));
+        assert_eq!(sender(&on, login("al")), Some(json!({"login": "alice", "name": "Alice"})), "the rest still works");
+        let phone = Origin::Device { key: "alice-phone", name: "iPhone" };
+        assert_eq!(sender(&on, phone).unwrap()["login"], "alice");
+    }
+
     #[test]
     fn an_invalid_file_keeps_the_feature_on_without_profiles() {
-        assert_eq!(profiles("{not json"), Profiles::On(HashMap::new()));
+        assert_eq!(profiles("{not json"), Profiles::On(Directory::default()));
         assert_eq!(sender(&profiles("[]"), login("alice")), Some(json!({"login": "alice"})));
     }
 

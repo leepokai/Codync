@@ -86,7 +86,7 @@ When a few people use the same server's bots from their own desktop app, termina
 }
 ```
 
-Each message then reaches the bot with who sent it. The desktop app sends the login of the user running it on their own computer; the terminal UI sends `$USER`. Anyone can override it by setting `CODYNC_USER` (for example `CODYNC_USER=alice codync-host tui`), which people sharing one account on the server need to do. Add a person's other logins (a laptop with a different user name) to `logins`, and their paired phones to `devices`: run `codync-host devices` on the server and copy the key at the start of the phone's line. A login missing from the file is still passed on as is, and a phone no profile lists by its own name. Delete the file to turn this off. This names people for the bots; it doesn't restrict what anyone can do.
+Each message then reaches the bot with who sent it. The desktop app sends the login of the user running it on their own computer; the terminal UI sends `$USER`. Anyone can override it by setting `CODYNC_USER` (for example `CODYNC_USER=alice codync-host tui`), which people sharing one account on the server need to do. Add a person's other logins (a laptop with a different user name) to `logins`, and their paired phones to `devices`: run `codync-host devices` on the server and copy the key at the start of the phone's line. A login missing from the file is still passed on as is, and a phone no profile lists by its own name. A login or phone listed under two people counts for neither, and the host's log says so. Delete the file to turn this off. This names people for the bots; it doesn't restrict what anyone can do.
 
 ## Reach it from your phone
 

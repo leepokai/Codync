@@ -31,6 +31,8 @@ production host). It maps a login to a profile:
   whose key is the login wins over another profile's `logins`.
 - `devices`: the paired devices that are this person, by the key `codync-host devices` prints first on each line.
   One person can list several (a phone and a tablet).
+- A login in two profiles' `logins`, or a device key in two profiles' `devices`, belongs to neither: the host
+  logs a warning naming both profiles and labels it as if no profile listed it, rather than guess the person.
 - A login with no entry is still labeled, by its login alone; a device no profile lists, by its own name.
 - An empty file (`{}`) labels every message by login. A file that doesn't parse is reported in the host's log and
   labels by login, as if it were empty.

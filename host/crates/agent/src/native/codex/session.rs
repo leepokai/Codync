@@ -633,6 +633,37 @@ mod tests {
         assert_eq!((resumed["threadId"].as_str(), resumed["excludeTurns"].as_bool()), (Some("t1"), Some(false)));
     }
 
+    #[tokio::test]
+    async fn a_connector_budget_reaches_codex_under_the_renamed_server_on_start_and_resume() {
+        use crate::{mcp_names, mcp_timeout};
+
+        let dir = std::env::temp_dir().join(format!("codync-server-budget-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "[mcp_servers.ops]\ncommand = 'owned-by-codex'\n").unwrap();
+        let cwd = dir.to_string_lossy();
+        let mut servers = json!([
+            {"name":"ops", "command":"/bin/codync", "args":["mcp","remote","--connector","ops"],
+                "env":[{"name":"CODYNC_HOME","value":"/data"}], "_meta":{(mcp_timeout::META_KEY):600,"other":true}},
+            {"name":"plain", "command":"/bin/codync", "args":["mcp"], "env":[]},
+        ]);
+        mcp_names::avoid_clashes(mcp_names::Agent::Codex, &mut servers, &cwd, Some(dir.clone()), "codync").await;
+        assert_eq!(servers[0]["_meta"]["other"], true);
+        let params = json!({"cwd": cwd, "mcpServers": servers});
+        for start in [Start::New, Start::Resume("same-thread")] {
+            let config = &thread_params(start, &params, false)["config"];
+            assert_eq!(
+                config["mcp_servers.codync-ops"],
+                json!({
+                    "command":"/bin/codync", "args":["mcp","remote","--connector","ops"],
+                    "env":{"CODYNC_HOME":"/data"}, "tool_timeout_sec":600,
+                })
+            );
+            assert!(config.get("mcp_servers.ops").is_none());
+            assert!(config["mcp_servers.plain"].get("tool_timeout_sec").is_none());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_cancelled_card_cancels_and_a_refusal_declines() {
         assert_eq!(decision(Some("allow-always")), "acceptForSession");

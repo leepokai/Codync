@@ -43,10 +43,13 @@ pub fn mcp_servers(servers: &Value) -> Vec<(String, Value)> {
         .flatten()
         .filter_map(|server| {
             let name = server["name"].as_str()?.to_owned();
-            let config = match server["type"].as_str() {
+            let mut config = match server["type"].as_str() {
                 Some("http" | "sse") => json!({"url": server["url"], "http_headers": pairs(&server["headers"])}),
                 _ => json!({"command": server["command"], "args": server["args"], "env": pairs(&server["env"])}),
             };
+            if let Some(seconds) = crate::mcp_timeout::seconds(&server["_meta"][crate::mcp_timeout::META_KEY]) {
+                config["tool_timeout_sec"] = seconds.into();
+            }
             Some((name, config))
         })
         .collect()
@@ -80,5 +83,14 @@ mod tests {
         let servers = mcp_servers(&json!([{"name": "web", "type": "http", "url": "https://x",
             "headers": [{"name": "A", "value": "b"}]}]));
         assert_eq!(servers[0], ("web".to_owned(), json!({"url": "https://x", "http_headers": {"A": "b"}})));
+    }
+
+    #[test]
+    fn invalid_private_budgets_do_not_reach_codex() {
+        for value in [json!(0), json!(600.5), json!("600"), json!(86_401), json!(u64::MAX)] {
+            let servers = mcp_servers(&json!([{"name": "ops", "command": "unused",
+                "_meta": {(crate::mcp_timeout::META_KEY): value}}]));
+            assert!(servers[0].1.get("tool_timeout_sec").is_none());
+        }
     }
 }

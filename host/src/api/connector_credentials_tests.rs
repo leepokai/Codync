@@ -77,3 +77,83 @@ async fn remote_edits_refresh_the_bots_whenever_the_revision_moves() {
     hub.shutdown().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn timeout_changes_refresh_only_bots_using_the_connector_and_their_group_chats() {
+    let dir = std::env::temp_dir().join(format!("codync-timeout-{}", uuid::Uuid::new_v4()));
+    let (hub, mut bot) = fixture(&dir);
+    let before = connectors(&hub.store).unwrap().remove(0);
+    let group_id = crate::chat::group::chats::id("room", "b");
+    for (id, owner, on) in [(group_id.as_str(), Some("b"), vec!["remote"]), ("other", None, vec![])] {
+        let cfg = json!({"id": id, "name": id, "backend": "claude", "cwd": dir, "threadOf": owner, "connectors": on});
+        hub.store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
+    }
+    let mut group = hub.attach_bot_for_test(&group_id);
+    let mut other = hub.attach_bot_for_test("other");
+
+    let listed = dispatch(&hub, &Caller::Local, "connectors", json!({})).await.unwrap();
+    assert_eq!(listed["items"][0].get("toolTimeoutSec"), Some(&Value::Null), "old records use the default");
+    let edit = |timeout| {
+        dispatch(&hub, &Caller::Local, "setConnectorTimeout", json!({"id":"remote","toolTimeoutSec":timeout}))
+    };
+    for (timeout, changed) in [(json!(600), true), (json!(600), false), (Value::Null, true), (Value::Null, false)] {
+        let answer = edit(timeout.clone()).await.unwrap();
+        assert_eq!(answer["connector"].get("toolTimeoutSec"), Some(&timeout));
+        if changed {
+            assert!(matches!(bot.try_recv(), Ok(Cmd::RefreshTools)));
+            assert!(matches!(group.try_recv(), Ok(Cmd::RefreshTools)));
+        }
+        assert!(bot.try_recv().is_err() && group.try_recv().is_err() && other.try_recv().is_err());
+        let mut expected = before.clone();
+        expected.tool_timeout_sec = timeout.as_u64();
+        assert_eq!(connectors(&hub.store).unwrap(), [expected]);
+    }
+    assert_eq!(hub.store.bot("b").unwrap().unwrap().config.connectors, ["remote"]);
+    assert_eq!(hub.store.bot("other").unwrap().unwrap().config.connectors, Vec::<String>::new());
+    hub.shutdown().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn control_devices_can_only_edit_the_timeout_with_the_narrow_setter() {
+    use crate::api::{devices::Forbidden, error_status};
+    use crate::store::Scope;
+
+    let dir = std::env::temp_dir().join(format!("codync-timeout-control-{}", uuid::Uuid::new_v4()));
+    let (hub, mut bot) = fixture(&dir);
+    let mut saved = connectors(&hub.store).unwrap().remove(0);
+    saved.registry_name = Some("io.example/remote".into());
+    saved.new_auth_revision();
+    save_connectors(&hub.store, &[saved.clone()]).unwrap();
+    let device = |scopes| Caller::Device { key: "device".into(), scopes };
+    let control = device(vec![Scope::Control]);
+    let req = json!({"id":"remote","toolTimeoutSec":86400,"url":"https://elsewhere.invalid", "command":"unwanted"});
+    for caller in [device(vec![]), device(vec![Scope::Screen]), Caller::Pairing { key: "pairing".into() }] {
+        assert!(dispatch(&hub, &caller, "setConnectorTimeout", req.clone()).await.unwrap_err().is::<Forbidden>());
+    }
+    for method in ["updateConnector", "connectorRuntime", "connectorTarget"] {
+        assert!(dispatch(&hub, &control, method, req.clone()).await.unwrap_err().is::<Forbidden>());
+    }
+    assert!(bot.try_recv().is_err());
+    assert_eq!(connectors(&hub.store).unwrap(), [saved.clone()]);
+
+    let answer = dispatch(&hub, &control, "setConnectorTimeout", req).await.unwrap();
+    saved.tool_timeout_sec = Some(86400);
+    assert_eq!(answer, json!({"connector": saved.public()}));
+    assert!(matches!(bot.try_recv(), Ok(Cmd::RefreshTools)));
+
+    let mut invalid = vec![json!({"id":"remote"}), json!({"id":"composio-github","toolTimeoutSec":1})];
+    for value in [json!(0), json!(-1), json!(1.5), json!(true), json!("1"), json!(86401), json!(u64::MAX)] {
+        invalid.push(json!({"id":"remote","toolTimeoutSec":value}));
+    }
+    let sealed = hub.store.kv_read("connectors").unwrap();
+    for body in invalid {
+        let error = dispatch(&hub, &control, "setConnectorTimeout", body).await.unwrap_err();
+        assert_eq!(error_status(&error).0, axum::http::StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(hub.store.kv_read("connectors").unwrap(), sealed);
+    assert_eq!(connectors(&hub.store).unwrap(), [saved]);
+    assert!(bot.try_recv().is_err());
+    hub.shutdown().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}

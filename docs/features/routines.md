@@ -137,7 +137,7 @@ follow each other in the chat as one line with a count ("Routine · <name> (13)"
 iOS, Android and the desktop opens the routine like a single one (in the terminal it is text only). Anything else the chat shows ends it (a reply, the user's message, another routine, a
 failure or "Trying again" notice, "Updated routine"), and so does a pause of over 65 minutes (past the chat's hourly
 time separator, so an hourly routine's runs stay together). A run's notice is told apart from the others that carry a
-`routineId` by its fields: it has a `runId` and no `retry` key. `routine_notice_opened` reports each tap with the line's
+`routineId` by its fields: it has a `runId`, no `retry` key and isn't `error` style (hosts before 2.21 wrote failures without `retry`). `routine_notice_opened` reports each tap with the line's
 `count`.
 
 Every bot's runs are tasks: one with computer use or Manage the team on too, whose threads have both (under the

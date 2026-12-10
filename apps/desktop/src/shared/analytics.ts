@@ -102,6 +102,8 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
+  | { event: 'routine_notice_opened'; count: number }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   | { event: 'group_task_opened'; found: boolean }

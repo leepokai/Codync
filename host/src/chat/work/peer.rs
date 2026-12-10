@@ -261,25 +261,32 @@ pub(super) fn gone(hub: &Hub, thread: &str) {
         .collect();
     for (asker, from) in waiting {
         let data = json!({"text": "Ended without answering.", "from": "host", FROM: from});
-        if let Err(error) = hub.send_cmd(&asker, Cmd::PeerGone(data)) {
+        if let Err(error) = hub.send_cmd(&asker, Cmd::PeerGone { thread: thread.to_owned(), data }) {
             tracing::warn!(thread = asker, error = format!("{error:#}"), "couldn't tell a thread its wait is over");
             hub.work.questions.locked().remove(&asker);
         }
     }
 }
 
-/// Thread `me`'s actor, on `Cmd::PeerGone`: saves the notice `data`, then lets the wait go, so a turn of its that
-/// ends meanwhile finds one or the other and never ends the task unheard. Nothing reaches a thread that stopped
-/// waiting, or whose task ended along with the one it asked.
-pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, data: Value) {
-    let waits = |w: &Waiting| matches!(w.on, On::Thread { .. });
+/// Thread `me`'s actor, on `Cmd::PeerGone`: saves the notice `data` that `thread` ended, then lets the wait for it
+/// go, so a turn of its that ends meanwhile finds one or the other and never ends the task unheard. Nothing reaches a
+/// thread that no longer waits for that task (a second notice of the same end, after it asked someone else), or whose
+/// own task ended along with it.
+pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, thread: &str, data: Value) {
+    let ended = data[FROM]["taskId"].as_str().unwrap_or_default().to_owned();
+    let waits = |w: &Waiting| matches!(&w.on, On::Thread { thread: on, task, .. } if on == thread && *task == ended);
     if !hub.work.questions.locked().get(&me.id).is_some_and(waits) || !super::works_on(&hub.store, me) {
         return;
     }
     if let Err(error) = crate::chat::messages::post(hub, me, data) {
         tracing::warn!(thread = %me.id, error = format!("{error:#}"), "couldn't end a thread's wait");
     }
-    hub.work.questions.locked().remove(&me.id);
+    {
+        let mut open = hub.work.questions.locked();
+        if open.get(&me.id).is_some_and(waits) {
+            open.remove(&me.id);
+        }
+    }
     counted(hub, Event::ThreadWaitEnded, WaitEnded::TargetEnded);
 }
 
@@ -395,9 +402,14 @@ mod tests {
         say(&hub, "thread-1", "b", true).expect("asked");
         gone(&hub, "thread-2");
         assert!(waits("thread-1"), "its wait holds until its actor saved the notice: its turn may end meanwhile");
-        told_gone(&hub, &config(&hub, "thread-1"), json!({"text": "Ended.", "from": "host", FROM: {"taskId": "b"}}));
+        let notice = || json!({"text": "Ended.", "from": "host", FROM: {"taskId": "b"}});
+        told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
         assert!(!waits("thread-1"), "the one it asked ended");
         assert!(super::super::thread::unheard(&hub.store, "thread-1"), "and the notice keeps its task going");
+
+        say(&hub, "thread-1", "c", true).expect("asked another");
+        told_gone(&hub, &config(&hub, "thread-1"), "thread-2", notice());
+        assert!(waits("thread-1"), "a second notice of the first one's end leaves the new wait");
     }
 
     #[tokio::test]

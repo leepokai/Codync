@@ -15,7 +15,8 @@ CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD=off CODYNC_PATH_FIRST="$roo
     nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &
 for _ in $(seq 1 60); do
     if curl -sf "http://127.0.0.1:$port/health" > /dev/null; then
-        printf '{"port":%s}\n' "$port" > "$home/sandbox.json"
+        # With the worktree, as npm run dev writes it, so a sandbox run here after it still finds its own record.
+        printf '{"port":%s,"worktree":"%s"}\n' "$port" "$root" > "$home/sandbox.json"
         exit 0
     fi
     sleep 1

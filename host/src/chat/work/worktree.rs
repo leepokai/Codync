@@ -1443,8 +1443,8 @@ mod tests {
         );
         let tasks = tasks::load(&hub.store, BOT);
         assert_eq!(tasks[0].worktree.as_ref().map(|w| w.left), Some(Left::Kept));
-        let _ = std::fs::remove_dir_all(&made.path);
-        let _ = std::fs::remove_dir_all(repo);
+        std::fs::remove_dir_all(&made.path).expect("worktree cleaned up");
+        std::fs::remove_dir_all(repo).expect("repository cleaned up");
     }
 
     #[tokio::test]

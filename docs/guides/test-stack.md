@@ -118,6 +118,8 @@ A shard that fails prints the sandbox log and the host log's last 200 lines and 
 
 The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
+**Phones (a trial).** `.github/workflows/mobile-e2e.yml` runs the `smoke` flows on an Android emulator (Linux, for KVM) and an iPhone simulator (macOS), each job with a debug host of its own (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads). It runs only on a PR that changes the workflow, the host script or the runner, and is no check on other PRs until it has passed five times in a row.
+
 ### Stand-in agents
 
 Some screens need an agent the host knows by name: an agent's sheet in Extensions, its sign-in terminal, its [login profiles](../features/login-profiles.md). A scripted agent on a custom command (the `echoBot` kind) can't reach them, and the real agents on the computer must not be signed in and out by a test: repeated automated sign-ins can get an account banned by its provider. So an e2e sandbox runs stand-ins of real agents' CLIs.

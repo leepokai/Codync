@@ -226,10 +226,11 @@ Deny picks the agent's `reject_once` option (else `reject_always`, else `cancell
 user's (`plan::copy`, under the cache folder's `codync-plan-copies`, or `CODYNC_PLAN_COPIES`, which test hosts point
 into their own folder): a git folder with commits gets a clone of its
 own (`--shared`, its remote removed, so its refs, stash and config aren't the user's) checked out at `git stash create`
-(its uncommitted tracked changes included, untracked files not), any other folder a
+(its uncommitted tracked changes included, untracked files not; run on a copy of the user's index that keeps its
+time, so another git command holding `index.lock` there, such as the bot's folder being saved, doesn't stop it), any other folder a
 plain copy without `node_modules`, `target`, `build`, `.build` (at most 20,000 files and 500 MB). The agent is told
 the folder is a copy and names the user's. The working thread runs in the user's folder. The copy is removed with the
-plan. Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
+plan. A copy that can't be made refuses the plan thread (`plan_open_refused` `reason: copy`). Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
 
 **The command classifier** (`plan::classify::readonly_command`, pure, unit-tested; fails closed): shell words, a pipe
 only when every stage passes; refused: `;`, `&`, `&&`, `||`, newlines, redirection, substitution (`$(`, backticks),

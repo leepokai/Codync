@@ -390,11 +390,12 @@ there, and a thread has none (it shows the step and its head in the thread page'
 follows the bot). Event: `thread_model_switched` (with `agentChanged`, `loginChanged`, `onFallback`: `no`, `stepModel`
 for a pick of the fallback's own login, `left` for another, `follow`, and `threadSettings`).
 
-With [Thread settings](#thread-settings) on, a model picked in a thread that the threads' chain already has (that
-login and that model) also becomes the threads' agent, first of their chain, with the settings picked, every other step
-behind it (`chat::work::thread_chain`): new threads start on it. A pick the chain lacks, and any pick while Thread
-settings are off, stays the thread's own: no default or chain changes, and the chat's never does. A pick that runs out
-of usage falls back along the chain as any thread does.
+With [Thread settings](#thread-settings) on, a model picked in a thread also becomes the threads' agent, as a pick in
+a bot's chat becomes the bot's own: first of their chain, with the settings picked (a step the chain has keeps its
+command), the agent that led them first behind it and the rest after, without the pick's login, at most three
+(`chat::work::thread_chain`); new threads start on it. While Thread settings are off a pick stays the thread's own: no
+default or chain changes, and the chat's never does. A pick that runs out of usage falls back along the chain as any
+thread does.
 
 ### A thread's permissions, Fast mode and compaction
 
@@ -708,7 +709,7 @@ the threads' own **Permissions**, Standard / Fast and **Summarize long chats** i
 controls as the chat's agent card (`threadMode`, `threadFastMode`, `threadCompaction`; none: the chat's, Fast mode only
 on the chat's agent; cleared with Thread settings off). Turning it on in the apps starts the threads on the bot's own
 agent, model, fallbacks, mode, Fast mode and compaction, for the user to change. A change in a thread's footer, or a
-model picked there that the threads' chain has, writes through to them ([a thread's
+model picked there, writes through to them ([a thread's
 model](#a-threads-model), [its permissions](#a-threads-permissions-fast-mode-and-compaction)).
 
 - **`agent::fallback::threads`** is the bot as its threads run it: that agent, model, options and login, its chain,

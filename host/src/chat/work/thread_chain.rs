@@ -1,8 +1,9 @@
-//! A model picked in a thread (`setThreadModel`) and its bot's Thread settings: with them on, a pick the threads'
-//! chain already has (that login, that model) becomes the threads' agent, first of their chain, with the settings
-//! picked, and every step behind it stays (`chain::behind_step`), so new threads start on it. A pick the chain lacks,
-//! or any pick while Thread settings are off, stays the thread's own: no default or chain changes, the bot's chat's
-//! never. Either way a pick that runs out of usage falls back along the chain as any thread does.
+//! A model picked in a thread (`setThreadModel`) and its bot's Thread settings, as a pick in a bot's chat makes the
+//! bot's own (`chat::chat_model`): with them on, the pick becomes the threads' agent, first of their chain, with the
+//! settings picked (a step the chain has keeps its command), and the agent that led them first behind it, the rest
+//! after, without the pick's login (`chain::behind_step`), at most [`MAX_FALLBACKS`]; new threads start on it. While
+//! Thread settings are off a pick stays the thread's own: no default or chain changes, and the bot's chat's never does.
+//! Either way a pick that runs out of usage falls back along the chain as any thread does.
 
 use crate::agent::fallback::{MAX_FALLBACKS, chain, step_login};
 use crate::hub::Hub;
@@ -11,8 +12,8 @@ use anyhow::Result;
 use serde_json::json;
 use std::sync::Arc;
 
-/// With Thread settings on, puts the step of `bot`'s threads' chain that `head` (a thread's new head) runs on first,
-/// with `head`'s model settings. Whether it changed the chain.
+/// With Thread settings on, puts `head` (a thread's new head) first of `bot`'s threads' chain, with its model settings.
+/// Whether it changed the chain.
 pub fn lead(hub: &Arc<Hub>, bot: &str, head: &BotConfig) -> Result<bool> {
     let Some(owner) = hub.store.bot(bot)?.filter(|row| !row.deleted).map(|row| row.config) else { return Ok(false) };
     let Some((agent, fallbacks)) = led(&owner, head) else { return Ok(false) };
@@ -20,15 +21,19 @@ pub fn lead(hub: &Arc<Hub>, bot: &str, head: &BotConfig) -> Result<bool> {
     Ok(true)
 }
 
-/// The threads' agent and fallbacks of `owner` once `head`'s step leads them; none with Thread settings off, a step
-/// the chain lacks, or one that leads them already with the same settings.
+/// The threads' agent and fallbacks of `owner` once `head`'s step leads them; none with Thread settings off, or when it
+/// leads them already with the same settings.
 fn led(owner: &BotConfig, head: &BotConfig) -> Option<(Fallback, Vec<Fallback>)> {
     let first = owner.thread_agent.clone()?;
     let steps: Vec<Fallback> = std::iter::once(first).chain(owner.thread_fallbacks.iter().cloned()).collect();
     let picked = chain::own_step(head);
-    let at = steps.iter().position(|f| step_login(f) == step_login(&picked) && f.model == picked.model)?;
-    let agent = Fallback { model_options: picked.model_options, ..steps[at].clone() };
-    if at == 0 && agent == steps[0] {
+    // A step the chain has keeps its own command; a new one runs as the pick does.
+    let same = |f: &&Fallback| step_login(f) == step_login(&picked) && f.model == picked.model;
+    let agent = match steps.iter().find(same) {
+        Some(step) => Fallback { model_options: picked.model_options, ..step.clone() },
+        None => picked,
+    };
+    if agent == steps[0] {
         return None;
     }
     let mut behind = chain::behind_step(steps, &agent);
@@ -80,9 +85,14 @@ mod tests {
     }
 
     #[test]
-    fn a_pick_the_chain_lacks_or_with_thread_settings_off_changes_nothing() {
-        assert!(led(&owner(true), &head("claude", "opus", "high")).is_none(), "not in the chain");
-        assert!(led(&owner(true), &head("gemini", "g", "high")).is_none(), "another agent");
+    fn any_pick_leads_with_thread_settings_on_and_nothing_changes_with_them_off() {
+        // A model the chain lacks leads it as a pick in a bot's chat does, the old lead first behind it.
+        let (agent, behind) = led(&owner(true), &head("gemini", "g", "high")).expect("led");
+        assert_eq!(models(&[agent]), ["gemini/g"]);
+        assert_eq!(models(&behind), ["claude/sonnet", "codex/gpt-5", "claude/haiku"]);
+        let (agent, behind) = led(&owner(true), &head("claude", "opus", "high")).expect("led");
+        assert_eq!(models(&[agent]), ["claude/opus"]);
+        assert_eq!(models(&behind), ["claude/sonnet", "codex/gpt-5", "claude/haiku"], "other models of its login stay");
         assert!(led(&owner(false), &head("claude", "opus", "high")).is_none(), "Thread settings off");
         let mut same = owner(true);
         same.thread_agent =

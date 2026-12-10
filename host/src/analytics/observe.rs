@@ -515,7 +515,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
             // A thread on a fallback: its step's model switched, or the thread went back to the login picked.
             p.insert("onFallback".into(), answer["onFallback"].as_str().unwrap_or("no").into());
-            // With Thread settings on, the pick was in the threads' chain and leads it now.
+            // With Thread settings on, the pick leads the threads' chain now.
             p.insert("threadSettings".into(), (answer["threadSettings"] == true).into());
         }
         Event::ThreadRenamed => {

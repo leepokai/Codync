@@ -45,7 +45,7 @@ pub struct Switched {
     pub login: bool,
     /// What the switch did to a fallback its thread was on.
     pub on_fallback: OnFallback,
-    /// With Thread settings on, the pick was in the threads' chain and leads it now (`thread_chain::lead`).
+    /// With Thread settings on, the pick leads the threads' chain now (`thread_chain::lead`).
     pub thread_settings: bool,
 }
 

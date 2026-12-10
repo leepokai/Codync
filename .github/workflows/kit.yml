@@ -1,8 +1,10 @@
 name: iOS Kit
 
 # The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens.
+# Release pull requests only, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
 on:
   pull_request:
+    branches: [main]
     paths: ["apps/ios/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/kit.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag runs always finish.

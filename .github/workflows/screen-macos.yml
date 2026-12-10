@@ -4,8 +4,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Release pull requests only, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
 on:
   pull_request:
+    branches: [main]
     paths:
       - "apps/screen-macos/**"
       - "apps/screen-macos-tests/**"

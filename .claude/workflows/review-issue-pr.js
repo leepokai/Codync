@@ -268,7 +268,6 @@ const sendBack = (sec, repro, verdict, routine) => {
   const found = defects(sec, verdict).length
   if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head 4/5 or more'
   if (!routine && found) return 'it has defects of its own'
-  if (found && sec.facts.cross_repository && sec.facts.maintainer_can_modify === false) return 'it has defects and we can\'t push to its branch'
   return null
 }
 
@@ -340,6 +339,11 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     const shortcut = await mergeAsIs(it, sec, repro)
     if (shortcut?.status === 'merged') return merged({ shortcut })
     if (shortcut?.status !== 'not_ready') return { outcome: 'unfinished', ...seen, shortcut, why: shortcut?.detail ?? 'the merge step did not answer: check whether the PR merged' }
+  }
+  // code-change pushes to the PR's branch (dev merged in, its fixes, the docs): a fork that doesn't let us goes back
+  // before that run, not after it.
+  if (pr && sec.facts.cross_repository && sec.facts.maintainer_can_modify === false) {
+    return changes('we can\'t push to its branch (a fork without "Allow edits by maintainers"), and it needs commits of ours: dev merged in and what the review finds')
   }
   // The branch name is the author's and goes into a shell command.
   if (pr && !/^[A-Za-z0-9._/-]+$/.test(sec.facts.head_ref ?? '')) return { outcome: 'unfinished', ...seen, why: 'its branch name has unusual characters' }

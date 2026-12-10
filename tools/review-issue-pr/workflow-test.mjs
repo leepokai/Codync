@@ -126,6 +126,13 @@ x = await run('pr 18', { ...pr, 'security:': sameRepo, 'judge:': { ...bug, appro
 check(x.outcome === 'merged', `same-repo PR needing edits is finished by us: ${x.outcome}`)
 x = await run('pr 19', { ...pr, 'security:': { ...clean, facts: { ...facts, maintainer_can_modify: false } }, 'judge:': { ...bug, approach: 'needs_changes' } })
 check(x.outcome === 'changes' && !x.ran('workflow:'), `fork we can't push to asks for changes: ${x.outcome}`)
+// code-change always pushes (dev merged in, its own commits), so such a fork goes back before its run even without
+// defects; merging it as it is needs no push.
+const noPush = { ...clean, facts: { ...facts, maintainer_can_modify: false } }
+x = await run('pr 20', { ...pr, 'security:': noPush })
+check(x.outcome === 'changes' && !x.ran('workflow:') && x.results[0].why.includes('push'), `fork we can't push to never reaches code-change: ${x.outcome}`)
+x = await run('pr 1', { ...short, 'security:': noPush })
+check(x.outcome === 'merged' && x.ran('shortcut:') && !x.ran('workflow:'), `fork we can't push to still merges as is: ${x.calls}`)
 for (const change of [{ 'security:': concerns }, { 'judge:': { ...feature, deviations: deviation } }]) {
   x = await run({ items: 'pr 29', approved: [29] }, { ...pr, 'judge:': feature, 'confirm:': { ...real, greptile_ok: true }, ...change })
   check(x.outcome === 'changes' && !x.ran('workflow:'), `approved feature with defects goes back to its author: ${x.outcome}`)

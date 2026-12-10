@@ -179,6 +179,26 @@ test("a thread in a Details tab ends its status with the usage ring, which opens
   }
 })
 
+test("a thread that asks another waits for it, and the one asked says who sent the message", async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, `Peer e2e ${Date.now()}`)
+    await addWork(page, botId, 'Refactor', 'HOLD:peer')
+    await addWork(page, botId, 'OAuth', 'PEERQ:Refactor;')
+
+    const details = await openDetailsFromCapsule(page)
+    await expect(row(details, 'Threads', 'OAuth')).toContainText('Waiting for another thread', { timeout: 20_000 })
+    const thread = await openThread(details, row(details, 'Threads', 'Refactor'))
+    await expect(thread).toContainText('From thread OAuth')
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-peer'), '')
+    await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'done', OAuth: 'done' })
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
 test('a working task shows in the capsule and on Details, opens its thread in the panel, and stops once asked', async () => {
   const { browser, page } = await attach()
   const name = `Work e2e ${Date.now()}`
@@ -1030,6 +1050,9 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
     await expect(atMost.locator('.stepper-value')).toHaveText('25')
     await expect.poll(async () => (await botState(page, botId!)).limits?.waitingTasks).toEqual({ on: true, at: 25 })
     expect((await botState(page, botId)).limits?.waitingRequests).toEqual({ on: false, at: 16 })
+    expect((await botState(page, botId)).limits?.threadMessages).toEqual({ on: false, at: 20 })
+    await usage.getByRole('switch').filter({ hasText: 'Limit messages between threads' }).click()
+    await expect.poll(async () => (await botState(page, botId!)).limits?.threadMessages).toEqual({ on: true, at: 20 })
     await usage.screenshot({ path: 'test-results/limits-section.png' })
   } finally {
     await cleanUp(page, botId)
@@ -1255,7 +1278,7 @@ test("a thread whose agent runs a workflow in the background shows it over its m
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Review the PR'))
     const background = thread.locator('[data-background-capsule]')
-    await expect(background).toContainText('after-change · Review: diff')
+    await expect(background).toContainText('code-change · Review: diff')
     await expect.poll(async () => (await statuses(page, botId!))['Review the PR']).toBe('working')
 
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-capsule'), '')

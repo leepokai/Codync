@@ -113,8 +113,8 @@ A shard of this repository's own runs signs its sandbox into a Clerk test accoun
 
 A shard that fails prints the sandbox log and the host log's last 200 lines and uploads its Playwright report, the failed specs' traces and both logs (artifact `desktop-e2e-report-<shard>`). The built host is kept 7 days (artifact `desktop-e2e-host`), so "Re-run failed jobs" reruns a shard on it within a week; later, "Re-run all jobs" builds it again. Each spec has to pass on a fresh sandbox, whichever specs ran before it in its shard. It runs:
 
-- on pull requests that change `apps/desktop/`, `host/` (it reaches every client) or the workflow, so a change that breaks a spec shows on its own PR instead of on a later run. The repository is public, so the macOS minutes cost nothing; the price is about 20 minutes of wall time (alongside the other checks) and three of the account's macOS runners (the host build, then the two shards).
-- nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): it catches what only breaks once changes meet on `dev`. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
+- on pull requests that change `apps/desktop/`, `host/` or the workflow: [code change](code-change.md) runs only a change's own specs locally, so a UI or host change that breaks another one shows on its own PR. The repository is public, so the macOS minutes cost nothing; the price is about 20 minutes of wall time (alongside the other checks) and three of the account's macOS runners (the host build, then the two shards).
+- nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): it catches what pull requests that skip it (the phones, Cloudflare Workers) or two merges together broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
 
 The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
@@ -130,7 +130,7 @@ The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: a
 
 **What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it. A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
 
-**Phones.** A phone paired with a `--cdp` sandbox (as `after-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
+**Phones.** A phone paired with a `--cdp` sandbox (as `code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
 
 **Not on a stand-in.** `e2e/usage-logins.spec.ts` (the limits per login) runs the computer's real Claude Code, and skips itself without it: the host reads the default login's limits with `claude -p /usage`, and runs the CLI's own checks on an empty throwaway login profile, which the spec marks signed in through the host's store. It never opens a sign-in.
 
@@ -140,7 +140,7 @@ The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: a
 
 ### Real login tests
 
-`e2e/login-profiles-real.spec.ts` is the one spec that opens a real agent's own sign-in: on Claude Code or Codex it adds an account, checks the sign-in terminal opens, leaves without signing in and removes the login profile. It is skipped unless it is asked for, so `npm run e2e` and `after-change` never run it:
+`e2e/login-profiles-real.spec.ts` is the one spec that opens a real agent's own sign-in: on Claude Code or Codex it adds an account, checks the sign-in terminal opens, leaves without signing in and removes the login profile. It is skipped unless it is asked for, so `npm run e2e` and `code-change` never run it:
 
 ```sh
 cd apps/desktop
@@ -186,14 +186,14 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 ## What each e2e check runs
 
-| Tool | In every `after-change` e2e | Why |
+| Tool | In every `code-change` e2e | Why |
 | --- | --- | --- |
-| Playwright | The specs [the plan](after-change-tiers.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) in the full tier, and in the standard tier for a shared component, an e2e helper or a path no spec maps to | The whole suite takes most of an after-change run (62% of its time in Nov 2026); a change's own specs catch its regressions, and the full tier and the nightly CI run stay the net for host and shared-component changes, which reach every client. |
+| Playwright | The specs [the plan](code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app or the host, and nightly on `dev`. |
 | Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `node tools/maestro-run.mjs --tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
 | Maestro, whole suite | Not run anywhere for now | Decided on 2026-11-03 (see [Decisions](#decisions)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
 
-Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/after-change/plan.mjs` picks the area tags from the diff ([how](after-change-tiers.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
+Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/code-change/plan.mjs` picks the area tags from the diff ([how](code-change.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
 
 ## Writing and changing tests
 
@@ -205,7 +205,7 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 
 ## Decisions
 
-- **2026-11-03: no full Maestro suite for now.** Every `after-change` runs only the `smoke` and changed-area Maestro flows (and, since 2026-12-03, only the picked Playwright specs below the full tier: [after-change tiers](after-change-tiers.md)); no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
+- **2026-11-03: no full Maestro suite for now.** Every `code-change` runs only the `smoke` and changed-area Maestro flows (and, since 2026-12-03, only the picked Playwright specs below the full tier: [code change tiers](code-change.md#tiers)); no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
 
 ## Why these tools
 

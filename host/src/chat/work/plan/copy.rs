@@ -77,25 +77,34 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
 /// `index.lock` (a bot's folder being saved after a turn).
 fn stash_commit(top: &Path, index: &Path) -> Result<String> {
     let theirs = top.join(git(top, &["rev-parse", "--git-path", "index"])?);
-    // The copy keeps the index's time: git reads a file again only when it is not older than its index.
-    let written = std::fs::metadata(&theirs).and_then(|m| m.modified()).context("reading the git index")?;
-    std::fs::copy(&theirs, index).context("copying the git index")?;
-    let state = std::fs::File::options()
-        .write(true)
-        .open(index)
-        .and_then(|file| file.set_modified(written))
-        .context("dating the copy of the git index")
-        .and_then(|()| {
-            // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
-            let mut stash = crate::git::blocking_command(top);
-            stash.env("GIT_INDEX_FILE", index);
-            stash.args(["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"]);
-            output(stash)
-        });
-    if let Err(error) = std::fs::remove_file(index) {
+    let state = copy_index(&theirs, index).and_then(|()| {
+        // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
+        let mut stash = crate::git::blocking_command(top);
+        stash.env("GIT_INDEX_FILE", index);
+        stash.args(["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"]);
+        output(stash)
+    });
+    // Not found: no index was copied, and git wrote none.
+    if let Err(error) = std::fs::remove_file(index)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
         tracing::warn!(error = format!("{error:#}"), "couldn't remove the copy of a git index");
     }
     state
+}
+
+/// Copies the git index `theirs` to `index`. A repository without one (a clone with nothing checked out) gets none:
+/// git then reads `index` as the empty index it would read theirs as.
+fn copy_index(theirs: &Path, index: &Path) -> Result<()> {
+    // The copy keeps the index's time: git reads a file again only when it is not older than its index.
+    let written = match std::fs::metadata(theirs).and_then(|m| m.modified()) {
+        Ok(written) => written,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).context("reading the git index"),
+    };
+    std::fs::copy(theirs, index).context("copying the git index")?;
+    let copy = std::fs::File::options().write(true).open(index).context("opening the copy of the git index")?;
+    copy.set_modified(written).context("dating the copy of the git index")
 }
 
 /// Runs git in `dir`; its trimmed output.
@@ -208,6 +217,29 @@ mod tests {
         assert!(!run(&["worktree", "list"]).contains(&task), "no worktree of the user's repository");
         remove(&copy);
         assert!(!Path::new(&copy).exists());
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn a_repository_without_an_index_is_still_copied() {
+        if !crate::git::installed() {
+            return;
+        }
+        let repo = tempfile_dir("no-index");
+        let run = |args: &[&str]| git(&repo, args).expect("git");
+        run(&["init", "-q"]);
+        std::fs::write(repo.join("f.txt"), "one").expect("written");
+        run(&["add", "f.txt"]);
+        run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
+        std::fs::write(repo.join("f.txt"), "two").expect("written");
+        // A clone with nothing checked out, or an index removed to have git rebuild it.
+        std::fs::remove_file(repo.join(".git/index")).expect("removed");
+        let task = format!("t{}", uuid::Uuid::new_v4().simple());
+        let copy = make(&repo.to_string_lossy(), &task).expect("copied");
+        assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        assert!(!root().join(format!("{task}.index")).exists(), "the index made for it is thrown away");
+        assert!(!repo.join(".git/index").exists(), "their repository gets no index from it");
+        remove(&copy);
         let _ = std::fs::remove_dir_all(repo);
     }
 

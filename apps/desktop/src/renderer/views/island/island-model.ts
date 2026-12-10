@@ -240,7 +240,7 @@ export class IslandModel extends Observable {
         clearTimeout(this.noticeTimer)
         this.notice = null
       }
-      if (this.notice?.kind === 'failed' && shown && inTurn(shown.chat)) this.notice = null
+      if (this.notice?.kind === 'failed' && !this.notice.roomRef && shown && inTurn(shown.chat)) this.notice = null
       const next = changes.at(-1)
       if (next) this.showNotice(next)
     })

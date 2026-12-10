@@ -64,3 +64,39 @@ test('showing a hidden bot again does not replay its last completion', async () 
     await browser.close()
   }
 })
+
+test('a failed room turn opens the room from the member’s island notice', async () => {
+  const { browser, page } = await attach()
+  const wasEnabled = await page.evaluate(() => window.codync.island.enabled())
+  const restoreLanguage = await withPrefs(page, { appLanguage: 'en' })
+  const ids: string[] = []
+  try {
+    test.skip(!(await page.evaluate(() => window.codync.island.supported)), 'This platform has no island window.')
+    await page.evaluate(() => window.codync.island.setEnabled(true))
+    const islandPage = () => page.context().pages().find((p) => p.url().includes('?window=island'))
+    await expect.poll(islandPage).toBeTruthy()
+    const island = islandPage()!
+    const memberName = `Member ${Date.now()}`
+    const roomName = `Room for ${memberName}`
+    const create = async (body: Record<string, unknown>) => {
+      const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', body)
+      ids.push(bot.id)
+      return bot.id
+    }
+    const member = await create({ name: memberName, backend: 'custom', command: fixtureCommand(agent), notify: false })
+    const room = await create({ name: roomName, kind: 'group', members: [member], notify: false })
+    await expect.poll(() => hasBot(island, member)).toBe(true)
+
+    await api(page, 'send', { botId: room, text: 'CLI_MODE=error' })
+    const banner = island.locator('.island-alert')
+    await expect(banner).toContainText(memberName)
+    await expect(banner).toContainText('fixture failure')
+    await banner.getByText('Open conversation', { exact: true }).click()
+    await expect(page.locator('.roster-row.selected')).toContainText(roomName)
+  } finally {
+    for (const id of ids.reverse()) await api(page, 'deleteBot', { botId: id }).catch(() => {})
+    await page.evaluate((on) => window.codync.island.setEnabled(on), wasEnabled)
+    await restoreLanguage()
+    await browser.close()
+  }
+})

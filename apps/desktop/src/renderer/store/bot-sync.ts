@@ -97,6 +97,7 @@ export class BotSync extends BotMirror {
   private readonly completionsBeforeLive = new Set<string>()
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
   private readonly liveLegacyBots = new Set<string>()
+  readonly roomFailures = new Map<string, Entry>()
   /** A live completion stays available through a queued start for one notice window. */
   private readonly pendingCompletionReplies = new Map<string, PendingCompletion>()
   private readingViews = new Map<string, string>()
@@ -145,6 +146,17 @@ export class BotSync extends BotMirror {
   protected override putHostBot(bot: Bot): Bot {
     if (bot.hidden) this.discardCompletion(bot.id)
     return super.putHostBot(bot)
+  }
+
+  private noteRoomFailure(entry: Entry, live: boolean) {
+    const { author, style, stopReason } = entry.data
+    if (!live || entry.kind !== 'notice' || style !== 'error' || !author || entry.data.removed) return
+    if (stopReason !== 'error' && stopReason !== 'start_failed') return
+    const room = this.bots.get(entry.botId)
+    if (room?.kind === 'group' && !room.hidden && room.members.includes(author)
+      && !this.entries.get(room.id)?.some((row) => row.id === entry.id)) {
+      this.roomFailures.set(author, entry)
+    }
   }
 
   private noteCompletion(bot: Bot, live: boolean, wasHidden: boolean) {
@@ -455,6 +467,7 @@ export class BotSync extends BotMirror {
         this.replaySendReceipts.clear()
         this.deletedBotRevisions.clear()
         this.completionsBeforeLive.clear()
+        this.roomFailures.clear()
         this.streamedCompletions.clear()
         this.liveLegacyBots.clear()
         this.pendingCompletionReplies.clear()
@@ -529,6 +542,7 @@ export class BotSync extends BotMirror {
       case 'entry':
         // Old entries re-stamped by the host (new rev) belong to history paging, not the live window.
         if (!this.isBelowFloor(event.entry)) {
+          this.noteRoomFailure(event.entry, catchUpLeft === null ? event.entry.rev > this.replayRev : !replaying)
           this.applyEntry(event.entry)
         }
         this.bump(event.entry.rev)

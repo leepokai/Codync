@@ -34,6 +34,7 @@ export interface IslandBot {
   away?: boolean
   /** The reply from a live turn completion, or null when there is none. */
   completion?: IslandReply | null
+  roomFailure?: IslandReply & { roomRef: string }
   /** The newest final reply on a host that doesn't report completions. */
   reply?: IslandReply | null
   legacyStreamRev?: number
@@ -107,6 +108,7 @@ export type IslandTab = 'auto' | 'bots' | 'message' | 'usage'
 export interface IslandNotice {
   kind: 'finished' | 'failed'
   ref: string
+  roomRef?: string
   /** The fresh reply or failure text from the turn that just ended; never a stale chat preview. */
   text?: string | null
 }
@@ -116,6 +118,7 @@ export interface BotTurnState {
   chat: string
   away: boolean
   completionId?: string
+  roomFailureId?: string
   legacyStreamRev?: number
   baselineReplyId: string | null
   baselineErrorId: string | null
@@ -218,6 +221,7 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
       chat: b.chat,
       away: active && Boolean(b.away),
       completionId: b.completion?.id ?? prev?.completionId,
+      roomFailureId: b.roomFailure?.id ?? prev?.roomFailureId,
       legacyStreamRev: b.legacyStreamRev,
       baselineReplyId: active && prev && prev.legacyStreamRev === b.legacyStreamRev ? prev.baselineReplyId : (b.reply?.id ?? null),
       baselineErrorId: active && prev ? prev.baselineErrorId : (b.errorId ?? null),
@@ -230,6 +234,9 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
 export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: IslandBot[]): IslandNotice[] {
   return bots.flatMap((b): IslandNotice[] => {
     const prev = before.get(b.ref)
+    if (prev && b.roomFailure && b.roomFailure.id !== prev.roomFailureId) {
+      return [{ kind: 'failed', ref: b.ref, roomRef: b.roomFailure.roomRef, text: b.roomFailure.text }]
+    }
     const completion = b.completion?.id !== prev?.completionId ? b.completion : null
     const ownTurn = prev && inTurn(prev.chat) && !prev.away
     if (b.chat === 'failed') {

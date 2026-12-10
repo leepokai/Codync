@@ -2714,6 +2714,29 @@ test('the transcript fallback uses the count when present and the hello revision
   assert.equal(update('a', 131, 'working'), undefined)
 })
 
+test('room failures reach the island only for a new live member failure', async (t) => {
+  const { store, connect, send } = storeWithStream(t)
+  await connect(100, 2)
+  send({ type: 'bot', bot: { id: 'room', kind: 'group', members: ['member'], rev: 90 } })
+  const notice = (id: string, rev: number, data: Entry['data'], kind = 'notice', botId = 'room') =>
+    send({ type: 'entry', entry: { id, seq: rev, rev, botId, kind, turn: 1, createdAt: rev, updatedAt: rev, data } })
+  const error = { style: 'error', author: 'member', stopReason: 'error', text: 'Room failure' }
+  notice('replayed', 99, error)
+  notice('stop', 101, { ...error, style: 'info', stopReason: 'cancelled' })
+  notice('other-error', 102, { ...error, stopReason: undefined })
+  notice('complete', 103, { author: 'member', final: true }, 'agent')
+  notice('direct', 104, error, 'notice', 'member')
+  assert.equal(store.roomFailures.get('member'), undefined)
+  notice('live', 105, error)
+  assert.equal(store.roomFailures.get('member')?.id, 'live')
+  await connect(106, 1)
+  notice('live', 105, error)
+  notice('live', 107, error)
+  assert.equal(store.roomFailures.get('member'), undefined, 'replayed and updated entries stay quiet')
+  notice('new', 108, { ...error, stopReason: 'start_failed' })
+  assert.equal(store.roomFailures.get('member')?.id, 'new')
+})
+
 test('a live reply appears once when the next turn starts between island summaries', async (t) => {
   Object.assign(globalThis, {
     window: { addEventListener: () => {}, codync: { speech: { available: false }, island: { setShape: () => {} } } },

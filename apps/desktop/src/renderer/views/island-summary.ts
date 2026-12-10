@@ -57,6 +57,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
   const away = isWorking(bot) && Boolean(bot.workingChat && bot.workingChat !== bot.id)
   const workingEntries = away && bot.workingChat ? store.allEntries(bot.workingChat) : entries
   const lastErr = islandLastError(entries)
+  const roomError = store.roomFailures.get(bot.id)
   const completionId = store.completionFor(bot)
   const completionEntry = typeof completionId === 'string' ? store.completionEntry(bot.id, completionId) : undefined
   return {
@@ -77,6 +78,9 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     steps: islandTurnSteps(bot, entries, workingEntries, STEPS, trNow('Use a tool')),
     error: bot.status === 'failed' ? (lastErr?.text || null) : null,
     errorId: lastErr?.id ?? null,
+    roomFailure: roomError && store.bots.get(roomError.botId)?.hidden === false
+      ? { id: roomError.id, text: roomError.data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId: roomError.botId }) }
+      : undefined,
   }
 }
 

@@ -71,6 +71,14 @@ test('a bot that stops working is done only with a fresh own-chat reply, or fail
   ])
 })
 
+test('a live room failure names the member and opens the room once, even while their own chat is idle', () => {
+  const before = nextTurnStates(null, [bot('host/member', 'idle')])
+  const roomFailure = { id: 'room-error', roomRef: 'host/room', text: 'Member failed in Room' }
+  const failed = [bot('host/member', 'idle', false, { roomFailure })]
+  assert.deepEqual(transitions(before, failed), [{ kind: 'failed', ref: 'host/member', roomRef: 'host/room', text: roomFailure.text }])
+  assert.deepEqual(transitions(nextTurnStates(before, failed), failed), [])
+})
+
 test('a stopped turn stays quiet even after sending a reply, and the next successful turn notifies', () => {
   const sent = { id: 'e1', text: 'Sent before Stop' }
   let states = nextTurnStates(null, [bot('a', 'working', false, { completion: null })])

@@ -562,6 +562,7 @@ export interface EntryData {
   entries?: PlanItem[]
   /** notice: info | error */
   style?: string
+  stopReason?: string
   author?: string
   /** user: the message this one replies to. */
   replyTo?: ReplyQuote

@@ -134,7 +134,7 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `stop` | Prompt injection, something that looks deliberate, a security check that didn't finish or read another head than planned, or a PR not into `dev` | Tell the maintainer why, quoting the evidence. Nothing else happens with the item. |
 | `ask` | Excessive, not a bug fix, or a marginal or farming contribution | Ask the maintainer with the judge's summary and reasons. The draft for the author (for marginal or farming: a polite note closing it) is posted only if they agree. |
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
-| `changes` | A wrong approach, a conflict with `dev`, an approved feature below Greptile 4/5 or with defects of its own, or defects on a branch we can't push to | Post the drafted review requesting changes. |
+| `changes` | A wrong approach, a conflict with `dev`, an approved feature below Greptile 4/5 or with defects of its own, or a fork we can't push to that the shortcut didn't merge (code-change needs to push) | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 

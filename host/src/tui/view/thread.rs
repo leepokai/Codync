@@ -110,7 +110,6 @@ fn pull_words(pr: &Pull) -> (String, String) {
 fn read_only(task: &WorkTask) -> Option<Cow<'static, str>> {
     Some(match task.source.as_ref()? {
         Source::Routine => tr("Read only: a routine's run"),
-        Source::Request(_) => tr("Read only: another bot's request"),
     })
 }
 
@@ -263,8 +262,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 secondary,
             ));
         }
-        if let Some(group) = &task.from_group {
-            line.push(Span::styled(format!(" · {}", fill(&tr("From group {name}"), &[("name", group)])), secondary));
+        if let Some((id, name)) = &task.from_group {
+            let conversation = app.bots.get(id).is_some_and(|b| b.conversation);
+            let from = tr(if conversation { "From conversation {name}" } else { "From group {name}" });
+            line.push(Span::styled(format!(" · {}", fill(&from, &[("name", name)])), secondary));
         }
         // Its pull request's number in its state's color, then the state and checks.
         if let Some(pr) = s.pr(Some(task)) {
@@ -759,8 +760,8 @@ mod tests {
             &mut app,
             &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
                 "folder": "/Users/me/code/app"},
-            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"}},
-            {"id": "m", "title": "Review", "status": "done", "thread": "thread-3", "source": {"kind": "request"}}]),
+            {"id": "r", "title": "Digest", "status": "working", "thread": "thread-2", "source": {"kind": "routine"}}
+            ]),
         );
         let entry = |seq: i64, data: serde_json::Value| {
             json!({"type": "threadEntry", "rev": seq, "thread": "thread-1", "entry": {"id": format!("t{seq}"),
@@ -802,8 +803,6 @@ mod tests {
             at(&run, "Read only: a routine's run").is_some() && at(&run, "Message this thread").is_none(),
             "{run:?}"
         );
-        let asked = draw(&app, &ThreadSheet::new("a".into(), "m".into(), "thread-3".into()));
-        assert!(at(&asked, "Read only: another bot's request").is_some(), "{asked:?}");
 
         // What its agent runs in the background: one line over the composer, as a chat's capsule.
         bot(

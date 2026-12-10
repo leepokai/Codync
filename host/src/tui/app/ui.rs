@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::super::manage::{
-    AgentSetup, AllWork, AnalyticsSheet, BotChatSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
-    Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    AgentSetup, AllWork, AnalyticsSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport, Library, Market,
+    MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -517,7 +517,6 @@ pub enum Overlay {
     Pair(PairCode),
     Memory(MemorySheet),
     /// A read-only conversation between two bots.
-    BotChat(BotChatSheet),
     /// The transcript of the thread working a task, read-only.
     Thread(ThreadSheet),
     /// A plan thread's plan, over its thread.
@@ -567,7 +566,8 @@ pub enum Click {
     /// The working line: unfolds or folds the turn's steps.
     Steps,
     /// A bot-message row (entry id): opens the conversation.
-    BotChat(String),
+    /// A conversation of two bots, by its id.
+    Conversation(String),
     /// The port in the chat's header: opens the bot's dev servers.
     DevServers,
     /// A section's label (its name): folds or unfolds it, like `z`.

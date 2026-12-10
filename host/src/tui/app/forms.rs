@@ -20,7 +20,8 @@ impl App {
 
     /// Opens bot `id`'s settings (a group's: its name, about and members).
     pub(in crate::tui) fn edit_bot_of(&mut self, id: &str) {
-        let Some(b) = self.bots.get(id).cloned() else { return };
+        // A conversation has no settings of its own.
+        let Some(b) = self.bots.get(id).filter(|b| !b.conversation).cloned() else { return };
         if b.group {
             self.overlays.push(Overlay::Group(GroupForm {
                 group_id: Some(b.id.clone()),

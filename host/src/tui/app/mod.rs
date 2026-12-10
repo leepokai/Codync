@@ -4,12 +4,12 @@ mod analytics;
 mod auto_order;
 mod auto_resend;
 mod bot;
+mod chat_items;
 mod computer_name;
 mod credentials;
 mod double_esc;
 mod editor;
 mod events;
-mod exchange;
 mod fallbacks;
 mod find;
 mod forms;
@@ -42,8 +42,8 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use chat_items::{Item, group};
 pub use editor::Editor;
-pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
@@ -183,6 +183,8 @@ pub struct App {
     pub esc_at: Option<Instant>,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
+    /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
+    pub came_from: Option<String>,
     /// Find in the open conversation (`/` or ^f).
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
@@ -311,6 +313,7 @@ impl App {
             chat_top: false,
             reply: None,
             pick: None,
+            came_from: None,
             find: None,
             unfolded: HashSet::new(),
             folded: HashSet::new(),
@@ -372,7 +375,8 @@ impl App {
 
     pub fn counts(&self) -> [usize; 4] {
         let mut c = [0; 4];
-        for b in self.bots.values().filter(|b| !b.hidden) {
+        // A conversation of two bots isn't listed: only a card waiting in it counts.
+        for b in self.bots.values().filter(|b| !b.hidden && (!b.conversation || b.roster_mark() == Mark::Need)) {
             match b.roster_mark() {
                 Mark::Need => c[0] += 1,
                 Mark::Work => c[1] += 1,
@@ -449,7 +453,11 @@ impl App {
 
     /// Name of an entry's author (a group reply's bot), as the apps show it.
     pub fn author_name(&self, id: Option<&str>) -> String {
-        id.and_then(|id| self.bots.get(id)).map_or_else(|| "A deleted bot".into(), |b| b.name.clone())
+        id.and_then(|id| {
+            let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
+            self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
+        })
+        .unwrap_or_else(|| "A deleted bot".into())
     }
 
     /// The chat's turns, oldest first: the trace steps through these.
@@ -498,10 +506,12 @@ impl App {
 
     /// Next bot (after the selected one, wrapping) whose mark matches.
     fn jump(&mut self, want: Mark) {
-        // A bot busy in a group needs you there, and the group is marked too: skip the bot.
+        // A bot busy in a group needs you there, and the group is marked too: skip the bot. A conversation isn't in
+        // the roster but may hold the card.
         let ids: Vec<(String, bool)> = self
             .roster()
-            .iter()
+            .into_iter()
+            .chain(self.bots.values().filter(|b| b.conversation))
             .map(|b| (b.id.clone(), b.roster_mark() == want && (want != Mark::Need || b.away().is_none())))
             .collect();
         let start = self.selected.as_ref().and_then(|s| ids.iter().position(|(x, _)| x == s)).map_or(0, |i| i + 1);

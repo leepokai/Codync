@@ -68,7 +68,7 @@ pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
             ("Limit waiting tasks", "The bot can't add more tasks to its box while this many wait to start.")
         }
         LimitKey::BotRounds => {
-            ("Limit bot-to-bot rounds", "A chain of messages between bots stops after this many rounds without you.")
+            ("Limit bot-to-bot rounds", "How many times bots can pass a request back and forth before it stops.")
         }
         LimitKey::ThreadMessages => (
             "Limit messages between threads",

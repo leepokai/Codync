@@ -63,7 +63,8 @@ carries `nonce="…"` on its opening and its closing tag (`</letter nonce="…">
 
 The list is the `tags!` list in `host/src/prompt/tag.rs`, the one place a tag name is written (the lint reads it from there). A
 new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as attributes); a new kind of note a new
-`NoteKind`.
+`NoteKind`. An attribute whose value is a state (`when`, `turn`, `outcome`) takes an enum from
+`host/src/prompt/attrs.rs` (`When`, `Turn`, `Outcome`), never a string.
 
 | Tag | Holds | Trust |
 |---|---|---|
@@ -74,7 +75,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question`, `thread_answer` `task title` | A thread asking its chat, or answering it | data |
-| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot`, or its request (`via="workflow"` through a workflow) | data |
+| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request (`via="workflow"` through a workflow) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |
@@ -127,5 +128,6 @@ No client parses any of this text (they tell host messages apart by `from == "ho
 `minApp`. A thread's brief is stored as text and shown as sent in its *What it was told* section, tags included: that
 section is there to show exactly what the agent read (as the handoff notices show their `<handoff>`), and the tags
 name what each part is (`task_brief title`, `user_words when`). What the chat shows the user stays plain: a login or
-connection note the chat shows is saved as written and tagged only on its way to the agent, and a call's words ride
-in the message's `callWords`, not its text.
+connection note the chat shows is saved as written and tagged only on its way to the agent, a call's words ride
+in the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the
+report-due note, the next task's brief) saves its words as `text` and what the agent hears in `told`.

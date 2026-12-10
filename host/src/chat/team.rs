@@ -867,7 +867,6 @@ fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Valu
         &stored,
         LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Explanation },
     ) {
-        hub.team.abort_unsent_explanation(turn, refusal);
         reviewed(hub, "explain", "not_queued");
         return Err(error);
     }
@@ -926,7 +925,6 @@ fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args
         &stored,
         LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Answer },
     ) {
-        hub.team.abort_unsent_answer(turn, refusal);
         reviewed(hub, "answer", "not_queued");
         return Err(error);
     }

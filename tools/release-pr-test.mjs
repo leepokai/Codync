@@ -30,6 +30,8 @@ const run = async (answers, extra = {}) => {
   const workflow = async (name, a) => {
     // The plan script picks a release's gate-fix tier from its diff: nothing forces or raises it.
     if (a.tier || a.atLeast || a.e2e) calls.push('code-change:tier-forced')
+    // The release has its own pull request: code-change must not open one.
+    if (a.ship !== false) calls.push('code-change:ships')
     return Object.hasOwn(answers, 'code-change') ? answers['code-change'] : codeChange
   }
   const r = await body(args, agent, async () => [], () => {}, () => {}, workflow)

@@ -1,26 +1,26 @@
 # Code change
 
-Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) the rest is skipped and the change just opens a [pull request](clean-code.md#into-dev-through-a-pull-request). Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them.
+Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) steps 1 to 4 are skipped and it goes straight to its pull request. Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them.
 
 1. **Write it and make it work.** Walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A flow `dev` already fails is noted and left alone.
 2. **One review.** One reviewer reads the diff once, and fixes the bugs, gaps and refactors it can prove. A big problem it leaves for you.
 3. **Walk it again**, only if the reviewer changed code. Fix what fails and go on: it doesn't go back to the reviewer.
 4. **Docs**, last, on the final code.
-5. **Pull request into `dev`.** The full tests and Greptile run in the cloud; it merges when [the gate](clean-code.md#into-dev-through-a-pull-request) passes.
+5. **Pull request into `dev`, until it merges.** The full tests and Greptile run in the cloud. What fails is fixed (by the writer's side, never the reviewer again), checked locally and pushed, until [the gate](clean-code.md#into-dev-through-a-pull-request) passes; then it merges. It stops and reports instead after three rounds of fixes, or when a failure isn't this change's (`dev` has it too): that one is left alone. A problem the reviewer left for you still holds the merge: the pull request waits, green, for your answer.
 
 ## Running it
 
-In Claude Code the `code-change` workflow (`.claude/workflows/code-change.js`) runs steps 1 to 4 once the change is written and its tests pass. Start it from the change's worktree:
+In Claude Code the `code-change` workflow (`.claude/workflows/code-change.js`) runs all five once the change is written and its tests pass. Start it from the change's worktree:
 
 ```json
 {"change": "<what changed, what it is for, and which flows to walk>"}
 ```
 
-`"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, `blocked` (why the change can't merge yet, or null) and `next` (the handoff to follow). The worktree's `npm run dev` keeps running through it.
+`"ship": false` stops after step 4 (`review-issue-pr` and `release-pr` have pull requests of their own: another person's fixes are pushed back to their branch), `"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, the pull request, `blocked` (why it didn't merge, or null) and `next` (what is left to do). The worktree's `npm run dev` keeps running through it.
 
 In Codex, use the repository's [code-change skill](../../.agents/skills/code-change/SKILL.md) (`$code-change change="…"`). Keep the two in step.
 
-The e2e and docs agents run on Opus; only the reviewer runs on Fable, and Opus redoes the review from the same commit when Fable fails (out of tokens or rate-limited).
+The e2e, docs and gate-fix agents run on Opus; only the reviewer runs on Fable, and Opus redoes the review from the same commit when Fable fails (out of tokens or rate-limited).
 
 ## The reviewer
 
@@ -83,7 +83,7 @@ The workflow keeps no list of its own. A spec that can't run in an agent session
 
 ## Time limits
 
-Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the review 15, 30 or 45 (its subagents 10 each); the docs 15. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`, which holds the merge; only an unfinished docs step doesn't. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
+Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the review 15, 30 or 45 (its subagents 10 each); the docs 15; each wait for the gate 60, each round of fixes 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`, which holds the merge; only an unfinished docs step doesn't. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
 
 ## Stopping processes
 

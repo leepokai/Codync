@@ -60,11 +60,11 @@ checks it against the diff and our own end-to-end run.
    deviations and the part of the problem it misses are fixed on its branch first, each with a test. We may edit
    it as much as it needs, its tests included. Then the `code-change` workflow runs on the worktree (a PR's branch
    included): e2e, one review, docs, at the tier [below](#tiers) gives it. Anything it can't settle (a flow still
-   failing, a problem its reviewer leaves for the maintainer, an unfinished step) leaves the item unfinished.
+   failing, a problem its reviewer leaves for the maintainer, an unfinished step) leaves the item unfinished. So does a diff of docs alone whose security check had concerns: `code-change` reviews no such diff, so nobody checked again that they are gone.
 5. **Merge.** An issue's fix goes into `dev` through a pull request of our own ([the handoff](clean-code.md#into-dev-through-a-pull-request), `Refs #N`), and the issue is closed as soon as it is on `dev`. A PR's fixes are
    pushed to its branch, and it merges into `dev` (squash) only when the **gate** passes on its head commit: CI
    green, no conflict with `dev`, and Greptile's confidence score **4/5 or more** (`python3 tools/pr-gate.py <n>`),
-   and the squash is pinned to that commit (`gh pr merge --match-head-commit`). Up to two rounds fix the failing
+   and the squash is pinned to that commit (`gh pr merge --match-head-commit`). Up to three rounds fix the failing
    checks and the Greptile findings that hold up against the code. The *Greptile Review* check passes whatever the
    score, so read the score, not the check. A merged change to `cloud/`, an issue's or a PR's, is deployed to dev
    right away ([releasing cloud changes](environments-and-deployment.md#releasing-cloud-changes)).

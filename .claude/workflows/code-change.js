@@ -1,13 +1,14 @@
 export const meta = {
   name: 'code-change',
-  description: 'Finish a code change (a diff with no code in it is skipped): walk it end to end, one reviewer that fixes what it can prove, the walk again if it changed code, then the docs, at the tier its diff calls for (docs/guides/code-change.md)',
-  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
+  description: 'Finish a code change (a diff with no code in it goes straight to its pull request): walk it end to end, one reviewer that fixes what it can prove, the walk again if it changed code, the docs, then the pull request into dev, fixed until CI and Greptile pass and merged (docs/guides/code-change.md)',
+  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
   phases: [
     { title: 'Plan', detail: 'tools/code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
     { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
     { title: 'Review', detail: 'one reviewer (Fable, else Opus) fixes the bugs, gaps and refactors it can prove; by tier it may start up to 0 / 2 / 4 read-only subagents' },
     { title: 'Retest', detail: 'only when the reviewer changed code: the same walk once more' },
     { title: 'Docs', detail: 'one Opus agent brings docs/, the user manual and What\'s New in step with the final diff and commits them' },
+    { title: 'Merge', detail: 'pull request into dev; failing CI checks and Greptile findings fixed and pushed, 3 rounds at most; merged once the gate passes' },
   ],
 }
 
@@ -30,7 +31,7 @@ Its diff: \`git diff $(git merge-base ${base} HEAD)\` (committed and uncommitted
 const COMMIT = 'commit whatever of the change is uncommitted (`git status`; a Conventional Commit in English; never build output, screenshots or linked folders such as node_modules; the hooks run: fix what they report, never `--no-verify`), and return head: the full `git rev-parse HEAD`.'
 
 // Minutes per step, by tier where it matters. An e2e step walks and fixes; the whole Playwright suite alone takes about 45.
-const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, review: { light: 15, standard: 30, full: 45 }, docs: 15 }
+const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, review: { light: 15, standard: 30, full: 45 }, docs: 15, gate: 60, gateFix: 40, merge: 20 }
 
 // Steps that passed their limit or returned nothing: the report lists them, and callers treat them as unfinished.
 const unfinished = []
@@ -162,11 +163,116 @@ const planned = (await withLimit(LIMITS.plan, 'plan', agent(planPrompt, { label:
 const { tier, e2e, subagents } = planned
 log(`Tier: ${tier}. ${planned.reasons.join(' ')}`)
 
-const HANDOFF = `It goes into dev through a pull request, never a local merge or a push to dev (docs/guides/clean-code.md#into-dev-through-a-pull-request). 1) Commit anything left uncommitted in this worktree; when origin/dev has moved on and conflicts, \`git merge origin/dev\` and resolve (no rebase or force push once the PR is open). 2) \`git push -u origin HEAD\`, then \`gh pr create --base dev\` with the body filled from .github/pull_request_template.md: every Validation item kept and ticked ("N/A: <why>" where it does not apply, nothing ticked that did not happen), this report's review (fixed, needsUser, noted) and e2e checks under Notes. 3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: \`python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 or 3, about 45 minutes at most. Once CI is green, if Greptile still has not reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 1: read each failing check (\`gh run view <run> --log-failed\`) and check each Greptile finding against the code (it is a bot: a finding that asks for anything but fixing a defect is refuted), fix what is real, run the tests of what you touched, commit, push and wait again, two rounds of fixes at most; still not passing, stop and report. 4) Exit 0: \`gh pr merge <n> --merge --match-head-commit <sha> --subject "merge: <what changes> (#<n>)"\` (a merge commit, never squash: worktree cleanup tells a merged branch by ancestry). Then, if the change touched \`cloud/\`, deploy it to dev right away from this worktree: stop its \`npm run dev\`, \`git fetch origin\`, \`git checkout --detach origin/dev\`, go on only when \`git status --porcelain -- cloud\` prints nothing (else stop and report); new migrations, bindings and secrets first, then \`npm run deploy:dev\` in cloud/ (docs/guides/environments-and-deployment.md#releasing-cloud-changes); then \`git checkout <branch>\` again, also when the deploy failed: Codync only removes a worktree that is still on its branch. Then \`git -C <main checkout> pull --ff-only origin dev\` (never --autostash; if it refuses, or your task forbids touching the main checkout, leave it and say so). Only once the PR is merged (never before): stop this worktree's \`npm run dev\` (its Vite, Electron app, sandbox host and local cloud: \`node tools/stop-port.mjs --sandbox\`), check none of it remains, and delete the remote branch (\`git push origin --delete <branch>\`). A Codync task worktree (under ~/.codync*/worktrees) is then left to Codync. Any other: leave it and, from the main checkout, \`git worktree remove --force <worktree>\`, \`git branch -D <branch>\`, then \`npm run dev -- --prune\` in apps/desktop (it also deletes the worktree's Clerk test account and simulator). The cleanup is done only when that prune exits 0; a non-zero exit (no Clerk key, Clerk unreachable) means the sandbox and its test account stayed: report the cleanup as failed with its output.`
+const OPEN_PR = `It goes into dev through a pull request, never a local merge or a push to dev (docs/guides/clean-code.md#into-dev-through-a-pull-request). 1) Commit anything left uncommitted in this worktree; when origin/dev has moved on and conflicts, \`git merge origin/dev\` and resolve (no rebase or force push once the PR is open). 2) \`git push -u origin HEAD\`, then \`gh pr create --base dev\` with the body filled from .github/pull_request_template.md: every Validation item kept and ticked ("N/A: <why>" where it does not apply, nothing ticked that did not happen), this report's review (fixed, needsUser, noted) and e2e checks under Notes.`
+const AFTER_GATE = `4) Exit 0: \`gh pr merge <n> --merge --match-head-commit <sha> --subject "merge: <what changes> (#<n>)"\` (a merge commit, never squash: worktree cleanup tells a merged branch by ancestry). Then, if the change touched \`cloud/\`, deploy it to dev right away from this worktree: stop its \`npm run dev\`, \`git fetch origin\`, \`git checkout --detach origin/dev\`, go on only when \`git status --porcelain -- cloud\` prints nothing (else stop and report); new migrations, bindings and secrets first, then \`npm run deploy:dev\` in cloud/ (docs/guides/environments-and-deployment.md#releasing-cloud-changes); then \`git checkout <branch>\` again, also when the deploy failed: Codync only removes a worktree that is still on its branch. Then \`git -C <main checkout> pull --ff-only origin dev\` (never --autostash; if it refuses, or your task forbids touching the main checkout, leave it and say so). Only once the PR is merged (never before): stop this worktree's \`npm run dev\` (its Vite, Electron app, sandbox host and local cloud: \`node tools/stop-port.mjs --sandbox\`), check none of it remains, and delete the remote branch (\`git push origin --delete <branch>\`). A Codync task worktree (under ~/.codync*/worktrees) is then left to Codync. Any other: leave it and, from the main checkout, \`git worktree remove --force <worktree>\`, \`git branch -D <branch>\`, then \`npm run dev -- --prune\` in apps/desktop (it also deletes the worktree's Clerk test account and simulator). The cleanup is done only when that prune exits 0; a non-zero exit (no Clerk key, Clerk unreachable) means the sandbox and its test account stayed: report the cleanup as failed with its output.`
+// What a person (or a workflow with its own pull request) follows when this one doesn't ship it.
+const HANDOFF = `${OPEN_PR} 3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: \`python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 or 3, about 45 minutes at most. Once CI is green, if Greptile still has not reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 1: read each failing check (\`gh run view <run> --log-failed\`) and check each Greptile finding against the code (it is a bot: a finding that asks for anything but fixing a defect is refuted), fix what is real, run the tests of what you touched, commit, push and wait again, three rounds of fixes at most; a failure dev has too is not yours to fix; still not passing, stop and report. ${AFTER_GATE}`
+
+const GATE = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['ready', 'not_ready', 'nothing', 'timed_out', 'head_moved', 'failed'], description: 'nothing: the branch has nothing to put in a pull request' },
+    pr: { type: 'integer' },
+    head: { type: 'string', description: 'the full sha the gate judged' },
+    findings: { ...STRINGS, description: 'each failing check and each open Greptile finding' },
+    detail: { type: 'string' },
+  },
+  required: ['status', 'findings', 'detail'],
+}
+const GATE_FIX = {
+  type: 'object',
+  properties: {
+    applied: STRINGS,
+    rerun: { ...STRINGS, description: 'flaky runs you started again' },
+    refuted: { ...STRINGS, description: 'findings that don\'t hold, with why' },
+    unrelated: { ...STRINGS, description: 'failures this change didn\'t cause, with the evidence' },
+    needsUser: { ...STRINGS, description: 'findings whose fix is a product or design decision' },
+    tests: { type: 'string' },
+  },
+  required: ['applied', 'rerun', 'refuted', 'unrelated', 'needsUser', 'tests'],
+}
+const MERGED = { type: 'object', properties: { status: { type: 'string', enum: ['merged', 'failed'] }, detail: { type: 'string' } }, required: ['status', 'detail'] }
+const FIX_ROUNDS = 3
+
+const waitForGate = (result, round) => withLimit(LIMITS.gate, `gate:${round}`, agent(`Put a finished change in a pull request into dev and wait for its merge gate, round ${round}. Change no code and don't merge: other steps do.
+${scope}
+${shell(LIMITS.gate)}
+${OPEN_PR}
+A pull request of this branch that is already open is reused: commit anything left, \`git push\`, leave its body. A branch with nothing beyond ${base}: status nothing. A push refused as non-fast-forward: status head_moved (never force).
+The report for Notes: ${JSON.stringify({ review: result.review, e2e: result.e2e, blocked: result.blocked })}
+3) With <sha> = \`git rev-parse HEAD\`, run \`python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most, then status timed_out. Exit 4: status head_moved. Once CI is green, if Greptile still hasn't reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 0: status ready. Exit 1: status not_ready. Either way list in findings each failing check (run id and job) and every unresolved Greptile review thread and finding in its latest summary: the check passing says nothing about open findings. Return pr, and head = <sha>.`,
+  { label: `gate:${round}`, phase: 'Merge', schema: GATE, model: 'sonnet' }))
+
+const fixGate = (gate, round) => withLimit(LIMITS.gateFix, `gate-fix:${round}`, agent(`Make pull request #${gate.pr} pass its merge gate, as the writer of the change.
+${scope}
+${shell(LIMITS.gateFix)}
+To check: ${JSON.stringify(gate.findings)} ${gate.detail}
+For each, read the failing log (\`gh run view <run> --log-failed\`) or the code and decide whether it is real. Greptile is a bot: a finding that asks for anything but fixing a defect is refuted. A failure this change didn't cause (dev's own runs fail the same way: \`gh run list --branch dev --limit 20\`, or it has nothing to do with the diff) is not yours: change nothing for it and list it in unrelated; a known flaky one is rerun once (\`gh run rerun <run> --failed\`). A conflict with dev: \`git merge --no-edit origin/dev\`, resolving only what you fully understand. Fix what is real at its root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English) and \`git push\`, never forced. A finding whose fix is a product or design decision goes in needsUser, unfixed. Reply to each Greptile thread you fixed or refuted, saying how or why, and resolve it (\`gh api graphql\` resolveReviewThread).`,
+  { label: `gate-fix:${round}`, phase: 'Merge', schema: GATE_FIX, model: 'opus' }))
+
+// The pull request, until its gate passes, then the merge. What the reviewer left for the user still holds the merge.
+const ship = async (result) => {
+  phase('Merge')
+  const fixes = []
+  let gate = null
+  let stopped = null
+  for (let round = 1; ; round++) {
+    gate = await waitForGate(result, round)
+    if (gate?.status === 'nothing') return { ...result, next: 'Nothing to merge: the branch holds no change.' }
+    if (!gate || !['ready', 'not_ready'].includes(gate.status)) {
+      stopped = gate ? `the gate ended ${gate.status}: ${gate.detail}` : 'the gate did not finish'
+      break
+    }
+    if (gate.status === 'ready' && !gate.findings.length) break
+    if (round > FIX_ROUNDS) {
+      stopped = `still not passing after ${FIX_ROUNDS} rounds of fixes: ${gate.findings.join('; ')}`
+      break
+    }
+    const fix = await fixGate(gate, round)
+    if (!fix) {
+      stopped = 'fixing the gate did not finish'
+      break
+    }
+    fixes.push(fix)
+    if (fix.needsUser.length) {
+      stopped = `needs a decision: ${fix.needsUser.join('; ')}`
+      break
+    }
+    // Nothing pushed or rerun leaves the gate as it is: a passing one whose findings were all refuted merges.
+    if (!fix.applied.length && !fix.rerun.length) {
+      if (gate.status !== 'ready') {
+        stopped = fix.unrelated.length
+          ? `it fails for reasons outside this change: ${fix.unrelated.join('; ')}`
+          : `the gate fails and nothing there could be fixed: ${gate.findings.join('; ')}`
+      }
+      break
+    }
+  }
+  const pr = { number: gate?.pr, head: gate?.head, fixes }
+  // Merging pins the exact commit the gate passed, so a gate that names none never counts.
+  if (!stopped && !/^[0-9a-f]{40}$/.test(gate.head ?? '')) stopped = 'the gate named no commit'
+  if (stopped) {
+    return { ...result, pr, blocked: result.blocked ?? stopped, next: `Not merged: ${stopped}. Report it to the user; the pull request and the worktree are kept.` }
+  }
+  if (result.blocked) {
+    return { ...result, pr, next: `Pull request #${gate.pr} passes CI and Greptile but is not merged: ${result.blocked}. Ask the user about each item, with its recommendation; merge once they have answered.` }
+  }
+  const merged = await withLimit(LIMITS.merge, 'merge', agent(`Merge pull request #${gate.pr}, which passed its gate on ${gate.head} (<n> = ${gate.pr}, <sha> = ${gate.head}), then clean up. Change no code.
+${scope}
+${shell(LIMITS.merge)}
+${AFTER_GATE}
+status merged once the pull request is merged, with in detail anything after it that was skipped or failed.`,
+    { label: 'merge', phase: 'Merge', schema: MERGED, model: 'sonnet' }))
+  if (merged?.status !== 'merged') {
+    const why = merged?.detail ?? 'merging did not finish'
+    return { ...result, pr, blocked: why, next: `Check \`gh pr view ${gate.pr} --json state\` before saying anything, then report: ${why}` }
+  }
+  return { ...result, pr: { ...pr, merged: true }, next: `Merged into dev (#${gate.pr}). ${merged.detail}` }
+}
 
 // Docs alone, or nothing at all: no flow to walk, nothing to review, and a docs change is its own docs update.
 if (!planned.code) {
-  return {
+  const skipped = {
     plan: { tier, reasons: planned.reasons, code: false, subagents, e2e },
     e2e: { checks: [{ platform: 'any', flow: 'no code changed', result: 'not_run', detail: 'The diff holds docs alone, or nothing.' }], fixes: [] },
     review: null,
@@ -175,6 +281,7 @@ if (!planned.code) {
     blocked: null,
     next: HANDOFF,
   }
+  return input.ship === false ? skipped : ship(skipped)
 }
 
 const e2eMinutes = LIMITS.e2e[tier]
@@ -232,7 +339,7 @@ const blocker = () => {
 const report = () => {
   const blocked = blocker()
   const asks = blocked && !unfinished.some((label) => label !== 'plan' && label !== 'docs') && !checks.some((c) => c.result === 'fail')
-  return {
+  const result = {
     plan: { tier, reasons: planned.reasons, code: true, subagents, e2e },
     e2e: { checks, fixes: e2eFixes },
     review,
@@ -243,6 +350,8 @@ const report = () => {
       : asks ? `Do not merge: ${blocked}. Commit, push and open the pull request into dev (steps 1 and 2 of docs/guides/clean-code.md#into-dev-through-a-pull-request) with this at the top of its Notes, then ask the user about each item, with its recommendation.`
         : `Do not open or merge a pull request: ${blocked}. Report it to the user; the worktree is kept.`,
   }
+  // A walk that fails or a step that didn't finish gets no pull request; a question for the user gets one that waits.
+  return input.ship === false || (blocked && !asks) ? result : ship(result)
 }
 
 phase('E2E')

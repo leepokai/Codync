@@ -152,6 +152,9 @@ const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail
 const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [], head }
 const nothing = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
 const fixedOne = { ...nothing, fixed: [{ kind: 'bug', summary: 'lost a file', evidence: 'test', commit: 'abc' }] }
+const ready = { status: 'ready', pr: 7, head, findings: [], detail: '' }
+const red = { status: 'not_ready', pr: 7, head, findings: ['host clippy'], detail: '' }
+const gateFix = { applied: ['f'], rerun: [], refuted: [], unrelated: [], needsUser: [], tests: 'ok' }
 // Each agent label gets its answer in `answers` (null: it died); the rest get a clean one.
 const flow = async (args, planned, answers = {}) => {
   const calls = []
@@ -166,9 +169,13 @@ const flow = async (args, planned, answers = {}) => {
     if (o.label.startsWith('review')) return nothing
     if (o.label.startsWith('e2e')) return passed
     if (o.label === 'commit') return { head }
+    if (o.label.startsWith('gate-fix')) return gateFix
+    if (o.label.startsWith('gate')) return ready
+    if (o.label === 'merge') return { status: 'merged', detail: '' }
     return { status: 'none', files: [], why: 'nothing stale' }
   }
-  const r = await body(args, agent, async () => [], () => {}, () => {})
+  // Most checks are about the steps before the pull request; `ship: true` runs on into it.
+  const r = await body({ ship: false, ...args }, agent, async () => [], () => {}, () => {})
   return { r, calls, prompts, opts }
 }
 
@@ -221,6 +228,29 @@ w = await flow({ change: 'x' }, bigger, { review: { ...nothing, unchecked: ['the
 check(w.r.blocked.includes('the tui'), `an unfinished review holds the merge: ${w.r.blocked}`)
 w = await flow({ change: 'x' }, bigger, { docs: null })
 check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished' && w.r.blocked === null, `docs that ran out don't hold the merge: ${w.r.blocked}`)
+// The last stage: pull request, gate, fixes, merge.
+const go = (answers, planned = bigger) => flow({ change: 'x', ship: true }, planned, answers)
+w = await go({})
+check(w.calls.join() === 'plan,e2e:1,review,docs,gate:1,merge' && w.r.pr.merged, `a green gate merges: ${w.calls}`)
+check(w.prompts.merge.includes(`<sha> = ${head}`) && w.prompts.merge.includes('--match-head-commit') && w.prompts['gate:1'].includes('gh pr create'), 'the merge is pinned to the gated commit')
+w = await go({}, run(['docs/a.md']))
+check(w.calls.join() === 'plan,gate:1,merge', `docs alone go straight to the pull request: ${w.calls}`)
+w = await go({ 'gate:1': red })
+check(w.calls.join().endsWith('gate:1,gate-fix:1,gate:2,merge') && w.opts['gate-fix:1'].model === 'opus' && !w.calls.slice(4).some((c) => c.startsWith('review')), `a red gate is fixed, never on Fable, with no second review: ${w.calls}`)
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate:4': red })
+check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 3 && !w.calls.includes('merge') && w.r.blocked.includes('3 rounds'), `three rounds of fixes, then stop: ${w.calls}`)
+w = await go({ 'gate:1': red, 'gate-fix:1': { ...gateFix, applied: [], unrelated: ['ios kit fails on dev too'] } })
+check(!w.calls.includes('merge') && !w.calls.includes('gate:2') && w.r.blocked.includes('outside this change'), `dev's own failure is reported, not chased: ${w.r.blocked}`)
+w = await go({ 'gate:1': { ...ready, findings: ['nit'] }, 'gate-fix:1': { ...gateFix, applied: [], refuted: ['nit'] } })
+check(w.calls.includes('merge'), `a passing gate whose findings don't hold merges: ${w.calls}`)
+w = await go({ review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
+check(w.calls.includes('gate:1') && !w.calls.includes('merge') && w.r.next.includes('is not merged') && w.r.next.includes('stale rings'), `a question for the user: a green pull request that waits: ${w.r.next}`)
+w = await go({ 'e2e:1': failing })
+check(!w.calls.some((c) => c.startsWith('gate')), `a failing walk opens no pull request: ${w.calls}`)
+w = await go({ 'gate:1': { ...ready, status: 'head_moved' } })
+check(!w.calls.includes('merge') && w.r.blocked.includes('head_moved'), `a moved head stops: ${w.r.blocked}`)
+
+w = await flow({ change: 'x' }, bigger, { docs: null })
 for (const [label, prompt] of Object.entries(w.prompts)) {
   if (label === 'plan') continue
   check(/minutes/.test(prompt), `${label} has a time limit`)

@@ -47,6 +47,7 @@ let ships = 0
 let x = await run('pr 1', { ...pr, 'fix:gate:': { applied: ['f'], skipped: [], tests: 'ok' },
   'ship:': () => (++ships === 1 ? { status: 'not_ready', commit: 'c1', findings: ['f'], detail: '' } : merged) })
 check(x.outcome === 'merged' && x.ran('fix:gate:'), `bug-fix PR merges after a gate fix: ${x.outcome}`)
+check(x.passed['code-change'].ship === false && x.models['fix:gate:pr#1'] === 'opus', 'code-change opens no pull request of its own, and gate fixes never run on Fable')
 check(x.passed['code-change'].atLeast === 'standard' && !x.passed['code-change'].tier, `other people's changes get at least the standard tier: ${x.passed['code-change'].atLeast}`)
 check(x.prompts['ship:pr#1:2'].includes('--match-head-commit') && x.prompts['ship:pr#1:2'].includes('c1'), 'round 2 pins the merge and accepts our push')
 check(!x.ran('fix:pr#1'), 'a sound PR gets no fix pass before code-change')

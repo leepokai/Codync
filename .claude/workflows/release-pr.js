@@ -238,7 +238,7 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   }
   // The fixes are our own code change: reviewed and walked end to end before the next round commits and merges them.
   if (fixed.applied.length) {
-    const report = await workflow('code-change', { change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
+    const report = await workflow('code-change', { ship: false, change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
     fixed.codeChange = report
     const gap = !report ? 'did not finish'
       : report.blocked ? `is blocked: ${report.blocked}`

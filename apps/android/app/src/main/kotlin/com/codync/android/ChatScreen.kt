@@ -80,8 +80,6 @@ import kotlinx.coroutines.delay
     val openRoutine = { id: String -> details = DetailsRequest(routineId = id) }
     // The artifact open full size, over the chat and its details.
     var viewing by remember(bot.id) { mutableStateOf<OpenArtifact?>(null) }
-    // The bot whose conversation with this one is open.
-    var peer by remember(bot.id) { mutableStateOf<String?>(null) }
     /** The voice call whose conversation is open (its line's entry id). */
     var callLine by remember(bot.id) { mutableStateOf<String?>(null) }
     // The approval card a needs-you task's row in the details led to, or the message a tapped quote quotes (an entry id),
@@ -149,7 +147,8 @@ import kotlinx.coroutines.delay
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        ChatHeader(bot, state, store, openFind) { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
+        val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
+        ChatHeader(bot, state, store, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Column(Modifier.padding(top = top + 54.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedVisibility(state.voice != null,
@@ -186,7 +185,7 @@ import kotlinx.coroutines.delay
             rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
             openThread = { details = DetailsRequest(thread = it) },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
-            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) }) { peer = it }
+            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
     }
     NoticeDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone in Android settings to talk to your bot.") {
@@ -204,7 +203,6 @@ import kotlinx.coroutines.delay
     ArtifactLayer(viewing) { open ->
         state.bots.firstOrNull { it.id == open.botId }?.let { owner -> ArtifactViewer(open, owner, state, store) { viewing = null } }
     }
-    CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.text) { selecting = null; reply(entry, it) } }
     RewindDialog(rewinding, store) { rewinding = null }
     CodyncSheet(callLine, { callLine = null }) { CallConversationView(bot.id, it, state, store) }
@@ -212,12 +210,13 @@ import kotlinx.coroutines.delay
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
 }
 
-/** The glass back button, the title (tapping it opens the bot's details) and the connection under it. */
-@Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: () -> Unit) {
+/** The glass back button, the title (tapping it opens the bot's details; null: nothing to open) and the connection under it. */
+@Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(null) } }
+        Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
         val label = tr("{name}, view details").replace("{name}", bot.name)
-        Box(Modifier.align(Alignment.Center).plainButton(action = openDetails).semantics { contentDescription = label }) {
+        val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
+        Box(Modifier.align(Alignment.Center).then(tap)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
@@ -301,7 +300,7 @@ private fun AppState.chatItems(bot: Bot) =
     indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
     openCall: (String) -> Unit, openThread: (String) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
-    openMemberThread: (String, String) -> Unit, openPeer: (String) -> Unit) {
+    openMemberThread: (String, String) -> Unit) {
     // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
     // member's chat once the task left its work.
     fun openGroupTask(state: AppState, link: GroupTask) {
@@ -346,7 +345,7 @@ private fun AppState.chatItems(bot: Bot) =
             DisposableEffect(paging) { onDispose(paging::left) }
         }
         // Shown while earlier messages may still load, as on the iPhone.
-        if (items.isEmpty()) item("intro") { IntroCard(bot, state) }
+        if (items.isEmpty() && bot.conversation == null) item("intro") { IntroCard(bot, state) }
         items(items, key = { it.id }) { item ->
             // The message holding find's shown match is highlighted.
             RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.attention.copy(alpha = 0.18f) else Color.Transparent)) {
@@ -375,7 +374,6 @@ private fun AppState.chatItems(bot: Bot) =
                         }, openGroupTask = { link -> openGroupTask(state, link) })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
-                is ChatItem.Exchanges -> BotMessageRow(item.group, state) { openPeer(item.group.peerId) }
             }
             } }
         }

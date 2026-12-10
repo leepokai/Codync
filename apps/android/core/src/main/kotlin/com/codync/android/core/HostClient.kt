@@ -18,6 +18,8 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
+    /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
+    val conversation: BotConversation? = null,
     val description: String = "",
     val avatarColor: String = "blue",
     val avatarShape: String = "blob",

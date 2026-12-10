@@ -7,6 +7,8 @@ use super::{Element, Tag};
 pub enum NoteKind {
     /// The host restarted and cut the agent's turn off.
     Restart,
+    /// What other bots asked this one in their conversations, which its own chat didn't see.
+    Conversations,
     /// The line said with each message in the bot's own chat (`work::EACH_TURN`).
     EachTurn,
     /// What the bot's event box holds now.
@@ -47,6 +49,7 @@ impl NoteKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Restart => "restart",
+            Self::Conversations => "conversations",
             Self::EachTurn => "each_turn",
             Self::EventBox => "event_box",
             Self::Instructions => "instructions",

@@ -904,11 +904,6 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('retryWork', { botId, taskId }))
   }
 
-  /** The history between a bot and one peer. Never upserted: old notices would break `loadOlder`'s paging. */
-  async botConversation(botId: string, peerId: string): Promise<Entry[]> {
-    return (await this.ready()).botConversation(botId, peerId)
-  }
-
   /** What `backend` already has in the user's home, not the Codync skills and connectors a bot passes on. */
   async agentGear(backend: string): Promise<{ skills: AgentGearItem[]; connectors: AgentGearItem[]; rules: AgentGearItem[]; plugins: AgentGearItem[] }> {
     const client = this.client

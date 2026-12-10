@@ -281,7 +281,7 @@ pub(crate) fn local_time(ms: i64) -> String {
 fn others(hub: &Hub, cfg: &BotConfig) -> String {
     let rows = hub.store.bots().unwrap_or_default();
     rows.iter()
-        .filter(|r| !r.deleted && r.config.id != cfg.id)
+        .filter(|r| !r.deleted && r.config.id != cfg.id && r.config.conversation.is_none())
         .map(|r| {
             let about = r.config.description.trim();
             if about.is_empty() { format!("- {}", r.config.name) } else { format!("- {}: {about}", r.config.name) }
@@ -333,6 +333,7 @@ pub(crate) mod tests {
             id: id.into(),
             kind: BotKind::Agent,
             members: vec![],
+            conversation: None,
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),

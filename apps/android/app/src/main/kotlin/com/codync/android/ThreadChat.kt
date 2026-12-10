@@ -172,7 +172,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
     val uri = LocalUriHandler.current
-    var peer by remember { mutableStateOf<String?>(null) }
     var setupEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var app by remember { mutableStateOf<ComposioApp?>(null) }
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
@@ -238,7 +237,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                            is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
                         }
                     }
                 }
@@ -257,7 +255,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
-    CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
 }
@@ -363,7 +360,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                     WorkElapsed(task)
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
-                groupLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
+                groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
             PlanLines(task.kind == TaskKind.Plan, task.hold, planLinks(task, bot.work), openThread)

@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -76,8 +77,10 @@ def team_call(target, message):
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json; what the turn replies."""
-    response = team_call(json.loads(pathlib.Path("handoff.json").read_text())["target"], "CHAIN")
+    """Hands the chain on to the bot in handoff.json, after the pause it asks for (seconds); what the turn replies."""
+    handoff = json.loads(pathlib.Path("handoff.json").read_text())
+    time.sleep(handoff.get("pause", 0))
+    response = team_call(handoff["target"], "CHAIN")
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 
@@ -91,12 +94,28 @@ def readable(text):
         text = text[: request.span[0]] + said + "\n\n" + asked + text[request.span[1] :]
     return text
 
+# A request's turn in two bots' conversation: the request is the lead's last paragraph.
+REQUEST = re.compile(r"sent you this request \(id ([^)]+)\).*?A server meant to keep running can stay\.\n\n(.*)\n\nIt's your turn, [^\n]*\.", re.S)
+
 
 def prompt(request):
     # Commands and the prompts the tests check are read as their words, without the tag around a user message.
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    # The commands below read a request's own words, as sent.
+    found = REQUEST.search(text)
+    answering = found.group(1) if found else None
+    if found:
+        asker = re.search(r'message_bot \(botId "([^"]+)"', text)
+        text = found.group(2)
+        if text.startswith("ANSWER "):
+            # Answers with the tool, then says something only the conversation keeps.
+            response = mcp_call("team", "message_bot", {"botId": asker.group(1), "replyTo": answering, "message": text[7:]})
+            assert not response.get("isError"), response
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
+            send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+            return
     if "Question:\nTRY_TOOL" in text:
         # A side question whose agent tries a tool anyway: says what the session offered it and whether the call
         # got anywhere. `chat/side` must answer with no tool at all.
@@ -161,9 +180,7 @@ def prompt(request):
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     if text.split("\n\n")[-1] == "REPORT":
-        if "Your final reply goes back to" in text:
-            # A request is a task in the bot's box, and its thread has no send_message.
-            assert "send_message" not in chat_tools(), "a thread lists no send_message"
+        if answering:
             reply = "Answer for the requesting bot"
         else:
             response = mcp_call("chat", "send_message", {"text": "Report for the user"})
@@ -177,10 +194,6 @@ def prompt(request):
     # A note the host adds after the user's words for some agents (Claude Code's add_task hint) isn't the command.
     if strip_tags(text, "codync_note").split("\n\n")[-1] == "CHAIN":
         reply = chain()
-        if "Your final reply goes back to" in text:
-            # A request turn messages no one: it hands the chain back in its reply.
-            assert "answering another bot's request" in reply, reply
-            reply = "CHAIN back"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
@@ -304,8 +317,12 @@ def prompt(request):
         send({"id": request["id"], "result": {"stopReason": "refusal"}})
     else:
         if "EMPTY" not in text:
+            # Without the instructions Codync adds after the user's words when a session predates them: every
+            # session here is named "session", so a bot's own chat can find the ones its conversation saved.
+            added = first(text, "codync_note", kind="instructions")
+            words = text[: added.span[0]].rstrip("\n") if added else text
             update({"sessionUpdate": "agent_message_chunk", "content": {
-                "type": "text", "text": "reply: " + text.split("\n\n")[-1],
+                "type": "text", "text": "reply: " + words.split("\n\n")[-1],
             }})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
 

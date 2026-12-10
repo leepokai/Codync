@@ -34,8 +34,6 @@ pub fn word(status: WorkStatus) -> &'static str {
 pub enum Source {
     /// A run of one of the bot's routines.
     Routine,
-    /// Another bot asked for it: that bot's id, when it is one of this computer's.
-    Request(Option<String>),
 }
 
 /// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
@@ -104,7 +102,7 @@ pub struct WorkTask {
     /// The outside app that started it over MCP, by the name the user gave it.
     pub started_by: Option<String>,
     /// The name of the group chat its bot started it from (`add_task` there).
-    pub from_group: Option<String>,
+    pub from_group: Option<(String, String)>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
@@ -284,7 +282,6 @@ impl WorkTask {
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
                 Some("routine") => Some(Source::Routine),
-                Some("request") => Some(Source::Request(v["source"]["id"].as_str().map(str::to_owned))),
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
@@ -296,7 +293,10 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
-            from_group: v["group"]["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
+            from_group: v["group"]["name"]
+                .as_str()
+                .filter(|n| !n.is_empty())
+                .map(|name| (v["group"]["id"].as_str().unwrap_or_default().to_owned(), name.to_owned())),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
@@ -409,7 +409,6 @@ impl WorkTask {
     /// its answer already. A routine's task runs the routine again.
     pub fn can_retry(&self) -> bool {
         matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped)
-            && !matches!(self.source, Some(Source::Request(_)))
     }
 
     /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
@@ -755,8 +754,6 @@ mod tests {
         };
         let source = |source: Value| with("working", json!({"source": source})).source;
         assert_eq!(source(json!({"kind": "routine", "id": "r1"})), Some(Source::Routine));
-        assert_eq!(source(json!({"kind": "request", "id": "mika"})), Some(Source::Request(Some("mika".into()))));
-        assert_eq!(source(json!({"kind": "request"})), Some(Source::Request(None)), "a bot elsewhere");
         assert_eq!(
             (source(Value::Null), source(json!({"kind": "webhook"}))),
             (None, None),
@@ -767,14 +764,12 @@ mod tests {
         assert_eq!(branch(Value::Null), None);
 
         let routine = json!({"source": {"kind": "routine", "id": "r1"}});
-        let request = json!({"source": {"kind": "request", "id": "mika"}});
         let retries = |status: &str, more: &Value| with(status, more.clone()).can_retry();
         assert!(retries("failed", &Value::Null) && retries("stopped", &routine), "a routine's task runs it again");
-        assert!(!retries("failed", &request) && !retries("stopped", &request), "the asking bot has its answer");
         assert!(!retries("done", &Value::Null) && !retries("working", &Value::Null));
         let gives = |status: &str, more: &Value| with(status, more.clone()).gives_way();
         assert!(gives("working", &Value::Null) && gives("needsYou", &Value::Null));
-        assert!(!gives("working", &routine) && !gives("needsYou", &request) && !gives("waiting", &Value::Null));
+        assert!(!gives("working", &routine) && !gives("waiting", &Value::Null));
 
         // Cutting in needs every thread busy, a task that gives way, and a first in line a freed thread would start.
         let boxed = |tasks: Vec<Value>| WorkTask::list(&Value::Array(tasks));

@@ -1,5 +1,8 @@
 # Event box
 
+> Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+
 Status: **built** on `dev`, stages 1 to 11 (2026-11-30). Later changes are in [work](../features/work.md) and
 [bots, projects and threads](bots-projects-threads.md): threads no longer fork the chat's session (stage 10's forks
 went), a thread the user starts takes no seat, Threads at once can be Unlimited, and the map of it all is

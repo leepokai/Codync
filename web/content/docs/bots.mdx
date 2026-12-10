@@ -59,7 +59,7 @@ Every bot lives in a folder of its own, and sends work to your folders, its proj
 
 **Bot's folder** shows where the bot lives: a folder Codync makes for it inside its data folder, `~/.codync/bots/`. Its chat, routines and files live there. You can't change it; the button beside it copies its path (**Copy path**). It stays when you rename the bot, change its model, restart the computer or start a new session. When Git is installed, Codync keeps a version of it before and after each turn, so you can ask the bot to show or undo what a turn changed: see [versions of its own folder](/docs/working-folders#versions-of-a-bots-own-folder). Terminal UI: the field is **Own folder**; press `c` to copy its path.
 
-The chat always works in this folder, and so do routine runs (unless the routine names a folder), group chats, calls and other bots' requests. The bot keeps your projects' files apart from its own: what it writes for itself, and the files you send it, stay here.
+The chat always works in this folder, and so do routine runs (unless the routine names a folder), group chats, calls and conversations with other bots. The bot keeps your projects' files apart from its own: what it writes for itself, and the files you send it, stay here.
 
 ### Projects
 
@@ -84,7 +84,7 @@ A project in a Git repository shows a branch icon on its row, others a folder ic
 - **Side by side** (the default): a thread gets its own worktree when another thread works in the same repository. The first one works in the project itself.
 - **Always:** every thread works in a worktree of its own, the first one included, so your checkout is never touched.
 
-A task can name its place over the mode: the bot chooses, for each task it hands out, the project itself or a worktree, and on the desktop you choose for a thread you start. **Shared folders** on a Git project's row lists folders, such as `node_modules`, linked into each new worktree so a thread doesn't install them again; a `.worktreeinclude` file at the top of the repository lists ignored files, such as `.env`, copied in: see [Filling a new copy](/docs/working-folders#filling-a-new-copy). Terminal UI: ←/→ on the **Worktree mode** field, and the **Shared folders** field for the project picked on **Projects**. Routine runs, other bots' requests and threads in the bot's own folder never get a worktree. Codync never merges or deletes a branch that has work on it. What it keeps and removes, and what to do without Git, is in [Working folders and git](/docs/working-folders).
+A task can name its place over the mode: the bot chooses, for each task it hands out, the project itself or a worktree, and on the desktop you choose for a thread you start. **Shared folders** on a Git project's row lists folders, such as `node_modules`, linked into each new worktree so a thread doesn't install them again; a `.worktreeinclude` file at the top of the repository lists ignored files, such as `.env`, copied in: see [Filling a new copy](/docs/working-folders#filling-a-new-copy). Terminal UI: ←/→ on the **Worktree mode** field, and the **Shared folders** field for the project picked on **Projects**. Routine runs and threads in the bot's own folder never get a worktree. Codync never merges or deletes a branch that has work on it. What it keeps and removes, and what to do without Git, is in [Working folders and git](/docs/working-folders).
 
 ### Project agent settings in the chat
 
@@ -155,6 +155,7 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 | Limit | What it does when on | Default | Range |
 | --- | --- | --- | --- |
 | **Limit waiting requests to bots** | The bot can't send another bot a request while this many of its requests wait to start. | 16 | 4–100 |
+| **Limit bot-to-bot rounds** | A chain of messages between bots stops after this many rounds without you ([details](/docs/teamwork#stopping-limits-and-restarts)). | 8 | 2–50 |
 | **Limit waiting tasks** | The bot can't add a task to its event box while this many wait. | 20 | 5–100 |
 | **Limit messages between threads** | One task's thread can't send the bot's other [threads](/docs/conversations#work) more than this many messages. | 20 | 5–100 |
 | **Limit follow-ups in a row** | After this many [follow-ups](/docs/conversations#follow-ups) in a row without a word from you, the bot stops and asks you. | 24 | 4–100 |

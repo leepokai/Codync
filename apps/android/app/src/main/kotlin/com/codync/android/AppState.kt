@@ -111,6 +111,8 @@ data class AppState(
     val actualConnection: LinkState = LinkState.Connecting,
     /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
     val selectedBot: String? = null,
+    /** The chat a conversation between bots was opened from: where back goes. */
+    val backTo: String? = null,
     /** A call to start in this bot's chat once it shows ("Talk to Codync"). */
     val callRequest: String? = null,
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */

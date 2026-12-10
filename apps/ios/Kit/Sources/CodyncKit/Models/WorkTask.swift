@@ -553,9 +553,10 @@ public extension WorkTask {
         startedBy.map { L10n.fill(tr("Started by {name} (MCP)"), ["name": $0.label]) }
     }
 
-    /// The group chat its bot started it from, under the thread's title; nil for any other.
-    func groupLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
-        group.map { L10n.fill(tr("From group {name}"), ["name": $0.name]) }
+    /// The group chat its bot started it from, under the thread's title; nil for any other. `conversation`: that
+    /// chat is a conversation between two bots.
+    func groupLine(conversation: Bool = false, _ tr: (String) -> String = { L10n.tr($0) }) -> String? {
+        group.map { L10n.fill(tr(conversation ? "From conversation {name}" : "From group {name}"), ["name": $0.name]) }
     }
 
     /// Why a waiting task waits.

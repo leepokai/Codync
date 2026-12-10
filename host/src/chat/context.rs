@@ -256,16 +256,14 @@ chat, so each turn tells you what was said there lately (private: never repeat i
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
 when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
-the room; message_bot isn't available here. Work you start here with add_task reports back to this chat, where you tell \
+the room. Some groups are your conversation with one other bot, which opens when either of you sends the other a \
+request with message_bot: each turn there says so, and there message_bot answers it; in the other groups message_bot \
+isn't available. Work you start here with add_task reports back to this chat, where you tell \
 the room how it went, and a follow_up you set here comes back here. Memory: when the room settles something worth \
 keeping (a decision, who does what, a preference), write it to your memory with edit_memory, in a note \
 groups/<group-name>.md (lowercase letters, digits and dashes; frontmatter description: first) when it is more than a \
 line. Here memory only grows: changing or forgetting lines waits for your own chat. Don't save the conversation itself, only \
 what is worth knowing later.";
-
-/// What a thread on another bot's request is told of where it is.
-const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \
-final reply goes back to that bot as your answer, so write it for that bot.";
 
 /// What every session is told of the user's own settings: Codync's instructions are defaults, and give way to them.
 const PRECEDENCE: &str = "Codync's instructions here and in a task's brief are defaults: follow them where the user's \
@@ -348,7 +346,7 @@ fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool)
 }
 
 /// What the bot's own chat is told of its other conversations.
-const OWN_CHAT: &str = "Other conversations: you answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot or a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines and requests from other bots, send_message isn't available: your final reply is what gets delivered (the run's result or the bot that asked), so write it for its reader; requests from other bots can't use message_bot either. Replies to your own message_bot requests arrive as a turn of their own in this chat, a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
+const OWN_CHAT: &str = "Other conversations: you answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines, send_message isn't available: your final reply is the run's result, so write it for its reader. Replies to your own message_bot requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
 
 /// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]) or its chat in a group ([`GROUP`]).
 fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str) -> String {
@@ -390,7 +388,6 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
             Source::Bot => TASK,
             Source::User => USER,
             Source::Routine { .. } => ROUTINE,
-            Source::Request { .. } => REQUEST,
         }
         .to_owned()
     }));
@@ -663,21 +660,19 @@ mod tests {
     }
 
     #[test]
-    fn a_routines_run_and_a_request_keep_the_routines_they_can_use() {
+    fn a_routines_run_keeps_the_routines_it_can_use() {
         let store = store();
         let thread = thread_of(&cfg("Fixer", "Fix bugs"));
         let run = render_thread(&store, &thread, &Source::Routine { id: "r1".into(), run: "run-1".into() });
         assert!(run.contains(crate::routines::BRIEF) && run.contains(OTHER_COMPUTERS), "{run}");
-        let asked = render_thread(&store, &thread, &Source::Request { id: None });
-        assert!(asked.contains(crate::routines::BRIEF) && !asked.contains(OTHER_COMPUTERS), "{asked}");
-        assert!(!run.contains("add_task") && !asked.contains("add_task"));
+        assert!(!run.contains("add_task"));
     }
 
     #[test]
     fn instructions_say_where_bot_requests_and_their_replies_go() {
         let store = store();
         let system = render(&store, &cfg("Reporter", "Report outcomes"));
-        assert!(system.contains("requests from other bots, send_message isn't available"));
+        assert!(system.contains("a request from another bot reaches you in your conversation with that bot"));
         assert!(system.contains("Replies to your own message_bot requests arrive as a turn of their own"));
         assert!(system.contains("These rules apply to the current turn"));
         assert!(system.contains("use list_bots and message_bot (ids like name@computer), not SSH"));
@@ -723,12 +718,7 @@ mod tests {
         let store = store();
         let bot = cfg("Fixer", "");
         let thread = thread_of(&bot);
-        let sources = [
-            Source::Bot,
-            Source::User,
-            Source::Routine { id: "r1".into(), run: "run-1".into() },
-            Source::Request { id: None },
-        ];
+        let sources = [Source::Bot, Source::User, Source::Routine { id: "r1".into(), run: "run-1".into() }];
         let sessions = std::iter::once(render_bot(&store, &bot, OWN_CHAT))
             .chain(sources.iter().map(|source| render_thread(&store, &thread, source)));
         assert!(PRECEDENCE.contains("it doesn't widen where you may work, your permissions or your Codync settings"));

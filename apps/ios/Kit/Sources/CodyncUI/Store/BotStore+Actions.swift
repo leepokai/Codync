@@ -553,7 +553,8 @@ extension BotStore {
         putHostBot(try await ready().updateGroup(draft))
     }
 
-    /// What a voice call carried, for its conversation. Never `upsert`ed, like `botConversation`.
+    /// What a voice call carried, for its conversation. Never `upsert`ed: old entries in the mirror would break
+    /// `loadOlder`, which pages from the oldest loaded `seq`.
     public func callEntries(_ botId: String, call: String) async throws -> [Entry] {
         try await ready().callEntries(botId: botId, call: call)
     }
@@ -624,12 +625,6 @@ extension BotStore {
     /// started last).
     public func workCutIn(_ botId: String, task: String, insteadOf: String? = nil) {
         perform { try await $0.workCutIn(botId: botId, taskId: task, insteadOf: insteadOf) }
-    }
-
-    /// The bot-to-bot notices between a chat and a peer. Never `upsert`ed: old notices in the
-    /// mirror would break `loadOlder`, which pages from the oldest loaded `seq`.
-    public func botConversation(_ botId: String, peer: String) async throws -> [Entry] {
-        try await ready().botConversation(botId: botId, peerId: peer)
     }
 
     public func save(_ draft: BotDraft) async throws -> Bot {

@@ -13,7 +13,7 @@ public struct Limit: Codable, Hashable, Sendable {
 
     /// The limits this app shows, as the host names them; each one's scale (the host's `LimitKey::scale`) and copy.
     public enum Key: String, CaseIterable, Sendable {
-        case backgroundNearLimit, waitingRequests, waitingTasks, threadMessages, followUpChain, waitingFollowUps, routineQueue
+        case backgroundNearLimit, waitingRequests, waitingTasks, threadMessages, botRounds, followUpChain, waitingFollowUps, routineQueue
         case createdBots, createdRoutines, watchdogWakes, groupRounds, groupReplies
 
         public var range: ClosedRange<Int> {
@@ -21,7 +21,7 @@ public struct Limit: Codable, Hashable, Sendable {
             case .backgroundNearLimit: 50...95
             case .waitingRequests, .routineQueue, .followUpChain: 4...100
             case .waitingTasks, .threadMessages: 5...100
-            case .waitingFollowUps, .groupReplies: 2...50
+            case .waitingFollowUps, .groupReplies, .botRounds: 2...50
             case .createdBots, .createdRoutines: 5...50
             case .watchdogWakes: 15...240
             case .groupRounds: 1...10
@@ -32,7 +32,7 @@ public struct Limit: Codable, Hashable, Sendable {
             switch self {
             case .backgroundNearLimit, .waitingTasks, .threadMessages, .createdBots, .createdRoutines: 5
             case .waitingRequests, .routineQueue, .followUpChain: 4
-            case .waitingFollowUps, .groupReplies: 2
+            case .waitingFollowUps, .groupReplies, .botRounds: 2
             case .watchdogWakes: 15
             case .groupRounds: 1
             }
@@ -44,6 +44,7 @@ public struct Limit: Codable, Hashable, Sendable {
             case .waitingRequests: "Limit waiting requests to bots"
             case .waitingTasks: "Limit waiting tasks"
             case .threadMessages: "Limit messages between threads"
+            case .botRounds: "Limit bot-to-bot rounds"
             case .followUpChain: "Limit follow-ups in a row"
             case .waitingFollowUps: "Limit waiting follow-ups"
             case .routineQueue: "Limit queued routine runs"
@@ -62,6 +63,7 @@ public struct Limit: Codable, Hashable, Sendable {
             case .waitingRequests: "Refuse the bot's requests to other bots while this many wait to start."
             case .waitingTasks: "The bot can't add more tasks to its box while this many wait to start."
             case .threadMessages: "One task's thread can't send the bot's other threads more than this many messages."
+            case .botRounds: "How many times bots can pass a request back and forth before it stops."
             case .followUpChain: "After this many follow-ups in a row without a word from you, the bot stops and asks you."
             case .waitingFollowUps: "The bot can't set more follow-ups while this many wait."
             case .routineQueue: "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later."
@@ -95,7 +97,8 @@ public struct Limit: Codable, Hashable, Sendable {
 
         /// The bot editor's two groups, in order; a group's limits live in its own editor.
         public static let nearUsage: [Key] = [.backgroundNearLimit]
-        public static let withoutYou: [Key] = [.waitingRequests, .waitingTasks, .threadMessages, .followUpChain, .waitingFollowUps,
+        public static let withoutYou: [Key] = [.waitingRequests, .waitingTasks, .threadMessages, .botRounds, .followUpChain,
+                                               .waitingFollowUps,
                                                .routineQueue, .createdBots, .createdRoutines, .watchdogWakes]
         public static let group: [Key] = [.groupRounds, .groupReplies]
     }

@@ -273,9 +273,9 @@ export interface BackgroundTask {
 export const startedByLine = (task: WorkTask, tr: Translate): string | null =>
   task.startedBy ? tr('Started by {name} (MCP)').replace('{name}', task.startedBy) : null
 
-/** "From group <name>" for a task a bot started while answering in a group chat, else null. */
-export const groupLine = (task: WorkTask, tr: Translate): string | null =>
-  task.group ? fill(tr('From group {name}'), { name: task.group.name }) : null
+/** "From group <name>" (or "From conversation <name>") for a task a bot started while answering there, else null. */
+export const groupLine = (task: WorkTask, tr: Translate, conversation = false): string | null =>
+  task.group ? fill(tr(conversation ? 'From conversation {name}' : 'From group {name}'), { name: task.group.name }) : null
 
 /** The agent a task's thread runs on, or will: its own, else the one it was started on, else its bot's (none for the
  * box of threads without a bot). */

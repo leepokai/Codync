@@ -43,8 +43,11 @@ its own context and compacts it itself.
   `compaction_update` (deduplicated by `compactionId`) increments `context.epoch.<bot>`; for an agent that has
   never sent one, so does its `usage_update.used` falling below half of a previous value of at least 20k (a
   stream's start reports zero use before the model has answered, which is not a reading, issue #496). The
-  next turn re-renders the snapshot, and Claude's session is loaded again with the new system prompt. The adapter
-  rebuilds its query and resumes the same conversation.
+  next turn re-renders the snapshot. A session the agent holds is never loaded again for it: a Claude session gets the
+  new instructions in its next message (`<bot-profile>`, marked as replacing the earlier one; again until a message
+  carrying them succeeds, the snapshot's `applied`), since loading it again would stop Claude Code and whatever it runs
+  in the background ([work](work.md#background-work-its-agent-reports)). A session loaded again later (after the idle
+  stop, a restart) takes them as its system prompt.
 - **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as an
   `<agent_profile_update>` block appended to the next message, holding only the parts that changed. After that turn
   reaches the agent, the change is recorded in `snapshot.announced`. The next compaction folds it into the snapshot.
@@ -357,8 +360,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
 
-  It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
-  it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
+  It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
   `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
   `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
   keep-list is also in the opening.

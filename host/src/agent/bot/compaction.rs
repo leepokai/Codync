@@ -482,9 +482,6 @@ impl Actor {
         }
         crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at, CompactBy::Command);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
-        if let Err(error) = context::refresh(&self.hub.store, self.cfg.owner(), &sid) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't refresh the opening");
-        }
         self.compacting = Some(idle);
         self.compaction_notice = None;
         self.raw_prompt = true;

@@ -45,10 +45,13 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     let prompts = host.prompts(&claude);
     let compact = prompts.iter().find(|p| p.starts_with("/compact")).unwrap();
     assert!(compact.starts_with("/compact When your context is summarized"), "Claude gets the keep-list: {compact}");
-    // Memory changed since the session opened, so the compaction keeps an opening rendered just before it.
-    let loads = host.requests(&claude, "session/load");
-    let opening = loads.last().unwrap()["params"]["_meta"]["systemPrompt"]["append"].as_str().unwrap();
-    assert!(opening.contains("Allergic to peanuts"), "{opening}");
+    // Memory changed since the session opened: the next message carries the instructions rendered anew, and the
+    // session the agent holds isn't loaded again.
+    host.reply(&claude, "thanks").await;
+    let prompts = host.prompts(&claude);
+    let next = prompts.last().unwrap();
+    assert!(next.contains("<bot-profile>") && next.contains("Allergic to peanuts"), "{next}");
+    assert_eq!(host.requests(&claude, "session/load"), [] as [Value; 0]);
 
     let codex = early_bot(&host, "Codex-like", "codex").await;
     host.reply(&codex, "USAGE 150000 SIZE 200000").await;

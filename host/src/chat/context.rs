@@ -80,8 +80,8 @@ pub struct Snapshot {
     /// over, as its instructions hold them all.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
     pub told: Vec<Missing>,
-    /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
-    /// same prompt, which tells it nothing it hasn't heard.
+    /// `system` has reached the agent, as its system prompt (Claude) or in a message: taking the session up again
+    /// later hands it the same prompt, which tells it nothing it hasn't heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub applied: bool,
 }
@@ -172,18 +172,6 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot
     Ok(s)
 }
 
-/// One session's instructions are rendered again on its next turn: before a compaction the host starts, so the
-/// compaction keeps them as they are now.
-pub fn refresh(store: &Store, bot_id: &str, session: &str) -> Result<()> {
-    match load(store, bot_id, session) {
-        Some(mut s) => {
-            s.system.clear();
-            save(store, bot_id, &s)
-        }
-        None => Ok(()),
-    }
-}
-
 /// Every session of the bot renders its instructions again on its next turn (after the move from the old memory).
 pub fn invalidate(store: &Store, bot_id: &str) -> Result<()> {
     for k in store.kv_prefix(&format!("context.{bot_id}.")) {
@@ -217,10 +205,15 @@ pub fn adopt(store: &Store, cfg: &BotConfig, session: &str, system: String, memo
     Ok(s)
 }
 
-/// After the first prompt of a session reached the agent: its instructions are no longer owed, unless the
-/// snapshot moved on meanwhile.
+/// After a prompt carrying a session's instructions (its first, or one sending them anew) reached the agent: they are
+/// no longer owed, unless the snapshot moved on meanwhile.
 pub fn mark_prompted(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> {
-    update_if_current(store, bot_id, sent, |current| std::mem::take(&mut current.unprompted))
+    update_if_current(store, bot_id, sent, |current| {
+        let owed = current.unprompted || !current.applied;
+        current.unprompted = false;
+        current.applied = true;
+        owed
+    })
 }
 
 /// Whether a session of `cfg` working for `source` is told who the bot is (name, description, memory): all but a

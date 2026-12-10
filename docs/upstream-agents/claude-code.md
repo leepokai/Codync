@@ -7,7 +7,7 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 
 | Defect | Codync's patch | Upstream | Drop when |
 |---|---|---|---|
-| A running session's system prompt can't change (`--append-system-prompt` is read at start) | `host/src/agent/bot/mod.rs`, `host/src/agent/bot/session.rs`: always `_meta.systemPrompt`; after a compaction, `session/load` again, which starts the session's process again with the new prompt | none | Claude Code takes a new system prompt mid-session |
+| A running session's system prompt can't change (`--append-system-prompt` is read at start) | `host/src/agent/bot/mod.rs`, `host/src/agent/bot/session.rs`: always `_meta.systemPrompt`; instructions rendered anew (after a compaction) go in the next message; the system prompt takes them when the session is next loaded in a new process | none | Claude Code takes a new system prompt mid-session |
 | A process that exits mid-session ends it ("The Claude Code session has ended") | `host/crates/agent/src/acp.rs`, `host/src/agent/bot/lifecycle.rs`: `session/close` so the next turn loads it again (any adapter's uncategorized -32603) | none | Keep: a crash can always happen |
 | Opens a session without checking the login | `host/src/agent/auth.rs`: the adapter reports `claude auth status --json` on `_auth/status_update` (`native/claude/agent.rs`), and only that counts | none | A session fails when signed out |
 | `claude auth status` can take more than 8 s on Windows | `host/src/agent/auth.rs`, `host/crates/agent/src/backends/sign_in.rs`: waits 8 s for the adapter's report (which gives the CLI 20 s), then runs the check itself for 15 s | [investigation](../investigations/windows-claude-sign-in-2026-10-20.md) | The CLI answers fast everywhere |
@@ -34,7 +34,7 @@ every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that change
   `stop-stream`. Against the host from before the fix (`cbc05a25d`), `stop-hook` and `stop-early` took 15.1 s and the
   steered message ran after the Stop; after it, `stop-early` still took 15 s in 2 of 8 runs, when the `interrupt` found the
   message still queued.
-- The system-prompt row: `compaction` (`/compact`, then a turn of the session loaded again).
+- The system-prompt row: `compaction` (`/compact`, then a turn carrying the instructions rendered anew).
 - The usage-limit row: `limit` (a 429 with the Agent SDK's wording; the check sets `CLAUDE_CODE_MAX_RETRIES=0`).
 - The MCP tool-search row: `mcp` (`read_memory` must be in the first request's tools).
 - The background row (#774): `background`, in a thread, whose session reports such work.

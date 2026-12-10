@@ -68,11 +68,12 @@ jobs:
       matrix:
         shard: [1, 2]
     env:
-      # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run and shard.
-      CHECKOUT: ci-${{ github.run_id }}-${{ matrix.shard }}
+      # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run, attempt and shard,
+      # so a re-run never takes over an old account that --prune may delete.
+      CHECKOUT: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
     defaults:
       run:
-        working-directory: ci-${{ github.run_id }}-${{ matrix.shard }}/apps/desktop
+        working-directory: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}/apps/desktop
     steps:
       - uses: actions/checkout@v4
         with:

@@ -2,7 +2,7 @@
 // they paste once is sealed in D1 (`secrets.ts`) and opened only to call the provider. It is never returned and never
 // logged: the apps see its hint (`boat_…9abc`) and, when the provider turns it down, what the owner has to fix.
 
-import { connectMessages, drivers, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
+import { connectMessages, drivers, grpcWebAnswer, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
 import type { Env } from "./index";
 import { open, seal } from "./secrets";
 
@@ -113,6 +113,34 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
       url: "https://e2b.dev/pricing",
     },
   },
+  boxd: {
+    name: "boxd",
+    region: "EU",
+    // boxd's pricing page, 2026-12-10: pay per second for what a machine uses, €30 of free usage to start; a
+    // hibernated machine costs storage only.
+    plan: "€30 free to start",
+    keyPrompt: "bxd_…",
+    setup: {
+      page: "https://app.boxd.sh/?ref=Codync",
+      steps: [
+        "Sign in, or sign up to get €30 of free usage.",
+        "Create an organization named codync, then an API key in it named codync.",
+        "Copy the key and paste it below.",
+      ],
+      commands: [
+        "curl -fsSL 'https://boxd.sh/downloads/install.sh?ref=Codync' | sh",
+        "boxd auth login",
+        "boxd auth org new codync",
+        "boxd auth keys create codync --org codync",
+        "# The key reaches every machine in this organization",
+      ].join("\n"),
+    },
+    offer: {
+      label: "Get a free sandbox",
+      detail: "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.",
+      url: "https://boxd.sh/pricing?ref=Codync",
+    },
+  },
 };
 
 /** Whether a route or a body names a provider in `PROVIDERS`. */
@@ -180,7 +208,7 @@ export const hint = (key: string) => `${key.slice(0, key.indexOf("_") + 1)}…${
 /** Sends `req` to `provider` with `key` (a request to a machine's own `url` goes without it). */
 export async function sendWith(env: Env, provider: Provider, key: string, req: HttpRequest): Promise<HttpResponse> {
   const d = drivers[provider];
-  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL, e2b: env.E2B_API_URL }[provider] ?? d.url;
+  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL, e2b: env.E2B_API_URL, boxd: env.BOXD_API_URL }[provider] ?? d.url;
   const auth: Record<string, string> = d.keyHeader ? { [d.keyHeader]: key } : { authorization: `Bearer ${key}` };
   const res = await fetch(req.url ?? `${base}${req.path}`, {
     method: req.method,
@@ -192,6 +220,11 @@ export async function sendWith(env: Env, provider: Provider, key: string, req: H
     const messages = await res.arrayBuffer().then((b) => connectMessages(new Uint8Array(b))).catch(() => null);
     return messages ? { status: res.status, body: messages } : { status: 502, body: null };
   }
+  if (res.headers.get("content-type")?.startsWith("application/grpc")) {
+    // An answer that can't be read says nothing about how the call went.
+    const bytes = await res.arrayBuffer().catch(() => null);
+    return bytes ? { status: res.status, body: grpcWebAnswer(new Uint8Array(bytes), res.headers) } : { status: 502, body: null };
+  }
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
@@ -201,7 +234,7 @@ const WRITE_PROBLEMS: ReadonlySet<KeyProblem> = new Set(["keyMissingAction", "pl
 /** The key's problem after `req` got `out`: a refusal only its owner can fix replaces it, a call that works clears it. */
 function problemAfter(row: CredentialRow, req: HttpRequest, out: Outcome<null>): KeyProblem | null {
   if (!out.ok) return out.needsOwner ? out.code : row.problem;
-  return req.method === "GET" && row.problem && WRITE_PROBLEMS.has(row.problem) ? row.problem : null;
+  return (req.method === "GET" || req.read) && row.problem && WRITE_PROBLEMS.has(row.problem) ? row.problem : null;
 }
 
 /**

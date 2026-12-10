@@ -1,9 +1,10 @@
 // A stand-in for the providers' APIs, for apps/desktop/e2e/cloud-import.spec.ts: point a local cloud's INSTABOX_API_URL,
-// E2B_API_URL and BOAT_API_URL at it and no real machine is ever made. InstaBox lists `stub-awake` (running) and
-// `stub-sleeper` (suspended; its start is refused like a free plan whose one awake machine is taken); E2B lists none,
-// and Boat refuses every key. Run with `node --experimental-strip-types test/e2e/provider-stub.ts [port]`; it prints its URL and logs each call.
+// E2B_API_URL, BOAT_API_URL and BOXD_API_URL at it and no real machine is ever made. InstaBox lists `stub-awake`
+// (running) and `stub-sleeper` (suspended; its start is refused like a free plan whose one awake machine is taken); E2B
+// and boxd list none, and Boat refuses every key. Run with `node --experimental-strip-types test/e2e/provider-stub.ts [port]`; it prints its URL and logs each call.
 
 import { createServer } from "node:http";
+import { frames } from "../../machines/src/grpc-web.ts";
 
 const machines = [
   { id: "m_stubawake", name: "stub-awake", state: "running" },
@@ -26,6 +27,15 @@ const server = createServer((req, res) => {
   if (machine && pathname.endsWith("/exec")) return json(200, { stdout: "", stderr: "", exitCode: 0 });
   if (machine && method === "GET") return json(200, { id: machine.id, name: machine.name, state: machine.state, runtime: { ready: true } });
   if (pathname.startsWith("/v2/sandboxes")) return json(200, []);
+  // boxd: every call works and answers an empty message (no machines in the list).
+  if (pathname.startsWith("/boxd.api.v1.BoxdApi/")) {
+    const trailer = new TextEncoder().encode("grpc-status: 0\r\n");
+    const end = new Uint8Array(5 + trailer.length);
+    end[0] = 0x80;
+    new DataView(end.buffer).setUint32(1, trailer.length);
+    end.set(trailer, 5);
+    return res.writeHead(200, { "content-type": "application/grpc-web+proto" }).end(Buffer.concat([frames({}), end]));
+  }
   // Boat takes no key here (cloud-key.spec.ts sends one Boat must refuse).
   if (pathname.startsWith("/sandboxes") || pathname === "/webhooks") return json(401, { ok: false, code: "unauthorized", message: "unauthorized" });
   return json(404, { error: { code: "not_found" } });

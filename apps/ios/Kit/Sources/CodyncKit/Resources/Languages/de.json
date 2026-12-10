@@ -3015,5 +3015,9 @@
   "Each device's own setting": "Die Einstellung jedes Geräts",
   "No alerts on this computer": "Keine Mitteilungen auf diesem Computer",
   "A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.": "Ein Telefon mit Codync bekommt dieselben Mitteilungen, daher ist dies anfangs aus. Bei offenem Chat erscheint nichts.",
-  "Quiet updates": "Stille Updates"
+  "Quiet updates": "Stille Updates",
+  "€30 free to start": "30 € gratis zum Start",
+  "Sign in, or sign up to get €30 of free usage.": "Melde dich an oder registriere dich und erhalte Nutzung im Wert von 30 € gratis.",
+  "Create an organization named codync, then an API key in it named codync.": "Erstelle eine Organisation namens codync und darin einen API-Schlüssel namens codync.",
+  "boxd starts you with €30 of free usage. A machine hibernates while your bots are idle and wakes when you message.": "Bei boxd startest du mit Nutzung im Wert von 30 € gratis. Eine Maschine geht in den Ruhezustand, während deine Bots untätig sind, und wacht auf, wenn du schreibst."
 }

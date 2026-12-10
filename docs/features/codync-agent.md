@@ -336,8 +336,9 @@ this: [a login that stops working](marketplace.md#a-login-that-stops-working).
   `configOptions`, or the older `models` field), with each model's reasoning settings. Settings that depend on the
   model are read by switching a session **made for this alone** to each model in turn, never a session that does
   work. Cursor lists them only through its own `cursor/list_available_models`, and names a variant
-  `model[effort=high,fast=true]` (`cursor_variant`). `check_options` refuses a setting the model doesn't list. In
-  the apps: [model selection](marketplace.md#model-selection).
+  `model[effort=high,fast=true]` (`cursor_variant`). `session_context_window` reads the current model's context
+  window where the agent reports it in model metadata (Grok Build's `_meta.totalContextTokens`). `check_options`
+  refuses a setting the model doesn't list. In the apps: [model selection](marketplace.md#model-selection).
 - **Fast mode** (`config.rs`): Claude's (`fast`) and Codex's (`fast-mode`) session option, a boolean or an on/off
   select. `fast_mode_refusal` reads why the agent turned it off by itself, which Claude's adapter puts only in the
   option's description; `FastModeSupport` is what a bot's agent says about it. In the apps:

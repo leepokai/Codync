@@ -53,7 +53,7 @@ pub enum Event {
     ToolUpdated(Box<ToolCall>),
     /// The agent's plan (`plan`): its entries as sent (`content`, `priority`, `status`).
     Plan { entries: Value },
-    /// How much of its context the session uses (`usage_update`).
+    /// How much of its context the session uses (`usage_update`, or Grok Build's response-completion notification).
     Usage(Usage),
     /// The agent summarized the session's context (`compaction_update`).
     Compaction(Compaction),

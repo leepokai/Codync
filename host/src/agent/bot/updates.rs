@@ -119,7 +119,14 @@ impl Actor {
                 });
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
-                merge_parent_agent(&mut data, call.parent_agent);
+                merge_parent_agent(&mut data, call.parent_agent.clone());
+                // A mirrored call the mirror reports only after its subagent's end never spins: it is as
+                // over as its subagent. One arriving already terminal keeps the status it came with.
+                if let Some(succeeded) = call.parent_agent.as_deref().and_then(|agent| self.ended_subagents.get(agent))
+                    && tool_open(&data)
+                {
+                    data["status"] = if *succeeded { "completed" } else { "failed" }.into();
+                }
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -196,9 +203,13 @@ impl Actor {
     /// Closes the calls mirrored from the subagent whose end `end` reports (Devin's adapter): the mirror
     /// never closes a subagent's call itself, so they would spin until the turn's end closes everything.
     /// A subagent's calls cannot outlive it, so every one still open closes with it. Calls of the turn's own
-    /// agent keep running: they name no `parentAgent`.
+    /// agent keep running: they name no `parentAgent`. A background subagent's end arriving outside a turn
+    /// is dropped with every update then; its steps the turn's end closed as completed while it still ran
+    /// stay so — the blanket close predates this, and exempting them would risk the spinners this removes.
     fn close_mirrored_steps(&mut self, agent_id: &str, end: &SubagentEnd) {
-        let status = if end.success == Some(false) { "failed" } else { "completed" };
+        let succeeded = end.success != Some(false);
+        self.ended_subagents.insert(agent_id.to_owned(), succeeded);
+        let status = if succeeded { "completed" } else { "failed" };
         let entry_ids: Vec<String> = self.tools.values().cloned().collect();
         for entry_id in entry_ids {
             let Some(mut e) = self.hub.store.entry(&entry_id) else { continue };

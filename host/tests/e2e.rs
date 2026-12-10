@@ -260,13 +260,22 @@ async fn a_mirrored_subagents_steps_close_when_the_subagent_does() {
     // arrived with. The fixture holds the turn open, so nothing here is the turn's end closing everything.
     host.wait_for(&bot, |e| e["data"]["toolCallId"] == "read:0#r1" && e["data"]["status"] == "completed").await;
     host.wait_for(&bot, |e| e["data"]["toolCallId"] == "exec:1#e1" && e["data"]["status"] == "completed").await;
+    // The failing subagent's step closes as failed, and one the mirror reports only after its subagent's
+    // end closes at once rather than spinning.
+    host.wait_for(&bot, |e| e["data"]["toolCallId"] == "grep:0#g1" && e["data"]["status"] == "failed").await;
+    host.wait_for(&bot, |e| e["data"]["toolCallId"] == "read:2#late" && e["data"]["status"] == "failed").await;
+    // Both launches updated normally, as any call does.
+    host.wait_for(&bot, |e| e["data"]["toolCallId"] == "run_subagent:0#abc123" && e["data"]["status"] == "completed")
+        .await;
+    host.wait_for(&bot, |e| e["data"]["toolCallId"] == "run_subagent:1#def456" && e["data"]["status"] == "completed")
+        .await;
     let now = entries().await;
     assert_eq!(step(&now, "read:0#r1").unwrap()["data"]["parentAgent"], "a1b2c3d4");
     assert_eq!(step(&now, "exec:1#e1").unwrap()["data"]["parentAgent"], "a1b2c3d4");
+    assert_eq!(step(&now, "grep:0#g1").unwrap()["data"]["parentAgent"], "b2c3d4e5");
+    assert_eq!(step(&now, "read:2#late").unwrap()["data"]["parentAgent"], "b2c3d4e5");
     // The main agent's own running call is not the subagent's: it keeps spinning.
     assert_eq!(step(&now, "build:0#m1").unwrap()["data"]["status"], "in_progress");
-    // Its launch updated normally, as any call does.
-    assert_eq!(step(&now, "run_subagent:0#abc123").unwrap()["data"]["status"], "completed");
 
     // Once the turn goes on, the main agent's call ends on its own update, as before.
     let workspace = host.home.join("bots").join(&bot).join("workspace");

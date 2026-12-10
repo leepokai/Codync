@@ -31,6 +31,24 @@ def turn(rid):
         "_meta":{"cognition.ai/subagent_completed":{"agentId":agent,"success":True,"summary":"done","depth":1}}})
     upd({"sessionUpdate":"tool_call_update","toolCallId":launch,"status":"completed",
         "content":[{"type":"content","content":{"type":"text","text":"done"}}],"_meta":devin("run_subagent")})
+    # A second subagent that fails; the mirror reports one of its calls only after its end.
+    launch2="run_subagent:1#def456"
+    agent2="b2c3d4e5"
+    upd({"sessionUpdate":"tool_call","toolCallId":launch2,"title":"Ran explore subagent Sweep",
+        "rawInput":{"title":"Sweep","task":"Look around","profile":"subagent_explore","is_background":False},
+        "_meta":devin("run_subagent")})
+    upd({"sessionUpdate":"tool_call_update","toolCallId":launch2,"status":"in_progress","_meta":devin("run_subagent")})
+    upd({"sessionUpdate":"tool_call_update","toolCallId":agent2,"status":"in_progress",
+        "_meta":{"cognition.ai/subagent_started":{"agentId":agent2,"title":"Sweep","depth":1,"isBackground":False}}})
+    upd({"sessionUpdate":"tool_call","toolCallId":"grep:0#g1","title":"grep x","kind":"execute",
+        "rawInput":{"pattern":"x"},"_meta":devin("exec",{"cognition.ai/subagent_context":{"parentAgentId":agent2}})})
+    upd({"sessionUpdate":"tool_call_update","toolCallId":agent2,"status":"completed",
+        "_meta":{"cognition.ai/subagent_completed":{"agentId":agent2,"success":False,"summary":"failed","depth":1}}})
+    # Reported only after its subagent's end: it closes at once rather than spinning.
+    upd({"sessionUpdate":"tool_call","toolCallId":"read:2#late","title":"Read file","kind":"read",
+        "rawInput":{"file_path":"late.txt"},"_meta":devin("read",{"cognition.ai/subagent_context":{"parentAgentId":agent2}})})
+    upd({"sessionUpdate":"tool_call_update","toolCallId":launch2,"status":"completed",
+        "content":[{"type":"content","content":{"type":"text","text":"failed"}}],"_meta":devin("run_subagent")})
     deadline=time.time()+25
     while not os.path.exists("release-mirror") and time.time()<deadline: time.sleep(0.05)
     upd({"sessionUpdate":"tool_call_update","toolCallId":"build:0#m1","status":"completed"})

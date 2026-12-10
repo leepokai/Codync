@@ -210,6 +210,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             (!hub.routines.stopping()).then(|| hub.team.begin(id)).flatten().map(|(prompt, access, hops)| {
                 let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
                 asked.access = access;
+                asked.request = Some(id.clone());
                 asked
             })
         }

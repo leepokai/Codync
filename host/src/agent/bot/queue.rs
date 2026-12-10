@@ -616,7 +616,17 @@ impl Actor {
         if let Some(turn) = self.active_group.take() {
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();
-            crate::chat::team::conversation::turn_ended(&self.hub, self.cfg.owner(), &turn, &result, card_open);
+            // A request whose turn still waits here is answered by that turn, not by this one's end.
+            let waiting: Vec<&str> = self
+                .queue
+                .iter()
+                .filter_map(|queued| match queued {
+                    Queued::Group(group) => group.asked.request.as_deref(),
+                    _ => None,
+                })
+                .collect();
+            let owner = self.cfg.owner();
+            crate::chat::team::conversation::turn_ended(&self.hub, owner, &turn, &result, card_open, &waiting);
             let _ = turn.reply.send(result);
         }
     }

@@ -386,14 +386,21 @@ pub(super) fn busy(hub: &Hub, bot: &str, conversation: &str) -> bool {
 
 /// `bot`'s turn in conversation `conversation` is over: unless something will bring it back there ([`busy`]) or a
 /// card there waits for the user, the requests it took up are answered with what it said (a report's turn that said
-/// nothing, or failed, with the report).
-pub fn turn_ended(hub: &Hub, bot: &str, turn: &GroupTurn, result: &Result<Option<String>>, card_open: bool) {
+/// nothing, or failed, with the report). `waiting`: the requests whose own turn hasn't begun, which answers them.
+pub fn turn_ended(
+    hub: &Hub,
+    bot: &str,
+    turn: &GroupTurn,
+    result: &Result<Option<String>>,
+    card_open: bool,
+    waiting: &[&str],
+) {
     let conversation = &turn.lane.chat;
     let started: Vec<String> = hub
         .team
         .open_for(bot)
         .into_iter()
-        .filter(|r| r.started && r.conversation == *conversation)
+        .filter(|r| r.started && r.conversation == *conversation && !waiting.contains(&r.id.as_str()))
         .map(|r| r.id)
         .collect();
     if started.is_empty() {

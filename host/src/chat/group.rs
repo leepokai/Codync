@@ -81,11 +81,13 @@ pub struct Asked {
     pub access: Access,
     /// A report's turn: the report as it came, for a request that still waits when the turn says nothing.
     pub fallback: Option<String>,
+    /// A request's turn: the request it takes up.
+    pub request: Option<String>,
 }
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, access: Access::Allow, fallback: None }
+        Self { kind, lead, hops, access: Access::Allow, fallback: None, request: None }
     }
 
     const fn room() -> Self {

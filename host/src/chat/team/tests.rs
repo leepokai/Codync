@@ -408,6 +408,29 @@ async fn requests_keep_their_order_and_each_reply_goes_to_its_sender() {
     f.shutdown().await;
 }
 
+/// A request whose turn still waits behind the one before it isn't answered by that one's end, though the room
+/// already moved on to it (the first ran past the room's patience).
+#[tokio::test]
+async fn a_request_waiting_behind_a_long_turn_gets_its_own_answer() {
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let first = f.message("BLOCK first message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let second = f.message("second message").unwrap();
+    f.until(|| f.status_of(&second) == "sent").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.ended(&first, "completed") && f.ended(&second, "completed") && f.idle("a")).await;
+    let id = second["requestId"].as_str().unwrap();
+    let heard = f.prompts_of("a").join("\n");
+    let reply = heard.split(&format!("request {id} (\"second message\"):")).nth(1).expect("the second's reply");
+    // Up to the reply's closing tag.
+    let reply = reply.split('<').next().unwrap();
+    assert!(reply.contains("second message"), "{reply}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn failed_message_admission_never_executes_or_leaks_capacity() {
     let f = Fixture::new();

@@ -18,7 +18,7 @@ export const FULL_TOTAL_LINES = 1000
 
 // Paths that steer agents, or run on CI, on commit, or while building: the same patterns as tools/pr-security-scan.py's
 // STEERS_AGENTS and RUNS_CODE, which plan-test.mjs checks they stay.
-export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot`)
+export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^triage\.md$`)
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +

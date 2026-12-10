@@ -955,12 +955,7 @@ mod tests {
     /// one, is not given a permit.
     #[test]
     fn a_save_that_never_sent_gives_the_same_letter_back() {
-        let requests = Requests::default();
-        requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
-        requests.approve(refusal).unwrap();
-        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        let (requests, refusal) = a_refused_letter_approved_and_claimed();
         assert_eq!(requests.0.locked().messages, 1);
         assert!(requests.restore_unsent_permit("a", refusal));
         assert_eq!(requests.0.locked().messages, 1, "the queue place is the send guard's to give back");
@@ -978,17 +973,25 @@ mod tests {
         assert!(!requests.restore_unsent_permit("a", refusal), "a review the user closed stays closed");
     }
 
-    /// The permit is already spent when the notice fails. A denial in that window must stick:
-    /// `deny` sets `denied` and does not clear `approved`, so giving the permit back would send
-    /// the letter the user just refused.
-    #[test]
-    fn a_denial_before_the_save_failure_is_not_given_back() {
+    /// The state the save-failure tests start from: review on, `a`'s turn at hop 8, one refused letter approved
+    /// and its permit already spent by the send whose notice could not be saved. The positive claim of that same
+    /// letter is asserted here; each test decides what happens to the permit next.
+    fn a_refused_letter_approved_and_claimed() -> (Requests, u64) {
         let requests = Requests::default();
         requests.set_review_on(true);
         requests.start_turn("a", Turn::Chat(8));
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        (requests, refusal)
+    }
+
+    /// The permit is already spent when the notice fails. A denial in that window must stick:
+    /// `deny` sets `denied` and does not clear `approved`, so giving the permit back would send
+    /// the letter the user just refused.
+    #[test]
+    fn a_denial_before_the_save_failure_is_not_given_back() {
+        let (requests, refusal) = a_refused_letter_approved_and_claimed();
         requests.deny(refusal).unwrap();
         assert!(!requests.restore_unsent_permit("a", refusal), "a denial after the permit was spent is not undone");
         assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::None);
@@ -999,12 +1002,7 @@ mod tests {
     /// is reopened so the lead decides afresh.
     #[test]
     fn a_review_turned_off_before_the_save_failure_is_not_given_back() {
-        let requests = Requests::default();
-        requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
-        requests.approve(refusal).unwrap();
-        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        let (requests, refusal) = a_refused_letter_approved_and_claimed();
         requests.set_review_on(false);
         assert!(!requests.restore_unsent_permit("a", refusal), "the switched-off approval is not restored");
         requests.set_review_on(true);
@@ -1024,12 +1022,7 @@ mod tests {
     /// approval was made before the user turned review off, so it must not come back.
     #[test]
     fn a_review_turned_off_and_on_before_the_save_failure_is_not_given_back() {
-        let requests = Requests::default();
-        requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
-        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
-        requests.approve(refusal).unwrap();
-        assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
+        let (requests, refusal) = a_refused_letter_approved_and_claimed();
         requests.set_review_on(false);
         requests.set_review_on(true);
         assert!(

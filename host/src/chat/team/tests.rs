@@ -1317,6 +1317,33 @@ fn a_lead_notice_reads_as_a_review_and_stops_when_its_review_closed() {
     });
 }
 
+#[tokio::test]
+async fn hop_review_tools_check_the_switch_then_the_role_before_reading_arguments() {
+    let f = Fixture::new();
+    let error = |tool, args| call(&f.hub, "a", "a", tool, &args).unwrap_err().to_string();
+    let text_tools = ["explain_hop_block", "ask_hop_clarification", "answer_hop_clarification"];
+    f.hub.set_hop_review(false).unwrap();
+    for tool in text_tools.into_iter().chain(["deny_hop_reset", "approve_remote_chain"]) {
+        assert_eq!(error(tool, json!({})), "hop review is off on this computer", "{tool}");
+    }
+    f.hub.set_hop_review(true).unwrap();
+    assert_eq!(error("ask_hop_clarification", json!({})), "only the lead bot can ask about a stopped outbound chain");
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { lead: true, ..lead }).unwrap();
+    let too_long = "é".repeat(MAX_MESSAGE_BYTES / 2 + 1);
+    for tool in text_tools {
+        assert_eq!(error(tool, json!({})), "refusalId is required", "{tool}");
+        for text in [" \t\n", &too_long] {
+            assert_eq!(
+                error(tool, json!({"refusalId": 1, "text": text})),
+                format!("message must be nonempty and at most {MAX_MESSAGE_BYTES} bytes"),
+                "{tool}"
+            );
+        }
+    }
+    f.shutdown().await;
+}
+
 /// The core of this branch's merge resolution, end to end: with the review on, a refused outbound send wakes the
 /// lead in the lead's own chat, as a turn with the notice's prompt (not a box task, and not `request_prompt`).
 #[tokio::test]

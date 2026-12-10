@@ -919,8 +919,7 @@ mod reply_restore_tests {
     use crate::store::Store;
     use codync_network::{Access, Address, Message};
 
-    #[tokio::test]
-    async fn a_hop_1_reply_restores_the_senders_chain() {
+    fn received_reply_hops(stored_hops: u8, incoming_hops: u8, request_text: &str) -> u8 {
         let dir = std::env::temp_dir().join(format!("codync-hop-reply-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
@@ -935,24 +934,25 @@ mod reply_restore_tests {
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": &dir})).unwrap();
         hub.store.save_bot(&source).unwrap();
         let mut rx = hub.attach_bot_for_test("a");
+        let letter_id = uuid::Uuid::new_v4().to_string();
         open_request(
             &hub,
             &source,
-            "letter-1",
+            &letter_id,
             "other@desk",
             "Other on desk",
-            "the refused letter",
-            OpenWait { session: None, chain_hops: 8 },
+            request_text,
+            OpenWait { session: None, chain_hops: stored_hops },
         )
         .unwrap();
         let message = Message {
-            id: "reply-1".into(),
+            id: uuid::Uuid::new_v4().to_string(),
             from: Address { agent: "other".into(), computer: "desk".into() },
             to: "a".into(),
             body: "done".into(),
             wake: true,
-            reply_to: Some("letter-1".into()),
-            hops: 1,
+            reply_to: Some(letter_id),
+            hops: incoming_hops,
             meta: Some(json!({"codync": "completed"})),
             access: Access::Allow,
         };
@@ -961,8 +961,14 @@ mod reply_restore_tests {
             Cmd::BotReply(reply) => reply.hops(),
             _ => panic!("the reply should come back as a bot reply"),
         };
-        assert_eq!(hops, 8, "a hops(1) stamp on the reply must not reset the sender's chain");
         std::fs::remove_dir_all(&dir).unwrap();
+        hops
+    }
+
+    #[tokio::test]
+    async fn a_hop_1_reply_restores_the_senders_chain() {
+        let hops = received_reply_hops(8, 1, "the refused letter");
+        assert_eq!(hops, 8, "a hops(1) stamp on the reply must not reset the sender's chain");
     }
 
     /// A session answer leaves its hop count unset. The network then stamps the request's count plus one.
@@ -970,47 +976,7 @@ mod reply_restore_tests {
     /// reply had already arrived at 8.
     #[tokio::test]
     async fn an_ordinary_reply_keeps_a_higher_incoming_count() {
-        let dir = std::env::temp_dir().join(format!("codync-hop-reply-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        let hub = Arc::new(Hub::new(
-            store,
-            "hop-reply".into(),
-            crate::remote::identity::Identity::load_or_create(&dir).unwrap(),
-            "test".into(),
-            0,
-        ));
-        let source: BotConfig =
-            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": &dir})).unwrap();
-        hub.store.save_bot(&source).unwrap();
-        let mut rx = hub.attach_bot_for_test("a");
-        open_request(
-            &hub,
-            &source,
-            "letter-7",
-            "other@desk",
-            "Other on desk",
-            "the next letter",
-            OpenWait { session: None, chain_hops: 7 },
-        )
-        .unwrap();
-        let message = Message {
-            id: "reply-7".into(),
-            from: Address { agent: "other".into(), computer: "desk".into() },
-            to: "a".into(),
-            body: "done".into(),
-            wake: true,
-            reply_to: Some("letter-7".into()),
-            hops: 8,
-            meta: Some(json!({"codync": "completed"})),
-            access: Access::Allow,
-        };
-        take(&hub, "net", &message).unwrap();
-        let hops = match rx.try_recv().expect("the reply reaches the sender") {
-            Cmd::BotReply(reply) => reply.hops(),
-            _ => panic!("the reply should come back as a bot reply"),
-        };
+        let hops = received_reply_hops(7, 8, "the next letter");
         assert_eq!(hops, 8, "a reply stamped one past the request counts that handoff");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -834,13 +834,21 @@ fn wake(hub: &Arc<Hub>, actor: &str, refusal: u64, hops: u8, control: bool, text
     Ok(())
 }
 
-fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop review is off on this computer");
-    }
+fn require_hop_review(hub: &Hub) -> Result<()> {
+    anyhow::ensure!(hub.hop_review_enabled(), "hop review is off on this computer");
+    Ok(())
+}
+
+fn review_text_args(args: &Value) -> Result<(u64, &str)> {
     let refusal = refusal_arg(args)?;
     let text = args["text"].as_str().unwrap_or("").trim();
     check_message(text)?;
+    Ok((refusal, text))
+}
+
+fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
+    require_hop_review(hub)?;
+    let (refusal, text) = review_text_args(args)?;
     let stored = hub.team.explain(turn, refusal, text)?;
     let Some(lead) = local_lead(hub) else { bail!("this computer has no lead bot") };
     let heading = format!("Explanation from {} for refusal {refusal}.", source.name);
@@ -866,15 +874,11 @@ fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Valu
 }
 
 fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop review is off on this computer");
-    }
+    require_hop_review(hub)?;
     if !source.lead {
         bail!("only the lead bot can ask about a stopped outbound chain");
     }
-    let refusal = refusal_arg(args)?;
-    let text = args["text"].as_str().unwrap_or("").trim();
-    check_message(text)?;
+    let (refusal, text) = review_text_args(args)?;
     let actor = hub.team.lift_actor(refusal)?;
     same_bot(args, &actor)?;
     hub.team.ask(refusal)?;
@@ -899,12 +903,8 @@ fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Re
 }
 
 fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop review is off on this computer");
-    }
-    let refusal = refusal_arg(args)?;
-    let text = args["text"].as_str().unwrap_or("").trim();
-    check_message(text)?;
+    require_hop_review(hub)?;
+    let (refusal, text) = review_text_args(args)?;
     let stored = hub.team.answer(turn, refusal, text)?;
     let Some(lead) = local_lead(hub) else { bail!("this computer has no lead bot") };
     let heading = format!("Answer from {} for refusal {refusal}.", source.name);
@@ -930,9 +930,7 @@ fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args
 }
 
 fn deny_hop_reset(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop review is off on this computer");
-    }
+    require_hop_review(hub)?;
     if !source.lead {
         bail!("only the lead bot can deny a stopped outbound chain");
     }
@@ -945,9 +943,7 @@ fn deny_hop_reset(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Va
 }
 
 fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    if !hub.hop_review_enabled() {
-        bail!("hop review is off on this computer");
-    }
+    require_hop_review(hub)?;
     if !source.lead {
         bail!("only the lead bot can approve an outbound chain");
     }

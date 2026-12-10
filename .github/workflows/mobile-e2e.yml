@@ -73,12 +73,16 @@ jobs:
           # All the runner's cores, and no virtual camera: drawing its scene on the scan page took so much CPU
           # that one swipe lasted 22 s, past Maestro's 20 s wait.
           cores: 4
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none -feature -Vulkan
           script: |
             adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
             node tools/maestro-run.mjs --tags smoke
             tools/ci-e2e-pair.sh
             node tools/maestro-run.mjs --tags tasks
+      - name: Why the emulator died, if it did
+        if: failure()
+        run: sudo dmesg | grep -iE "qemu|emulator|oom|segfault" | tail -20 || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

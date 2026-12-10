@@ -11,7 +11,8 @@ use std::time::Duration;
 
 /// #822: Codex asks to approve an MCP tool call with a form that has no fields. It reaches the client as a tool
 /// permission, and the option picked goes back as Codex's answer, the session scope included. Two approvals for calls
-/// with the same arguments each go on their own call.
+/// with the same arguments each go on their own call, in whatever order they arrive; once the turn ends, its calls are
+/// gone and an approval with no running call gets an id of its own.
 #[test]
 fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
     if common::python_missing() {
@@ -58,12 +59,11 @@ fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
     send(json!({"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
         "params": {"sessionId": session, "prompt": [{"type": "text", "text": "call echo"}]}}));
 
-    let asked = until(&|l| l["method"].is_string() && !l["id"].is_null());
-    assert_eq!(asked["method"], "session/request_permission", "{asked:#}");
-    let second = until(&|l| l["method"] == "session/request_permission");
-    assert_eq!(second["params"]["toolCall"]["toolCallId"], "call_2", "the second card is on the other call");
-    let params = &asked["params"];
-    assert_eq!(params["toolCall"]["toolCallId"], "call_1", "the card is on the call it asks for");
+    let mut cards: Vec<Value> = (0..2).map(|_| until(&|l| l["method"] == "session/request_permission")).collect();
+    cards.sort_by_key(|card| card["params"]["toolCall"]["toolCallId"].as_str().map(str::to_owned));
+    let ids: Vec<&Value> = cards.iter().map(|card| &card["params"]["toolCall"]["toolCallId"]).collect();
+    assert_eq!(ids, ["call_1", "call_2"], "each card is on its own call with the arguments asked for");
+    let params = &cards[0]["params"];
     assert_eq!(params["toolCall"]["title"], "demo.echo");
     assert_eq!(params["toolCall"]["kind"], "other");
     assert_eq!(params["toolCall"]["rawInput"], json!({"text": "hi"}));
@@ -71,21 +71,43 @@ fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
         params["options"].as_array().expect("options").iter().filter_map(|o| o["optionId"].as_str()).collect();
     assert_eq!(options, ["allow-once", "allow-always", "reject"]);
 
-    send(json!({"jsonrpc": "2.0", "id": asked["id"],
-        "result": {"outcome": {"outcome": "selected", "optionId": "allow-always"}}}));
-    send(json!({"jsonrpc": "2.0", "id": second["id"],
-        "result": {"outcome": {"outcome": "selected", "optionId": "reject"}}}));
+    for (card, pick) in cards.iter().zip(["allow-always", "reject"]) {
+        send(
+            json!({"jsonrpc": "2.0", "id": card["id"], "result": {"outcome": {"outcome": "selected", "optionId": pick}}}),
+        );
+    }
     let ended = until(&|l| l["id"] == 3);
     assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended:#}");
-    let answer: Value =
-        serde_json::from_slice(&std::fs::read(&answer_file).expect("Codex got an answer")).expect("JSON");
+    let answers = read_answers(&answer_file);
+    let mut first_turn: Vec<&Value> = ["900", "901"].iter().map(|id| &answers[id]).collect();
+    first_turn.sort_by_key(|answer| answer["action"].as_str().map(str::to_owned));
     assert_eq!(
-        answer,
-        json!([{"action": "accept", "content": null, "_meta": {"persist": "session"}},
-        {"action": "decline", "content": null}])
+        first_turn,
+        [
+            &json!({"action": "accept", "content": null, "_meta": {"persist": "session"}}),
+            &json!({"action": "decline", "content": null})
+        ],
+        "each request got its own answer: {answers:#}"
     );
+
+    send(json!({"jsonrpc": "2.0", "id": 4, "method": "session/prompt",
+        "params": {"sessionId": session, "prompt": [{"type": "text", "text": "again"}]}}));
+    let late = until(&|l| l["method"] == "session/request_permission");
+    let id = late["params"]["toolCall"]["toolCallId"].as_str().expect("an id");
+    assert!(id.starts_with("mcp-approval-"), "not a call of the ended turn: {id}");
+    send(
+        json!({"jsonrpc": "2.0", "id": late["id"], "result": {"outcome": {"outcome": "selected", "optionId": "reject"}}}),
+    );
+    let ended = until(&|l| l["id"] == 4);
+    assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended:#}");
+    assert_eq!(read_answers(&answer_file)["902"]["action"], "decline");
 
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The answers the fake Codex got, by request id.
+fn read_answers(file: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(file).expect("Codex got an answer")).expect("JSON")
 }

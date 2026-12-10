@@ -19,6 +19,7 @@ const cloud = (page: Page, method: string, path: string, body?: unknown) =>
 const STUB_KEY = `ibk_${'a'.repeat(52)}`
 
 test('New cloud computer adds a machine already in the provider account', async () => {
+  test.skip(Boolean(process.env.CI), "CI's sandbox is on the dev cloud, where the stub key would reach the real InstaBox.")
   const { browser, page } = await attach()
   // Set once the account is known to hold nothing of the user's: only then does the cleanup below delete anything.
   let owned = false

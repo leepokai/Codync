@@ -1473,17 +1473,14 @@ mod tests {
         let workflow = crate::hub::BackgroundTask {
             id: "w1".into(),
             kind: crate::hub::BackgroundKind::Workflow,
-            name: "after-change".into(),
+            name: "code-change".into(),
             activity: None,
             started_at: 5,
         };
         hub.set_runtime("thread-bg", |r| r.background = vec![workflow.clone()]);
         let row = wire(&hub, &cfg)[0].clone();
-        assert_eq!(
-            row["background"],
-            json!([{"id": "w1", "kind": "workflow", "name": "after-change", "startedAt": 5}])
-        );
-        assert_eq!(row["activity"], "after-change", "no turn runs: the workflow is what it does");
+        assert_eq!(row["background"], json!([{"id": "w1", "kind": "workflow", "name": "code-change", "startedAt": 5}]));
+        assert_eq!(row["activity"], "code-change", "no turn runs: the workflow is what it does");
         hub.set_runtime("thread-bg", |r| r.background[0].activity = Some("Review: diff".into()));
         assert_eq!(wire(&hub, &cfg)[0]["activity"], "Review: diff");
         // A turn's own activity comes first.

@@ -11,7 +11,7 @@ const pr = (files, extra = {}) => planItem('pr', 1, { state: 'OPEN', isDraft: fa
 
 // Lite: small, one area, nothing sensitive; a test it brings is how it shows the fix.
 let p = pr([file('host/src/chat/work/dispatch.rs', 30, 5), file('host/src/chat/work/dispatch_tests.rs', 60)])
-check(p.tier === 'lite' && p.security === 'single' && p.confirm === 'test' && p.afterChangeAtLeast === 'none' && p.head_sha === head, `small host fix with a test is lite: ${JSON.stringify(p)}`)
+check(p.tier === 'lite' && p.security === 'single' && p.confirm === 'test' && p.codeChangeAtLeast === 'none' && p.head_sha === head, `small host fix with a test is lite: ${JSON.stringify(p)}`)
 p = pr([file('apps/desktop/src/renderer/views/chat/WorkMark.tsx', 20)])
 check(p.tier === 'lite' && p.confirm === 'auto', `small fix without a test is lite but confirmed the usual way: ${p.confirm}`)
 p = pr([file('docs/guides/x.md', 12)])
@@ -19,7 +19,7 @@ check(p.tier === 'lite', `a docs fix is lite: ${p.tier}`)
 
 // Standard: more than lite, nothing sensitive.
 p = pr([file('host/src/chat/a.rs', 100), file('apps/desktop/src/renderer/views/chat/A.tsx', 20)])
-check(p.tier === 'standard' && p.security === 'two' && p.afterChangeAtLeast === 'standard', `two areas are standard: ${p.tier}`)
+check(p.tier === 'standard' && p.security === 'two' && p.codeChangeAtLeast === 'standard', `two areas are standard: ${p.tier}`)
 p = pr([file('host/src/chat/a.rs', LITE_CODE_LINES + 1)])
 check(p.tier === 'standard', `${LITE_CODE_LINES + 1} code lines are standard: ${p.tier}`)
 p = pr(Array.from({ length: LITE_FILES + 1 }, (_, i) => file(`host/src/chat/f${i}.rs`, 2)))
@@ -80,9 +80,9 @@ check(pr([], { state: 'MERGED' }).skip === 'pr is merged', 'a merged PR is skipp
 check(pr([file('host/src/a.rs', 1)], { isDraft: true }).skip.includes('draft'), 'a draft PR is skipped')
 check(planItem('issue', 2, { state: 'CLOSED' }).skip === 'issue is closed', 'a closed issue is skipped')
 
-// Issues: one lens, the usual confirmation, after-change at its own tier; linked PRs are named for the judge.
+// Issues: one lens, the usual confirmation, code-change at its own tier; linked PRs are named for the judge.
 p = planItem('issue', 3, { state: 'OPEN', closedByPullRequestsReferences: [{ number: 9, state: 'MERGED' }] })
-check(p.tier === 'lite' && p.security === 'single' && p.afterChangeAtLeast === 'none' && p.linked[0] === '#9 (merged)', `issue plan: ${JSON.stringify(p)}`)
+check(p.tier === 'lite' && p.security === 'single' && p.codeChangeAtLeast === 'none' && p.linked[0] === '#9 (merged)', `issue plan: ${JSON.stringify(p)}`)
 
 const items = parseItems('pr 280, Issue #283,pr#7')
 check(items.length === 3 && items[1].kind === 'issue' && items[1].number === 283 && items[2].number === 7, `parse: ${JSON.stringify(items)}`)

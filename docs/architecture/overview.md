@@ -6,14 +6,14 @@ Codync keeps agents and their working files on a computer. Clients address that 
 
 ```mermaid
 flowchart LR
-    Phone[iPhone] -->|Encrypted WebSocket| Cloud[cloud/ Worker + ComputerRelay DO]
+    Phone[iPhone] -->|Encrypted WebSocket| Cloud[cloud/ Cloudflare Worker + ComputerRelay DO]
     Phone -->|Encrypted direct channel| Host[codync-host]
     Cloud <-->|Encrypted frames| Host
     Local[Desktop app / TUI] -->|Loopback HTTP + SSE| Host
     SSH[Desktop SSH tunnel] -->|Forwarded loopback HTTP + SSE| Host
     Host -->|ACP over stdio| Agents[Coding agents]
     Host --> DB[(Local SQLite)]
-    Host -->|Sealed alert| Push[relay/ APNs Worker]
+    Host -->|Sealed alert| Push[relay/ APNs Cloudflare Worker]
     Push --> APNs[Apple Push Notification service]
     APNs --> Phone
 ```
@@ -34,7 +34,7 @@ The phone tries direct candidates first, with a 1.5-second connection race, then
 | Phone remote-device signing and push keys | Keychain, partitioned by account context |
 | Desktop account token and cloud device key | App data, encrypted with Electron `safeStorage` |
 | Client mirror, widget snapshots, selected computer | Per-account cache/App Group storage |
-| APNs signing key and ticket encryption key | `relay/` Worker secrets |
+| APNs signing key and ticket encryption key | `relay/` Cloudflare Worker secrets |
 
 Cloud account metadata includes names, public keys, ownership and access state. Chat/channel contents and notification title/body are encrypted. Routing IDs, timing and sizes remain visible to the relevant service; “end-to-end encrypted” does not mean all metadata is hidden.
 
@@ -63,7 +63,7 @@ When a client needs data or behavior the host doesn't offer, add a host method o
 
 A relay link whose channel is busy (still sending a long catch-up) waits for room instead of closing; only one that stays unread for `LINK_STALL` closes (4008), and the device reconnects from its cursor.
 
-`agent/bot/` serializes each bot's turns and owns its ACP process. Its chat turns use its main session. Work away from the chat runs in threads, each a bot row with its own actor, agent process and session: the threads that take the tasks of the bot's event box (its own work, routine runs, other bots' requests, threads the user or an outside app starts; `chat/work/`), and a reply thread per member and group (`chat/group/thread.rs`); the group itself has no harness. A bot with computer use or Manage the team still runs its routines in its chat, each run in a session of its own, unless the routine names a folder. How these fit together: [bots, threads and work](conversation-runtime.md#bots-threads-and-work). A turn running when the host stops goes on in the same agent process, which a shim keeps ([agents that outlive a host restart](agent-shim.md)). See [groups and replies](../features/groups-and-replies.md), [collaboration](../features/bot-collaboration.md) and [context/memory](../features/context-and-memory.md).
+`agent/bot/` serializes each bot's turns and owns its ACP process. Its chat turns use its main session. Work away from the chat runs in threads, each a bot row with its own actor, agent process and session: the threads that take the tasks of the bot's event box (its own work, routine runs, other bots' requests, threads the user or an outside app starts; `chat/work/`), and the bot's chat in each group it is in, another chat of the bot's with its own chat's tools (`chat/group/chats.rs`); the group itself has no harness. How these fit together: [bots, threads and work](conversation-runtime.md#bots-threads-and-work). An agent running when the host stops, mid-turn or idle with work in the background, goes on in the same process, which a shim keeps ([agents that outlive a host restart](agent-shim.md)). See [groups and replies](../features/groups-and-replies.md), [collaboration](../features/bot-collaboration.md) and [context/memory](../features/context-and-memory.md).
 
 ## Client state and routing
 

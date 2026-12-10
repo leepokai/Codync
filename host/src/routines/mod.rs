@@ -25,10 +25,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 const STATE_KEY: &str = "routines.v1";
 const MAX_FINISHED_RUNS: usize = 1000;
@@ -67,8 +64,9 @@ pub struct Routine {
 pub enum Status {
     Pending,
     Starting,
+    /// A run an earlier host was resuming in its bot's chat reads as running (`from_the_chat`).
+    #[serde(alias = "recovering")]
     Running,
-    Recovering,
     Succeeded,
     Failed,
     Interrupted,
@@ -77,7 +75,7 @@ pub enum Status {
 
 impl Status {
     fn active(self) -> bool {
-        matches!(self, Self::Pending | Self::Starting | Self::Running | Self::Recovering)
+        matches!(self, Self::Pending | Self::Starting | Self::Running)
     }
 }
 
@@ -111,12 +109,18 @@ pub struct Run {
     /// This failed run can be retried by the user, so it keeps its event until then.
     #[serde(default)]
     pub retryable: bool,
-    /// It is a task in its bot's box (`chat::work`), which says where it stands, not a turn in the chat.
+    /// The scheduler has put it in its bot's box (`chat::work`), which says where it stands; an unboxed pending run is
+    /// queued again by `due`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boxed: bool,
 }
 
 impl Run {
+    /// What it came to, once it ended: the bot's reply, or why it failed.
+    pub fn result(&self) -> Option<&str> {
+        self.result.as_deref().or(self.detail.as_deref())
+    }
+
     /// A retry still waiting for its time: it holds nothing up and nothing takes it yet.
     fn waiting(&self, now: i64) -> bool {
         self.status == Status::Pending && self.not_before.is_some_and(|at| at > now)
@@ -133,7 +137,6 @@ struct State {
 
 pub struct Routines {
     state: Mutex<State>,
-    active: Mutex<HashSet<String>>,
     scheduler: Mutex<Option<tokio::task::JoinHandle<()>>>,
     stopping: std::sync::atomic::AtomicBool,
     /// Bumped whenever the webhook set the relay registers (`hooks()`) changes.
@@ -145,7 +148,6 @@ impl Default for Routines {
     fn default() -> Self {
         Self {
             state: Mutex::default(),
-            active: Mutex::default(),
             scheduler: Mutex::default(),
             stopping: std::sync::atomic::AtomicBool::default(),
             hooks_rev: tokio::sync::watch::channel(0).0,
@@ -202,20 +204,26 @@ pub fn stamp_folder(store: &Store, bot: &str, folder: &str) -> Result<()> {
     Ok(())
 }
 
+/// A run the last host worked as a turn in its bot's chat (before every run was a task in the box), cut off by the
+/// restart: it is settled as a run the box lost (`chat::work::sources::settle_runs`: interrupted, then tried again or
+/// offered a retry as its routine's rules say), and the chat neither resumes that turn nor keeps the run's session.
+fn from_the_chat(store: &Store, run: &mut Run) {
+    run.boxed = true;
+    let session = crate::store::run_session_key(&run.bot_id, &format!("routine-{}", run.id));
+    let forgotten = crate::agent::bot::forget_running_turn(store, &run.bot_id).and_then(|()| store.kv_delete(&session));
+    if let Err(error) = forgotten {
+        tracing::warn!(run = run.id, error = format!("{error:#}"), "couldn't clear a chat run's turn");
+    }
+}
+
 impl Routines {
     pub fn restore(&self, store: &Store) -> Result<()> {
         let mut state = stored(store)?;
-        let mut active = self.active.locked();
-        active.clear();
         for run in &mut state.runs {
             match run.status {
                 Status::Starting => run.status = Status::Pending,
                 // A run in the box is its thread's to resume (`chat::work::restore`).
-                Status::Running | Status::Recovering if !run.boxed => {
-                    run.status = Status::Recovering;
-                    run.finished_at = None;
-                    active.insert(run.bot_id.clone());
-                }
+                Status::Running if !run.boxed => from_the_chat(store, run),
                 _ => {}
             }
         }
@@ -269,6 +277,11 @@ impl Routines {
         json!({"routines": state.routines.iter().filter(|r| r.bot_id == bot && !r.deleted).map(public).collect::<Vec<_>>(),
             "runs": state.runs.iter().rev().filter(|r| r.bot_id == bot).take(200).collect::<Vec<_>>(),
             "followUps": follow_ups})
+    }
+
+    /// Run `id`, while the routines still keep it.
+    pub fn run(&self, id: &str) -> Option<Run> {
+        self.state.locked().runs.iter().find(|r| r.id == id).cloned()
     }
 
     pub fn owns(&self, bot: &str, id: &str) -> bool {
@@ -366,6 +379,7 @@ impl Routines {
         delivery: Option<String>,
         test: bool,
     ) -> Result<Value> {
+        let cap = queue_cap(store, bot);
         self.change(store, |s| {
             let r = own(&s.routines, bot, id)?;
             if !r.enabled && !test {
@@ -387,7 +401,7 @@ impl Routines {
                 waiting.not_before = None;
                 return Ok(json!({"run":waiting}));
             }
-            if busy(s, id) {
+            if busy(s, id, cap) {
                 bail!(Refused::Busy);
             }
             let run = new_run(r, event, delivery);
@@ -444,7 +458,7 @@ impl Routines {
         }
         self.enqueue(&hub.store, &r.bot_id, id, event, delivery, false).map_err(|e| {
             let refused = e.downcast::<Refused>().unwrap_or_else(|e| Refused::Invalid(format!("{e:#}")));
-            // Issue #702 marker: `busy` with fewer than `MAX_QUEUED` queued means a run under way refused it again.
+            // Issue #702 marker: `busy` with fewer queued than the routine's cap means a run under way refused it again.
             let props = json!({"reason": refused.code(), "queued": pending(&self.state.locked(), id)});
             crate::analytics::capture(
                 hub,
@@ -515,14 +529,22 @@ fn may_run(routine: &Routine, event: &Value) -> bool {
     routine.enabled || event["source"] == "test"
 }
 
-/// Most runs one routine holds queued and not yet started (webhook deliveries waiting for a busy bot, retries).
-// ponytail: fixed ceiling per routine, whatever the payload sizes; make it a setting if a sender bursts more.
-pub const MAX_QUEUED: usize = 16;
+/// Most runs one routine holds queued and not yet started, whatever its bot's limits: anyone with the webhook's URL can
+/// deliver, so with `limits.routineQueue` off this keeps a flood from filling the disk. Not a brake (the user's limit
+/// is), and no app shows it.
+pub const HARD_QUEUED: usize = 1000;
 
-/// Whether `routine` takes no new run now: `MAX_QUEUED` of its runs wait to start. A run under way doesn't
+/// The most runs `bot`'s routines may each hold waiting to start: its `limits.routineQueue` when on, else
+/// [`HARD_QUEUED`].
+fn queue_cap(store: &Store, bot: &str) -> usize {
+    let limit = store.bot(bot).ok().flatten().and_then(|r| r.config.limits.count(crate::store::LimitKey::RoutineQueue));
+    limit.map_or(HARD_QUEUED, |n| n.min(HARD_QUEUED))
+}
+
+/// Whether `routine` takes no new run now: `cap` of its runs wait to start. A run under way doesn't
 /// block: new ones queue behind it and run once each, in the order they came (issues #502, #702).
-fn busy(s: &State, routine: &str) -> bool {
-    pending(s, routine) >= MAX_QUEUED
+fn busy(s: &State, routine: &str, cap: usize) -> bool {
+    pending(s, routine) >= cap
 }
 
 /// How many runs of `routine` wait to start.
@@ -546,11 +568,6 @@ fn cancel_pending(state: &mut State, id: &str) {
             cancel_run(run);
         }
     }
-}
-
-/// The name of a run's own agent session, which it resumes after a restart.
-pub fn session_slot(run_id: &str) -> String {
-    format!("routine-{run_id}")
 }
 
 /// The notice a run posts in the chat when it begins; the run's turn is the notice's.

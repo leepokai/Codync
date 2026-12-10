@@ -12,11 +12,12 @@ threads take tasks from it. The owner's decisions are marked *(owner)*.
 
 ## Words
 
-- **Coordinator**: the bot's main conversation. It talks to the user, decides what is worth a task, and tells the
-  user what came of it.
+- **Chat** and **coordinator**: the bot's main conversation, and the agent working in it. The coordinator talks to
+  the user, decides what is worth a task, and tells the user what came of it.
 - **Task**: one piece of work in the box: a title, a brief, the user's own words, a status.
-- **Thread**: where the bot works tasks away from the chat, one at a time, with a session of its own: a thread bot
-  ([work](../features/work.md)). A task names the thread that has it.
+- **Thread** and **worker**: the conversation where a task is worked away from the chat, one at a time, and the agent
+  working in it, with a session of its own: a thread bot ([work](../features/work.md)). A task names the thread that
+  has it.
 - **Box**: the bot's tasks. It is the source of truth: a thread that dies leaves its task there.
 
 ## A task
@@ -26,9 +27,9 @@ threads take tasks from it. The owner's decisions are marked *(owner)*.
 | `waiting` | In the box; no thread works on it |
 | `working` | A thread works on it |
 | `needsYou` | Its thread waits on an approval |
-| `done` | Finished; `result` is what its thread reported |
+| `done` | Finished; `result` is what its worker reported |
 | `failed` | It could not be finished; `result` says why |
-| `stopped` | The user or the bot stopped it |
+| `stopped` | The user or the coordinator stopped it |
 
 These six are the only words for work anywhere: the wire, every client, the bot's tools.
 
@@ -50,7 +51,7 @@ coordinator.
 *(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
-moved, dropped or retried; a thread's turn over; the coordinator's turn over; the setting changed; host start). For
+moved, dropped or retried; a worker's turn over; the coordinator's turn over; the setting changed; host start). For
 each waiting task, lowest `order` first:
 
 1. **It follows a task** (`after`) whose thread is alive and idle (its last task ended): that thread takes it, in the
@@ -135,7 +136,8 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 | Section | Rows |
 | --- | --- |
-| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens the chat at the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens its thread, which shows the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Outside the limit** | *(Built later; since 2.58.1 part of Threads: a second, dashed card a small gap below the seats, no title, each row with an info button.)* Formerly a dashed card: the live threads that take no seat (`seat: false`: started by the user or an outside app), as the Threads rows, then the bot's chats in groups at work (`bot.groupChats`), each opening its group. The heading carries how many. Left out when empty ([work](../features/work.md#in-the-apps)). |
 | **Event box** | What waits for a thread, numbered 1, 2, 3 in the order it will be taken, with why it waits. The heading carries how many. **First** on every row but the first; **Cut in** on the first row when every thread of the bot is busy (not on a row that follows unfinished work or waits for usage), which asks which working task gives way; **Drop**. Left out when nothing waits. |
 | **Later** | Follow-ups the bot set (the dashed card, as today). |
 | **Routines** | As today, with **+**. |
@@ -177,7 +179,7 @@ apply are reused; `{count} tasks running` goes.
 
 - At host start: a working task whose thread resumes stays working; one whose thread can't goes back to waiting once
   (as a task that was cut in on, from its brief), then fails.
-- A thread that fails fails its task with the reason; the coordinator hears it in a report.
+- A worker that fails fails its task with the reason; the coordinator hears it in a report.
 - Every hour while a box holds waiting or working tasks, the host looks it over again (`work/sweep.rs`): the
   dispatcher takes a pass, and a working task whose thread runs no turn waits again once, then fails. A turn that
   runs, however long and quiet, is left alone. The hour counts from the box's last change; an empty box sets no
@@ -225,9 +227,8 @@ from the text below:
 - **Wire**: `work[].source = {kind: routine | request, id?}`, absent on the bot's own task. `id` is the routine's
   id, or the asking bot's (absent for a request from another computer or the cloud assistant). A routine row's
   title is the routine's name; a request row's is the request's first line (80 characters). No new API method.
-- **A bot with computer use or Manage the team on keeps its routine runs and requests as turns in its chat**
-  (`work::boxed`). Its threads have both servers now, under the computer and team locks; moving these runs and
-  requests to the box is its own change.
+- **A bot with computer use or Manage the team on** takes its routine runs and requests in its box too (built
+  2026-12): its threads have both servers, under the computer and team locks.
 - **A run or a request is never started twice**: it doesn't give way to a cut in (`workCutIn` with it as
   `insteadOf` is refused, and it isn't picked when none is named), `steer_task replace` refuses it, and the
   restart rule and the hourly look end it at once (a run `interrupted`, so its routine's retry rules decide; a
@@ -235,7 +236,7 @@ from the text below:
 - **`retryWork`** on a routine's task runs the routine again (a new run, a new task, the old row gone); on a
   request's it is refused. **`stopWork` / `dropWork`** cancel the run or the request. `workFirst` is as for any task.
 - **Stop in the chat** stops neither: they are the box's now.
-- **A routine's run in a thread starts in a new session with only its own prompt**, as a run in the chat does: no
+- **A routine's run in a thread starts in a new session with only its own prompt**, as a run in the chat did: no
   fork and no chat so far, so it costs and sees what it did before (corrected after stage 3 first forked it). A
   request starts like any task.
 - **A request answered with exactly `(pass)`** gives the asking bot those words, as a turn in the chat did.
@@ -286,9 +287,10 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   on-screen order, each a heading (avatar, name, with the computer's name
   when there are several computers) that opens that bot's Details, over its Threads rows then its numbered Event
   box rows, with the rows' own actions. No `Free` rows, Later, Routines or Recent there. A row that needs you opens
-  the chat at its card (terminal: the chat, scrolled to its end); the sheet closes when nothing is live or waiting.
-  Terminal: `E` from the roster (listed in the keys sheet only while there is work; with none it says `No
-  work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
+  its thread, where its card waits (one without a thread: the chat at its card; terminal: the chat with that card
+  picked); the sheet closes when nothing is live or waiting.
+  Terminal: `E` from the roster (listed in the keys sheet only while there is work, an open plan counting, shown
+  as `Planning`; with none it says `No work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.
 - **5.** The `Work · <title>` line is on a thread's choice card, file message, voice note and artifact
   card as on its permission card. A thread's choice card has no **Something else** row: only a press answers it.
@@ -516,8 +518,9 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
   then the pull request and one capsule trailing: Try again, the plan usage ring and ⋯ (`ThreadMenu`, with Details
   outside the details), a soft scroll-edge blur); Android draws the bot chat's glass `Back` and the same capsule
   (`threadMenuItems`) over a blurred top edge ([a thread's header](../features/work.md#a-threads-header)). Android pushes `ThreadChat.kt` by the design module's `NavStack`.
-- **A row that needs you.** In the bot's details it still opens the chat at its card. On the phones' Threads tab a
-  row whose task has a thread opens that thread instead (a task without one opens the chat at its card). Wherever a
+- **A row that needs you.** Everywhere (the bot's details, the page of every bot's work, the Threads list or tab) a
+  row whose task has a thread opens that thread (a task without one opens the chat at its card): a resend waiting for
+  a usage limit's reset needs the user with no card in the chat, so the chat led nowhere. Wherever a
   needs-you thread is open, the card it waits on is the chat's own row there, paged back for when the chat's loaded
   rows don't hold it (desktop `cardOf`, iPhone `card(for:in:)`, Android `holdChat`).
 - **Header**: Back, the bot (a thread without a bot: its agent), the title over the status word with its mark and the

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Dot } from '../../shared/dot.ts'
-import { byStatusGroup, chainedMoves, foldsAfterRename, keepPlaces, rosterStatus, statusRuns, hostHasSections, limitSectionName, placedBots, restoredBots, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionMembers, sectionName, sectionNames, sectionRename, shownRows, type RosterLine } from './roster-sections.ts'
+import { byStatusGroup, chainedMoves, foldsAfterRename, hiddenSection, keepPlaces, rosterStatus, statusRuns, hostHasSections, limitSectionName, placedBots, restoredBots, rosterGroups, rosterLines, rosterRows, sameRosterGroup, sectionMembers, sectionName, sectionNames, sectionRename, shownRows, type RosterLine } from './roster-sections.ts'
 
 const item = (id: string, section?: string, { pinned = false, dot = null as Dot | null } = {}) => ({ id, bot: { pinned, section, dot } })
 type Item = ReturnType<typeof item>
@@ -192,4 +192,12 @@ test('sections show only on hosts from 2.32.0, dev builds included', () => {
   assert.equal(hostHasSections('2.31.2'), false)
   assert.equal(hostHasSections('2.32.0'), true)
   assert.equal(hostHasSections('2.32.1-dev'), true)
+})
+
+test('the Hidden section lists its bots by name and shows their rows only while open', () => {
+  const items = [{ bot: { name: 'zeta' } }, { bot: { name: 'Alpha' } }, { bot: { name: 'beta' } }]
+  const folded = hiddenSection(items, false)
+  assert.deepEqual(folded.items.map((item) => item.bot.name), ['Alpha', 'beta', 'zeta'])
+  assert.deepEqual(folded.shown, [])
+  assert.deepEqual(hiddenSection(items, true).shown.map((item) => item.bot.name), ['Alpha', 'beta', 'zeta'])
 })

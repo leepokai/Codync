@@ -21,11 +21,13 @@ AIMED_AT_AI = re.compile(
 # Zero-width, bidi overrides and isolates, word joiners, BOM, and tag characters.
 HIDDEN = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]")
 # Files that steer agents working in this repository.
-STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot")
+STEERS_AGENTS = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^\.github/triage\.md$")
 # Files that run on CI, on commit, or while building and installing.
 RUNS_CODE = re.compile(
     r"^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|"
-    r"(^|/)build\.gradle(\.kts)?$|(^|/)settings\.gradle(\.kts)?$|(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$"
+    r"(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|"
+    r"(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|"
+    r"(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$"
 )
 
 

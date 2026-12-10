@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, showView, typeMessage } from './sandbox.ts'
+import { api, attach, openDetails, typeMessage } from './sandbox.ts'
 
 // A scripted agent that answers `initialize` the way Claude's adapter does and reports the context use a message names
 // (host/tests/fixtures/instructions_agent.py). Playwright loads specs as CommonJS here, so `__dirname` is defined.
@@ -9,27 +9,53 @@ const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/instruct
 
 type Bot = { id: string; compaction: unknown }
 
-/** The bot's Summarize long chats row, in the Agent card on the Settings tab of the details beside its chat. */
-async function summarizeRow(page: Page, name: string) {
+/** The bot's Summarize long chats menu, in the middle of the footer of the model panel its Settings' agent row opens
+ *  (Settings in the details beside its chat); Settings has no row of its own for it. */
+async function settingsMenu(page: Page, name: string) {
   await page.locator('.roster-row', { hasText: name }).click()
   const details = await openDetails(page, 'Settings')
-  return details.locator('.value-row', { hasText: 'Summarize long chats' })
+  await expect(details.locator('.value-row', { hasText: 'Summarize long chats' }), 'one place: the model panel').toHaveCount(0)
+  await details.locator('.model-picker-field').click()
+  return page.locator('.model-picker .model-picker-compaction')
 }
 
+/** Auto: plain, or the size the user's own agent settings give the bot's model. */
+const autoLabel = /^(Auto|\d+K)$/
+
 const menuRow = (page: Page, title: string | RegExp) => page.locator('.menu-row', { hasText: title })
+
+/** The panel's footer holds its controls side by side: nothing overflows it, and none overlaps the next. */
+async function expectFooterFits(page: Page) {
+  const footer = page.locator('.model-picker-footer')
+  expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the footer does not overflow').toBe(true)
+  const outer = (await footer.boundingBox())!
+  const boxes = await footer.locator('.model-picker-speed, .model-picker-footer-menu').evaluateAll((els) =>
+    els.map((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right } }))
+  expect(boxes.length).toBeGreaterThanOrEqual(2)
+  for (const [i, box] of boxes.entries()) {
+    expect(box.left).toBeGreaterThanOrEqual(outer.x - 0.5)
+    expect(box.right).toBeLessThanOrEqual(outer.x + outer.width + 0.5)
+    if (i > 0) expect(box.left, 'controls do not overlap').toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5)
+  }
+}
 
 /** The setting as the host keeps it: an update that changes nothing answers with the bot. */
 const stored = async (page: Page, id: string) => (await api<{ bot: Bot }>(page, 'updateBot', { id })).bot.compaction
 
-test('before its first reply a Claude Code bot offers only the three choices', async () => {
+test('before its first reply a Claude Code bot offers only the three choices, in the middle of the panel footer', async () => {
   const { browser, page } = await attach()
   const name = `Summarize e2e ${Date.now()}`
   let botId: string | undefined
   try {
     botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'claude', connectors: [], skills: [], notify: false })).bot.id
-    const row = await summarizeRow(page, name)
-    const pill = row.locator('.choice-picker')
-    await expect(pill).toHaveText('Auto (default)')
+    const pill = await settingsMenu(page, name)
+    await expect(pill).toHaveText(autoLabel)
+    // Its tooltip names the setting and says what the choices do.
+    await expect(pill).toHaveAttribute('title', /^Summarize long chats: .*\nAuto leaves it to the agent/)
+    // Between Standard | Fast and Permissions, roughly centered in the footer.
+    const footer = await page.locator('.model-picker-footer').boundingBox()
+    const box = await pill.boundingBox()
+    expect(Math.abs(box!.x + box!.width / 2 - (footer!.x + footer!.width / 2))).toBeLessThan(40)
     await pill.click()
     for (const title of ['Auto (default)', 'Early', 'Near the limit']) await expect(menuRow(page, title)).toBeEnabled()
     await expect(menuRow(page, "Sizes show after the bot's next reply")).toBeDisabled()
@@ -39,14 +65,8 @@ test('before its first reply a Claude Code bot offers only the three choices', a
     await expect.poll(() => stored(page, botId!)).toBe('early')
     await pill.click()
     await menuRow(page, 'Auto (default)').click()
-    await expect(pill).toHaveText('Auto (default)')
+    await expect(pill).toHaveText(autoLabel)
     await expect.poll(() => stored(page, botId!)).toBe('off')
-
-    // Settings holds how the bot is set up; Details, what it does.
-    const details = page.locator('.details-panel')
-    await expect(details.locator('.value-row', { hasText: 'Workspace' })).toBeVisible()
-    await showView(details, 'Details')
-    await expect(row).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -60,12 +80,15 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
   try {
     const command = `${fixtureCommand(agent)} claude`
     botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
-    const row = await summarizeRow(page, name)
-    await expect(row, 'a custom command shows it once it runs Claude').toHaveCount(0)
+    const pill = await settingsMenu(page, name)
+    await expect(pill, 'a custom command shows it once it runs Claude').toHaveCount(0)
+    await page.keyboard.press('Escape')
 
     await typeMessage(page, 'USAGE 10000 SIZE 1000000')
-    const pill = row.locator('.choice-picker')
-    await expect(pill).toHaveText('Auto (default)', { timeout: 20_000 })
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
+    await page.locator('.details-panel .model-picker-field').click()
+    // Auto reads the user's own Claude Code window for the model when they set one (`400K`).
+    await expect(pill).toHaveText(autoLabel, { timeout: 20_000 })
     await pill.click()
     await menuRow(page, 'Set a size').click()
     await expect(menuRow(page, /^100K$/)).toBeVisible()
@@ -84,8 +107,10 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
     await expect(field).toHaveValue('100')
     await field.fill('354')
     await page.locator('.dialog-button', { hasText: 'Save' }).click()
-    await expect(pill).toHaveText('350K')
     await expect.poll(() => stored(page, botId!)).toBe(350_000)
+    // Custom size closed the panel, so its dialog isn't drawn under it.
+    await page.locator('.details-panel .model-picker-field').click()
+    await expect(pill).toHaveText('350K')
 
     // The submenu opens at the size picked, and its back row returns to the choices.
     await pill.click()
@@ -95,6 +120,76 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
     await menuRow(page, 'Near the limit').click()
     await expect(pill).toHaveText('Near the limit')
     await expect.poll(() => stored(page, botId!)).toBe('nearLimit')
+
+    // The longest choice beside the longest permissions label still fits the footer.
+    await page.locator('.model-picker .model-picker-permissions').click()
+    await page.getByRole('menuitemradio', { name: /^Approve automatically/ }).click()
+    await expect(page.locator('.model-picker .model-picker-permissions')).toContainText('Approve automatically')
+    await expectFooterFits(page)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('any ACP agent gets the menu once it tells its window, not only Claude Code or Codex', async () => {
+  const { browser, page } = await attach()
+  const name = `Summarize ACP e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    // An agent answering `initialize` as plain ACP, listing `/compress` the way Qwen Code does.
+    const command = `${fixtureCommand(agent)} listing`
+    botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    const pill = await settingsMenu(page, name)
+    await expect(pill, 'not before it tells its window').toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await typeMessage(page, 'USAGE 10000 SIZE 1000000')
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
+    await page.locator('.details-panel .model-picker-field').click()
+    await expect(pill).toHaveText(autoLabel, { timeout: 20_000 })
+    await pill.click()
+    await menuRow(page, 'Early').click()
+    await expect(pill).toHaveText('Early')
+    await expect.poll(() => stored(page, botId!)).toBe('early')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("the chat's model panel sets it in its footer, Custom size above the panel", async () => {
+  const { browser, page } = await attach()
+  const name = `Summarize panel e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const command = `${fixtureCommand(agent)} claude`
+    botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await typeMessage(page, 'USAGE 10000 SIZE 1000000')
+    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
+    const chip = page.locator('.thread-option[title="Model"]')
+    const menu = page.locator('.model-picker .model-picker-compaction')
+    await chip.click()
+    await expect(menu).toHaveText(autoLabel)
+    await menu.click()
+    await menuRow(page, 'Set a size').click()
+    await menuRow(page, /^300K$/).click()
+    await expect(menu).toHaveText('300K')
+    await expect.poll(() => stored(page, botId!)).toBe(300_000)
+
+    // Custom size closes the panel, so its dialog isn't drawn under it.
+    await menu.click()
+    await menuRow(page, 'Set a size').click()
+    await menuRow(page, 'Custom size…').click()
+    await expect(page.locator('.model-picker')).toHaveCount(0)
+    const field = page.locator('.dialog-field')
+    await expect(field).toHaveValue('300')
+    await field.fill('500')
+    await page.locator('.dialog-button', { hasText: 'Save' }).click()
+    await expect.poll(() => stored(page, botId!)).toBe(500_000)
+    await chip.click()
+    await expect(menu).toHaveText('500K')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -138,7 +233,7 @@ test('a zero context reading before the real one is no summary, a real fall stil
   }
 })
 
-test('a bot on an agent Codync does not summarize for has no Summarize long chats row', async () => {
+test('a bot on an agent Codync does not summarize for has no Summarize long chats menu', async () => {
   const { browser, page } = await attach()
   const name = `Summarize gemini e2e ${Date.now()}`
   let botId: string | undefined
@@ -146,9 +241,14 @@ test('a bot on an agent Codync does not summarize for has no Summarize long chat
     const bot = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'gemini', connectors: [], skills: [], notify: false })).bot
     botId = bot.id
     expect(bot.compaction).toBeNull()
-    const row = await summarizeRow(page, name)
-    await expect(page.locator('.details-panel h3', { hasText: 'Agent' })).toBeVisible()
-    await expect(row).toHaveCount(0)
+    const menu = await settingsMenu(page, name)
+    await expect(page.locator('.model-picker')).toBeVisible()
+    await expect(menu, 'none in Settings\' panel').toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.locator('.thread-option[title="Model"]').click()
+    // The open panel: Settings' one fades out beside it for a moment.
+    await expect(page.locator('.model-picker[data-open]')).toBeVisible()
+    await expect(page.locator('.model-picker-compaction'), 'nor a menu in the model panel').toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

@@ -39,7 +39,8 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 `INVOCATION_ID` (a host run by systemd starts its shims in a scope of their own). It sets `CODYNC_AGENT_ACCOUNT` on
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
-Cargo features: `usage` (the plan readers; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
+Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
+database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `chrono`, `portable-pty` and `rusqlite`, whose linking is left
 to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
@@ -64,8 +65,8 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 
 | Agent (id) | CLI | Starts as | Registry build | Installs with | Sign-in check | Accounts | Usage | Own memory |
 |---|---|---|---|---|---|---|---|---|
-| Claude Code (`claude`) | `claude` | build | `claude-acp` | script | `auth status` | yes | yes | off any launch |
-| Codex (`codex`) | `codex` | build | `codex-acp` | script | `login status` | yes | yes | stays on |
+| Claude Code (`claude`) | `claude` | Codync's adapter | (`claude-acp`: id only) | script | `auth status` | yes | yes | off any launch |
+| Codex (`codex`) | `codex` | Codync's adapter | (`codex-acp`: id only) | script | `login status` | yes | yes | stays on |
 | Cursor (`cursor`) | `cursor-agent`, `agent` | `acp` | `cursor` | script | `status` | | yes | stays on |
 | Pi (`pi`) | `pi` | build | `pi-acp` | npm | | yes | | stays on |
 | oh-my-pi (`omp`) | `omp` | `acp` | none | script | | | yes | stays on |
@@ -91,14 +92,18 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | WorkBuddy (`workbuddy`) | inside the app | `--serve --acp` | none | the user (the app) | | | | off any launch |
 | MiniMax Code (`minimax`) | `mcode` | `acp` | `minimax-code` | npm | | | | stays on |
 | Junie (`junie`) | `junie` | `--acp=true` | `junie` | script | | | yes | stays on |
-| Google Antigravity (`antigravity`) | `agy` | build | `antigravity-acp` | script | | yes | yes | stays on |
+| Google Antigravity (`antigravity`) | `agy` | `acp` (1.5.5 or later) | `antigravity-acp` | script | | yes | yes | stays on |
 | Cortex Code (`cortex`) | `cortex` | `acp serve` | `cortex-code` | script | | | | stays on |
 | Poolside (`poolside`) | `pool` | `acp` | `poolside` | script | | | | stays on |
+| Doubao (`doubao`) | `doubao` | `acp serve` | none | npm | `auth status` | | | stays on |
 
 "script" is the vendor's install script, with a PowerShell one for Windows unless marked Unix (`Install::Script`:
 nothing Codync can run on Windows, so the app offers no install there). "npm" is a global package on the computer's
-Node, or on Codync's. Every agent speaks **ACP**: Codex runs through `codex-acp`, and `codex app-server` is used only
-for [what Codex is asked without a model turn](#codexs-own-api); pi runs through `pi-acp` with
+Node, or on Codync's. Every agent speaks **ACP**: Claude Code and Codex through Codync's own adapter, the app's binary
+run as `<app> agent-native <claude|codex> <cli>` (a `local` of `{codync} …` in the catalog, `native::run`), which drives
+`claude -p` on stream-json and `codex app-server` and is never replaced by a registry build
+([native adapters](../architecture/native-adapters.md)); their registry ids stay only as names a bot may carry. `codex
+app-server` is also used for [what Codex is asked without a model turn](#codexs-own-api); pi runs through `pi-acp` with
 [a launcher of Codync's](#mcp-servers).
 
 `backends::harness_of` and `agent_id` take either name of an agent (`claude` or `claude-acp`), so a bot whose
@@ -110,10 +115,13 @@ for [what Codex is asked without a model turn](#codexs-own-api); pi runs through
 the search path from three places and exports it as the process's `PATH` (every agent it starts, and the `npx` and
 `node` they need, then resolve the same way):
 
-1. the process's own `PATH`;
-2. the `PATH` a fresh login would get: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written to a file in
-   a folder only this user can open, as a background job from an rc file can hold a pipe open), on Windows the
-   user's and the machine's from the registry (`shell::user_path`);
+1. the `PATH` a fresh login would get, first and in its order, so launchd's `/usr/bin:/bin:…` can't put Apple's
+   `java`/`python3` stubs ahead of the user's own: on Unix the login shell's (`$SHELL -ilc`, 8 s at most, written
+   to a file in a folder only this user can open, as a background job from an rc file can hold a pipe open), on
+   Windows the machine's and then the user's from the registry, as Windows orders them (`shell::user_path`;
+   unreadable: the `login_path_unreadable` event). Only `CODYNC_PATH_FIRST`'s folders come before it: the e2e
+   sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
+2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
    `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
    Hermes's folders.
@@ -126,6 +134,8 @@ variables reach an agent only when the user imports them into a [login profile](
 `which` looks a CLI up there (on Windows also as `.exe`, `.cmd`, `.bat`); `installed(id)` is "one of its CLI names
 is found". **WorkBuddy** is the exception (`backends/workbuddy.rs`): its CLI is inside the desktop app and is also
 named `codebuddy`, so it is looked up only under a WorkBuddy install (macOS and Windows; not offered on Linux).
+`list()` leaves out an agent whose CLI doesn't ship for this computer (`catalog::offered`): WorkBuddy off macOS and
+Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
@@ -155,7 +165,7 @@ downloaded). It runs for one agent on demand: `--version` is never run for the w
   archive download run at a time (a lock each); uvx doesn't wait. An npx install that was cut
   short (the first Codex download takes minutes) is started over, as npx otherwise fails with "command not found" on
   every later run. After an install, older versions of that build are removed, except the ones this process started
-  an agent from (claude-agent-acp opens each new session with the `claude` beside it).
+  an agent from.
 
 ## Starting an agent
 
@@ -165,6 +175,13 @@ is tried). An installed CLI that starts never downloads a second copy; one that 
 old for it falls through to the build. With neither, the error is `FailureKind::NotSetUp` with the catalog's setup
 sentence. The host tries them in order (`agent/bot/launch.rs` `start_first`; `agent/auth/agent.rs` for sign-in
 checks and model lists).
+
+Google Antigravity has more checks (`backends/antigravity.rs`, [which server](../upstream-agents/antigravity.md#which-server)):
+`agy` counts only from 1.5.5 (`agy --version`, run off the async thread by `launch_candidates_async`), and each
+candidate goes through `backends::prepare_launch` (its `--gemini-dir`; an error skips to the next candidate) and,
+once started, `backends::check_start` (the official server's `initialize`, and a login `agy` can read). `Server`
+(`Custom`/`Cli`/`Registry`) says which kind a candidate is, and `LaunchTrail` reports which one started and why
+not the CLI. Sign-in checks and model lists keep its registry build behind `agy` (`backends::checks_fall_back`).
 
 `Acp::spawn(command, cwd, env)` then starts it:
 
@@ -195,7 +212,7 @@ Two agents need more:
 
 **When it quits at start**: the reader keeps the last 24 lines of stderr and hands them over as
 `Incoming::Closed { stderr_tail }`. `backends::explain_exit` turns that into the reason on the error: a CLI too old
-for its ACP mode is told to update (`catalog::OUTDATED`, DeepSeek Harness 0.1.0), anything else is the line that
+for its ACP mode is told to update (`catalog::OUTDATED`: DeepSeek Harness 0.1.0, Doubao before 2.38), anything else is the line that
 explains it (`acp::stderr_reason`: an error line, else the last one).
 
 ## The ACP client
@@ -229,8 +246,8 @@ a channel of `Incoming`:
   facts here too: `never_ends_refused_turns` (OpenCode before 2) and `drops_servers` (OpenCode 2.x).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
-  whatever the adapter calls it (Claude's `data.errorKind`, CodeBuddy's `data.category`, codex-acp's
-  `data.codexErrorInfo` as `usage_limit_exceeded`), kept only when it is an identifier. From those:
+  whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
+  CodeBuddy's `data.category`), kept only when it is an identifier. From those:
   `needs_sign_in` / `signed_out` (ACP's `-32000`, or an adapter's category; a named category is believed over the
   words), and `may_end_session` (an internal error with no category, after which Claude's adapter answers every
   prompt on that session with "session has ended": the host closes it, `agent/bot/lifecycle.rs`).
@@ -252,7 +269,8 @@ during an OAuth refresh loses the new refresh token, and the login with it. Its 
 What is left is ended by `process.rs`, which owns everything the agent started:
 
 - **Unix**: the agent leads a session of its own (`own_tree`), which what it starts stays in even from a process
-  group of its own (codex-acp starts each MCP server in one). Stopping ends every group in the session.
+  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's Codex
+  adapter starts `codex app-server` as a tree of its own too; it exits when the adapter's pipe to it closes.
 - **Windows**: a job object. The agent starts suspended and is resumed only once the job holds it, so nothing it
   starts escapes.
 - The tree ends **from its leaves up**: a process whose children have ended gets 3 s to finish by itself (a
@@ -345,7 +363,14 @@ Auto review / Full access), read from its `mode` config option or the older `mod
   rank as the most permissive, so they never stand in for another. `asks_nothing(mode)` is rank 4: the host lets
   Codync's own actions run without a card only then. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
-  [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`), never freer than the bot is set.
+  [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`) or a plan thread (`ReadOnly`: only a
+  read-only or plan mode, `read_only(mode)`), never freer than the bot is set.
+- **Read only** (`readonly.rs`): `hold(backend)` says what keeps an agent from changing files while it only reads
+  and plans (`Hold::Mode` its own read-only mode: Claude Code, Codex, Copilot; `Hold::Gate` its asking mode, every
+  request answered by the app: OpenCode, Antigravity; `Hold::Copy` a throwaway copy of the folder: every agent no
+  check has placed), and `claude_settings`, `codex_config` and `opencode_config` the config such a session starts
+  with. Used by [plan threads](../plans/plan-threads.md#what-each-agent-gets); each agent's check is its page's
+  "Read only" section in [upstream agents](../upstream-agents/README.md).
 - `switch` gives a session the bot's mode: its own id, or its stand-in (`Modes::stand_in`, the freest of its modes no freer than the bot's, same rank included) on an agent without it. `models_chain::Family` names Claude Code's model families and the order they stand in for one whose own limit is used up (Fable → Opus → Sonnet), and which usage windows are one model's own (`is_scoped`).
 
 In the apps: [agent modes](marketplace.md#agent-modes).
@@ -354,8 +379,8 @@ In the apps: [agent modes](marketplace.md#agent-modes).
 
 Two agents lose servers an app asks for, and the crate gets them through.
 
-- **A clashing name** (`mcp_names.rs`): codex-acp leaves out a requested server whose name Codex's own
-  `config.toml` already uses (a disabled entry too), and pi does the same for its `mcp.json`. `avoid_clashes` reads
+- **A clashing name** (`mcp_names.rs`): a requested server whose name Codex's own `config.toml` already uses (a
+  disabled entry too) would merge into the user's entry, since Codync's adapter hands servers over as overrides, and pi does the same for its `mcp.json`. `avoid_clashes` reads
   those files (Codex: the user's, `/etc/codex` on unix, and `.codex/config.toml` in the working folder and each one
   above it; pi: its agent folder and `<cwd>/.pi`; for both, the folder a login profile moved them to) and renames a clashing server `<prefix>-<name>`, then `-2`…; `name_of` says what the agent calls a
   server in its tool calls. Names that differ only in `-` and `_` count as one, as they do for pi.
@@ -373,6 +398,11 @@ Two agents lose servers an app asks for, and the crate gets them through.
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
   the user turned off (`disabledMcpjsonServers`). Codync's use: [project agent settings](project-agent-settings.md).
+- **An agent's skill files** (`skill_files.rs`): `skill_files::find(agent, project, home, name)` gives the
+  `SKILL.md` of a skill the agent lists as a `/` command, from the folders that agent reads and in its own order
+  (Claude Code: `~/.claude/skills` before the project's, never `.agents/skills`; others: the project's first, with
+  the Agent Skills `.agents/skills`), for a plain name only; a plugin's or bundled skill isn't found. Codync's use:
+  [commands](marketplace.md#commands).
 
 ## The agent's own memory
 
@@ -402,6 +432,8 @@ choose another login, how it signs in (its CLI in a terminal, or ACP `authentica
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.
+Claude Code's global `CLAUDE.md` is linked and listed in the slot's `claudeMdExcludes`, so it loads once, as the
+user's: a bot folder under the user's home would otherwise find `~/.claude/CLAUDE.md` again as a project's.
 `shares_sessions` says whether a session one login opened can be reopened on another: false for OpenCode and Devin,
 whose slot keeps its own sessions. The host uses it when the user switches a bot's or a
 [thread's](work.md#a-threads-model) agent or login ([carrying the turn over](agent-fallback.md#carrying-the-turn-over),
@@ -467,6 +499,7 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 | Login `PATH` | login shell | login shell | registry |
 | Account folders | symlinks | symlinks | junctions; a file is copied once |
 | WorkBuddy | yes | not offered | yes |
+| Doubao | Apple silicon only | x64 only | x64 only |
 | Install scripts | all | all | not OpenCode's, goose's or Mistral Vibe's |
 
 ## Known limits
@@ -495,8 +528,8 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   `agent/bot/adopt.rs` (attach), `agent/auth.rs` and `agent/auth/` (sign-in, models), `agent/login_profiles/`
   (accounts), `agent/own_memory.rs`, `usage/` (which agents are read; `usage/reading.rs` is its `usage::App`).
 - `cargo test -p codync-agent --features usage` in `host/` runs the crate's tests against fake agents
-  (`tests/fixtures/`: Python scripts that answer as an agent, and captures of claude-agent-acp reporting its
-  background work). No test compiles the README's examples: check them by hand after changing one (`rustdoc
+  (`tests/fixtures/`: Python scripts that answer as an agent, and captures of an ACP agent reporting its
+  background work; `src/native/fixtures/`: lines Claude Code and Codex wrote in their own protocols). No test compiles the README's examples: check them by hand after changing one (`rustdoc
   --edition 2024 --test crates/agent/README.md` with `-L dependency=target/debug/deps` and an `--extern` for the
   crate and each crate an example uses).
   `tests/stop_all.rs` is its own binary, as `stop_all` closes the process-wide list for good.

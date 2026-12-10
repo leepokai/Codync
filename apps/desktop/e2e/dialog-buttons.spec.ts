@@ -24,7 +24,7 @@ async function checkRow(page: Page, dialog: Locator, answer: string, shot: strin
       // The buttons' fill fades between schemes (`--hover`): a frame for the transition to start, then its end.
       await frames(page, 2)
       await animationsDone(dialog)
-      await dialog.locator('.dialog-card').screenshot({ path: join(dir, `${shot}-${scheme}.png`) })
+      await dialog.screenshot({ path: join(dir, `${shot}-${scheme}.png`) })
     }
     await page.emulateMedia({ colorScheme: null })
   }
@@ -71,7 +71,8 @@ test("A dialog's text and fields keep it 340 wide; the workflow Script dialog ke
     await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
     const rename = page.getByRole('alertdialog', { name: 'Rename' })
     await rename.getByRole('textbox', { name: 'Name' }).fill('A workflow name long enough to wrap the card if it could widen it')
-    const card = rename.locator('.dialog-card')
+    // The alertdialog is the card itself.
+    const card = rename
     expect(await width(card), 'the card stays at its narrowest').toBeCloseTo(340, 0)
     expect(await width(rename.getByRole('textbox', { name: 'Name' })), 'the field fills it').toBeCloseTo(340 - 40, 0)
     await rename.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -79,7 +80,7 @@ test("A dialog's text and fields keep it 340 wide; the workflow Script dialog ke
 
     await page.getByRole('button', { name: 'Script', exact: true }).click()
     const script = page.getByRole('alertdialog', { name: 'Script' })
-    expect(await width(script.locator('.dialog-card')), 'wider than a confirm').toBeGreaterThan(440)
+    expect(await width(script), 'wider than a confirm').toBeGreaterThan(440)
     await script.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(script).toHaveCount(0)
   } finally {

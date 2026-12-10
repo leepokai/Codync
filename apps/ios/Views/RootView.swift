@@ -79,6 +79,7 @@ struct RootView: View {
             AccessRequestView(computer: computer, pending: accounts.pendingAccess[computer.computerId])
         }
         .codyncSheet(isPresented: Bindable(app).showStatus) { StateTab() }
+        .codyncSheet(isPresented: Bindable(app).showUsage) { UsageSheet() }
         .codyncSheet(item: Binding(get: { app.marketplace.map(MarketplaceTarget.init) }, set: { app.marketplace = $0?.computerId })) { target in
             // Each computer has its own; it's opened from that computer's heading or row.
             if let store = accounts.store(for: target.computerId) {
@@ -158,8 +159,12 @@ struct RootView: View {
                 NavigationStack(path: path) {
                     BotListView()
                         .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+                        // The list decides the bar, from the open chat: hidden on the chat itself, it came back only
+                        // once Back's transition had ended. The selection clears as Back starts, so the bar comes back
+                        // with the transition.
+                        .toolbar(accounts.selection == nil ? .visible : .hidden, for: .tabBar)
                         .navigationDestination(for: BotReference.self) { ref in
-                            ChatScreen(ref: ref).toolbar(.hidden, for: .tabBar)
+                            ChatScreen(ref: ref)
                         }
                 }
             }
@@ -289,12 +294,11 @@ private struct ChatScreen: View {
 }
 
 /// Where your bots show up outside the app: Widget, Live Activity and Dynamic Island,
-/// each designed and switched on here. Usage limits open from the header.
+/// each designed and switched on here.
 private struct StateTab: View {
     enum Surface: Hashable { case widget, liveActivity, island }
 
     @Environment(AppStore.self) private var app
-    @Environment(\.dismissModal) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Screenshots: CODYNC_STATE_SURFACE=widget|liveActivity|island opens the tab on that gallery.
     @State private var surface: Surface = {
@@ -311,21 +315,15 @@ private struct StateTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScreenHeader {
-                IconButton("Close", systemImage: "xmark") { dismiss() }
-            } title: {
-                Text(L10n.tr("State")).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-            } trailing: {
-                IconButton("Usage limits", systemImage: "chart.bar") { app.showUsage = true }
-            }
+            ModalHeader("State")
             SegmentedChoice(selection: $surface, options: [
                 (.widget, "Widget"), (.liveActivity, "Live Activity"), (.island, "Dynamic Island"),
             ])
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
             ZStack {
-                // Holds the gallery's pushes (Lock Screen widgets); no bar shows.
-                NavigationStack { WidgetGalleryView() }
+                // Its pushes (Lock Screen widgets) go on the sheet's stack.
+                WidgetGalleryView()
                     .environment(\.stateSurfaceActive, app.showStatus && surface == .widget)
                     .tabLayer(surface == .widget)
                 ActivityGalleryView(forms: [.lockScreen])
@@ -337,26 +335,21 @@ private struct StateTab: View {
         }
         .background(Palette.background)
         .tracked(.screenViewed(.state))
-        .codyncSheet(isPresented: Bindable(app).showUsage) { UsageSheet() }
     }
 }
 
-/// Usage for one computer at a time: the last active one, which the Usage widget shows too.
+/// Usage for one computer at a time (opened from the Settings tab's Usage card): the last active one, which the Usage
+/// widget shows too.
 private struct UsageSheet: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.dismissModal) private var dismiss
     /// Picked here; also becomes the computer the Usage widget shows.
     @State private var picked: ComputerID?
 
     var body: some View {
         let store = picked.flatMap(accounts.store(for:)) ?? app.currentStore
         VStack(spacing: 0) {
-            ScreenHeader {
-                IconButton("Close", systemImage: "xmark") { dismiss() }
-            } title: {
-                Text(L10n.tr("Usage")).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-            } trailing: {
+            ModalHeader("Usage") {
                 if let store, accounts.computers.count > 1 {
                     DropdownMenu {
                         accounts.computers.map { computer in
@@ -470,14 +463,14 @@ extension PageHeader where Trailing == EmptyView {
 }
 
 extension View {
-    /// Tops a screen with its `PageHeader` in place of the system navigation bar.
-    func page(_ title: String, pushed: Bool = false, icon: String? = nil) -> some View {
-        VStack(spacing: 0) {
+    /// Tops a screen with its `PageHeader`: a modal's first page in the system bar, a pushed page in place of it.
+    @ViewBuilder func page(_ title: String, pushed: Bool = false, icon: String? = nil) -> some View {
+        let page = VStack(spacing: 0) {
             PageHeader(title, pushed: pushed, icon: icon)
             self
         }
         .background(Palette.background)
-        .hidesSystemNavigationBar()
+        if pushed { page.hidesSystemNavigationBar() } else { page }
     }
 }
 

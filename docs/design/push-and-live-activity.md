@@ -30,7 +30,7 @@ The desktop app shows the same alerts as system notifications, off by default (a
 
 ```mermaid
 flowchart LR
-    H[Host: bot events and private summary] -->|sealed alert or status-only activity| W[relay/ APNs Worker]
+    H[Host: bot events and private summary] -->|sealed alert or status-only activity| W[relay/ APNs Cloudflare Worker]
     W --> A[Apple APNs]
     A --> N[iOS Notification Service Extension]
     N -->|decrypt locally| B[Notification banner]
@@ -40,18 +40,18 @@ flowchart LR
 
 - `host/` owns event meaning, device tickets, task state and notification encryption.
 - `relay/` holds the APNs signing key, opens opaque tickets and selects the APNs environment/topic. It has no notification decryption key.
-- `cloud/` handles accounts and the encrypted connection. It is a separate service from the APNs Worker; no new Durable Object or D1 table is needed for this change.
+- `cloud/` handles accounts and the encrypted connection. It is a separate service from the APNs Cloudflare Worker; no new Durable Object or D1 table is needed for this change.
 - The notification extension decrypts the title, optional subtitle and body using the account context's shared Keychain key. This is local work and does not require a network fetch. [Apple notification content modification](https://developer.apple.com/documentation/usernotifications/modifying-content-in-newly-delivered-notifications)
 - The extension then turns the alert into a communication notification (`INSendMessageIntent`) so the banner shows the bot's avatar instead of the app icon. A group alert carries the speaking member (`from`, sealed with the text) and shows as a group conversation: the group's avatar and name, with the member as sender. The sealed alert carries `faces` (name, shape and color of the chat, its first two members and the speaker), so a bot created while the app was closed still gets its avatar; alerts from an older host fall back to the widget snapshot in the App Group, and a bot in neither keeps the plain banner. Needs the app's Communication Notifications entitlement and `NSUserActivityTypes: INSendMessageIntent`. [Apple communication notifications](https://developer.apple.com/documentation/usernotifications/implementing-communication-notifications)
 - The app icon badge is off by default: Settings → Notifications → *Needs-you count on app icon* (`iconBadgeEnabled` in the App Group, read by the app and the extension); while off, the app sets 0 and the extension sends 0. When on, it is the number of cards waiting on the user (the amber [notification dots](notification-dots.md)) across every computer's roster, hidden bots left out but the box of threads without a bot counted; unread messages never count. The app sets it whenever the roster changes, each time it comes to the foreground, and when the switch flips; while it is closed, the sealed alert carries `waiting` (the sending computer's total; `unread`, the old count, stays for older apps and is never read: an alert from a host without `waiting` leaves the badge as it is), the extension keeps each computer's latest one in the App Group (`pushedWaiting.<computer>`, one key per computer so the app and the extension never write over each other's; the app drops a computer's once this connection's catch-up has finished, as the host's `hello` counted it, and counts the others' alerts in place of their cached rosters) and adds the snapshot's counts for computers that sent none. A chat read on another device lowers the badge only at the next alert or when the app opens. Android has no app-wide count: its launcher badge follows the alerts themselves, so the app clears a chat's alert once the roster shows it dealt with (seen the next time the app is connected, whether it was read on this phone or elsewhere): a reply once the chat has nothing unread, a question once neither the bot nor one of its background tasks waits on it. A failure never counted unread, so its alert stays. A thread's alert has its own slot (tagged by the thread, so its bot's chat and its other threads keep theirs) and goes with the thread's row dot: once seen on any device, a question's once its card is answered.
-- ActivityKit renders both Lock Screen and Dynamic Island. A separate Dynamic Island Worker or event API is unnecessary. APNs updates use a dedicated activity token, not the normal notification token. [Apple ActivityKit push updates](https://developer.apple.com/documentation/ActivityKit/starting-and-updating-live-activities-with-activitykit-push-notifications)
+- ActivityKit renders both Lock Screen and Dynamic Island. A separate Dynamic Island Cloudflare Worker or event API is unnecessary. APNs updates use a dedicated activity token, not the normal notification token. [Apple ActivityKit push updates](https://developer.apple.com/documentation/ActivityKit/starting-and-updating-live-activities-with-activitykit-push-notifications)
 
 Remote activity content contains only `status`, empty `activity`, and `startedAt`. During a voice call the app also sets `call`, `callStartedAt` and `callMuted` locally (the call's layout with its mute and end buttons) ([the call outside the app](../features/voice-call.md#the-call-outside-the-app)); the computer never sends them, so a remote update drops them and the app puts them back, and the app doesn't end the activity while the call lasts. Foreground app updates may show the current step from the encrypted connection; a remote update clears that free text. Both read how the bot stands outside its chat (`bot.outside`, [work](../features/work.md#outside-the-chat)), not the chat's own status: the app's update shows the roster's line (`Needs you`, the chat's activity, or `2 working · 3 waiting`), and a push carries the status only, never that line. The widgets and the avatar's mood follow the same status. Android's ongoing notification (Live update) does the same from `TaskFeed.kt`: the line while the app runs, the status alone from a push. The notification service extension is not an ActivityKit decryption stage. The UI therefore does not promise private task summaries in background Live Activities. Bot identity and its deep link are set locally when starting the activity.
 
 ## Registration and lifecycle
 
 1. iOS registers its APNs token with `POST /register` using `kind: alert` and its build environment.
-2. The Worker returns an AES-GCM ticket. The phone sends it with its X25519 push public key and account context to `registerDevice` on the host.
+2. The Cloudflare Worker returns an AES-GCM ticket. The phone sends it with its X-Wing push public key (post-quantum, [§6.7](../reference/remote-relay.md#67-推播封裝hostapns手機)) and account context to `registerDevice` on the host. An app updated to 2.58.1 makes that key itself and registers it on its next connection; a ticket still holding an older app's X25519 key gets only the generic text.
 3. Registration atomically replaces previous alert tickets for that device identity. Delivery also selects only the latest stored ticket per device, so existing duplicate rows cannot fan out before that phone reconnects. Randomized tickets must not accumulate, retain obsolete keys or generate duplicate notifications.
 4. Sending a task starts an ActivityKit activity with `pushType: .token` in the local Sending state (Waiting for your computer when it goes to the mailbox); bot updates that aren't work yet don't end it. The phone registers each activity token using `kind: liveactivity`, then calls `registerActivity` for the bot.
 5. Activity registration replaces the previous ticket for this device and bot. The app retries registration up to three times and reattaches token observers after reconnect/relaunch. Cancellation stops retries.
@@ -61,11 +61,11 @@ Remote activity content contains only `status`, empty `activity`, and `startedAt
 
 An existing activity can receive background APNs updates. Automatically starting activities for tasks initiated elsewhere is not enabled: that requires a separate push-to-start token flow and product preferences. Home Screen widgets keep their existing WidgetKit refresh scheduling and do not become real-time feeds through this change.
 
-## Worker contract
+## Cloudflare Worker contract
 
 Alert kinds are `done`, `needsInput`, and `failed`.
 
-Hosts submit an event's alert requests in registration order to `POST /push-batch` as `{ "notifications": [<push request>, ...] }` (1–256 entries). The Worker decrypts the tickets and sends only the last request for each physical APNs destination, environment and token kind. It returns indexed statuses; superseded tickets and HTTP 410 results are forgotten by the host on its next push operation. Superseded identities also lose their older ticket rows so they cannot reappear on the next event. This requires no new database, no plaintext notification content, and no change to the ticket encryption scheme. Live Activity updates continue using `/push` because each activity has its own token.
+Hosts submit an event's alert requests in registration order to `POST /push-batch` as `{ "notifications": [<push request>, ...] }` (1–256 entries). The Cloudflare Worker decrypts the tickets and sends only the last request for each physical APNs destination, environment and token kind. It returns indexed statuses; superseded tickets and HTTP 410 results are forgotten by the host on its next push operation. Superseded identities also lose their older ticket rows so they cannot reappear on the next event. This requires no new database, no plaintext notification content, and no change to the ticket encryption scheme. Live Activity updates continue using `/push` because each activity has its own token.
 
  The public APNs alert always has title `Codync` and a useful fallback sentence. The encrypted payload carries the private fields. `mutable-content: 1` requests extension processing. The public routing fields are `botId`, `computerId`, `ctx` and, for a thread's alert, `threadId` (a tap opens that thread); `thread-id` is `<computerId>:<botId>`, or `<computerId>:<threadId>` for a thread's alert.
 
@@ -87,9 +87,9 @@ Live Activity requests carry:
 }
 ```
 
-`contentState.status` keeps the words hosts before 2.57.0 used (`idle`, `working`, `needsInput`, `error`; the bot's own `status` says `needsYou` and `failed` since then): the Worker serves every host version and refuses a word it doesn't know.
+`contentState.status` keeps the words hosts before 2.57.0 used (`idle`, `working`, `needsInput`, `error`; the bot's own `status` says `needsYou` and `failed` since then): the Cloudflare Worker serves every host version and refuses a word it doesn't know.
 
-`timestamp`, `stale-date`, and `dismissal-date` use Unix seconds. `startedAt` uses Swift Date's 2001 reference epoch. The Worker preserves the host event timestamp rather than replacing it with delivery time. Older hosts that omit it use Worker receipt time.
+`timestamp`, `stale-date`, and `dismissal-date` use Unix seconds. `startedAt` uses Swift Date's 2001 reference epoch. The Cloudflare Worker preserves the host event timestamp rather than replacing it with delivery time. Older hosts that omit it use Cloudflare Worker receipt time.
 
 - Topic: `com.pokai.Codync.ios.push-type.liveactivity`; push type: `liveactivity`.
 - Working updates use APNs priority 5; input requests and end events use 10.
@@ -101,7 +101,7 @@ Host delivery is currently best effort with a 10-second request timeout. There i
 
 ## Why only “Done” appeared
 
-The previous public fallback was literally `Codync / Done`. Any missing `sealed`, `ctx`, inaccessible shared key, failed authentication or extension packaging problem kept that fallback. Device verification reproduced a more specific cause: five authorized device identities pointed to this phone. One current identity decrypted the completion normally; four obsolete identities produced generic fallbacks for the same event. The batched Worker path now selects the latest registration for the physical token across those identities.
+The previous public fallback was literally `Codync / Done`. Any missing `sealed`, `ctx`, inaccessible shared key, failed authentication or extension packaging problem kept that fallback. Device verification reproduced a more specific cause: five authorized device identities pointed to this phone. One current identity decrypted the completion normally; four obsolete identities produced generic fallbacks for the same event. The batched Cloudflare Worker path now selects the latest registration for the physical token across those identities.
 
 Registration previously accumulated random tickets, including tickets with obsolete/missing push keys. Re-registering now removes those old records for the same device. The fallback itself now says “Your task is complete. Open Codync to read the result.” Failure and input requests have distinct fallback sentences.
 
@@ -115,11 +115,11 @@ For a phone that still shows fallback text:
 
 ## Configuration and release checks
 
-The APNs Worker uses the existing secrets `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_SIGNING_KEY`, and `TICKET_KEY`; see the [relay deployment guide](../../relay/README.md). Keep `TICKET_KEY` stable across deployments. Rotating it invalidates every existing ticket. Tickets are bearer capabilities accepted by the Worker and must not be logged.
+The APNs Cloudflare Worker uses the existing secrets `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_SIGNING_KEY`, and `TICKET_KEY`; see the [relay deployment guide](../../relay/README.md). Keep `TICKET_KEY` stable across deployments. Rotating it invalidates every existing ticket. Tickets are bearer capabilities accepted by the Cloudflare Worker and must not be logged.
 
 The app bundle is `com.pokai.Codync.ios`. App and notification extension share `group.com.pokai.Codync` and the expanded shared Keychain access group. `project.yml` embeds both extension targets and enables `NSSupportsLiveActivities`; no new entitlement is required by these changes. Confirm sandbox versus production against the signed provisioning profile, especially for distribution builds.
 
-Deployment order: Worker → host → iOS. The optional encrypted subtitle remains compatible with clients that decode only title/body. New clients accept older encrypted payloads without subtitles. The new `failed` category requires the updated app for its custom action. Follow the repository's stop-old-process/relaunch rules when installing builds.
+Deployment order: Cloudflare Worker → host → iOS. The optional encrypted subtitle remains compatible with clients that decode only title/body. New clients accept older encrypted payloads without subtitles. The new `failed` category requires the updated app for its custom action. Follow the repository's stop-old-process/relaunch rules when installing builds.
 
 ### Acceptance matrix
 
@@ -134,7 +134,7 @@ Deployment order: Worker → host → iOS. The optional encrypted subtitle remai
 | Reopen app with an active activity | Token observer resumes and registration retries on transient failure |
 | Wrong key / signed extension missing access | Readable generic fallback and a diagnostic log |
 | Provider credentials expire | Device ticket is retained for credential repair |
-| Worker receives private activity text / oversized alert | Rejected before APNs |
+| Cloudflare Worker receives private activity text / oversized alert | Rejected before APNs |
 
 Local tests cover payload generation, error classification, request validation, ticket replacement, Swift payload decoding and crypto vectors. The Debug diagnostics below check extension execution and background ActivityKit delivery on a device. Focus behavior, pre-first-unlock behavior, action navigation and OS-driven token rotation still need separate acceptance scenarios.
 

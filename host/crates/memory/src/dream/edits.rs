@@ -135,7 +135,7 @@ fn main_edit(
             continue;
         }
         lines.push(format!("- {text}"));
-        if let Err(refusal) = files::check_change(bot, MAIN, before, &joined(&lines), false) {
+        if let Err(refusal) = files::check_change(bot, MAIN, before, &joined(&lines), false, true) {
             lines.pop();
             rejected.push(format!("add \"{text}\": {refusal}"));
             continue;
@@ -146,7 +146,7 @@ fn main_edit(
         return Ok(None);
     }
     let after = joined(&lines);
-    if let Err(refusal) = files::check_change(bot, MAIN, before, &after, false) {
+    if let Err(refusal) = files::check_change(bot, MAIN, before, &after, false, true) {
         rejected.push(format!("{MAIN}: {refusal}"));
         return Ok(None);
     }

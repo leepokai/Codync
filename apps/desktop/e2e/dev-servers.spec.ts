@@ -94,6 +94,27 @@ test('a failing command shows Failed to start, and its row opens the log with ho
   }
 })
 
+test('a server on many ports stays one line: the ports give way and the name keeps its room', async () => {
+  const { browser, page } = await attach()
+  const first = freePort()
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, `Dev server ports e2e ${Date.now()}`)
+    const listen = `import socket, time; held = [socket.create_server(('127.0.0.1', p)) for p in range(${first}, ${first + 9})]; time.sleep(3600)`
+    await start(page, botId, `python3 -c "${listen}"`, 'many')
+    await openDetails(page, 'Details')
+    const row = page.locator('.dev-server-row', { hasText: 'many' })
+    await expect(row).toContainText(`:${first + 8}`)
+    const [rowBox, nameBox, card] = await Promise.all([row.boundingBox(), row.locator('.dev-server-name').boundingBox(), row.locator('..').boundingBox()])
+    expect(nameBox?.width).toBeGreaterThanOrEqual(79)
+    expect(rowBox?.height).toBeLessThan(60)
+    expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0) + 1)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 test("a log that can't be read says why, and a missing one reads as no output", async () => {
   const { browser, page } = await attach()
   let botId: string | undefined

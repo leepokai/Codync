@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { fill } from '@shared/fill'
+import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
 import { isLive, threadEntries, type WorkTask } from '@shared/work'
 import { Button, IconButton, Reveal } from '../../components/Controls'
@@ -11,7 +13,9 @@ import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { AttachmentList } from './Attachments'
 import { Bubble } from './ChatRows'
-import { copyMessageText } from './use-image-actions'
+import { SentText } from './CommandText'
+import { REWIND_ACTION, rewindItem } from './rewind'
+import { textCopyItem } from './use-image-actions'
 import './work.css'
 
 /**
@@ -53,50 +57,78 @@ export function ThreadReadFailed({ error, retry }: { error: string | null; retry
 
 /** What the host told the thread (its task and brief), folded under one line. */
 export function Told({ entry }: { entry: Entry }) {
+  return <Folded label="What it was told" text={entry.data.text ?? ''} />
+}
+
+/** What the thread was told later (a new brief, another thread's message, which says whose it is above its words):
+ * a quote, not something the user typed. */
+export function ToldQuote({ entry }: { entry: Entry }) {
+  const tr = useTr()
+  const from = entry.data.fromThread
+  return (
+    <VStack align="stretch" gap={4} className="chat-row group-start">
+      {from ? (
+        <HStack gap={4}>
+          <Icon name="arrow.turn.down.right" size={11} />
+          <Text size="caption" tone="tertiary">{fill(tr('From thread {name}'), { name: from.title })}</Text>
+        </HStack>
+      ) : null}
+      <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{entry.data.text ?? ''}</Text>
+    </VStack>
+  )
+}
+
+/** Text the thread started with but nobody typed to it here, folded under `label` (a phrase to look up). */
+export function Folded({ label, text }: { label: string; text: string }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
   return (
     <div className="work-thread-told">
       <button className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Text size="subheadline" tone="secondary">{tr('What it was told')}</Text>
+        <Text size="subheadline" tone="secondary">{tr(label)}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={8} weight="semibold" />
         </span>
       </button>
       <Reveal show={open}>
-        <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{entry.data.text ?? ''}</Text>
+        <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{text}</Text>
       </Reveal>
     </div>
   )
 }
 
 /** One of the user's messages to the thread: the chat's bubble, with what can be done while it waits or failed. */
-export function Mine({ entry, thread }: { entry: Entry; thread: ThreadRef }) {
+export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread: ThreadRef; draftKey?: string; rewind?: () => void }) {
   const status = entry.data.status
   return (
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={() => [{ title: 'Copy', icon: 'square.on.square', action: () => copyMessageText(entry) }]}>
-          {entry.data.text}
+        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : [])]}>
+          <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}
-      <MineStatus entry={entry} thread={thread} />
+      <MineStatus entry={entry} thread={thread} draftKey={draftKey} />
+      {/* Beside the bubble on hover, as in the chat. */}
+      {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
     </VStack>
   )
 }
 
-/** Under a message that isn't simply sent: it waits behind the thread's turn (Send now, Remove), is on its way, didn't
- * arrive (Resend, Delete), or was dropped by Stop. */
-function MineStatus({ entry, thread }: { entry: Entry; thread: ThreadRef }) {
+/** Under a message that isn't simply sent: it waits behind the thread's turn (Edit back in the box `draftKey`, Send now,
+ * Remove), is on its way, didn't arrive (Resend, Delete), or was dropped by Stop. */
+function MineStatus({ entry, thread, draftKey }: { entry: Entry; thread: ThreadRef; draftKey?: string }) {
   const tr = useTr()
   const store = useStore()
-  const busy = store.answering.has(entry.id) || store.isOffline
+  const busy = store.answering.has(entry.id) || !!entry.data.steering || store.isOffline
   switch (entry.data.status) {
     case 'queued':
       return (
         <HStack as="span" gap={2}>
           <Text size="caption2" tone="tertiary" className="work-thread-mine-status">{tr('Queued')}</Text>
+          {draftKey && canRecall(store.hostVersion?.version) ? (
+            <IconButton title="Edit" icon="pencil" size={24} disabled={busy} onClick={() => store.recallQueued(entry, { thread, draftKey })} />
+          ) : null}
           <IconButton title="Send now" icon="arrow.turn.down.right" size={24} disabled={busy} onClick={() => store.steer(entry, thread)} />
           <IconButton title="Remove" icon="trash" size={24} disabled={busy} onClick={() => store.unqueue(entry, thread)} />
         </HStack>

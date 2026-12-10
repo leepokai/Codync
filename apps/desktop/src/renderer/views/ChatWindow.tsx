@@ -28,7 +28,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenExtensions, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, OpenThread, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -62,7 +62,6 @@ import { RefreshIndicator } from './RefreshIndicator'
 import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
 import { OpenVoiceSettings } from './call/CallView'
-import { DesktopActionMenu } from './DesktopActionMenu'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
 import { NameDialog, type Naming } from './NameDialog'
@@ -316,6 +315,11 @@ function ChatSplitView() {
     if (ref && task) setPicked({ ref, taskId: task.id })
     setPage('threads')
   }
+  /** Task `taskId` of the bot `ref` names, on the Threads page. */
+  const openTask = useCallback((ref: BotRef, taskId: string) => {
+    setPicked({ ref, taskId })
+    setPage('threads')
+  }, [])
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -445,19 +449,34 @@ function ChatSplitView() {
   const extensionsStore = (extensionsOf ? app.store(extensionsOf) : null) ?? selectedStore ?? app.local ?? onlineStores[0] ?? null
   const extensionsChoice = computerChoice(onlineStores, extensionsStore?.computer.id, setExtensionsOf)
 
-  // One plain list. The lead stays in sight: no hide.
-  const botActions = (bot: Bot, store: BotStore): MenuItem[] => [
-    { title: bot.pinned ? 'Unpin' : 'Pin', icon: 'pin', action: () => store.setPinned(bot, !bot.pinned) },
-    // Merged, a section shows once for every computer, so any bot can join it.
-    ...moveToSectionItems(bot, store, setNaming, roster.merged ? roster.sections.flatMap((s) => [...s.store.bots.values()]) : undefined),
+  const deleteItems = (bot: Bot, store: BotStore): MenuItem[] =>
+    offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []
+  const sharedBotActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
     { title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) },
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
+  ]
+
+  // One plain list. The lead stays in sight: no hide. A hidden bot (the Hidden section) has Unhide on top and
+  // nothing that places it in the list.
+  const unhide = (bot: Bot, store: BotStore) => {
+    analytics.track({ event: 'bot_unhidden', source: 'list' })
+    store.setHidden(bot, false)
+  }
+  const botActions = (bot: Bot, store: BotStore): MenuItem[] => bot.hidden ? [
+    { title: 'Unhide', icon: 'eye', action: () => unhide(bot, store) },
+    ...sharedBotActions(bot, store),
+    ...deleteItems(bot, store),
+  ] : [
+    { title: bot.pinned ? 'Unpin' : 'Pin', icon: 'pin', action: () => store.setPinned(bot, !bot.pinned) },
+    // Merged, a section shows once for every computer, so any bot can join it.
+    ...moveToSectionItems(bot, store, setNaming, roster.merged ? roster.sections.flatMap((s) => [...s.store.bots.values()]) : undefined),
+    ...sharedBotActions(bot, store),
     ...makeLeadItems(bot, store),
     ...(bot.lead ? [] : [{ title: 'Hide from sidebar', icon: 'eye.slash', action: () => store.setHidden(bot, true) }]),
-    ...(offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []),
+    ...deleteItems(bot, store),
   ]
 
   // ↑/↓ in the roster move the selection; Alt+↑/↓ moves the selected bot itself.
@@ -596,6 +615,8 @@ function ChatSplitView() {
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>
+    <OpenBot.Provider value={openBot}>
+    <OpenThread.Provider value={openTask}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
@@ -611,6 +632,7 @@ function ChatSplitView() {
           <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
             <div className="sidebar-content" style={{ width: sidebarWidth }}>
+              <div className="scroll-edge top sidebar-edge" />
               <div className="sidebar-header drag">
                 <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
                 <Text size="title3" weight="semibold" tone="text" truncate className="sidebar-title crowded">{tr(list.title)}</Text>
@@ -620,7 +642,7 @@ function ChatSplitView() {
                   <IconButton title="Search" icon="magnifyingglass" size={32} className="sidebar-header-action" onClick={() => setSearching(true)} />
                   {list.add}
                 </HStack>
-                <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} />
+                {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
               </div>
               {page === 'bots' ? (
                 <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
@@ -632,7 +654,7 @@ function ChatSplitView() {
                     }}
                     openExtensions={openExtensions}
                     openWorkflows={openWorkflows} />
-                  {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 ? (
+                  {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 && !roster.hasHidden ? (
                     <div className="roster-empty">
                       <Text as="div" size="body" weight="medium">{onlineStores.length ? tr(`No bots yet`) : tr(`Waiting for a computer`)}</Text>
                       {onlineStores.length ? <Text as="div" size="callout" tone="secondary">{tr(`Use + to create a bot.`)}</Text> : null}
@@ -714,16 +736,7 @@ function ChatSplitView() {
       )}
       </div>
 
-      {context ? (
-        <div className="context-layer" onMouseDown={(e) => e.target === e.currentTarget && setContext(null)}>
-          <DesktopActionMenu
-            items={context.items}
-            onDismiss={() => setContext(null)}
-            x={context.x}
-            y={context.y}
-          />
-        </div>
-      ) : null}
+      <AnchoredMenu open={context !== null} onClose={() => setContext(null)} point={context} kind="actions" items={() => context?.items ?? []} />
 
       <SearchPalette
         open={searching}
@@ -769,6 +782,8 @@ function ChatSplitView() {
       <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
+    </OpenThread.Provider>
+    </OpenBot.Provider>
     </OpenExtensions.Provider>
   )
 }

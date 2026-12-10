@@ -1,7 +1,8 @@
 # The upstream check (docs/guides/test-stack.md#upstream-agents): every computer running Codync takes an adapter's
-# new ACP registry version within a day, so each day this runs a scripted turn (a shell command, its permission card,
-# its result) of each adapter in tools/agent-upstream/accepted.json whose registry version moved, and of each agent
-# Codync runs from its own CLI, through a real host and a scripted model. A failing scheduled run opens an issue
+# new ACP registry version within a day, so each day this runs the scripted scenarios (a shell command and its
+# permission card, a refusal, Stop in each phase of a turn, an MCP tool, a restart; more for Claude Code) on each
+# adapter in tools/agent-upstream/accepted.json whose registry version moved, and on each agent Codync runs from its own
+# CLI, through a real host and a scripted model. A failing scheduled run opens an issue
 # labeled agent-upstream (one at a time; later failures comment on it), which starts the "Codync upstream agent fix"
 # Claude routine. Pull requests that change the check or the host's agent code run every agent.
 name: agent-upstream
@@ -35,6 +36,8 @@ jobs:
         with:
           workspaces: host
           shared-key: agent-upstream
+          # The nightly run on main saves it; PRs only read it (rust-cache.yml says why).
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build the host
         working-directory: host
         run: cargo build --bin codync-host
@@ -53,7 +56,7 @@ jobs:
           curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o /tmp/hermes-install.sh && bash /tmp/hermes-install.sh < /dev/null
           curl -fsSL https://antigravity.google/cli/install.sh | bash
           for dir in "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.hermes/bin"; do echo "$dir" >> "$GITHUB_PATH"; done
-      - name: One turn on each new adapter
+      - name: The scenarios on each new adapter
         working-directory: tools/agent-upstream
         run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${{ github.event_name != 'schedule' && '--all' || '' }}
 

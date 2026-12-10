@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -75,7 +76,8 @@ import kotlinx.serialization.json.jsonPrimitive
 internal sealed interface ChatItem {
     val id: String
     data class Separator(override val id: String, val at: Long) : ChatItem
-    data class Message(override val id: String, val entry: Entry, val groupStart: Boolean) : ChatItem
+    /** [runs]: how many of one routine's runs in a row the line stands for; [entry] is then the latest. */
+    data class Message(override val id: String, val entry: Entry, val groupStart: Boolean, val runs: Int = 1) : ChatItem
     data class Pending(override val id: String, val send: PendingSend, val groupStart: Boolean) : ChatItem
     /** Consecutive bot-to-bot exchanges with one peer, as one line. */
     data class Exchanges(override val id: String, val group: BotExchangeGroup) : ChatItem
@@ -85,7 +87,12 @@ internal sealed interface ChatItem {
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
     if (target == null) null else indexOfFirst { it.id == target || (it is ChatItem.Message && it.entry.id == target) }.takeIf { it >= 0 }
 
-/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. While the bot is [busy], queued
+/** The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
+ *  start a moment more or less than an hour apart, stay together. */
+private const val ROUTINE_RUN_GAP_MS = 65 * 60_000L
+
+/** Chat-visible entries plus time separators (gaps over an hour) and author grouping; one routine's runs in a row are
+ *  one line (up to [ROUTINE_RUN_GAP_MS] apart, with no separator between them). While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
@@ -107,6 +114,13 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
             is BotExchangeGroup -> "x-" + slot.id
             else -> "user-" + (slot as PendingSend).nonce }
+        val previous = out.lastOrNull() as? ChatItem.Message
+        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun &&
+            at - previous.entry.createdAt <= ROUTINE_RUN_GAP_MS) {
+            out[out.lastIndex] = previous.copy(entry = slot, runs = previous.runs + 1)
+            last = at
+            continue
+        }
         if (last == null || at - last > 3_600_000) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
         when (slot) {
@@ -136,18 +150,19 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
  *  to reply to a part of it (null where the computer's host takes no part); `addFallback` opens a bot's fallbacks; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
     openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?,
-    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null) {
+    openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
+    openGroupTask: ((GroupTask) -> Unit)? = null) {
     val group = chat?.kind == "group"
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            UserBubble(entry, state, store, reply, selectText, openQuote)
+            UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group && groupStart) AuthorLabel(entry.data.text("author"), state)
-            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote)
+            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -161,6 +176,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 reply = { store.sendText(entry.botId, it) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
             ConnectionRequestCard(entry, state, store, connect.openApp, connect.install)
+        } else if (entry.data["newSession"]?.jsonPrimitive?.booleanOrNull == true) Box(Modifier.padding(top = 10.dp)) {
+            SessionDivider(entry.text ?: "New session")
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
             // A switch the user made is a divider of its own.
@@ -201,42 +218,43 @@ internal val Entry.reactions: List<String> get() = (data["reactions"] as? JsonAr
 internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.jsonArray?.map { WireJson.decodeFromJsonElement<Attachment>(it) }.orEmpty()
 
 @Composable private fun UserBubble(entry: Entry, state: AppState, store: AppStore, reply: (() -> Unit)?, selectText: (() -> Unit)?,
-    openQuote: ((String) -> Unit)?) {
+    openQuote: ((String) -> Unit)?, rewind: (() -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
-    val menu = MessageMenu.of(entry, store, reply, trace = null, selectText)
+    val menu = MessageMenu.of(entry, store, reply, trace = null, selectText, rewind)
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
-        // A message that starts with a skill leads with its chip, as the composer showed it; one later on is set off in the text.
-        val commands = if ('/' in entry.text) state.bots.firstOrNull { it.id == entry.botId }?.let { SlashCommands.all(it, state) }.orEmpty() else emptyList()
-        val chip = SlashCommands.chip(entry.text, commands)
-        val marks = SlashCommands.skillWords(entry.text, commands.filter { it.isSkill }.mapTo(HashSet()) { it.name },
-            later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version")))
+        val owner = state.bots.firstOrNull { it.id == entry.botId }
+        val (leading, marks) = sentCommands(entry, owner, state, inThread = false)
+        // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
+        LaunchedEffect(entry.id) {
+            if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
+        }
         if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
                 menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, chip, marks) }
+            }) { UserText(entry.text, quote, openQuote, leading, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }
 
-/** [marks]: the skills [text] names ([SlashCommands.skillWords]); a leading one is [chip]. */
-@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, chip: LeadingCommand? = null,
-    marks: List<IntRange> = emptyList()) {
+/** [marks]: the commands [text] names where they act ([SlashCommands.capsuleWords]); a leading one is [leading]. */
+@Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
+    marks: List<IntRange> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
-        if (chip != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SkillChip(chip.command, Modifier.alignByBaseline())
-            val lead = text.length - chip.rest.length
-            if (chip.rest.isNotEmpty()) Text(skillMarked(chip.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
-        } else if (text.isNotEmpty()) Text(skillMarked(text, marks), style = Type.body, color = Palette.text)
+        if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
+            val lead = text.length - leading.rest.length
+            if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
+        } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)
     }
 }
 
-/** [text] with each skill it names later on ([marks]) set off on the chip's fill (iOS `UserBubble.words`). */
-@Composable private fun skillMarked(text: String, marks: List<IntRange>): AnnotatedString {
+/** [text] with each skill it names later on ([marks]) set off on the capsule's fill (iOS `UserBubble.words`). */
+@Composable private fun capsuleMarked(text: String, marks: List<IntRange>): AnnotatedString {
     val fill = Palette.field
     return buildAnnotatedString {
         append(text)
@@ -271,16 +289,41 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * A message of a thread's own transcript ([ThreadChat]): the chat's bubble with Copy alone in its menu, under the
  * user's files. Those entries are the thread's, never the chat's, so the chat's reactions and replies don't reach them.
  */
-@Composable internal fun PlainMessageRow(entry: Entry, state: AppState, store: AppStore) {
+/** [rewind]: Rewind to here, on a message of the user's in a thread they can write to. */
+/**
+ * A user message's commands as its bubble draws them: a message that starts with a command leads with its capsule, as the
+ * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
+ * thread's entry carries the thread's id, not its bot's).
+ */
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<IntRange>> {
+    val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
+    val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
+    return SlashCommands.leading(entry.text, commands) to SlashCommands.capsuleWords(entry.text, commands, later)
+}
+
+/** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
+private val unresolvedReported = mutableSetOf<String>()
+
+/** Loads the computer's skills, which a skill's capsule names (a box's and a sent bubble's), once it is reachable (iOS `readsInstalledSkills`). */
+@Composable internal fun ReadsInstalledSkills(state: AppState, store: AppStore) {
+    val online = state.actualConnection is LinkState.Ready
+    LaunchedEffect(online) { if (online && state.plugins == null) store.refreshPlugins() }
+}
+
+/** A thread's own message: the user's as the chat's bubble, its commands drawn as [bot]'s threads offer them ([sentCommands]). */
+@Composable internal fun PlainMessageRow(entry: Entry, bot: Bot, state: AppState, store: AppStore, rewind: (() -> Unit)? = null) {
     val context = LocalContext.current
     val user = entry.kind == "user"
-    val menu = { listOf(textCopyItem(context, entry.text)) }
+    val menu = { listOfNotNull(textCopyItem(context, entry.text), rewind?.let(::rewindItem)) }
     Column(Modifier.fillMaxWidth().padding(start = if (user) 56.dp else 0.dp, end = if (user) 0.dp else 40.dp),
         horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (user) {
             val attachments = entry.attachments
             if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, MessageMenu.copyOnly, state, store)
-            if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) { UserText(entry.text) }
+            val (leading, marks) = sentCommands(entry, bot, state, inThread = true)
+            if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).contextActions(items = menu)) {
+                UserText(entry.text, leading = leading, marks = marks) { agentRegistry(state, it) }
+            }
             SendStatusLine(entry.status)
         } else Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
             .contextActions(preview = { AgentText(entry.text, selectable = true) }, items = menu)) { AgentText(entry.text, selectable = false) }
@@ -320,12 +363,13 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
 }
 
 @Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, openTrace: (() -> Unit)?, reply: (() -> Unit)?,
-    selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?) {
+    selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?, openGroupTask: ((GroupTask) -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val files = entry.files
     val artifact = entry.artifact
     val voiceNote = entry.voiceNote
+    val groupTask = entry.groupTask
     val menu = MessageMenu.of(entry, store, reply, openTrace, selectText)
     val textMenu = { menu.textItems(textCopyItem(context, entry.text)) }
     Column(Modifier.fillMaxWidth().padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -341,22 +385,40 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
             val busy = download is FileDownloadState.Downloading
             val save = { store.toggleFile(entry.id, entry.botId, voiceNote) }
             // Its Download follows Copy, as on desktop and iPhone.
-            val downloadItem = MenuItem(if (busy) "Cancel download" else "Download", icon = if (busy) "xmark" else "arrow.down.to.line", action = save)
             Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
                 .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() },
                     preview = { VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = true) },
-                    items = { menu.textItems(textCopyItem(context, entry.text), listOf(downloadItem)) })) {
+                    items = { menu.textItems(textCopyItem(context, entry.text),
+                        listOf(downloadItem(busy, save)) + shareItems(busy) { store.shareFile(entry.id, entry.botId, voiceNote) }) })) {
                 VoiceNoteMessage(entry.text, voiceNote, player, download, save, selectable = false)
             }
         }
         // Each card holds its own menu: a picture's copies the picture.
         else if (files.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (file in files) FileDownloadCard(entry, file, menu, state, store)
+        } else if (openGroupTask != null && groupTask != null) {
+            val (head, summary) = groupTaskLines(groupTask, translator())
+            Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+                .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus(); openGroupTask(groupTask) },
+                    preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
+                GroupTaskMessage(head, summary)
+            }
         } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
             AgentText(entry.text, selectable = false)
         }
         WorkThreadLine(entry, Modifier.padding(start = 4.dp))
+    }
+}
+
+/** A member's line in a group about a task it started there ([GroupTask]): how the task stands, and what it reported under it. */
+@Composable private fun GroupTaskMessage(head: String, summary: String?) {
+    Column(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol("checklist", size = 15.dp, tint = Palette.text)
+            Text(head, style = Type.body, color = Palette.text)
+        }
+        if (summary != null) Text(summary, style = Type.body, color = Palette.secondary)
     }
 }
 
@@ -435,14 +497,18 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
         .groupBy({ it["emoji"]?.jsonPrimitive?.contentOrNull.orEmpty() }, { it["bot"]?.jsonPrimitive?.contentOrNull.orEmpty() })
 
 /** A routine's line in the main chat: tapping it opens Routines on that routine; a failed run the user can run again
- *  has a retry button. */
-@Composable internal fun RoutineNotice(entry: Entry, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
+ *  has a retry button. [runs] runs in a row share one line. */
+@Composable internal fun RoutineNotice(entry: Entry, runs: Int, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-        Row(Modifier.plainButton(action = open).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.plainButton(action = {
+            Analytics.capture(AnalyticsEvent.RoutineNoticeOpened(runs))
+            open()
+        }).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Symbol("clock.arrow.circlepath", size = 15.dp, tint = Palette.secondary)
-            Text(tr(entry.text.ifEmpty { "Routine" }), style = Type.footnote, color = Palette.secondary)
+            Text(tr(entry.text.ifEmpty { "Routine" }), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+            if (runs > 1) Text("($runs)", style = Type.footnote.monospacedDigit, color = Palette.tertiary)
         }
         if (entry.data["retry"]?.jsonPrimitive?.booleanOrNull == true) {
             if (retrying) Spinner(14.dp)
@@ -451,11 +517,22 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
     }
 }
 
+/** Where the user started a new session: the messages above it stay in sight, but the agent heard none of them (iOS
+ *  `SessionDivider`). */
+@Composable private fun SessionDivider(text: String) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
+        Text(tr(text), style = Type.footnote, color = Palette.tertiary)
+        Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
+    }
+}
+
 /** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
 private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
 /** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
- *  chain stopped at its handoff limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
+ *  chain paused near its usage limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
  *  with Cancel ([resendCancel]), and after that whether it did. */
 @Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
     val resend = entry.resend

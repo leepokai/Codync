@@ -93,7 +93,7 @@ import Testing
 }
 
 @Test(arguments: [false, true]) @MainActor func stoppedSignalingRoutesEndRecoveryWithTheirFailure(needsUpgrade: Bool) async throws {
-    let identity = DeviceIdentity(signing: Curve25519.Signing.PrivateKey(), push: Curve25519.KeyAgreement.PrivateKey())
+    let identity = DeviceIdentity(signing: Curve25519.Signing.PrivateKey(), push: try! XWingMLKEM768X25519.PrivateKey())
     let channel = ChannelTransport(computer: randomComputer("Mac"), identity: identity, pairingCode: nil,
                                    dial: { _ in throw HostError.unreachable }, watchesNetwork: false)
     defer { Task { await channel.shutdown() } }

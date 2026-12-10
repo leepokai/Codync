@@ -8,18 +8,20 @@
 // DevTools protocol on the sandbox port + 10000, gives the host the stand-in agent CLIs and keeps
 // the app's windows off the screen (--headed shows them), --onboarding shows the welcome flow (a
 // sandbox starts past it), --list shows every sandbox (and Clerk test accounts no sandbox here owns),
-// --prune deletes the ones whose worktree is gone with their Clerk test accounts and iPhone simulators,
-// then those ownerless accounts, and exits 1 unless every account is gone (prune.mjs).
+// --prune first cleans up merged worktrees, what removals cut short left, what removed worktrees left running and
+// the test devices no session holds (tools/cleanup-dev-leftovers.py), then deletes the sandboxes whose worktree is gone
+// with their Clerk test accounts and iPhone simulators, then those ownerless accounts, and exits 1 unless every
+// account is gone (prune.mjs).
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { deleteTestAccount, deleteUser, listUsers, mintTicket } from './dev-account.mjs'
-import { pruneOrphanAccounts, pruneSandboxes } from './prune.mjs'
+import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
 import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts, sandboxSimulator } from '../src/shared/dev-sandbox.ts'
 
@@ -133,24 +135,37 @@ function simulatorHint(name) {
   return `xcrun simctl create "${sandboxSimulator(name)}" "iPhone 17"`
 }
 
-/** --list shows every sandbox and the Clerk test accounts no sandbox here owns; --prune deletes the sandboxes whose worktree is gone, then those accounts, and exits 1 when anything stayed. */
+/** --list shows every sandbox and the Clerk test accounts no sandbox here owns; --prune stops what removed worktrees left running, deletes the sandboxes whose worktree is gone, then those accounts, and exits 1 when anything stayed. */
 async function listAndPrune() {
-  const all = await Promise.all(sandboxes().map(async (s) => ({ ...s, running: await answers(s.port), gone: !existsSync(s.worktree) })))
+  // First: a gone worktree's host still running would keep its sandbox. A worktree whose `.git` went is gone too: what
+  // a removal cut short leaves.
+  let ok = leftovers()
+  const all = await Promise.all(sandboxes().map(async (s) => ({ ...s, running: await answers(s.port), gone: worktreeGone(s.worktree, existsSync) })))
   if (flags.list) {
     for (const s of all) console.log(`${s.name.padEnd(28)} ${String(s.port).padEnd(6)} ${(s.running ? 'running' : 'stopped').padEnd(8)} ${s.worktree}${s.gone ? ' (gone)' : ''}`)
   }
   const out = { log: console.log, error: console.error }
-  let ok = true
   if (flags.prune) {
     const remove = (home) => rmSync(home, { recursive: true, force: true })
-    ok = await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })
+    ok = (await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })) && ok
   }
   // After the prune, so the accounts of sandboxes it kept still have their folder.
   const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
   if (flags.prune && !(ok && accounts)) {
-    console.error('The cleanup is not done: a sandbox is only cleaned up once its Clerk test account is deleted.')
+    console.error('The cleanup is not done (see above): a sandbox is only cleaned up once its Clerk test account is deleted.')
     process.exitCode = 1
   }
+}
+
+/** Merged worktrees and what removals cut short left, what removed worktrees left running, orphan simulators and the
+ *  test devices no session holds: cleaned up with --prune, listed with --list (tools/cleanup-dev-leftovers.py, which
+ *  never touches the main checkout, its Codync Dev or an agent; it skips this when it runs --prune itself). False when
+ *  it failed. */
+function leftovers() {
+  if (windows || process.env.CODYNC_CLEANUP_RUNNING) return true
+  const steps = 'worktrees,processes,simulators,devices'
+  const args = [join(root, 'tools/cleanup-dev-leftovers.py'), '--only', steps, ...(flags.prune ? ['--apply'] : [])]
+  return spawnSync('python3', ['-I', ...args], { stdio: 'inherit' }).status === 0
 }
 
 async function sandbox() {
@@ -188,9 +203,16 @@ async function sandbox() {
   cloud = await sandboxCloud({ mode, root, home, port }).catch((e) => fail(`Local cloud: ${e.message}`))
   // CODYNC_VAULT: the credential key goes with the sandbox folder, so Keychain neither keeps it nor asks about it.
   const hostEnv = { ...childEnv(), CODYNC_HOME: home, CODYNC_VAULT: 'folder', ...cloud.hostEnv }
-  // --cdp: the stand-in agent CLIs come first on PATH, so the specs sign no real agent in
-  // (host/tests/fixtures/bin/README.md). They are scripts: not on Windows.
-  if (flags.cdp && !windows) hostEnv.PATH = [join(root, 'host/tests/fixtures/bin'), hostEnv.PATH].join(delimiter)
+  // --cdp: the stand-in agent CLIs lead the host's search path, ahead of the login shell's too
+  // (CODYNC_PATH_FIRST), so the specs sign no real agent in (host/tests/fixtures/bin/README.md).
+  // They are scripts: not on Windows.
+  if (flags.cdp && !windows) hostEnv.CODYNC_PATH_FIRST = join(root, 'host/tests/fixtures/bin')
+  // --cdp: the host reads itself online by its own port, so a stand-in agent's failure never waits for this
+  // machine's network (host/src/agent/fallback/network.rs).
+  if (flags.cdp) hostEnv.CODYNC_NET_PROBE = `127.0.0.1:${port}`
+  // --cdp: the host never reads the plan of this computer's own agent logins, so the usage a spec or flow posts
+  // through Claude's status line is the only reading, whatever this machine's account has used (host/src/usage).
+  if (flags.cdp) hostEnv.CODYNC_DEFAULT_LOGIN_USAGE = 'off'
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))

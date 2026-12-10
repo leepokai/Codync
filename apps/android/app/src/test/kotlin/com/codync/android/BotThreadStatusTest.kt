@@ -20,6 +20,28 @@ class BotThreadStatusTest {
         assertEquals("hidden until its hello says", false, showsBotThreadStatus(null))
     }
 
+    @Test fun beforeItsHelloTheMirrorsCopySays() {
+        // The Threads list opens in its last order: a bot-started thread that needs the user stays under Needs you.
+        assertEquals(true, AppState(Computer("fixture", "Studio", "fixture"), cachedBotThreadStatus = true).showsBotThreadStatus)
+        val switchedOff = AppState(Computer("fixture", "Studio", "fixture"), hello = hello("""{"botThreadStatus":false}"""), cachedBotThreadStatus = true)
+        assertEquals("the hello wins once it comes", false, switchedOff.showsBotThreadStatus)
+    }
+
+    @Test fun theMirrorKeepsTheSwitchOnlyOnceKnown() {
+        assertNull("unknown stays unknown", AppState(Computer("fixture", "Studio", "fixture")).knownBotThreadStatus)
+        assertEquals(true, AppState(Computer("fixture", "Studio", "fixture"), hello = hello("""{"version":"2.40.0"}""")).knownBotThreadStatus)
+    }
+
+    @Test fun theListMovesOnOpenForTheseCauses() {
+        assertEquals(ThreadListMove.StatusWithoutCopy, ThreadListMove.status(shown = false, cached = null, now = true))
+        assertEquals(ThreadListMove.StatusSwitched, ThreadListMove.status(shown = false, cached = false, now = true))
+        assertNull("opened in the computer's order", ThreadListMove.status(shown = true, cached = true, now = true))
+        assertEquals(ThreadListMove.OlderWithoutCopy, ThreadListMove.older(opening = true, listed = false, paged = true))
+        assertNull("the copy listed them already", ThreadListMove.older(opening = true, listed = true, paged = true))
+        assertNull("only the first page since launch", ThreadListMove.older(opening = false, listed = false, paged = true))
+        assertNull("nothing to grow by", ThreadListMove.older(opening = true, listed = false, paged = false))
+    }
+
     @Test fun anotherDevicesSwitchShowsHere() {
         val state = AppState(Computer("fixture", "Studio", "fixture"), hello = hello("""{"botThreadStatus":false}"""))
         assertEquals(true, showsBotThreadStatus(state.withBotThreadStatus(true).hello))

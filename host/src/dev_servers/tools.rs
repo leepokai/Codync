@@ -8,7 +8,7 @@ use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -150,7 +150,8 @@ async fn ask(hub: &Hub, cfg: &BotConfig, command: &str, folder: &str) -> Result<
 }
 
 /// A folder must exist: the error then says so, not a failed start. Written one way, so a folder written two ways
-/// (`.`, a trailing separator) is one server.
+/// (`.`, `..`, a trailing separator) is one server, and one outside a worktree isn't taken for in it
+/// (`DevServers::forget_folder`).
 async fn folder_for(cfg: &BotConfig, asked: Option<&str>) -> Result<String> {
     let asked = asked.map(str::trim).filter(|folder| !folder.is_empty());
     // Code work is in the bot's default project, or the thread's own folder.
@@ -164,7 +165,17 @@ async fn folder_for(cfg: &BotConfig, asked: Option<&str>) -> Result<String> {
 }
 
 pub(super) fn tidied(path: &Path) -> PathBuf {
-    path.components().collect()
+    let mut tidy = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(tidy.components().next_back(), Some(Component::Normal(_))) => {
+                tidy.pop();
+            }
+            part => tidy.push(part),
+        }
+    }
+    tidy
 }
 
 /// Waits for a port or for it to end, then says how it went. A restart's answer comes the same way.

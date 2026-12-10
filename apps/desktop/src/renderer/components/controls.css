@@ -84,7 +84,7 @@
   flex: none;
   transition: background-color var(--hover);
 }
-.switch-track.on {
+.switch[data-checked] .switch-track {
   background: var(--accent-fill);
 }
 .switch-knob {
@@ -97,7 +97,7 @@
   background: #fff;
   transition: transform var(--hover), background-color var(--hover);
 }
-.switch-track.on .switch-knob {
+.switch-knob[data-checked] {
   transform: translateX(14px);
   background: var(--on-accent);
 }
@@ -139,6 +139,9 @@
   top: 3px;
   bottom: 3px;
   left: 3px;
+  /* Base UI's indicator vars: where the chosen label is in the track; `left` is the track's padding. */
+  width: var(--active-tab-width);
+  transform: translateX(calc(var(--active-tab-left) - 3px));
   border-radius: var(--radius-pill);
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
@@ -158,7 +161,7 @@
 .segmented-option:hover {
   color: var(--text);
 }
-.segmented-option.on {
+.segmented-option[data-active] {
   color: var(--text);
 }
 
@@ -166,6 +169,10 @@
 .outlined-card {
   border: 1px solid var(--border);
   border-radius: var(--radius-l);
+}
+/* Its outline in dashes, for what isn't counted or hasn't happened yet (threads outside a bot's seats, a follow-up). */
+.outlined-card.dashed {
+  border-style: dashed;
 }
 
 /* Labels too long for the width scroll sideways (from the first tab) rather than spill past both edges. As a scroll
@@ -189,7 +196,7 @@
 .tab-choice-option:hover {
   color: var(--text);
 }
-.tab-choice-option.on {
+.tab-choice-option[data-active] {
   background: var(--chat-button);
   color: var(--text);
 }
@@ -210,7 +217,7 @@
 .chip-choice:active {
   transform: scale(0.96);
 }
-.chip-choice.on {
+.chip-choice[data-checked] {
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
   color: var(--text);
@@ -314,49 +321,82 @@
   padding: 0 2px;
 }
 
-/* A scroll view's rows blur and fade out under either edge, like the sidebar's header and footer; an
-   edge shows only while there is more past it (scroll-driven, so a list that fits shows neither).
-   It fades to the page's background with `--edge-fill` over it: the fill the list sits on, which in
-   a sheet is a tint (`.card-section-rows` sets it). */
+/* Where scrolling content meets chrome (a header, the composer, a list's end) it fades out into the fill behind,
+   blurring as it goes, like iOS's scroll edge effect. One treatment for every edge: `.scroll-edge.top` / `.bottom` is
+   an element its view places over the chrome (the view sets its box: `inset`, `height`), and `.scroll-edges` gives a
+   scroll view both edges as sticky pseudo-elements. Over the first `--edge-solid` of its box (from the chrome's side) it
+   is the fill itself, so nothing reads through the chrome's title; past it the fill eases out along a scrim curve (no
+   linear ramp, which shows a band where it ends) down to nothing at the box's far edge. `--edge-fill` is the fill
+   the content sits on (default the page's `--background`, which it lies over, for a tinted fill in a sheet). */
+.scroll-edge,
+.scroll-edges::before,
+.scroll-edges::after {
+  --edge-dir: to bottom;
+  --edge-solid: 30%;
+  pointer-events: none;
+  background: linear-gradient(var(--edge-dir), var(--edge-fill, var(--background)) var(--edge-solid),
+      color-mix(in srgb, var(--edge-fill, var(--background)) 70%, transparent)),
+    linear-gradient(var(--edge-dir), var(--background) var(--edge-solid), transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  /* Alpha falls along a smoothstep, flat at both ends, so the fade has no visible start or end (a linear ramp, or a
+     curve that drops at once, shows a band where the fill ends). */
+  --scrim: linear-gradient(var(--edge-dir),
+    #000 var(--edge-solid),
+    rgb(0 0 0 / 0.972) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.1),
+    rgb(0 0 0 / 0.896) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.2),
+    rgb(0 0 0 / 0.784) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.3),
+    rgb(0 0 0 / 0.648) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.4),
+    rgb(0 0 0 / 0.5) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.5),
+    rgb(0 0 0 / 0.352) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.6),
+    rgb(0 0 0 / 0.216) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.7),
+    rgb(0 0 0 / 0.104) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.8),
+    rgb(0 0 0 / 0.028) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.9),
+    transparent);
+  -webkit-mask-image: var(--scrim);
+  mask-image: var(--scrim);
+}
+.scroll-edge.bottom,
+.scroll-edges::after {
+  --edge-dir: to top;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .scroll-edge,
+  .scroll-edges::before,
+  .scroll-edges::after {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* A scroll view's own edges show only while there is more past them (scroll-driven, so a list that fits shows
+   neither). */
 .scroll-edges::before,
 .scroll-edges::after {
   content: '';
   position: sticky;
-  z-index: 1;
+  z-index: 3;
   display: block;
-  height: 32px;
-  pointer-events: none;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  flex: none;
+  height: var(--edge-size);
+  --edge-solid: 0%;
   opacity: 0;
   animation: edge-shown linear both;
   animation-timeline: scroll();
 }
 .scroll-edges::before {
   top: 0;
-  margin-bottom: -32px;
-  background: linear-gradient(to bottom, var(--edge-fill, transparent) 20%, transparent),
-    linear-gradient(to bottom, var(--background) 20%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent);
-  mask-image: linear-gradient(to bottom, black 40%, transparent);
+  margin-bottom: calc(-1 * var(--edge-size));
   animation-range: 0 24px;
 }
 .scroll-edges::after {
   bottom: 0;
-  margin-top: -32px;
-  background: linear-gradient(to top, var(--edge-fill, transparent) 20%, transparent),
-    linear-gradient(to top, var(--background) 20%, transparent);
-  -webkit-mask-image: linear-gradient(to top, black 40%, transparent);
-  mask-image: linear-gradient(to top, black 40%, transparent);
+  margin-top: calc(-1 * var(--edge-size));
   animation-direction: reverse;
   animation-range: calc(100% - 24px) 100%;
 }
 @keyframes edge-shown {
   to { opacity: 1; }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .scroll-edges::before,
-  .scroll-edges::after { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 .hairline {
@@ -497,7 +537,7 @@
   transition: transform var(--layout);
 }
 
-/* A feature still in beta (Network, Codync Cloud): a quiet tag beside its title. */
+/* A feature still in beta: a quiet tag beside its title. */
 .beta-tag {
   padding: 1px 7px;
   border-radius: var(--radius-pill);

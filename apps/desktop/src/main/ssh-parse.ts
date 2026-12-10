@@ -88,3 +88,20 @@ export function parseInfo(text: string): RemoteInfo | null {
     return null
   }
 }
+
+/**
+ * What a `codync-host info` run over SSH said, ssh's own failure (255) aside. `run` reports a hung ssh it killed, or
+ * one that couldn't start, as -1: ssh's `ConnectTimeout` only covers the TCP connect, so a computer going to sleep or
+ * off the network mid sign-in hangs there. That's an unreachable computer, never a missing host. A computer that had
+ * codync-host when it connected before (`remembered`) never reads as one without it either: a host missing or silent
+ * there is on its way back (an update replaces it, the computer is still waking), so it's `hostMissing`, retried.
+ */
+export type InfoReply = { kind: 'info'; info: RemoteInfo } | { kind: 'unreachable' } | { kind: 'hostMissing' } | { kind: 'notInstalled' } | { kind: 'noIdentity' }
+
+export function readInfo(status: number, stdout: string, remembered: boolean): InfoReply {
+  if (status === -1) return { kind: 'unreachable' }
+  const info = status === 127 ? null : parseInfo(stdout)
+  if (info) return { kind: 'info', info }
+  if (remembered) return { kind: 'hostMissing' }
+  return status === 0 || status === 127 ? { kind: 'notInstalled' } : { kind: 'noIdentity' }
+}

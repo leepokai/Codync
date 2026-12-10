@@ -66,15 +66,54 @@ fn well_known_dirs_for(home: &Path, data_local: Option<&Path>) -> Vec<PathBuf> {
     dirs
 }
 
+/// Folders put ahead of the login shell's PATH: stub CLIs that must win over a real CLI of the same name (the e2e
+/// sandbox's stand-in agents, `apps/desktop/tools/dev.mjs --cdp`, and the host tests' stubs).
+const PATH_FIRST_VAR: &str = "CODYNC_PATH_FIRST";
+
+/// Whether [`hydrate_path`] read the login shell's PATH.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginPath {
+    /// Read; its folders lead the search path.
+    Read,
+    /// The login shell failed or timed out: only the host's own PATH and the usual folders are searched.
+    Unreadable,
+}
+
 /// Re-detects the search path and exports it as this process's PATH, so every
-/// agent we spawn (and the `npx`/`node` they need) resolves the same way. The login shell's other
-/// variables reach an agent only when the user imports them into a login profile.
-pub fn hydrate_path() {
+/// agent we spawn (and the `npx`/`node` they need) resolves the same way. The login shell's folders
+/// come first, in its order, as in a fresh terminal: a service manager's start PATH (launchd's
+/// `/usr/bin:/bin:…`) would otherwise put Apple's `java`/`python3` stubs ahead of the user's own.
+/// The login shell's other variables reach an agent only when the user imports them into a login profile.
+pub fn hydrate_path() -> LoginPath {
+    let first = std::env::var(PATH_FIRST_VAR).unwrap_or_default();
+    let current = std::env::var("PATH").unwrap_or_default();
+    let login = shell::user_path();
+    let state = if login.is_some() { LoginPath::Read } else { LoginPath::Unreadable };
+    let path =
+        search_dirs(&first, login.as_deref().unwrap_or_default(), &current, well_known_dirs(), node::search_dirs());
+    if let Ok(joined) = std::env::join_paths(&path) {
+        // SAFETY: called at startup and from the single refresh command, before/between spawns.
+        unsafe { std::env::set_var("PATH", joined) };
+    }
+    *SEARCH_PATH.locked() = path;
+    super::antigravity::clear_cache();
+    state
+}
+
+/// The search path: [`PATH_FIRST_VAR`]'s folders, the login shell's PATH, then the host's own, then the usual
+/// install folders (existing ones only), then Codync's Node; each folder once.
+fn search_dirs(
+    first: &str,
+    login: &str,
+    current: &str,
+    well_known: Vec<PathBuf>,
+    node: impl IntoIterator<Item = PathBuf>,
+) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     let mut path: Vec<PathBuf> = vec![];
-    let current = std::env::var("PATH").unwrap_or_default();
-    let login = shell::user_path().unwrap_or_default();
-    for p in std::env::split_paths(&current).chain(std::env::split_paths(&login)).chain(well_known_dirs()) {
+    let given = std::env::split_paths(first).chain(std::env::split_paths(login)).chain(std::env::split_paths(current));
+    for p in given.chain(well_known) {
         if p.as_os_str().is_empty() || !p.is_dir() {
             continue;
         }
@@ -84,16 +123,12 @@ pub fn hydrate_path() {
     }
     // Codync's Node last, so the computer's own comes first; listed even before it exists, so
     // adding it (a separate `codync-host node` process) counts without another refresh.
-    for p in node::search_dirs() {
+    for p in node {
         if seen.insert(p.clone()) {
             path.push(p);
         }
     }
-    if let Ok(joined) = std::env::join_paths(&path) {
-        // SAFETY: called at startup and from the single refresh command, before/between spawns.
-        unsafe { std::env::set_var("PATH", joined) };
-    }
-    *SEARCH_PATH.locked() = path;
+    path
 }
 
 pub fn which(bin: &str) -> Option<PathBuf> {
@@ -142,6 +177,20 @@ pub fn on_path(bin: &str) -> bool {
 #[cfg(any(test, feature = "test-support"))]
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
+#[cfg(any(test, feature = "test-support"))]
+static TEST_OVERRIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn is_test_override() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        TEST_OVERRIDE.load(std::sync::atomic::Ordering::Acquire)
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        false
+    }
+}
+
 /// Holds the search path on `dir` until dropped, one test at a time.
 #[cfg(any(test, feature = "test-support"))]
 #[must_use]
@@ -153,6 +202,7 @@ pub struct TestSearchPath {
 impl TestSearchPath {
     pub fn set(dir: PathBuf) -> Self {
         let lock = TEST_LOCK.locked();
+        TEST_OVERRIDE.store(true, std::sync::atomic::Ordering::Release);
         *SEARCH_PATH.locked() = vec![dir];
         Self { _lock: lock }
     }
@@ -162,6 +212,7 @@ impl TestSearchPath {
 impl Drop for TestSearchPath {
     fn drop(&mut self) {
         SEARCH_PATH.locked().clear();
+        TEST_OVERRIDE.store(false, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -181,6 +232,32 @@ mod tests {
         assert!(which("fake-harness").is_none(), "not executable yet");
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(which("fake-harness"), Some(bin));
+    }
+
+    #[test]
+    fn the_login_shells_folders_come_before_the_hosts_own() {
+        let root = std::env::temp_dir().join(format!("codync-order-{}", uuid::Uuid::new_v4()));
+        let [system, jdk, brew, extra, stand_ins] =
+            ["system", "jdk", "brew", "extra", "stand-ins"].map(|d| root.join(d));
+        for dir in [&system, &jdk, &brew, &extra, &stand_ins] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let join = |dirs: &[&PathBuf]| std::env::join_paths(dirs).unwrap().into_string().unwrap();
+        // launchd starts the host on the system folders; the login shell puts the JDK ahead of them.
+        let path = search_dirs("", &join(&[&jdk, &brew, &system]), &join(&[&system, &extra]), vec![], vec![]);
+        assert_eq!(path, [jdk.clone(), brew.clone(), system.clone(), extra.clone()]);
+        // The e2e sandbox's stand-ins lead even the login shell's folders.
+        let node = root.join("node-not-yet-installed");
+        let path = search_dirs(
+            &join(&[&stand_ins]),
+            &join(&[&jdk, &brew]),
+            &join(&[&system]),
+            vec![extra.clone()],
+            vec![node.clone()],
+        );
+        // Codync's Node comes last, listed before it exists.
+        assert_eq!(path, [stand_ins, jdk, brew, system, extra, node]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

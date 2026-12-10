@@ -63,6 +63,14 @@ pub fn address_of(var: &str) -> Option<&'static str> {
     KEYS.iter().find(|k| k.var == var).map(|k| k.base)
 }
 
+/// Whether `env` sends what goes to the address variable `base` through the keeper: a key it is the address of
+/// stands in as the placeholder.
+pub fn through_keeper(env: &[(String, String)], base: &str) -> bool {
+    KEYS.iter()
+        .filter(|k| k.base == base)
+        .any(|k| env.iter().any(|(name, value)| name == k.var && value == PLACEHOLDER))
+}
+
 /// Deletes `slot`'s proxied keys.
 pub fn forget(store: &Store, slot: &str) -> Result<()> {
     names(store, slot)?.iter().try_for_each(|var| client::delete(store, &proxied_slot(slot, var)))

@@ -1,3 +1,4 @@
+import type { Limit } from '@shared/limits'
 import type { AccessLevel, AccessRow, Network, NetworkRule, NetworkView } from '@shared/network'
 import { accessTable, changedRow, withRow } from '../lib/access-rules'
 import type { BotStore } from './bot-store'
@@ -55,10 +56,18 @@ export const network = {
     changing(store, () => call(store, 'networkJoin', { invite: invite.trim(), network: orNull(networkName), name: orNull(name), connector }, SLOW)),
   leave: (store: BotStore, network: string) => changing(store, () => call(store, 'networkLeave', { network })),
   invite: (store: BotStore, network: string) => call<{ invite: string; expiresAt: number }>(store, 'networkInvite', { network }),
-  /** Puts `other`, a computer this app manages over SSH, in `net`: an invite made here, used there with the same connector. */
+  /**
+   * Puts `other` in `net`: an invite made here, used there with the same connector. A computer this app manages over SSH
+   * joins through its tunnel; a cloud computer, which takes `network*` calls only at itself, gets the invite sealed to
+   * its box key through the Codync cloud from this computer's host, and joins on its own (its `network` event follows).
+   */
   add: async (store: BotStore, net: Network, other: BotStore) => {
-    const { invite } = await network.invite(store, net.id)
-    await network.join(other, invite, '', '', net.connector)
+    if (other.isLoopback) {
+      const { invite } = await network.invite(store, net.id)
+      await network.join(other, invite, '', '', net.connector)
+    } else {
+      await call(store, 'networkInviteCloud', { network: net.id, computerId: other.computer.id, boxKey: other.computer.boxKey }, SLOW)
+    }
     await refreshNetwork(store)
   },
   promote: (store: BotStore, network: string, computer: string) => changing(store, () => call(store, 'networkPromote', { network, computer })),
@@ -75,4 +84,16 @@ export const network = {
   /** A cloud assistant's address is the account's: the host changes it there, for every computer. */
   renameAssistant: (store: BotStore, clientId: string, name: string) => changing(store, () => call(store, 'renameAssistant', { clientId, name })),
   forgetAssistant: (store: BotStore, clientId: string) => changing(store, () => call(store, 'forgetAssistant', { clientId })),
+  /** The computer's limit on a session's wakes by push: shown at once, put back if the host refuses it. */
+  setSessionWakes: async (store: BotStore, limit: Limit) => {
+    const view = store.network
+    if (!view) return
+    store.setNetwork({ ...view, sessionWakes: limit })
+    try {
+      await call(store, 'setSessionWakes', limit)
+    } catch (e) {
+      if (store.network) store.setNetwork({ ...store.network, sessionWakes: view.sessionWakes })
+      throw e
+    }
+  },
 }

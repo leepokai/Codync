@@ -1,9 +1,9 @@
-import { useState, type ClipboardEvent, type DragEvent } from 'react'
+import { useSyncExternalStore, type ClipboardEvent, type DragEvent } from 'react'
 import type { PickedFile } from '@shared/ipc'
 import { useTr } from '../../lib/use-language'
-import { useModel } from '../../lib/observable'
 import { useStore } from '../../store/context'
-import { MAX_FILE_SIZE, type DraftFiles, type OutgoingFile } from '../../store/outgoing-files'
+import { MAX_FILE_SIZE, type OutgoingFile } from '../../store/outgoing-files'
+import type { DraftFiles } from '../../store/draft-files'
 import { pastedFiles, readPicked } from './composer-files'
 
 export interface ComposerFileDraft {
@@ -12,16 +12,12 @@ export interface ComposerFileDraft {
 }
 
 /** Picked, dropped or pasted files; an optional draft keeps them across composer mounts. */
-export function useComposerFiles(enabled: boolean, draft?: ComposerFileDraft) {
+export function useComposerFiles(enabled: boolean, draft: ComposerFileDraft) {
   const store = useStore()
   const tr = useTr()
-  useModel(draft?.owner)
-  const [own, setOwn] = useState<OutgoingFile[]>([])
-  const files = draft ? draft.owner.get(draft.key) : own
-  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => {
-    if (!draft) return setOwn(next)
-    draft.owner.update(draft.key, next)
-  }
+  const { owner, key } = draft
+  const files = useSyncExternalStore(owner.subscribe, () => owner.get(key))
+  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => owner.set(key, next(owner.get(key)))
   const append = (incoming: PickedFile[]) => {
     if (!enabled) return
     const accepted: OutgoingFile[] = []

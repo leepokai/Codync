@@ -1,0 +1,75 @@
+# Threads outside the limit, on the phones: a thread the user started and the bot's reply in a group take no seat, so
+# with one thread at once and "Audit the repo" working, Threads still reads `1 / 1`; both are listed under Threads, in a
+# second, dashed card below the seats' (no heading of their own; Maestro can't assert the dash, so look at the
+# outside-limit screenshot in light and dark), each with an ⓘ that says what outside the limit means; the
+# reply's row opens the group's chat. Run it as `tasks.yaml` says (signed in and paired
+# with the worktree's sandbox, HOST_PORT, HOST_TOKEN and TASK_AGENT passed with `-e`).
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tasks
+onFlowComplete:
+  - runScript:
+      file: tasks.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: tasks.js
+- runScript:
+    file: tasks.js
+    env:
+      MAX: "1"
+- runScript:
+    file: tasks.js
+    env:
+      THREAD: "Mine HOLD:mine"
+- runScript:
+    file: tasks.js
+    env:
+      REPLY: "Reply group check"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Work · ?(\\d+ working.*)?"
+    timeout: 20000
+- tapOn: "Work · ?(\\d+ working.*)?"
+- extendedWaitUntil:
+    visible: "1 / 1"
+    timeout: 10000
+- assertVisible: ".*Audit the repo.*"
+# No heading of their own: the rows sit under Threads, in the dashed card below the seats'.
+- assertNotVisible: "Outside the limit"
+- scrollUntilVisible:
+    element: ".*Reply group check.*"
+- assertVisible: ".*Mine.*"
+- takeScreenshot: outside-limit
+# The ⓘ (one on each row outside the limit) explains it, and leaves the row where it is.
+- tapOn:
+    text: "Outside the thread limit"
+    index: 0
+- extendedWaitUntil:
+    visible: "Outside the limit"
+    timeout: 5000
+- assertVisible: ".*runs beside the threads that do.*"
+- takeScreenshot: outside-limit-info
+- tapOn: "OK"
+- extendedWaitUntil:
+    notVisible: "Outside the limit"
+    timeout: 5000
+- tapOn: ".*Reply group check.*"
+- extendedWaitUntil:
+    visible: ".*PAUSE:reply hello.*"
+    timeout: 10000
+- takeScreenshot: outside-limit-group

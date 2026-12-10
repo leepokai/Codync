@@ -193,6 +193,7 @@ fn a_run_of_exchanges_is_one_counted_line() {
                     let lead = format!("{} messages with ", g.count);
                     bot_message_line(&mut out, &app, g.first, (&g.peer, g.peer_name.as_deref()), &lead, g.failed, 0);
                 }
+                Item::Runs { .. } => unreachable!("no routine ran"),
             }
         }
         out
@@ -205,6 +206,60 @@ fn a_run_of_exchanges_is_one_counted_line() {
     assert!(matches!(out.buttons.as_slice(), [(_, 3, _, Click::BotChat(id))] if id == "n0"));
     assert_eq!(out.messages.len(), 1);
     assert!(build(&refs[..1]).lines[0].to_string().contains("Messaged"));
+}
+
+#[test]
+fn a_routines_runs_in_a_row_are_one_counted_line() {
+    use serde_json::json;
+    let mut app = app_with_bots();
+    let run = |routine: &str, name: &str| {
+        ("notice", json!({"text": format!("Routine · {name}"), "routineId": routine, "runId": "r"}))
+    };
+    let mut chat = vec![run("a", "Scout"); 12];
+    chat.push(run("a", "Scout triage"));
+    chat.push(("notice", json!({"text": "Created memory", "memory": {}})));
+    chat.push(run("a", "Scout triage"));
+    chat.push(run("b", "Digest"));
+    chat.push(run("a", "Scout"));
+    chat.push(run("a", "Scout"));
+    let failure = "Routine could not finish: no. Trying again in 1 minute.";
+    chat.push(("notice", json!({"text": failure, "routineId": "a", "runId": "r", "retry": false})));
+    chat.push(run("a", "Scout"));
+    chat.push(("notice", json!({"text": "Updated routine: Scout", "routineId": "a"})));
+    // An older host's failure notice has no retry key.
+    let old = json!({"text": "Routine could not finish: old", "routineId": "a", "runId": "r", "style": "error"});
+    chat.push(("notice", old));
+    chat.push(run("a", "Scout"));
+    for (i, (kind, data)) in chat.iter().enumerate() {
+        let seq = i + 1;
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {
+            "id": format!("n{seq}"), "botId": "a", "seq": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})));
+    }
+    // A moment over an hour after the one before it (an hourly routine), then well over.
+    for (seq, at) in [(98, 3_600_500), (99, 8_000_000)] {
+        app.on_msg(crate::tui::app::Msg::Event(json!({"type": "entry", "entry": {"id": format!("n{seq}"),
+            "botId": "a", "seq": seq, "kind": "notice", "turn": 1, "createdAt": at, "data": run("a", "Scout").1}})));
+    }
+    let lines: Vec<String> = build_chat(&app, &app.bots["a"], 200)
+        .lines
+        .iter()
+        .map(|l| l.to_string().trim().to_owned())
+        .filter(|l| !l.is_empty() && !l.starts_with('↑'))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "· Routine · Scout triage (14)",
+            "· Routine · Digest",
+            "· Routine · Scout (2)",
+            "· Routine could not finish: no. Trying again in 1 minute.",
+            "· Routine · Scout",
+            "· Updated routine: Scout",
+            "× Routine could not finish: old",
+            "· Routine · Scout (2)",
+            "· Routine · Scout",
+        ]
+    );
 }
 
 #[test]
@@ -329,4 +384,60 @@ fn a_models_own_limit_reads_which_model_carries_on() {
     let when = when_future(at);
     assert_eq!(line, Some(format!("Fable reached its weekly limit; Opus carries on · Usage resets {when}")));
     assert!(model_fallback_line(&entry(serde_json::Value::Null)).is_none());
+}
+
+#[tokio::test]
+async fn a_new_session_is_a_rule_across_the_chat() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.on_msg(Msg::Event(
+        json!({"type":"entry", "entry":{"id":"new", "botId":"a", "seq":1, "kind":"notice", "turn":1,
+        "data":{"text":"New session", "newSession":true}}}),
+    ));
+    let chat = build_chat(&app, &app.bots["a"], 40);
+    let line = chat.lines.iter().map(ToString::to_string).find(|l| l.contains("New session")).expect("the divider");
+    assert_eq!(line, format!("{} New session {}", "─".repeat(13), "─".repeat(14)));
+}
+
+/// A translated label of wide characters takes two columns each: the rule still ends flush with the chat.
+#[test]
+fn a_wide_divider_label_keeps_the_rule_to_its_width() {
+    let line = divider("新會話", 20);
+    assert_eq!(md::width(&line), 20, "{line}");
+}
+
+#[tokio::test]
+async fn a_members_line_about_its_task_reads_from_its_marker_not_the_english_text() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.on_msg(Msg::Event(
+        json!({"type":"entry", "entry":{"id":"done", "botId":"a", "seq":1, "kind":"agent", "turn":1,
+        "data":{"author":"a", "text":"fallback text", "final":true,
+                "groupTask":{"bot":"a", "task":"t1", "title":"Ship the fix", "status":"done",
+                             "summary":"Patched auth.rs."}}}}),
+    ));
+    let chat = build_chat(&app, &app.bots["a"], 80);
+    let text = chat.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("Finished: Ship the fix") && text.contains("Patched auth.rs."), "{text}");
+    assert!(!text.contains("fallback text"), "{text}");
+}
+
+#[tokio::test]
+async fn a_sent_plan_draws_its_command_as_a_capsule() {
+    use crate::tui::app::Msg;
+    use serde_json::json;
+    let mut app = app_with_bots();
+    app.selected = Some("a".into());
+    app.plan_threads = true;
+    app.on_msg(Msg::Event(json!({"type":"entry", "entry":{"id":"asked", "botId":"a", "seq":1, "kind":"user",
+        "data":{"text":"/plan the launch", "plan":true}}})));
+    let chat = build_chat(&app, &app.bots["a"], 80);
+    let bold = |text: &str| {
+        let span = chat.lines.iter().flat_map(|l| &l.spans).find(|s| s.content.contains(text)).expect(text);
+        span.style.add_modifier.contains(Modifier::BOLD)
+    };
+    assert!(bold("/plan"), "the capsule");
+    assert!(!bold("the launch"), "the topic stays text");
 }

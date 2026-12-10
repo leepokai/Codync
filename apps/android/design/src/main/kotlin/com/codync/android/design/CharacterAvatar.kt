@@ -110,22 +110,29 @@ fun characterAvatarBitmap(shape: String, color: String, pixels: Int, ink: Int, h
 }
 
 @Composable fun GroupAvatar(faces: List<AvatarFace>, size: Dp = 40.dp) {
+    GroupCluster(faces.size, size) { index, side ->
+        val face = faces[index]
+        CharacterAvatar(face.shape, face.color, side, face.status, customImage = face.customImage, customTinted = face.customTinted)
+    }
+}
+
+/** [count] faces clustered like iMessage: two tucked diagonally, three in a triangle, four in a 2×2 grid; past four the
+ *  last cell counts the rest. [cell] draws face `index` at a side length. */
+@Composable fun GroupCluster(count: Int, size: Dp, cell: @Composable (index: Int, side: Dp) -> Unit) {
     Box(Modifier.size(size).clearAndSetSemantics { }) {
-        fun side(fraction: Float) = size * fraction
         @Composable fun place(index: Int, fraction: Float, align: Alignment) {
-            val face = faces[index]
-            Box(Modifier.align(align)) { CharacterAvatar(face.shape, face.color, side(fraction), face.status, customImage = face.customImage, customTinted = face.customTinted) }
+            Box(Modifier.align(align)) { cell(index, size * fraction) }
         }
-        when (faces.size) {
+        when (count) {
             0 -> Symbol("person.2", Modifier.align(Alignment.Center), size = size * 0.4f, tint = Palette.secondary)
             1 -> place(0, 1f, Alignment.Center)
             2 -> { place(1, .66f, Alignment.TopEnd); place(0, .66f, Alignment.BottomStart) }
             3 -> { place(0, .55f, Alignment.TopCenter); place(1, .55f, Alignment.BottomStart); place(2, .55f, Alignment.BottomEnd) }
             else -> {
                 place(0, .5f, Alignment.TopStart); place(1, .5f, Alignment.TopEnd); place(2, .5f, Alignment.BottomStart)
-                if (faces.size == 4) place(3, .5f, Alignment.BottomEnd)
+                if (count == 4) place(3, .5f, Alignment.BottomEnd)
                 else Box(Modifier.size(size * .5f).align(Alignment.BottomEnd), contentAlignment = Alignment.Center) {
-                    Text("+${faces.size - 3}", style = Type.system(size.value * 0.24f, FontWeight.Bold), color = Palette.secondary)
+                    Text("+${count - 3}", style = Type.system(size.value * 0.24f, FontWeight.Bold), color = Palette.secondary)
                 }
             }
         }

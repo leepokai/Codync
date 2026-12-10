@@ -9,7 +9,14 @@ use serde_json::Value;
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
+        if k == "limits"
+            && let Some(sent) = v.as_object()
+        {
+            // The limits an app sends join the saved ones: one it leaves out keeps what the user set.
+            for (limit, value) in sent {
+                merged[k][limit] = value.clone();
+            }
+        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
             merged[k] = v.clone();
         }
     }
@@ -64,6 +71,40 @@ mod tests {
         assert_eq!(section(json!({"id": "a", "name": "b"})).as_deref(), Some("Play"), "left out: kept");
         assert_eq!(section(json!({"id": "a", "section": null})), None, "null: out of its section");
         assert_eq!(section(json!({"id": "a", "section": "Work"})).as_deref(), Some("Work"));
+    }
+
+    #[test]
+    fn dreamings_settings_stay_when_the_bot_changes_agent() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "dreamAgent": {"backend": "codex", "loginProfile": null, "model": "gpt-6-luna"},
+            "dreamModelRule": "perAgent", "dreamModels": {"claude": "sonnet", "codex": "gpt-6-luna"}}))
+        .expect("a bot config");
+        let moved = patched(&stored, &json!({"backend": "gemini", "loginProfile": "work"})).expect("a valid patch");
+        assert_eq!(moved.dream_agent, stored.dream_agent);
+        assert_eq!(moved.dream_model_rule, crate::store::DreamModelRule::PerAgent);
+        assert_eq!(moved.dream_models, stored.dream_models);
+        let follows = patched(&stored, &json!({"dreamAgent": null})).expect("a valid patch");
+        assert!(follows.dream_agent.is_none(), "null: the bot's own agent again");
+        let one = patched(&stored, &json!({"dreamModels": {"codex": "gpt-6-sol"}})).expect("a valid patch");
+        assert_eq!(one.dream_models.len(), 1, "the map sent is the whole map");
+        let default: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "dreamModelRule": null, "dreamModel": "sonnet"}),
+        )
+        .expect("a bot with an unknown key and a null rule");
+        assert_eq!(default.dream_model_rule, crate::store::DreamModelRule::Cheapest);
+        assert!(default.dream_agent.is_none() && default.dream_models.is_empty());
+    }
+
+    #[test]
+    fn a_patch_keeps_the_saved_limits_it_leaves_out() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "limits": {"waitingRequests": {"on": true, "at": 32}}}))
+        .expect("a bot config");
+        let cfg =
+            patched(&stored, &json!({"limits": {"waitingTasks": {"on": true, "at": 20}}})).expect("a valid patch");
+        let limits = serde_json::to_value(&cfg.limits).expect("limits serialize");
+        assert_eq!(limits["waitingRequests"], json!({"on": true, "at": 32}), "left out: kept");
+        assert_eq!(limits["waitingTasks"], json!({"on": true, "at": 20}));
     }
 
     #[test]

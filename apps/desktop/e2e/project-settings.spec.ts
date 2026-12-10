@@ -115,6 +115,28 @@ test('a long list groups by agent and kind, opens the group with a problem, and 
     await details.getByPlaceholder('Filter files').fill('')
     await expect(skillsGroup).toHaveAttribute('aria-expanded', 'false')
     await expect(animate).toHaveCount(0)
+
+    // The agent folds all its groups, its heading summing them up; a filter opens it, and it stays folded after.
+    const agent = details.getByRole('button', { name: /^Claude Code/ })
+    await expect(agent).toHaveAttribute('aria-expanded', 'true')
+    await agent.click()
+    await expect(agent).toHaveAttribute('aria-expanded', 'false')
+    await expect(agent).toContainText('7 linked · 1 not used')
+    await expect(skillsGroup).toHaveCount(0)
+    // Kept on this device: still folded after the window reloads.
+    await page.reload()
+    await row(page, name).click()
+    await openDetails(page, 'Settings')
+    await expect(agent).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 })
+    await expect(agent).toContainText('7 linked · 1 not used')
+    await details.getByPlaceholder('Filter files').fill('write')
+    await expect(agent).toHaveAttribute('aria-expanded', 'true')
+    await expect(details.getByText('write-swift', { exact: true })).toBeVisible()
+    await details.getByPlaceholder('Filter files').fill('')
+    await expect(agent).toHaveAttribute('aria-expanded', 'false')
+    await agent.click()
+    await expect(agent).toHaveAttribute('aria-expanded', 'true')
+    await expect(skillsGroup).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     rmSync(project, { recursive: true, force: true })

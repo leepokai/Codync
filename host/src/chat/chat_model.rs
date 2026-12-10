@@ -11,6 +11,7 @@ use crate::store::{BotConfig, Fallback};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// An agent, login and model the user picks for a bot's chat.
 pub struct Pick {
@@ -23,7 +24,7 @@ pub struct Pick {
 }
 
 /// Puts bot `id`'s chat on `pick`: the bot's own agent, login and model. Its updated wire shape.
-pub fn set(hub: &Hub, id: &str, pick: &Pick) -> Result<Value> {
+pub fn set(hub: &Arc<Hub>, id: &str, pick: &Pick) -> Result<Value> {
     let Some(row) = hub.store.bot(id)?.filter(|row| !row.deleted) else { bail!("unknown bot") };
     if row.config.is_group() {
         bail!("a group has no agent of its own");
@@ -33,9 +34,13 @@ pub fn set(hub: &Hub, id: &str, pick: &Pick) -> Result<Value> {
         "id": id, "backend": pick.backend, "loginProfile": pick.login_profile, "model": pick.model,
         "modelOptions": pick.options, "fallbacks": fallbacks,
     });
-    // Another agent: no command of the old one's, and the bot's mode carries as it is (the agent runs its stand-in).
-    if pick.backend != row.config.backend {
-        patch["command"] = Value::Null;
+    // Another agent: no command of the old one's, but the one the chain's step on that login runs, if any (a pick of
+    // a fallback on a command of the user's runs on that command, not on the computer's own CLI of that agent); the
+    // bot's mode carries as it is (the agent runs its stand-in).
+    let command = head_command(&row.config, pick);
+    let other_agent = pick.backend != row.config.backend;
+    if other_agent {
+        patch["command"] = command.clone().map_or(Value::Null, Value::String);
     }
     let bot = hub.update_bot(&patch)?;
     let saved = hub.store.bot(id)?.map(|row| row.config).unwrap_or(row.config);
@@ -45,8 +50,17 @@ pub fn set(hub: &Hub, id: &str, pick: &Pick) -> Result<Value> {
     if on_fallback {
         hub.send_cmd(id, Cmd::SwitchBack)?;
     }
-    crate::analytics::chat_model_picked(hub, &saved.backend, on_fallback);
+    crate::analytics::chat_model_picked(hub, &saved.backend, on_fallback, other_agent && command.is_some());
     Ok(bot)
+}
+
+/// The command `pick` runs on as `cfg`'s own agent: the bot's own on its own agent, else the one `cfg`'s step on the
+/// pick's login runs (None: the agent's own CLI).
+fn head_command(cfg: &BotConfig, pick: &Pick) -> Option<String> {
+    if pick.backend == cfg.backend {
+        return cfg.command.clone();
+    }
+    fallback::chain::step_command(cfg, &pick.backend, pick.login_profile.as_deref())
 }
 
 /// `cfg`'s fallbacks once `pick` is its own agent: the agent it ran on before first (unless it is the pick's login),
@@ -55,7 +69,8 @@ fn with_own_behind(cfg: &BotConfig, pick: &Pick) -> Vec<Fallback> {
     let head = BotConfig {
         backend: pick.backend.clone(),
         login_profile: pick.login_profile.clone(),
-        command: if pick.backend == cfg.backend { cfg.command.clone() } else { None },
+        model: pick.model.clone(),
+        command: head_command(cfg, pick),
         ..cfg.clone()
     };
     let mut steps = fallback::chain::behind(&head, cfg);
@@ -94,5 +109,25 @@ mod tests {
         // A login the chain doesn't have: the old own first, at most three behind it.
         let full = with_own_behind(&bot(), &pick("gemini", None, "g"));
         assert_eq!(logins(full), ["claude", "codex", "claude#profile-work"]);
+        // A chain from one model to another on its own login: a pick of one of them keeps the others behind it.
+        let mut models = bot();
+        models.fallbacks[1] =
+            Fallback { backend: "claude".into(), model: Some("sonnet".into()), ..Fallback::default() };
+        let steps = with_own_behind(&models, &pick("claude", None, "sonnet"));
+        let models_of = steps.iter().map(|f| (f.backend.as_str(), f.model.as_deref())).collect::<Vec<_>>();
+        assert_eq!(models_of, [("claude", Some("opus")), ("codex", Some("gpt"))]);
+    }
+
+    #[test]
+    fn a_pick_of_a_step_on_a_command_runs_on_that_command() {
+        let mut cfg = bot();
+        cfg.command = Some("own-claude".into());
+        cfg.fallbacks[0].command = Some("wrapped-codex".into());
+        assert_eq!(head_command(&cfg, &pick("codex", None, "gpt")).as_deref(), Some("wrapped-codex"));
+        assert_eq!(head_command(&cfg, &pick("claude", None, "sonnet")).as_deref(), Some("own-claude"));
+        assert_eq!(head_command(&cfg, &pick("gemini", None, "g")), None);
+        // The agent it ran on keeps its own command behind the pick.
+        let steps = with_own_behind(&cfg, &pick("codex", None, "gpt"));
+        assert_eq!((steps[0].backend.as_str(), steps[0].command.as_deref()), ("claude", Some("own-claude")));
     }
 }

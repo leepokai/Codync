@@ -1,0 +1,77 @@
+# A member that starts a task from its chat in a group (docs/features/groups-and-replies.md#starting-work-from-a-group):
+# the group shows the member's "Started: <title>" line; once the task's thread is done, its report comes back to the
+# member's chat in the group, which tells the room ("Relayed: ..."), with no "Finished" line from the host. A tap on the
+# Started line opens the member's thread on the task, whose header names the group ("From group <name>"). The phone must already
+# be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes
+# its own group there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - tasks
+onFlowComplete:
+  - runScript:
+      file: group-task.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: group-task.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.group}
+- extendedWaitUntil:
+    visible: "Started: ${output.title}"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Relayed: .*"
+    timeout: 30000
+- assertNotVisible: "Finished: ${output.title}"
+- takeScreenshot: group-task-lines
+- tapOn: "Started: ${output.title}"
+- extendedWaitUntil:
+    visible: "From group ${output.group}"
+    timeout: 15000
+- takeScreenshot: group-task-thread
+# The group's own Limits card: Limit rounds, off until turned on, then its At most stepper.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.group}
+    timeout: 20000
+- longPressOn: ${output.group}
+- tapOn: "Edit group"
+- scrollUntilVisible:
+    element: "Limit rounds.*"
+    centerElement: true
+    timeout: 30000
+- assertVisible: "Limit replies.*"
+- tapOn: "Limit rounds.*"
+- assertVisible:
+    id: "limit-groupRounds"
+- assertVisible: "At most"
+- takeScreenshot: group-limits

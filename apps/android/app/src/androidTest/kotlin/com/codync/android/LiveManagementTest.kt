@@ -1,6 +1,5 @@
 package com.codync.android
 
-import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,7 +25,7 @@ class LiveManagementTest {
         try {
             val parent = runBlocking { HostClient.bots(channel) }.single { it.name == "Android chat acceptance" }
             val name = "Reviewer" + UUID.randomUUID().toString().take(6)
-            val result = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null, name = name, mode = AgentMode.APPROVE_ALL).body()) }
+            val result = runBlocking { channel.call("createBot", BotDraft.from(parent).copy(id = null, name = name, mode = AgentMode.APPROVE_ALL).body(null)) }
             val member = HostClient.decode(result.jsonObject.getValue("bot").jsonObject)
             created.add(member.id)
             val store = compose.computerStore()
@@ -66,12 +65,10 @@ class LiveManagementTest {
             compose.rosterActions("Edited group")
             compose.onNodeWithText("Hide from list").performScrollTo().performClick()
             compose.waitUntil(30_000) { store.state.value.bots.single { it.id == group.id }.hidden }
-            // Hidden bots come back from Computer management.
-            compose.computerAction("Manage computers")
-            compose.onRowButton("Unhide", "Edited group").performClick()
+            // Hidden bots come back from the list's Hidden section, folded until it's unfolded.
+            compose.onNode(hasContentDescription("Hidden", substring = true) and hasClickAction()).performScrollTo().performClick()
+            compose.rosterAction("Edited group", "Unhide")
             compose.waitUntil(30_000) { !store.state.value.bots.single { it.id == group.id }.hidden }
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Computer management").fetchSemanticsNodes().isEmpty() }
             compose.rosterActions("Edited group")
             compose.onNodeWithText("Edit group").performClick()
             compose.onNodeWithText("Delete group chat").performScrollTo().performClick()

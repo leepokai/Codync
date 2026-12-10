@@ -12,13 +12,17 @@ import { CloudModel } from './cloud'
 import { CloudComputerModel } from './cloud-computer'
 import { DeviceComputerOrder } from './computer-order'
 import { ComputerAccess } from './computer-access'
-import { DraftFiles } from './outgoing-files'
 
 export interface RosterItem {
   ref: BotRef
   bot: Bot
   computer: Computer
   store: BotStore
+}
+
+/** `bot` of `store`'s computer as a roster row. */
+export function rosterItem(store: BotStore, bot: Bot): RosterItem {
+  return { ref: { computerId: store.computer.id, botId: bot.id }, bot, computer: store.computer, store }
 }
 
 /** A device asking a computer this app manages for access. */
@@ -40,7 +44,6 @@ export interface PairingAsk {
  * computer, the selection, and what the menu bar shows. Mirrors kit's `AccountStore`.
  */
 export class AppModel extends Observable {
-  readonly newThreadFiles = new DraftFiles()
   host: HostSnapshot = { state: { kind: 'starting' }, local: null, dev: false, logPath: '' }
   computers: Computer[] = []
   stores = new Map<string, BotStore>()
@@ -189,11 +192,6 @@ export class AppModel extends Observable {
     return this.botsOnEveryComputer((store) => store.roster)
   }
 
-  /** Every computer's bots hidden from the roster, computer by computer, by name. */
-  get hiddenBots(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => store.hiddenBots)
-  }
-
   /** Every computer's box of threads without a bot, where one started. */
   get plainBoxes(): RosterItem[] {
     return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))
@@ -204,7 +202,7 @@ export class AppModel extends Observable {
     for (const computer of this.computers) {
       const store = this.stores.get(computer.id)
       if (!store) continue
-      for (const bot of bots(store)) items.push({ ref: { computerId: computer.id, botId: bot.id }, bot, computer: store.computer, store })
+      for (const bot of bots(store)) items.push(rosterItem(store, bot))
     }
     return items
   }
@@ -216,6 +214,12 @@ export class AppModel extends Observable {
 
   get selectedStore() {
     return this.selection ? this.store(this.selection.computerId) : null
+  }
+
+  /** The account's Codync Cloud computers this app reaches through the relay: the Network page adds them like the ones it
+   * manages over SSH. */
+  get cloudStores() {
+    return [...this.stores.values()].filter((s) => !s.isLoopback && s.cloudHosting !== null)
   }
 
   /** Computers this app manages over loopback (itself and SSH tunnels), this one first: they take approvals and pairing. */

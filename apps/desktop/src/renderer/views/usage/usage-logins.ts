@@ -3,6 +3,13 @@ import type { UsageProvider, UsageWindow } from '@shared/models'
 /** A plan window. Notes (today's tokens, a dollar balance) are not limits. */
 export const isLimit = (w: UsageWindow) => !w.text
 
+/**
+ * ACP registry id of the provider's agent, for its logo and the threads on it. A host that doesn't name it: Claude and
+ * Codex run through ACP adapters, others go by their own id.
+ */
+export const providerRegistry = ({ id, registry }: UsageProvider) =>
+  registry ?? (['claude', 'codex'].includes(id) ? `${id}-acp` : id)
+
 /** One login of an agent with its windows: the default login has no id. */
 export interface UsageLogin {
   id: string | null
@@ -33,3 +40,11 @@ export function tightestLogin(p: UsageProvider): UsageLogin {
 
 /** The agent's limit nearest its cap, on any of its logins. */
 export const tightest = (p: UsageProvider) => tightestOf(tightestLogin(p).windows)
+
+/** The provider and login a thread runs on (`agent` its registry id, `loginProfile` its login, the default one when
+ * unset), when the Usage page has them. */
+export function planLogin(providers: UsageProvider[], agent: string, loginProfile?: string | null) {
+  const provider = providers.find((p) => p.id === agent || providerRegistry(p) === agent)
+  const login = provider && logins(provider).find((l) => l.id === (loginProfile ?? null))
+  return provider && login ? { provider, login } : undefined
+}

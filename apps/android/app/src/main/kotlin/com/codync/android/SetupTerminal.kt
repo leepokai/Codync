@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -105,9 +106,11 @@ import kotlinx.coroutines.delay
                 renderError -> Text(tr("The terminal couldn't load. Update Android System WebView, then try again."), Modifier.weight(1f),
                     style = Type.footnote, color = Palette.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 error != null -> Text(tr(error), Modifier.weight(1f), style = Type.footnote, color = Palette.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // A clean finish needs no word: Done says it. Only a failed one keeps its line.
+                code == 0 -> Spacer(Modifier.weight(1f))
                 code != null -> {
-                    Symbol(if (code == 0) "checkmark.circle.fill" else "exclamationmark.circle.fill", size = 16.dp, tint = if (code == 0) Palette.added else Palette.warning)
-                    Text(if (code == 0) "Finished." else "Ended with an error ($code).", Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
+                    Symbol("exclamationmark.circle.fill", size = 16.dp, tint = Palette.warning)
+                    Text("Ended with an error ($code).", Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
                 }
                 else -> {
                     ThinkingOrb(size = 14.dp, color = Palette.secondary)

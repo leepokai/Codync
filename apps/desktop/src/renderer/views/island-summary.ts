@@ -8,7 +8,9 @@ import { useModels } from '../lib/observable'
 import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
 import { botDetail } from './tray-summary'
-import { optionLabel, permissionHeadline, sortedOptions } from './chat/PermissionCard'
+import { permissionHeadline, sortedOptions } from './chat/PermissionCard'
+import { permissionOptionLabel } from './chat/requests'
+import { toolTitle } from './chat/tool-labels'
 import { trNow } from '../lib/tr-now.ts'
 
 /** Tool calls in the island's ticker. */
@@ -75,7 +77,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     backend: store.backendName(bot.backend),
     folder: folderName(bot, trNow),
     detail: botDetail(bot),
-    steps: islandTurnSteps(bot, entries, workingEntries, STEPS, trNow('Use a tool')),
+    steps: islandTurnSteps(bot, entries, workingEntries, STEPS, (data) => toolTitle(data, trNow) ?? (data.title || trNow('Use a tool'))),
     error: bot.status === 'failed' ? (lastErr?.text || null) : null,
     errorId: lastErr?.id ?? null,
     roomFailure: roomError && store.bots.get(roomError.botId)?.hidden === false
@@ -96,8 +98,8 @@ function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
         entryId: e.id,
         bot: { customIcon: author.customIcon, name: author.name, shape: author.avatarShape, color: author.avatarColor, backend: store.backendName(author.backend) },
         headline: permissionHeadline(e.data.toolKind),
-        title: e.data.title ?? '',
-        options: sortedOptions(e.data.options ?? []).map((o) => ({ id: o.optionId, label: optionLabel(o), kind: o.kind })),
+        title: toolTitle(e.data, trNow) ?? e.data.title ?? '',
+        options: sortedOptions(e.data.options ?? []).map((o) => ({ id: o.optionId, label: permissionOptionLabel(o, trNow), kind: o.kind })),
         answering: store.answering.get(e.id) ?? null,
       }
     })

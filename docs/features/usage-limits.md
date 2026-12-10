@@ -4,13 +4,13 @@ What the apps show about plan limits, read on the host from the agents on the co
 
 ## Which agents show
 
-Every Usage screen can list the agents that can report on this computer, each with a switch, behind the button beside the computer's name: the desktop's **Usage** page, the phones' **State > Usage limits**, and the terminal UI's `U` then `s`. The choice is per computer and lives on its host, so every app, widget, the menu bar and the notch island follow it.
+Every Usage screen can list the agents that can report on this computer, each with a switch, behind the button beside the computer's name: the desktop's **Usage** page, the phones' **Settings > Usage limits** (the card under Show status on the Settings tab, which shows each agent's tightest limit before it's opened), and the terminal UI's `U` then `s`. The choice is per computer and lives on its host, so every app, widget, the menu bar and the notch island follow it.
 
 - **Default:** an agent shows when a bot on this computer runs it, as its own agent or a fallback. Being installed or signed in isn't enough: a Cursor app that's signed in stays off until a bot uses Cursor or the user turns it on.
 - **A choice wins over the default:** `setUsageShown {id, shown}` saves `usage.shown.<id>` in the host's kv and answers with the new `usage`.
 - **One order per computer:** `setUsageOrder {ids}` saves `usage.order`, and the host sorts `services` and `providers` by it, so every Usage screen, the menu bar and the terminal UI follow. The notch island's list and the widgets' headline stay tightest first, and the widgets' other rows follow the order. An agent the order doesn't name follows the others in `READERS` order. The switches and the order live behind one button on each Usage screen; in the terminal, `J` and `K` move a row in the chooser.
 - **Reading follows the list:** an agent nobody runs or asked for is never started, and its saved login is never read. One that becomes wanted (a new bot's, one just turned on) is read right away instead of at the next five-minute poll, through `Hub::usage_wake`.
-- **Hidden isn't unread:** an agent a bot still runs keeps being read while hidden, because work (`near_limit`) and fallbacks (`rest::reset_time`) go by its limits. `hub.usage` holds every reading; the apps get `Usage::visible()`, and a thread's header ring ([a thread's header](work.md#a-threads-header)) none of a hidden agent either.
+- **Hidden isn't unread:** an agent a bot still runs keeps being read while hidden, because work (`usage::above`, `usage::background_waits`) and fallbacks (`rest::reset_time`) go by its limits. `hub.usage` holds every reading; the apps get `Usage::visible()`, and a thread's header ring ([a thread's header](work.md#a-threads-header)) none of a hidden agent either.
 - **Listed:** wanted, holding a reading, its CLI installed (`backends::installed`), or something to read without the CLI (`Reader::found_without_cli`: Cursor's saved login, a JetBrains IDE's quota file).
 
 On the wire, `usage` gains `services: [{id, name, shown, registry?}]` next to `providers`, which leaves out the hidden agents. A host older than the chooser sends no `services`, and the apps then show no switches. A shown agent with no reading says **No reading yet**: signed out, or nothing to report. Providers and services carry the agent's ACP `registry` id when it has one, and clients draw its logo by `registry ?? id`.
@@ -38,14 +38,15 @@ first, each with its own windows. An agent on one login looks as it always did.
   has no reading yet. The default logins' names follow each sign-in refresh.
 - **How they're read:** the same local reading as the default login, with the agent's own variable pointing its CLI at
   the profile's folder (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under
-  `CODEX_HOME`. The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
+  `CODEX_HOME`, and for Antigravity `agy usage --json` on a copy of the profile's CLI token, or the registry build's
+  `/usage` under `GEMINI_HOME` for a login only that build signed in ([Antigravity](#an-agents-own-slash-command)). The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
   status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). No provider API is called. The other agents'
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
   and the agent's row in the chooser while none of its logins has any.
-- **What goes by them:** work (`near_limit`, [the usage guard](work.md#the-usage-guard): a stale reading or a window
-  that reset since doesn't count) and a fallback's rest (`rest::reset_time`) go by the windows of the login the bot
-  runs on (`Usage::windows`).
+- **What goes by them:** the bot's [usage brakes](#usage-brakes) (`usage::above` past the bot's percent: a stale
+  reading or a window that reset since doesn't count), background work held by its brake (`usage::background_waits`)
+  and a fallback's rest (`rest::reset_time`) go by the windows of the login the bot runs on (`Usage::windows`).
 - **One agent, one line:** the notch island, the widgets and the mascot's "nearly used up" show the login nearest a
   limit (`tightestLogin`), without its name. The Usage screens and the terminal UI's sheet show all.
 - **The menu bar, a level at a time** (`shared/tray-usage.ts`): an agent on one login lists its limits under its name,
@@ -53,13 +54,102 @@ first, each with its own windows. An agent on one login looks as it always did.
   With more than one computer in the app, a **Usage limits** title leads a row per connected computer that has limits
   to show (a paused or offline one is left out rather than shown with old numbers), and each opens its own agents.
 
+## Usage brakes
+
+A **brake** is anything Codync does on its own to keep usage from running away or work from running out of control:
+slowing down, pausing, refusing. The design rule for every brake (#617):
+
+- **Off by default.** A brake the user didn't ask for reads as Codync being stuck or broken. The user who wants the
+  last headroom kept, or a runaway stopped, turns it on.
+- **In the bot's Settings, in its Limits section** (per bot, like Threads at once: two bots on the same agent may
+  want it differently). Two brakes belong to no bot and sit at their own owner's settings instead: a group's round
+  and reply limits on the group's **Limits** card (the room turn is the group's, not a member's), and the session
+  wake-up limit on the Network page's **Limits** card (it holds coding-agent sessions on the computer, which are no
+  bot's). Never a hidden constant.
+- **Adjustable:** a switch, and the number it acts at (a percent of a plan window, a count, minutes), each with one
+  line saying what it does.
+- **Seen and counted:** what the brake held shows where the user looks (a notice, a refusal the bot passes on that
+  names "the limit the user set in your settings", a Continue button) and the brake sends a PostHog event when it
+  acts; `bot_updated` (or `setting_changed`) reports the switch and the number when the user changes them.
+
+A new brake follows this in the same change (host field, every client's section, the user manual, this list). A limit
+that protects the protocol or the computer rather than the user's usage (a message size, the network's hop count, a
+queue a peer could flood) isn't a brake: it stays a constant, documented where it lives (see
+[Not brakes](#not-brakes)).
+
+### The Limits section
+
+Every client's bot Settings has a **Limits** card after Workspace (iOS `Bots/Limits.swift`, Android `Limits.kt`,
+desktop `views/bots/Limits.tsx`; the terminal UI's bot form has the fields after Worktree per thread, space
+turning one on or off and ←→ moving its number). It has two groups: **Near usage limit** (the usage brakes) and
+**Work without you** (the runaway brakes). Each brake is a switch with its line, and while it's on a stepper (Starts
+at, At most, Every) unfolds under it. A host without a brake sends no field for it, and the card shows only the
+brakes the host has. The group editor has the same card with the group's two limits; the Network page (phones: the
+Network sheet) has one with the session wake-up limit.
+
+Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `store::BRAKE_PERCENTS`, `BRAKE_STEP`):
+
+| Brake | Wire | Default | What it does |
+| --- | --- | --- | --- |
+| **Slow down near usage limit** | `slowNearLimit`, `slowNearLimitPercent` | off, 75% | Past the percent of the agent a new thread starts on, the bot runs one thread at a time ([the usage guard](work.md#the-usage-guard)). Event `usage_guard`. |
+| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `tell_thread`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
+
+Every other brake is one entry of the row's `limits` map, `{<key>: {on, at}}` (`host/src/store/limits.rs`:
+`LimitKey`, its `Scale`, `Limits`). A row carries every key the host has, off at its default until set; a key from a
+newer app is ignored; `updateBot` merges the keys it sends into the saved ones (`hub::patch`), so a client may send
+only what changed; `hub::validate` refuses a number off its scale (min to max in steps of step).
+
+| Brake (key) | Lives on | Default, range | What it prevents | Code | Event when it acts |
+| --- | --- | --- | --- | --- | --- |
+| **Hold background work near usage limit** (`backgroundNearLimit`) | bot | off, 75%; 50–95% by 5 | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups spending the last of the plan: past the percent they wait for a later turn | `usage::background_waits`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | `background_waited` (`work`: `dream`, `check_in`); `watchdog_flagged` `reason: near_limit` |
+| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `message_bot` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
+| **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (requests and routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
+| **Limit messages between threads** (`threadMessages`) | bot | off, 20; 5–100 by 5 | Two threads writing back and forth without end: a task's `tell_thread` to [another thread](work.md#threads-talking-to-each-other) is refused once it sent this many | `work::peer` | `thread_messaged` `error: limit` |
+| **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
+| **Limit waiting follow-ups** (`waitingFollowUps`) | bot | off, 10; 2–50 by 2 | `follow_up` is refused while this many of the bot's wait | `routines::follow_up` | `follow_up_set` `outcome: limit` |
+| **Limit queued routine runs** (`routineQueue`) | bot | off, 16; 4–100 by 4 | A routine piling up runs: a delivery or retry is refused (`409`, the cloud queue retries) while this many of its runs wait to start | `routines::queue_cap`, `busy` | `routine_webhook_refused` `reason: busy` |
+| **Limit bots it creates** (`createdBots`) | bot | off, 20; 5–50 by 5 | A manager multiplying bots: `create_bot` is refused while this many bots under it are still there: the bots it made (`createdBy` is this bot), the bots those made, and so on (each bot it makes manages the team too, so the limit bounds the whole tree; a limit on a bot higher up the line counts too) | `chat::manage::check_created` | `team_managed` `error: limit` |
+| **Limit routines per change** (`createdRoutines`) | bot | off, 20; 5–50 by 5 | One `create_bot` / `update_bot` saving routines without end | `chat::manage::routines` | `team_managed` `error: limit` |
+| **Space out watchdog wake-ups** (`watchdogWakes`) | bot | off, 60 min; 15–240 by 15 | A stuck thread waking its bot again and again: at most once in this many minutes. Off, a stuck thread can wake it at every look, every 5 minutes | `work::watch::held` (`Skip::Cooldown`) | `watchdog_flagged` `reason: cooldown` |
+| **Limit rounds** (`groupRounds`) | group | off, 3; 1–10 by 1 | Members answering each other in a room without end: the room turn stops after this many rounds, with a notice | `chat::group::run`, `limited` | `group_turn_limited` (`limit`, `at`) |
+| **Limit replies** (`groupReplies`) | group | off, 10; 2–50 by 2 | The same, counted in replies across all rounds | `chat::group::run`, `limited` | `group_turn_limited` |
+| **Limit session wake-ups** (`sessionWakes`) | computer (Network) | off, 12 an hour; 2–60 by 2 | Two coding-agent sessions on this computer answering each other's letters unattended: a push wakes one session at most this many times an hour | `network::sessions::{wake_limit, may_wake}` | `network_session` `action: wake_limited` |
+
+The group's limits are on the group's own row (`limits` of a `BotKind::Group`), so its notice ("The room stopped
+after {count} rounds, its limit in the group's settings.", or replies) goes in the room. The session wake-up limit is
+the computer's: kv `network_session_wakes`, read in `networkStatus` / the `network` event as `sessionWakes: {on, at}`,
+set with `setSessionWakes {on, at}` (phones may call it: a brake, not access).
+
+Analytics: `bot_updated` carries `slowNearLimit` / `pauseNearLimit` when a switch changes and
+`slowNearLimitPercent` / `pauseNearLimitPercent` when a percent does; for a `limits` key it sent, `<key>` when its
+switch changes and `<key>At` when its number does. `setSessionWakes` sends `setting_changed` with `setting:
+session_wakes`, `on` and `at`. Refusals go to the bot as tool errors that name the user's limit, so it tells the user;
+dreaming and check-ins waiting are background work and only counted.
+
+### Not brakes
+
+These protect the computer or a protocol, not the user's usage, so they stay constants:
+
+| Limit | Where | Why it stays |
+| --- | --- | --- |
+| Runs queued per routine, 1000 | `routines::HARD_QUEUED` | Anyone with a routine's public webhook URL can deliver: with **Limit queued routine runs** off, this keeps a flood from filling the disk. No app shows it; normal use never reaches it. |
+| Letters kept per session, 100 | `network::sessions::MAIL_MAX` | Mail from other computers is outside input; the oldest is dropped. |
+| Handoffs across computers, 8 | `codync-network` `guard::MAX_HOPS` | Every peer enforces it, so a setting on one computer can't lift it. |
+| Cloud assistant requests and threads, 16 and 8 | `team::assistant::MAX_RUNNING`, `control::threads::MAX_LIVE` | Server-side resources. |
+
+Other input from outside this computer doesn't reach the brakes' queues: a bot working on another computer's text is
+under its network rule's ceiling (`team::ceilings`), which refuses `message_bot`, `add_task` and `follow_up`. The
+host-wide cap of 64 waiting bot requests is gone: only this computer's own bots fill that queue, and each one's
+**Limit waiting requests to bots** covers it. A thread's header ring still turns amber past 75% (`usage::ring`'s
+`NEAR_PERCENT`): a look, not a brake.
+
 ## Readers
 
 | Agent | How it reads | Checked against |
 |---|---|---|
 | Claude | `claude -p /usage`, the status line, ACP rate-limit events | a real login |
 | Codex | the CLI's `account/rateLimits/read` ([Codex usage](marketplace.md#codex-usage)) | a real login |
-| Google Antigravity | its ACP server's `/usage`, or the running app's language server | a real login (ACP) |
+| Google Antigravity | `agy usage --json` (agy 1.5.22 or later) for a login `agy` signed in: a CLI token file, or the default login's OS keychain; the registry build's (`antigravity-acp`) `/usage` for a login only that build signed in, once it is downloaded (`agy acp` has none); else, for the default login, the running app's language server. Login profiles read the same way from their own folder, never from the app | a real login (default login: `agy usage` and ACP) |
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
@@ -80,7 +170,7 @@ On a computer where Claude runs on a `claude setup-token` token (`CLAUDE_CODE_OA
 
 ### An agent's own slash command
 
-`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login.
+`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login. With `agy` 1.5.22 or later installed, a login `agy` signed in reads `agy usage --json` instead (`agy acp` has no `/usage`), and a login only the registry build signed in (`acp_token.json`) keeps that build's report, so installing `agy` doesn't take its reading away. The default login with no token file is in the OS keychain: `agy usage` runs with the real home (not on Windows, and not when a `GEMINI_HOME` is set for the agent). A login profile keeps its tokens in files in its own folder, but `agy usage` has no `--gemini-dir` and with `GEMINI_HOME` alone answers for the keychain's default login ([upstream bug](../upstream-agents/antigravity.md)). So the host copies only that profile's CLI token files into a private folder under its data folder (`agy-usage/`, owner-only) and runs `agy usage` with `HOME` there and file token storage forced; the folder is deleted when the reading ends, and the first reading after a start sweeps any a killed host left. The token is copied, never read, logged or sent anywhere by the host: `agy` asks Google with it. Each profile reads under its own guard and failure key (`<agent>:<profile>`, `usage::profile_key`) and keeps its own `/usage` session (`usage.session.<backend>.<profile>`), so one busy or failing profile doesn't hold up or misreport another.
 
 - **Only when advertised.** The command is sent only after the session lists it in `available_commands_update`. Sent to an agent that doesn't know it, it would reach the model and spend the plan it was meant to read.
 - **One session per agent,** resumed for every reading (`usage.session.<id>` in the host's kv): each new Antigravity session leaves a conversation database behind, about 400 KB.
@@ -92,7 +182,7 @@ The report is Markdown meant for people, so an update can change it; `parse` is 
 
 ### Failures
 
-`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity, Grok Build, Copilot) or read a CLI's JSON report (Hermes, Auggie, Kilo): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
+`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
 
 ### Copilot's log files
 
@@ -109,3 +199,4 @@ Only what's been looked at, as of 2026-11-06. None of these were run against a l
 | Cline, Devin | Plan numbers only through their HTTP APIs. |
 | CodeBuddy Code, WorkBuddy, Cortex Code | Nothing found outside their websites. Their bundles weren't searched in full. |
 | Qwen Code, Poolside, Pi, DeepSeek Harness, goose | Session tokens only, or bring-your-own-key with no plan. |
+| Doubao | No usage command in `doubao --help`. Plan numbers weren't searched beyond that. |

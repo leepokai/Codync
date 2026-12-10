@@ -84,6 +84,9 @@ export function moveThreadsByStatus(storage: Pick<Storage, 'getItem' | 'setItem'
 
 moveThreadsByStatus()
 
+/** How a roster avatar shows its agent: its `original` picture as the face, or the `icon` with the logo as a badge. */
+export type AgentPortrait = 'original' | 'icon'
+
 export const prefs = {
   textSize: pref('conversationFontSize', DEFAULT_TEXT_SIZE),
   /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
@@ -111,6 +114,8 @@ export const prefs = {
   /** Folded roster sections, by name: on this device only. */
   rosterSectionOrder: pref<Record<string, string[]>>('rosterSectionOrder', {}),
   collapsedRosterSections: pref<string[]>('collapsedRosterSections', []),
+  /** Roster blocks whose Hidden section is unfolded (a computer's id, or the merged list's): on this device only; folded by default. */
+  openHiddenSections: pref<string[]>('openHiddenSections', []),
   /** Folded groups of the Threads list, by the group's key: on this device only. */
   foldedThreadSections: pref<string[]>('foldedThreadSections', []),
   /** Folded computers of the Workflows list, by computer id: on this device only. */
@@ -119,9 +124,13 @@ export const prefs = {
   workflowToolsFolded: pref('workflowToolsFolded', false),
   /** Folded sections of a settings form (a bot's), by the section's key: on this device only. */
   foldedCardSections: pref<string[]>('foldedCardSections', []),
+  /** Agents folded in a bot's Project agent settings, by agent id (every bot's): on this device only. */
+  foldedProjectAgents: pref<string[]>('foldedProjectAgents', []),
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),
+  /** Each bot's agent picture alone, or the chosen icon large with the agent's logo in the corner. */
+  agentPortrait: pref<AgentPortrait>('agentPortrait', 'icon'),
   onboardingDone: pref('macAccountOnboardingCompleted', false),
   /** Chose to go on without signing in; signing in ends it. */
   withoutAccount: pref('withoutAccount', false),

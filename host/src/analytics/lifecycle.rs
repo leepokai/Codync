@@ -55,6 +55,30 @@ pub enum KeeperState {
     Missing,
 }
 
+/// When the host reads the login shell's PATH for its agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathStage {
+    /// As the host starts.
+    Startup,
+    /// After an install, or a client's `refreshBackends`.
+    Refresh,
+}
+
+/// `login_path_unreadable` (and a warning) when `state` says the login shell's PATH couldn't be read.
+pub fn login_path_checked(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
+    if state == codync_agent::backends::LoginPath::Read {
+        return;
+    }
+    tracing::warn!(?stage, "couldn't read the login shell's PATH: agents may miss the user's tools");
+    let stage = match stage {
+        PathStage::Startup => "startup",
+        PathStage::Refresh => "refresh",
+    };
+    let mut p = Map::new();
+    p.insert("stage".into(), stage.into());
+    capture(hub, Event::LoginPathUnreadable, p);
+}
+
 /// `cloud_keeper_checked`, once per start of a cloud computer's host: how its keeper stood, and whether `sudo` still
 /// worked for its agents (which would leave the keeper's secrets open to them).
 pub fn cloud_keeper_checked(hub: &Hub, state: KeeperState, sudo: bool) {
@@ -148,6 +172,24 @@ pub fn phone_connected(hub: &Hub, key: &str, relayed: bool) {
     capture(hub, Event::PhoneConnected, p);
 }
 
+/// `channel_handshake_failed`: a device's `hello` got no `welcome`, counted once per device and reason per UTC day.
+pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::HandshakeFailure) {
+    if !hub.analytics.first_today(&format!("handshake:{}:{key}", reason.as_str()), chrono::Utc::now().date_naive()) {
+        return;
+    }
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.as_str().into());
+    p.insert("platform".into(), platform_of(hub, key).into());
+    capture(hub, Event::ChannelHandshakeFailed, p);
+}
+
+/// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
+pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
+    let mut p = Map::new();
+    p.insert("cut".into(), cut.as_str().into());
+    capture(hub, Event::PushTrimmed, p);
+}
+
 /// `join_from_phone_answered`: the computer answered a paired phone's Add to account.
 pub fn join_from_phone_answered(hub: &Hub, approved: bool) {
     let mut p = Map::new();
@@ -176,20 +218,18 @@ impl Analytics {
     }
 }
 
-/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, and how long
-/// it lasted from `screenPrepare`.
+/// `remote_screen_finished`: how a viewer's screen session ended, on which client, and the session's
+/// [`EndedViewer::fields`](crate::screen::EndedViewer::fields) (never an address).
 pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::EndedViewer) {
-    let mut p = Map::new();
+    let mut p = ended.fields();
     p.insert("platform".into(), platform_of(hub, key).into());
-    p.insert("outcome".into(), ended.outcome.into());
-    p.insert("relay".into(), ended.relay.into());
-    p.insert("seconds".into(), ended.seconds.into());
     capture(hub, Event::RemoteScreenFinished, p);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytics::tests::queued;
     use serde_json::json;
 
     #[test]
@@ -230,22 +270,22 @@ mod tests {
         assert_eq!(started(None, "2.20.0", true, true)["loopback"], json!(true));
     }
 
-    /// The events `report` queued on a throwaway host.
-    fn queued(report: impl FnOnce(&Hub)) -> Vec<Value> {
-        use crate::LockExt as _;
-        let dir = std::env::temp_dir().join(format!("codync-cloud-event-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
-        let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
-        report(&hub);
-        let mut rx = hub.analytics.rx.locked().take().unwrap();
-        let mut sent = Vec::new();
-        while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
-            sent.push(event);
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-        sent
+    #[test]
+    fn an_unreadable_login_path_is_reported_with_its_stage() {
+        use codync_agent::backends::LoginPath;
+        let sent = queued(|hub| {
+            login_path_checked(hub, LoginPath::Read, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Refresh);
+        });
+        let own = |e: &Value| json!({"event": e["event"], "stage": e["properties"]["stage"]});
+        assert_eq!(
+            sent.iter().map(own).collect::<Vec<_>>(),
+            [
+                json!({"event": "login_path_unreadable", "stage": "startup"}),
+                json!({"event": "login_path_unreadable", "stage": "refresh"}),
+            ]
+        );
     }
 
     #[test]

@@ -1,170 +1,168 @@
-// The upstream check: each adapter in accepted.json whose ACP registry version moved (every one with --all) runs one
-// scripted turn through a real Codync host, with aimock standing in for the provider: no login, no tokens. The host
-// downloads the registry's latest build itself, as every computer running Codync does within a day.
+// The upstream check: each adapter in accepted.json whose ACP registry version moved (every one with --all) runs the
+// scenarios (scenarios.mjs) through a real Codync host, with aimock standing in for the provider: no login, no tokens.
+// The host downloads the registry's latest build itself, as every computer running Codync does within a day.
 //
-// The turn (scenario.mjs) has the agent run a shell command that writes a file, in a bot on the agent's asking mode,
-// and passes when the transcript shows the tool call, its permission card was answered, the file was written and the
-// reply came back, and no agent process outlives the stopped host.
+// Each agent gets a host of its own and each scenario a new bot in it; an agent passes when every scenario passes
+// (or fails only where accepted.json lists it as known) and no agent process outlives the stopped host.
 //
-//   node check.mjs <codync-host binary> [--all] [--only <backend>]
+//   node check.mjs <codync-host binary> [--all] [--only <backend>] [--scenario <name>[,<name>...]]
 //
 // Exits 1 when an adapter fails; with GITHUB_STEP_SUMMARY set, writes a table of what ran.
 
 import { LLMock } from "@copilotkit/aimock";
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import { pointAtMock } from "./agents.mjs";
+import { pointAtMock, withOldCli } from "./agents.mjs";
+import { driver, sleep } from "./driver.mjs";
+import { turnOf } from "./model.mjs";
 import { stopDaemons, stopHost } from "./processes.mjs";
-import { PROMPT, respond } from "./scenario.mjs";
+import { SCENARIOS } from "./scenarios.mjs";
 
-const run = promisify(execFile);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const REGISTRY = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
-const TURN_TIMEOUT_SECONDS = 300;
 
 const [hostBin, ...flags] = process.argv.slice(2);
-if (!hostBin) throw new Error("usage: node check.mjs <codync-host> [--all] [--only <backend>]");
+if (!hostBin) throw new Error("usage: node check.mjs <codync-host> [--all] [--only <backend>] [--scenario <name>[,<name>...]]");
+const flag = (name) => (flags.includes(name) ? flags[flags.indexOf(name) + 1] : null);
 const all = flags.includes("--all");
-const only = flags.includes("--only") ? flags[flags.indexOf("--only") + 1] : null;
+const only = flag("--only");
+const picked = flag("--scenario")?.split(",");
+for (const name of picked ?? []) if (!SCENARIOS.some((s) => s.name === name)) throw new Error(`no scenario ${name}: ${SCENARIOS.map((s) => s.name).join(", ")}`);
 const accepted = JSON.parse(readFileSync(new URL("accepted.json", import.meta.url), "utf8")).agents;
 const registry = await (await fetch(REGISTRY, { signal: AbortSignal.timeout(30_000) })).json();
 const latest = Object.fromEntries(registry.agents.map((agent) => [agent.id, agent.version]));
 
 const rows = [];
-for (const [id, { backend, version = "-", mode, registry: listed = true }] of Object.entries(accepted)) {
+const started = Date.now();
+for (const [id, { backend, version = "-", mode, registry: listed = true, server, known = {} }] of Object.entries(accepted)) {
   if (only && only !== backend) continue;
   // An agent outside the ACP registry runs on its installed CLI: no version to follow, so it runs every time.
   const now = listed ? latest[id] : "installed";
   if (!now) {
-    rows.push({ id, version, now: "missing", result: "failed", detail: "no longer in the ACP registry" });
+    rows.push({ id, scenario: "-", version, now: "missing", result: "failed", detail: "no longer in the ACP registry" });
     continue;
   }
   if (listed && !all && !only && now === version) {
-    rows.push({ id, version, now, result: "unchanged" });
+    rows.push({ id, scenario: "-", version, now, result: "unchanged" });
     continue;
   }
-  console.log(`${id} ${version} -> ${now}: the scripted turn on ${backend}`);
-  try {
-    rows.push({ id, version, now, result: "passed", detail: await scriptedTurn(backend, mode) });
-  } catch (error) {
-    rows.push({ id, version, now, result: "failed", detail: error.message });
+  const scenarios = SCENARIOS.filter((s) => (!s.agents || s.agents.includes(backend)) && (!picked || picked.includes(s.name)));
+  console.log(`${id} ${version} -> ${now}: ${scenarios.map((s) => s.name).join(", ")} on ${backend}`);
+  const at = Date.now();
+  for (const result of await runAgent(backend, mode, scenarios, server)) {
+    const { reason, match } = known[result.scenario] ?? {};
+    // Known only as the failure it names: any other failure of that scenario still fails.
+    if (reason && result.result === "failed" && new RegExp(match, "u").test(result.detail)) Object.assign(result, { result: "known", detail: `${reason} (${result.detail})` });
+    else if (reason && result.result === "passed") Object.assign(result, { result: "fixed?", detail: `passes now, though accepted.json lists it as known (${reason}): drop that entry. ${result.detail}` });
+    rows.push({ id, version, now, ...result });
   }
+  console.log(`${id}: ${Math.round((Date.now() - at) / 1000)} s`);
 }
 
 const table = [
-  "| Adapter | Accepted | Registry | Result | Detail |",
-  "| --- | --- | --- | --- | --- |",
-  ...rows.map((r) => `| ${r.id} | ${r.version} | ${r.now} | ${r.result} | ${(r.detail ?? "").replace(/[|\n]/g, " ").slice(0, 300)} |`),
+  "| Adapter | Scenario | Accepted | Registry | Result | Detail |",
+  "| --- | --- | --- | --- | --- | --- |",
+  ...rows.map((r) => `| ${r.id} | ${r.scenario} | ${r.version} | ${r.now} | ${r.result} | ${(r.detail ?? "").replace(/[|\n]/g, " ").slice(0, 300)} |`),
 ].join("\n");
 console.log(table);
+console.log(`\n${Math.round((Date.now() - started) / 1000)} s in all`);
 // The table cuts each detail short: a failure's whole message (with the host's log) follows it.
-for (const r of rows.filter((row) => row.result === "failed")) console.log(`\n## ${r.id} failed\n${r.detail}`);
+for (const r of rows.filter((row) => row.result === "failed")) console.log(`\n## ${r.id} failed\n${r.scenario}: ${r.detail}`);
 if (process.env.GITHUB_STEP_SUMMARY) {
-  const moved = rows.filter((r) => r.result === "passed" && r.now !== r.version && r.now !== "installed").map((r) => `${r.id} to ${r.now}`);
+  // A new version is accepted only when every scenario on it passed (known failures aside).
+  const passed = (id) => rows.filter((r) => r.id === id).every((r) => r.result !== "failed");
+  const moved = [...new Set(rows.filter((r) => r.now !== r.version && r.now !== "installed" && r.result !== "unchanged").map((r) => r.id))]
+    .filter(passed)
+    .map((id) => `${id} to ${rows.find((r) => r.id === id).now}`);
   const accept = moved.length ? `\n\nPassed on a new version: raise ${moved.join(", ")} in tools/agent-upstream/accepted.json.` : "";
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Upstream agents\n\n${table}${accept}\n`);
 }
-if (rows.some((r) => r.result === "failed")) process.exitCode = 1;
+// Out, even with a failed scenario's card answering or event reading still waiting on its stopped host.
+process.exit(rows.some((r) => r.result === "failed") ? 1 : 0);
 
-/** The scripted turn of a new bot on `backend` in `mode`, in a host of its own with a home of its own. */
-async function scriptedTurn(backend, mode) {
+/** `scenarios` on new bots of `backend` in `mode`, in a host of its own with a home of its own: a row for each. `server`
+ * (`cli`/`registry`): the one an agent with both must run on, a row of its own. */
+async function runAgent(backend, mode, scenarios, server) {
+  const asked = [];
   const mock = new LLMock({ port: 0, responsesTools: "extended" });
-  mock.on({ predicate: () => true }, respond);
+  // Each scenario answers its own mark; a request of none (titles, summaries) gets "ok".
+  // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
+  mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
+  const of = (request) => scenarios.find((s) => s.mark === turnOf(request).mark || turnOf(request).mark?.startsWith(`${s.mark}-`));
+  // Gemini ends a tool call with STOP: aimock's FUNCTION_CALL is no Gemini finish reason, and agy >= 1.5.28 discards
+  // the response ("unspecified provider stop reason"). Antigravity is the one backend on the Gemini wire.
+  const finished = (reply) => (backend === "antigravity" && reply?.toolCalls && !reply.finishReason ? { ...reply, finishReason: "stop" } : reply);
+  for (const scenario of scenarios) {
+    mock.on({ predicate: (request) => of(request) === scenario }, (request) => finished(scenario.model(request, turnOf(request))), scenario.latency);
+  }
+  mock.on({ predicate: (request) => turnOf(request).mark === "CODYNC-NEXT" }, () => ({ content: "next-ok" }));
+  mock.on({ predicate: () => true }, () => ({ content: "ok" }));
   const root = mkdtempSync(path.join(tmpdir(), "cu-"));
   await mock.start();
   const [home, data] = ["h", "d"].map((dir) => path.join(root, dir));
   const port = String(19500 + Math.floor(Math.random() * 400));
   let host;
   let log = "";
-  const api = async (method, body = {}) => {
+  const results = [];
+  const request = (url, init = {}) => {
     const token = readFileSync(path.join(data, "token"), "utf8").trim();
-    const response = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    if (!response.ok) throw new Error(`${method}: ${response.status} ${text}`);
-    return JSON.parse(text || "null");
+    return fetch(`http://127.0.0.1:${port}${url}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
   };
-  try {
-    for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
-    const base = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev" };
-    const env = { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
+  let env;
+  const send = (args, done) => execFile(hostBin, ["send", "--port", port, ...args], { env }, (_, stdout) => done(stdout));
+  const t = driver({ request, send, asked, backend, mode, home });
+  const startHost = async () => {
     host = spawn(hostBin, ["serve", "--bind", "127.0.0.1", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"] });
     host.stdout.on("data", (d) => (log += d));
     host.stderr.on("data", (d) => (log += d));
     // The registry loads after the host starts: until then its agents aren't available.
     for (let i = 0; ; i++) {
-      const hello = await api("hello").catch(() => null);
-      if (hello?.backends?.find((b) => b.id === backend)?.available) break;
+      const hello = await t.api("hello").catch(() => null);
+      if (hello?.backends?.find((b) => b.id === backend)?.available) return;
       if (i > 90) throw new Error(`${backend} never became available`);
       await sleep(2000);
     }
-    // A bot works in its own folder, which the host makes: the command writes there.
-    const { bot } = await api("createBot", { name: "Upstream check", backend, ...(mode ? { mode } : {}) });
-    const folder = bot.cwd;
-    writeFileSync(path.join(folder, "notes.txt"), "alpha\n");
-    const approving = approveCards(api, bot.id);
-    const sent = await run(hostBin, ["send", "--port", port, "--bot", bot.id, "--wait", "--timeout", String(TURN_TIMEOUT_SECONDS), "--json", PROMPT], { env })
-      .catch((error) => error);
-    approving.stop();
-    const answer = JSON.parse(sent.stdout || "{}");
-    const { entries } = await api("history", { botId: bot.id });
-    const failed = verdict({ answer, entries, file: readFileSync(path.join(folder, "notes.txt"), "utf8"), cards: await approving.done });
-    if (failed) throw new Error(failed);
+  };
+  try {
+    for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
+    const own = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
+    const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
+    env = { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
+    await startHost();
+    t.restartHost = async () => {
+      const leftover = await stopHost(host);
+      if (leftover) throw new Error(`agent processes outlived the host's restart: ${leftover}`);
+      await startHost();
+    };
+    for (const scenario of scenarios) {
+      const at = Date.now();
+      const logged = log.length;
+      console.log(`  ${scenario.name}`);
+      try {
+        results.push({ scenario: scenario.name, result: "passed", detail: `${await scenario.run(t, scenario.mark)} (${Math.round((Date.now() - at) / 1000)} s)` });
+      } catch (error) {
+        results.push({ scenario: scenario.name, result: "failed", detail: `${error.message}\n${log.slice(Math.max(logged, log.length - 1500))}` });
+      }
+    }
     const leftover = await stopHost(host);
-    if (leftover) throw new Error(`agent processes outlived the host: ${leftover}`);
-    return `${answer.stopReason} in ${Math.round(answer.elapsedSeconds)} s`;
+    if (leftover) results.push({ scenario: "processes", result: "failed", detail: `agent processes outlived the host: ${leftover}` });
+    // Which server ran: the host downloads a registry build into its own data folder, and an installed CLI needs none.
+    const builds = path.join(data, "agents");
+    const downloaded = existsSync(builds) ? readdirSync(builds) : [];
+    const ran = downloaded.length ? "registry" : "cli";
+    const detail = ran === "registry" ? `the registry build (${downloaded.join(", ")})` : "the installed CLI";
+    console.log(`  ran on ${detail}`);
+    if (server) results.push({ scenario: "server", result: ran === server ? "passed" : "failed", detail: `ran on ${detail}` });
   } catch (error) {
-    throw new Error(`${error.message}\n${log.slice(-1500)}`);
+    results.push({ scenario: "host", result: "failed", detail: `${error.message}\n${log.slice(-1500)}` });
   } finally {
     host?.kill("SIGTERM");
     await stopDaemons(home);
     await mock.stop();
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   }
-}
-
-/** What's missing from a scripted turn, or null when it all happened. */
-function verdict({ answer, entries, file, cards }) {
-  const tool = entries.find((e) => e.kind === "tool");
-  const reply = entries.findLast((e) => e.kind === "agent" && e.data.final);
-  if (answer.status !== "completed") {
-    const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data));
-    return `the turn ended ${answer.status} (${answer.stopReason}): ${answer.reply || answer.error || ""} ${notices.join(" / ")}`;
-  }
-  if (!tool) return `no tool call in the transcript (${entries.map((e) => e.kind).join(", ")})`;
-  if (tool.data.status !== "completed") return `the tool call ended ${tool.data.status}`;
-  if (!cards) return "the agent never asked to run the command: no permission card";
-  if (file.trim() !== "beta") return `notes.txt reads ${JSON.stringify(file)} after the command`;
-  if (!/done:/u.test(reply?.data.text ?? "")) return `the reply missed the tool result: ${reply?.data.text}`;
-  return null;
-}
-
-/** Answers each permission card of `botId` with its allow-once option, as a user would; `done` is how many it answered. */
-function approveCards(api, botId) {
-  let running = true;
-  const answered = new Set();
-  const done = (async () => {
-    while (running) {
-      const { entries } = await api("history", { botId }).catch(() => ({ entries: [] }));
-      for (const card of entries.filter((e) => e.kind === "permission" && e.data.status === "pending" && !answered.has(e.id))) {
-        const allow = card.data.options.find((o) => o.kind === "allow_once");
-        if (!allow) throw new Error(`the permission card has no allow-once option: ${JSON.stringify(card.data.options)}`);
-        await api("respondPermission", { entryId: card.id, optionId: allow.optionId });
-        answered.add(card.id);
-      }
-      await sleep(500);
-    }
-    return answered.size;
-  })();
-  // Awaited only once the turn is over: a failed answer until then fails the turn, not the whole check.
-  done.catch(() => {});
-  return { stop: () => (running = false), done };
+  return results;
 }
 
 /** The environment without provider credentials, so an agent can reach only the mock (OpenCode alone takes up any

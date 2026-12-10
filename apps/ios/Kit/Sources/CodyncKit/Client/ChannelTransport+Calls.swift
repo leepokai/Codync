@@ -22,7 +22,7 @@ extension ChannelTransport {
             case .ready, .connecting:
                 guard ContinuousClock.now < deadline else { throw linkError(.connecting) }
                 await stateChange(until: deadline)
-            case .hostOffline, .unauthorized, .failed: throw linkError(state)
+            case .hostOffline, .unauthorized, .failed, .refused: throw linkError(state)
             }
         }
     }
@@ -35,7 +35,7 @@ extension ChannelTransport {
             case .ready: return
             case .connecting, .hostOffline: continue
             case .failed where !isStopped: continue
-            case .unauthorized, .failed: throw linkError(state)
+            case .unauthorized, .failed, .refused: throw linkError(state)
             }
         }
         try Task.checkCancellation()
@@ -47,6 +47,7 @@ extension ChannelTransport {
         switch state {
         case let .hostOffline(lastSeen, _): .computerOffline(lastSeen: lastSeen)
         case let .unauthorized(message): .unauthorized(message)
+        case let .refused(mismatch): .versionRefused(mismatch)
         case .failed where needsUpgrade: .upgradeRequired
         case .connecting, .ready, .failed: computer.cloud == nil ? .unreachableDirectly : .unreachable
         }

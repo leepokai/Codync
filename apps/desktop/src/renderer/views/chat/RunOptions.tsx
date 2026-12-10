@@ -3,6 +3,7 @@ import { chatFallback, chatRun, fallbackNames, fallbackPhrase, sameLogin, seatRe
 import { fill } from '@shared/fill'
 import { draftOf, type Bot, type ModelPick, type Resting } from '@shared/models'
 import { threadFallback, type WorkTask } from '@shared/work'
+import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { DropdownMenu } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -32,7 +33,7 @@ export function Option({ title, items, leading, label, disabled = false, strong 
 /** What a bot's chat runs on, in its message box: what it runs on now (`chatRun`: on a fallback, that step, with the ↪
  * mark and the panel's status row and Switch back), with the installed agents' signed-in logins in the panel's rail
  * (`readySeats`; adding one stays in Settings, a resting one says when it resets), Fast mode where the agent has it,
- * and how it is approved (both the bot's own, so left to Settings on a fallback). A pick becomes the bot's own
+ * and how it is approved (all the bot's own: on a fallback they show as they are, left to Settings). A pick becomes the bot's own
  * (`setChatModel`: the host moves the agent it ran on to the front of its fallbacks); a host before it saves the bot's
  * own setup as its settings would, and its message box shows only that. */
 export function BotRunOptions({ bot }: { bot: Bot }) {
@@ -43,7 +44,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const run = chatRun(picks ? bot : { ...bot, agentStep: null })
   const own = useAgentModels(bot.backend, bot.loginProfile)
   const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
-  const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change })).catch((e: unknown) => store.setError(String(e)))
+  const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change }, bot)).catch((e: unknown) => store.setError(String(e)))
   const ways = useModeMenu(bot.mode, own, (mode) => save({ mode }))
   const choose = (login: Login, model: ModelPick) => {
     if (picks) void store.setChatModel(bot.id, login, model)
@@ -63,8 +64,13 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       model={run.model}
       models={running}
       set={(m) => choose(run.login, m)}
-      fast={!run.fallback && (own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
-      modes={run.fallback ? undefined : ways}
+      fast={(own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
+      modes={ways}
+      compaction={bot.compaction !== null ? {
+        selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
+        pick: (compaction) => save({ compaction }),
+      } : null}
+      locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
       status={state && fallbackStatus(state, name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}
     />
@@ -120,7 +126,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const status: PickerStatus | null = state
     ? fallbackStatus(state, name, now, tr, () => store.switchBack(botId, task.id), follow)
     : follow.length ? { fallback: false, back: false, line: tr('Picked for this thread'), actions: follow } : null
-  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} />
+  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} readOnly={isPlan(task)} />
 }
 
 /** An agent's default model, with no settings: where another agent starts. */
@@ -136,8 +142,8 @@ function restNote(resting: Resting[], login: Login, now: number, tr: (text: stri
 
 /** The panel's status row on a fallback (`fallbackPhrase`), with Switch back to the head of its chain, then `more`. */
 function fallbackStatus(state: FallbackState, name: (login: Login, own: boolean) => string, now: number, tr: (text: string) => string, switchBack: () => void, more: PickerStatus['actions'] = []): PickerStatus {
-  const back = { title: fill(tr('Switch back to {agent}'), { agent: fallbackNames(state, name).own }), action: switchBack }
-  const phrase = fallbackPhrase(state, name, now)
+  const back = { title: fill(tr('Switch back to {agent}'), { agent: fallbackNames(state, name, tr('Default')).own }), action: switchBack }
+  const phrase = fallbackPhrase(state, name, now, tr('Default'))
   return { fallback: true, back: state.headBack, line: fill(tr(phrase.key), phrase.values), actions: [back, ...more] }
 }
 

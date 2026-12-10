@@ -12,7 +12,6 @@ import { useTr } from '../../lib/use-language'
 import { refKey, sameRef, type BotRef } from '../../lib/bot-ref'
 import type { RosterItem } from '../../store/app-model'
 import type { BotStore } from '../../store/bot-store'
-import { useApp } from '../../store/context'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useRecentFolders } from '../../store/use-folder-picker'
 import { useAgentModels } from '../bots/agent-models'
@@ -70,8 +69,8 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   placeholder?: string
 }) {
   const tr = useTr()
-  const { newThreadFiles } = useApp()
   const { store } = of
+  const [initialStore] = useState(store)
   const bot = of.bot?.plain ? null : of.bot
   const [setup, setSetup] = useState<ThreadSetup>({})
   const change = (part: ThreadSetup) => setSetup((s) => ({ ...s, ...part }))
@@ -174,7 +173,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   }
 
   const draftKey = bot ? `${bot.id}/thread/new` : `${of.ref.computerId}/thread/new`
-  const filesKey = base?.workflow ? JSON.stringify([store.computer.id, base.workflow]) : 'new-thread'
+  const filesKey = `thread/new/${base?.workflow ?? ''}`
   return (
     <div className="chat-view thread-chat new-thread">
       <div className="conversation" ref={root}>
@@ -194,10 +193,10 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           }
         />
         <div className="composer-dock" ref={dock}>
-          <div className="composer-fade" />
+          <div className="scroll-edge bottom composer-fade" />
           {/* What it runs on, in the box's row as in a bot's chat: who it is with first (with one bot and no other way
               there is nothing to choose). */}
-          <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, draftFiles: { owner: newThreadFiles, key: filesKey }, send, controls: <>
+          <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, draftFiles: { owner: (base?.workflow ? store : initialStore).draftFiles, key: filesKey }, send, controls: <>
             <Option title="Choose a bot" items={others} search={bots.length > 8 ? 'Search bots' : undefined} disabled={bots.length + (plainOn ? 1 : 0) < 2} leading={bot ? <BotAvatar bot={bot} size={16} animated={false} /> : <NoBotAvatar size={16} />} label={bot ? bot.name : tr('No bot')} strong />
             {bot ? null : <Option title="Computer" items={computerItems} disabled={computers.length < 2} leading={<Icon name="desktopcomputer" size={11} />} label={store.hostName} />}
             <Option title="Workspace" items={folders} leading={<Icon name="folder" size={11} />} label={setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder} />

@@ -1,6 +1,6 @@
 //! The `entries` table: the transcript of every chat.
 
-use super::model::{Entry, EntryKind, Lane, thread_ids};
+use super::model::{Entry, EntryKind, Lane, side_ids};
 use super::{Store, logged, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::{Result, ensure};
@@ -23,6 +23,9 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     })
 }
 
+/// When a message was brought back to a message box (`recallQueued`), as the index `entries_recalled` reads it: an
+/// index expression runs on every write, so a row whose data isn't JSON gets NULL here instead of failing the write.
+pub(super) const RECALLED: &str = "(CASE WHEN json_valid(data) THEN json_extract(data, '$.recalled') END)";
 const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
 /// A bot still winding down after its deletion can't leave lines behind (`?2` is the chat).
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
@@ -182,6 +185,32 @@ impl Store {
         Ok(updated)
     }
 
+    /// A rewind (`agent::bot::rewind`): takes back every entry of `bot_id`'s chat from `from_seq` on, in one
+    /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
+    /// bot, model or list reads) and `rewound`. The entries as updated, oldest first.
+    pub fn rewind_entries(&self, bot_id: &str, from_seq: i64) -> Result<Vec<Entry>> {
+        let mut c = self.db.locked();
+        let tx = c.transaction()?;
+        let ids: Vec<String> = {
+            let mut st = tx.prepare(&format!(
+                "SELECT id FROM entries WHERE bot_id = ?1 AND seq >= ?2 AND {NOT_REMOVED} ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, from_seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut updated = Vec::with_capacity(ids.len());
+        for id in ids {
+            let rev = next_rev(&tx)?;
+            tx.execute(
+                "UPDATE entries SET rev = ?2, updated_at = ?3,
+                   data = json_set(data, '$.removed', json('true'), '$.rewound', json('true')) WHERE id = ?1",
+                params![id, rev, now_ms()],
+            )?;
+            updated.push(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [&id], row_entry)?);
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
     /// Moves an entry back in time, for tests of what happens to old entries.
     #[cfg(test)]
     pub fn backdate_entry(&self, id: &str, created_at: i64) {
@@ -195,8 +224,48 @@ impl Store {
         logged("entry", row.optional()).flatten()
     }
 
+    /// Whether `bot_id`'s chat holds a card of artifact `artifact` (`chat::artifacts`).
+    pub fn has_artifact_card(&self, bot_id: &str, artifact: &str) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT 1 FROM entries WHERE bot_id = ?1 AND json_extract(data, '$.artifact.id') = ?2 AND {NOT_REMOVED} LIMIT 1"
+            ),
+            params![bot_id, artifact],
+            |_| Ok(()),
+        );
+        logged("artifact card", row.optional()).is_some_and(|found| found.is_some())
+    }
+
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
         logged("entry by nonce", entry_by_nonce(&self.db.locked(), bot_id, nonce)).flatten()
+    }
+
+    /// The messages brought back to a message box (`recallQueued`) before `cutoff`, whose files may be left over.
+    pub fn recalled_before(&self, cutoff: i64) -> Vec<Entry> {
+        let c = self.db.locked();
+        let rows = c
+            // The partial index `entries_recalled` holds only these rows, so the hourly sweep reads no other.
+            .prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE {RECALLED} IS NOT NULL AND {RECALLED} < ?1"))
+            .and_then(|mut st| st.query_map([cutoff], row_entry)?.collect::<rusqlite::Result<Vec<_>>>());
+        logged("recalled entries", rows).unwrap_or_default()
+    }
+
+    /// Whether a message of `bot_id`'s that the chat still shows, or one recalled at `recalled_since` or later, names
+    /// upload `upload`.
+    pub fn upload_in_use(&self, bot_id: &str, upload: &str, recalled_since: i64) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT 1 FROM entries, json_each(entries.data, '$.attachments') AS a
+                 WHERE bot_id = ?1 AND ({NOT_REMOVED} OR json_extract(data, '$.recalled') >= ?3)
+                 AND lower(json_extract(a.value, '$.id')) = lower(?2) LIMIT 1"
+            ),
+            params![bot_id, upload, recalled_since],
+            |_| Ok(()),
+        );
+        // Unsure counts as in use: a file is never deleted on a guess.
+        logged("upload in use", row.optional()).is_none_or(|found| found.is_some())
     }
 
     /// What a voice call carried in `bot_id`'s chat (`chat::calls`), oldest first: its messages and final replies.
@@ -252,7 +321,7 @@ impl Store {
     /// newest `cap` entries per bot and pages older ones in with `history`.
     pub fn entries_since(&self, since: i64, cap: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
-        let threads = thread_ids("bot_id");
+        let threads = side_ids("bot_id");
         let sql = if since == 0 {
             format!(
                 "SELECT {ENTRY_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY bot_id ORDER BY seq DESC) AS rn FROM entries
@@ -306,13 +375,14 @@ impl Store {
     }
 
     /// The user's own messages in `bot_id`'s chat that still wait for their turn (not what the host wrote there, but
-    /// what a thread's chat passed on to it: `relay`), oldest first.
+    /// what a thread's chat passed on to it, `relay`, or another thread sent it, `fromThread`), oldest first.
     pub fn queued_messages(&self, bot_id: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
                AND json_extract(data, '$.status') = 'queued'
-               AND (COALESCE(json_extract(data, '$.from'), '') != 'host' OR json_extract(data, '$.relay') = 1)
+               AND (COALESCE(json_extract(data, '$.from'), '') != 'host' OR json_extract(data, '$.relay') = 1
+                    OR json_extract(data, '$.fromThread') IS NOT NULL)
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
@@ -448,7 +518,8 @@ impl Store {
         let c = self.db.locked();
         let row = c.query_row(
             &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 ORDER BY seq DESC LIMIT 1"
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = ?2 AND seq > ?3 AND {NOT_REMOVED}
+                 ORDER BY seq DESC LIMIT 1"
             ),
             params![lane.chat, kind.as_str(), after_seq],
             row_entry,
@@ -456,12 +527,14 @@ impl Store {
         logged("last entry of kind", row.optional()).flatten()
     }
 
-    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there).
+    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there); its lines about a task it started
+    /// from a group (`chat::group::work`) are the host's, not replies, and leave its read position.
     pub fn last_spoke(&self, lane: &Lane, bot: &str) -> i64 {
         let c = self.db.locked();
         let n = c.query_row(
             "SELECT COALESCE(MAX(seq), 0) FROM entries WHERE bot_id = ?1 AND kind = 'agent'
-               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2",
+               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2
+               AND json_extract(data, '$.groupTask') IS NULL",
             params![lane.chat, bot],
             |r| r.get(0),
         );
@@ -675,6 +748,24 @@ mod tests {
         assert_eq!(s.expire_pending().unwrap().closed, 2);
         assert_eq!(s.entry(&q.id).unwrap().data["status"], "failed");
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
+    }
+
+    #[test]
+    fn a_recalled_messages_file_is_in_use_only_while_a_shown_message_names_it() {
+        let s = temp_store();
+        let main = Lane::main("b");
+        let file = "0B1C2D3E-0000-4000-8000-000000000000";
+        let gone = json!({"text": "x", "removed": true, "recalled": 5, "attachments": [{"id": file, "name": "a.png"}]});
+        let recalled = s.insert_entry(&main, EntryKind::User, 1, &gone).unwrap();
+        assert_eq!(s.recalled_before(6).into_iter().map(|e| e.id).collect::<Vec<_>>(), [recalled.id]);
+        assert!(s.recalled_before(5).is_empty(), "not before it was recalled");
+        assert!(!s.upload_in_use("b", file, 6), "only the message recalled before names it");
+        assert!(s.upload_in_use("b", file, 5), "a message recalled since keeps it");
+        let again =
+            json!({"text": "y", "status": "queued", "attachments": [{"id": file.to_lowercase(), "name": "a.png"}]});
+        s.insert_entry(&main, EntryKind::User, 2, &again).unwrap();
+        assert!(s.upload_in_use("b", file, 6), "the message sent again keeps it, whatever the id's case");
+        assert!(!s.upload_in_use("other", file, 6), "another chat's messages don't");
     }
 
     #[test]

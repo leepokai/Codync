@@ -1,22 +1,28 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { CardForm, CardSection } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import type { MenuItem } from '../../components/Menu'
 import { ModalHeader } from '../../components/Overlay'
+import { HStack } from '../../components/Stack'
 import type { MemoryFile, MemoryFileDetail, MemoryFiles, MemoryStore } from '../../store/memory-store'
 import { relativeTime } from '../chat/chat-items'
 import { useTr } from '../../lib/use-language'
+import { MoreButton } from './MemoryEditors'
 
 /** The note a sheet opens. */
 export interface FileTarget { name: string; shared: boolean }
 
-/** One layer's long-form notes, as rows under its entries: name, description, size and date, marked past a cap. Read-only: the bot writes them. */
-export function fileRows(files: MemoryFiles, shared: boolean, open: (target: FileTarget) => void, tr: (text: string) => string = (text) => text): ReactElement[] {
+/** One layer's long-form notes, as rows under its entries: name, description, size and date, marked past a cap; each
+ * opens to read, and its `⋯` holds what the user can do with it (`items`). */
+export function fileRows(files: MemoryFiles, shared: boolean, open: (target: FileTarget) => void, items: ((file: MemoryFile) => MenuItem[]) | undefined, tr: (text: string) => string = (text) => text): ReactElement[] {
   const live = (shared ? files.yours : files.bot).files.filter((f) => !f.deleted)
   return [
     <p key="notes" className="memory-notes-header">{tr('Notes')}</p>,
     ...(live.length === 0 ? [<p key="notes-empty" className="memory-muted">{tr('Longer notes, one topic each. The bot reads one when its topic comes up.')}</p>] : []),
-    ...(live.length > files.folderCap ? [<p key="notes-cap" className="memory-attention">{tr('{count} notes, over the {cap}-note cap. Ask the bot to merge some.').replaceAll('{count}', () => String(live.length)).replaceAll('{cap}', () => String(files.folderCap))}</p>] : []),
-    ...live.map((file) => <FileRow key={file.name} file={file} cap={files.cap} tr={tr} open={() => open({ name: file.name, shared })} />),
+    ...live.map((file) => <HStack key={file.name} align="flex-start" gap={8} className="memory-note-row">
+      <FileRow file={file} cap={files.cap} tr={tr} open={() => open({ name: file.name, shared })} />
+      {items && <MoreButton items={() => items(file)} />}
+    </HStack>),
   ]
 }
 

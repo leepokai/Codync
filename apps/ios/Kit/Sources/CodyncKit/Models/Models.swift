@@ -46,8 +46,6 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         data = try c.decode(EntryData.self, forKey: .data)
         createdAt = try c.decode(Int64.self, forKey: .createdAt)
         updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
-        // Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-        if let old = try? c.decode(OldHostWire.EntryRefs.self, forKey: .data) { data.adopt(old) }
     }
 
     /// Chat-visible (Grok Bot model): user messages, final replies, approval cards, notices. Of memory and context,
@@ -60,6 +58,12 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         case "agent": data.final == true
         default: false
         }
+    }
+
+    /// The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+    /// and "Created routine" (no `runId`) name a routine too.
+    public var routineRun: String? {
+        kind == "notice" && data.runId != nil && data.retry == nil && data.style != "error" ? data.routineId : nil
     }
 
     /// A message a reply can quote: the user's or a final bot reply, once the computer has it.
@@ -283,6 +287,8 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var installHint: String
     /// ACP registry id, for the agent's icon (`agent-<id>` in the asset catalog).
     public var registry: String?
+    /// Its cheapest model, an alias the agent moves to its newest release (Claude's `haiku`); nil where it has none.
+    public var cheapest: String?
     public var description: String?
     public var installed: Bool?
     /// Known to Codync by name: it can install and sign in to it.
@@ -302,9 +308,14 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var loginProfileSignIn: String?
     /// The variable names its API key usually goes in, to start a key form with.
     public var loginKeys: [String]?
+    /// True when the host lists this agent's MCP servers per login (`agentMcp`). Nil on older hosts.
+    public var agentMcp: Bool?
 
     /// An account login profile's agent signs it in itself, in a browser on the computer: no terminal opens.
     public var loginProfilesSignInInBrowser: Bool { loginProfileSignIn == "browser" }
+
+    /// The host lists this agent's MCP servers per login (`agentMcp`).
+    public var supportsAgentMcp: Bool { agentMcp == true }
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
@@ -428,6 +439,9 @@ public struct Hello: Codable, Sendable {
     /// A message every agent was out of usage for goes out again on its own once a limit resets (`setAutoResend`, on
     /// by default). Missing on older hosts, which have no switch.
     public var autoResend: Bool?
+    /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
+    /// way in shows.
+    public var planThreads: Bool?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {
@@ -461,6 +475,8 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     public var description = ""
     public var members: [String]
     public var pinned: Bool?
+    /// The group's limits (`groupRounds`, `groupReplies`); nil where the host has none, so it isn't sent.
+    public var limits: [String: Limit]?
 
     public init(name: String, description: String = "", members: [String]) {
         self.name = name
@@ -474,6 +490,7 @@ public struct GroupDraft: Codable, Hashable, Sendable {
         description = group.description
         members = group.members
         pinned = group.pinned
+        limits = group.limits
     }
 }
 
@@ -497,9 +514,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
     /// Nil where the host has none (an older one), so it isn't sent.
     public var fallbacks: [BotFallback]?
     public var selfFallbacks: Bool?
-    /// Advisor mode's agent for the threads; nil turns it off (sent as null by `BotUpdate`).
+    /// Thread settings' agent for the threads; nil turns it off (sent as null by `BotUpdate`).
     public var threadAgent: BotFallback?
-    /// Nil where the host has no Advisor mode (an older one), so neither it nor `threadAgent` is sent.
+    /// Nil where the host has no Thread settings (an older one), so neither it nor `threadAgent` is sent.
     public var threadFallbacks: [BotFallback]?
     public var pinned: Bool?
     public var hidden: Bool?
@@ -515,6 +532,15 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var sharedMemory: Bool?
     /// Only sent when the user changes it.
     public var harnessMemory: Bool?
+    /// The memory settings: each only sent when the user changes it.
+    public var codyncMemory: Bool?
+    public var rememberPerson: Bool?
+    public var dreamAgent: DreamAgent?
+    public var dreamModelRule: DreamModelRule?
+    /// The whole map: the host keeps what is sent.
+    public var dreamModels: [String: String]?
+    public var dreamIdleMinutes: Int?
+    public var dreamBatch: Int?
     /// Nil where the host offers no setting (a new bot, an agent it can't ask), so it isn't sent.
     public var compaction: CompactionThreshold?
     /// Nil where the host has no box (an older one, a new bot), so it isn't sent.
@@ -523,6 +549,11 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var threadWorktrees: Bool?
     /// Nil where the host has no such setting, so it isn't sent.
     public var slowNearLimit: Bool?
+    public var slowNearLimitPercent: Int?
+    public var pauseNearLimit: Bool?
+    public var pauseNearLimitPercent: Int?
+    /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
+    public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
     public var projects: [String]?
     /// Nil where the host has no such setting, so it isn't sent.
@@ -573,6 +604,10 @@ public struct BotDraft: Codable, Hashable, Sendable {
         maxThreads = bot.maxThreads
         threadWorktrees = bot.threadWorktrees
         slowNearLimit = bot.slowNearLimit
+        slowNearLimitPercent = bot.slowNearLimitPercent
+        pauseNearLimit = bot.pauseNearLimit
+        pauseNearLimitPercent = bot.pauseNearLimitPercent
+        limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
         sharedFolders = bot.sharedFolders
@@ -637,9 +672,16 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
-        follow(\.sharedMemory); follow(\.harnessMemory); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.projects); follow(\.worktreeMode)
+        follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
+        follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders)
+        // Limit by limit: one changed on another device survives a save here that changed a different one.
+        if let fresh = fresh.limits {
+            var merged = draft.limits ?? [:]
+            for (key, value) in fresh where self.limits?[key] == base.limits?[key] { merged[key] = value }
+            draft.limits = merged
+        }
         return draft
     }
 }

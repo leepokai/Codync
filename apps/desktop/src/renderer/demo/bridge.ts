@@ -1,11 +1,14 @@
-import type { AccountState, CallError, CodyncBridge, HostSnapshot, UpdateState } from '@shared/ipc'
+import type { AccountState, CallError, CodyncBridge, HostSnapshot, SpeechEvent, UpdateState } from '@shared/ipc'
 import type { SSHState } from '@shared/ssh'
-import { DEMO_UNAVAILABLE, FakeHost } from './fake-host'
+import { FakeHost } from './fake-host'
+import { demoOnly } from './notice'
+import { draftFilesDatabase } from '../store/draft-files'
 import { macBook, macMini } from './story'
 import { version } from '../../../package.json'
 
 // `window.codync` for the browser: this Mac's running host and a Mac mini connected over SSH, each
-// served by a `FakeHost` at its own base URL; everything else signed out, unavailable or a no-op.
+// served by a `FakeHost` at its own base URL; everything else signed out or a no-op, and
+// what only the installed app does shows the demo notice (notice.ts).
 // Imported before the renderer so module-level reads see it.
 
 const LOCAL_URL = 'http://demo.invalid'
@@ -13,7 +16,10 @@ const MINI_URL = 'http://mini.demo.invalid'
 const hosts = new Map([[LOCAL_URL, new FakeHost(version, macBook)], [MINI_URL, new FakeHost(version, macMini)]])
 const hostAt = (url: string) => hosts.get(new URL(url).origin)!
 const none = () => () => {}
-const unavailable = () => Promise.reject(new Error(DEMO_UNAVAILABLE))
+/** What only the installed app does: the demo notice, and the call does nothing. */
+const notice = async <T>(value: T) => demoOnly(value)
+/** For calls no demo screen makes without an account or another computer (relay, cloud): never reached in the story. */
+const UNREACHABLE = 'The web demo has no Codync account or relay.'
 
 const snapshot: HostSnapshot = {
   state: { kind: 'running' },
@@ -31,6 +37,27 @@ const sshState: SSHState = {
 const updates: UpdateState = {
   supported: false, checking: false, availableVersion: null, downloadPercent: null, staged: false, installing: false,
   autoCheck: false, autoDownload: false, lastCheck: null, error: null,
+}
+
+/** On-device speech that never hears anything: dictating shows the notice and stops at once; a call shows the
+ *  notice and stays quiet until it's hung up (a stop before it started would read as a failed call). */
+const speechListeners = new Set<(e: SpeechEvent) => void>()
+let calling = false
+const speech: Pick<CodyncBridge['speech'], 'available' | 'locales' | 'start' | 'stop' | 'onEvent' | 'setCalling'> = {
+  available: true,
+  locales: () => [],
+  start() {
+    demoOnly()
+    if (!calling) setTimeout(() => speechListeners.forEach((l) => l({ type: 'stopped' })), 0)
+  },
+  stop() {},
+  onEvent(listener) {
+    speechListeners.add(listener)
+    return () => speechListeners.delete(listener)
+  },
+  setCalling(on) {
+    calling = on
+  },
 }
 
 const bridge: CodyncBridge = {
@@ -62,9 +89,9 @@ const bridge: CodyncBridge = {
     },
   },
   channel: {
-    call: async () => { throw { status: 503, message: DEMO_UNAVAILABLE } },
+    call: async () => { throw { status: 503, message: UNREACHABLE } },
     stream: (_c, _k, _p, _d, onEnd) => {
-      onEnd({ status: 503, message: DEMO_UNAVAILABLE })
+      onEnd({ status: 503, message: UNREACHABLE })
       return () => {}
     },
     onPresence: none,
@@ -72,16 +99,16 @@ const bridge: CodyncBridge = {
   account: {
     state: async () => account,
     onChange: none,
-    signIn: unavailable,
+    signIn: () => notice(null),
     signOut: async () => {},
     deleteAccount: async () => false,
-    token: unavailable,
+    token: () => Promise.reject(new Error(UNREACHABLE)),
   },
-  speech: { available: false, locales: () => [], start() {}, stop() {}, onEvent: none, shortcut: async () => 'off', setShortcut: async () => 'off', setCalling() {} },
+  speech: { ...speech, shortcut: async () => 'off', setShortcut: async () => 'off' },
   ssh: {
     state: async () => sshState,
     onChange: none,
-    save: async () => DEMO_UNAVAILABLE,
+    save: () => notice(null),
     remove() {},
     connect() {},
     disconnect() {},
@@ -116,14 +143,15 @@ const bridge: CodyncBridge = {
     openBot() {},
     newBot() {},
     openApp() {},
+    track() {},
   },
   cloud: {
-    request: async () => ({ ok: false, error: { status: 503, code: 'demo', message: DEMO_UNAVAILABLE } }),
-    requestAccess: async () => ({ ok: false, error: { status: 503, code: 'demo', message: DEMO_UNAVAILABLE } }),
+    request: async () => ({ ok: false, error: { status: 503, code: 'demo', message: UNREACHABLE } }),
+    requestAccess: async () => ({ ok: false, error: { status: 503, code: 'demo', message: UNREACHABLE } }),
   },
   updates: { state: async () => updates, onChange: none, check() {}, install() {}, setAutoCheck() {}, setAutoDownload() {} },
-  artifacts: { show: async () => {}, openInBrowser: unavailable },
-  files: { begin: unavailable, write: async () => {}, finish: async () => {}, cancel: async () => {} },
+  artifacts: { show: async () => {}, openInBrowser: () => notice(undefined) },
+  files: { begin: () => notice(null), write: async () => {}, finish: async () => {}, cancel: async () => {} },
   app: {
     attended: async () => true,
     onAttended: none,
@@ -147,18 +175,20 @@ const bridge: CodyncBridge = {
     setShowInDock: async () => true,
     launchAtLogin: async () => false,
     openSettings() {},
-    authenticate: unavailable,
-    screenAgentState: async () => ({ available: false, needsApproval: false, registered: false }),
-    setScreenAgent: unavailable,
+    // A sign-in the user leaves: the caller stops quietly.
+    authenticate: () => notice(null).then(() => Promise.reject(new Error(UNREACHABLE))),
+    screenAgentState: async () => ({ available: true, needsApproval: false, registered: true }),
+    setScreenAgent: () => notice({ needsApproval: false }),
     syncScreenAgent: async () => ({ needsApproval: false }),
   },
 }
 
-// Every visit starts from the story: no mirror cache, drafts or computer filter, order or folding from a
+// Every visit starts from the story: no mirror cache, drafts (their files included) or computer filter, order or folding from a
 // previous visit, onboarding done, no GitHub star ask, Ko-fi invitation or What's new over the demo.
 try {
   for (const key of Object.keys(localStorage)) if (key.startsWith('codync-')) localStorage.removeItem(key)
   for (const key of ['hiddenComputers', 'computerOrder', 'collapsedComputerSections']) localStorage.removeItem(key)
+  indexedDB.deleteDatabase(draftFilesDatabase)
   localStorage.setItem('macAccountOnboardingCompleted', 'true')
   localStorage.setItem('computerAccessSetup', JSON.stringify('later'))
   localStorage.setItem('githubStarAsk', JSON.stringify({ kind: 'done' }))

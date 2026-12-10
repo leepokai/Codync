@@ -199,7 +199,7 @@ export function islandTurnSteps(
   ownEntries: readonly Entry[],
   workingEntries: readonly Entry[],
   limit: number,
-  fallbackTitle: string,
+  title: (data: Entry['data']) => string,
 ): IslandStep[] {
   if (!inTurn(bot.status)) return []
   const away = Boolean(bot.workingChat && bot.workingChat !== bot.id)
@@ -208,7 +208,7 @@ export function islandTurnSteps(
   return source
     .filter((e) => e.kind === 'tool' && !e.data.removed && (since == null || e.createdAt >= since))
     .slice(-limit)
-    .map((e) => ({ title: e.data.title || fallbackTitle, kind: e.data.toolKind ?? 'other' }))
+    .map((e) => ({ title: title(e.data), kind: e.data.toolKind ?? 'other' }))
 }
 
 /** Advances the per-bot turn baselines, preserving pre-turn ids while a turn is running. */

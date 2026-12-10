@@ -46,12 +46,67 @@ impl Actor {
         if let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) {
             modes.current = id.map(str::to_owned);
         }
+        // A plan thread's agent that leaves the mode it was held in is put back.
+        if self.cfg.plan && self.plan_mode.as_deref().is_some_and(|held| Some(held) != id) && !self.plan_mode_left {
+            self.plan_mode_left = true;
+            let properties = json!({"agent": self.cfg.backend});
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::PlanModeRestored,
+                properties.as_object().cloned().unwrap_or_default(),
+            );
+        }
+    }
+
+    /// Puts a plan thread's running turn back in the mode it is held in, if its agent left it.
+    pub(super) async fn hold_plan_mode(&mut self) {
+        if !std::mem::take(&mut self.plan_mode_left) {
+            return;
+        }
+        let Some(sid) = self.turn_session.clone() else { return };
+        if let Err(error) = self.sync_plan_mode(&sid).await {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't hold a plan thread's mode");
+        }
+    }
+
+    /// A plan thread's session runs in its agent's read-only mode, else its asking mode, before every turn
+    /// (`chat::work::plan`): never the bot's. An agent that can't be held where the thread works (in the user's own
+    /// folder: a fallback, or one switched to) doesn't take the turn; on a fallback step, the next one may.
+    async fn sync_plan_mode(&mut self, sid: &str) -> Result<()> {
+        let name = crate::agent::fallback::name(&self.cfg.backend);
+        if !crate::chat::work::plan::holdable(&self.cfg) {
+            let message =
+                format!("{name} can't be held read only in this folder, so this plan thread's turn didn't start.");
+            return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
+        }
+        let Some(conn) = self.conn.as_ref() else { return Ok(()) };
+        let listed = conn.modes.get(sid);
+        let mode = listed.and_then(Modes::careful).cloned();
+        let Some(mode) = mode else {
+            // An agent with no mode careful enough works only on a copy (`codync_agent::readonly`); in place, the
+            // agent crate's table says it asks before everything in the mode it opens in.
+            self.plan_mode = None;
+            return Ok(());
+        };
+        self.plan_mode = Some(mode.id.clone());
+        let current = listed.and_then(|m| m.current.as_deref());
+        if current != Some(mode.id.as_str()) {
+            let config = listed.and_then(|m| m.config_id.clone());
+            self.set_session_mode(sid, config, &mode).await.map_err(|e| {
+                e.context(format!("Couldn't switch {name} to {}, so this plan thread's turn didn't start", mode.name))
+            })?;
+        }
+        Ok(())
     }
 
     /// Switches a live session to the bot's mode before its turn, once per session. An agent lacking it runs in its
     /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
     /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
+        if self.cfg.plan {
+            self.plan_mode_left = false;
+            return self.sync_plan_mode(sid).await;
+        }
         if let Some(ceiling) = ceiling(self.hub.ceilings.access(&self.cfg.id)) {
             return self.sync_mode_under(sid, ceiling).await;
         }
@@ -63,7 +118,8 @@ impl Actor {
         let on_fallback = self.step().is_some_and(|s| s > 0);
         let modes = conn.modes.get(sid);
         let config = modes.and_then(|m| m.config_id.clone());
-        // The mode to switch to, and the notice a stand-in posts once the agent is in it.
+        // The mode to switch to, and what a stand-in does once the agent is in it: the notice, and the id the bot's mode
+        // becomes (none: the stand-in is more restrictive, the user's pick stays).
         let (mode, stand_in) = match switch(modes, wanted.as_deref()) {
             Switch::Stay => {
                 self.mode_synced(sid);
@@ -77,7 +133,8 @@ impl Actor {
                     wanted.as_deref().unwrap_or_default(),
                     mode.name
                 );
-                (mode.clone(), Some(notice))
+                let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
+                (mode.clone(), Some((notice, kept)))
             }
             Switch::Missing => {
                 let message = format!(
@@ -103,21 +160,34 @@ impl Actor {
             }
             return Err(e.context(format!("{message}, so this turn didn't start")));
         }
-        if let Some(notice) = stand_in {
+        if let Some((notice, kept)) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
+            if let Some(kept) = kept.filter(|_| !on_fallback) {
+                self.keep_stand_in(&kept);
+            }
         }
         self.mode_synced(sid);
         Ok(())
     }
 
+    /// The bot's own agent runs it as `kept` for lack of the mode it stored (another agent's, no freer than `kept`): the
+    /// bot's mode becomes `kept`, so every client shows the mode in effect rather than the old id as an unlisted mode.
+    /// Only while the stored mode is still the one this turn wanted: the user may have picked another since.
+    fn keep_stand_in(&self, kept: &str) {
+        let stored = self.hub.store.bot(&self.cfg.id).ok().flatten().map(|row| row.config.mode);
+        if stored.as_ref() != Some(&self.cfg.mode) {
+            return;
+        }
+        let patch = json!({"id": self.cfg.id, "mode": kept});
+        if let Err(error) = self.hub.update_bot(&patch) {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep a stand-in mode");
+            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::StandIn);
+        }
+    }
+
     /// Asks the agent to put session `sid` in `mode` (through the `config` option where it has one) and records it.
     async fn set_session_mode(&mut self, sid: &str, config: Option<String>, mode: &Mode) -> Result<()> {
-        let (method, params) = match config {
-            Some(config) => {
-                ("session/set_config_option", json!({"sessionId": sid, "configId": config, "value": mode.id}))
-            }
-            None => ("session/set_mode", json!({"sessionId": sid, "modeId": mode.id})),
-        };
+        let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
         let answer = self.session_request(method, params).await?;
         self.note_current_mode(sid, Some(&mode.id));
         self.note_options(sid, &answer, Listing::Update);
@@ -195,6 +265,14 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
             crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
+    }
+}
+
+/// The request that puts session `sid` in mode `id`: through the `config` option where the agent has one.
+pub(crate) fn mode_request(sid: &str, config: Option<&str>, id: &str) -> (&'static str, Value) {
+    match config {
+        Some(config) => ("session/set_config_option", json!({"sessionId": sid, "configId": config, "value": id})),
+        None => ("session/set_mode", json!({"sessionId": sid, "modeId": id})),
     }
 }
 

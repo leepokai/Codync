@@ -1,9 +1,15 @@
 # Idle stop and the prompt cache
 
-**Status: proposed.** Nothing here is built. The owner asked (2026-12-03) to redesign the fixed 30-minute idle stop
-around how long each model provider keeps a prompt cached.
+**Status: partly built** (2026-12-03): a bot's own agent stops by its prompt cache, counted from the last turn's end,
+and an agent with an idle compaction ahead waits for it ([recommendation](#recommendation) 1, 2 and 4, below).
+Threads' grace, a field for whether the first turn after a reopen read the cache, and the other agents'
+measurements are still proposed. The owner
+asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
+cached.
 
-## What runs today
+## What ran before
+
+This section describes the design before 2026-12-03; what changed is under [Built](#built).
 
 - **Bots** (`host/src/agent/bot/lifecycle.rs`): a session unused for `IDLE` (30 minutes, every agent) is closed, and
   once every session is idle the agent stops with everything it started (`Retired::Idle`). The check runs at most
@@ -136,30 +142,73 @@ What it means for Codync:
    is capped by the cache life (no point holding past it) and skipped for routine runs on a schedule (nobody follows
    up a routine run). A bot on a short schedule keeps today's behavior.
 
-## Recommendation (proposed)
+## Measured: does a reopened session read the cache?
 
-1. **Measure first** (open question 1): use the existing `turn usage` log to compare `cachedReadTokens` on the first
-   turn after a reopen within the TTL, per agent. Write the result into each agent's page under
-   [upstream agents](../upstream-agents/README.md).
-2. **Make the idle stop a function of the bot's cache life** (options 1 + 2): stop after
-   `cache_life + 5 minutes` from the last turn's end, with the cache life the host already learns. Agents whose resume
-   is shown to keep the prefix (option 3) stop at a flat short idle instead. Claude Code is the likely first one:
-   its docs say a resume reads the cache, so if measurement agrees its bots can stop after about 10 minutes even on
-   a one-hour cache, and the cache still carries the next message.
-3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done.
-4. **Idle compaction** and the idle stop share one clock: never stop an agent that has an idle compaction coming
-   inside the cache life, or compact before stopping, so compaction doesn't relaunch an agent minutes after it
-   stopped.
+From Codync Dev's own `host.log` (2026-10-09 to 2026-12-03, `turn usage` lines), pairing each bot's first turn
+after its agent stopped (`stopping the agent`) or the host started with the turn before it.
+A turn's `cached_read` adds up every model call in it, so a cold turn shows as a **write the size of the context**,
+a warm one as a write the size of the new message.
+
+- **Claude Code** (claude-agent-acp, bots on a subscription, one-hour cache): 12 of 12 first turns after an idle stop
+  (30 minutes) and a `session/load` in a new process, 31–60 minutes after the previous turn, read the cache: they
+  wrote 0.8k–31k tokens against 256k–862k read (0.3–3.6 %), as a turn in a running agent does (a host restart 4.5
+  minutes in: 16k written, 456k read). Past an hour every one was cold, as the TTL says: 47k–365k written, the
+  whole context (65.8 minutes: 358k written). So Claude's resume keeps the prefix: built as option 3.
+- **Codex** (codex-acp, one small test bot, October, hosts 2.22–2.25 before the [agent shim](../architecture/agent-shim.md),
+  so each host start restarted it): 6 of 6 first turns 4–107 minutes after the previous one read the cache (48k–141k
+  read, 380–1,231 uncached), and one 345 minutes later too (OpenAI's longer retention); 768 and 1,501 minutes later
+  were cold. Consistent with a resume that keeps the prefix, but too few and too small to build on: a follow-up.
+- **OpenCode, Antigravity**: a few host-start samples, mostly days apart; nothing to conclude.
+
+## Built
+
+- **Idle stop by cache** (`agent/bot/lifecycle.rs`, `idle_stop`): a bot's own agent stops once every session sat
+  unused, from its last turn's end, for: 10 minutes when its reopened session reads the cache
+  (`codync_agent::acp::Adapter::resume_reads_cache`, Claude only so far; `IdleTimer::ResumeWarm`); else its cache
+  life plus 5 minutes (10 or 65 minutes; `CacheLife` learned from turns, or Claude's from its sign-in;
+  `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
+  runs, waits or is queued, sessions that can't reopen, detached background work. Reported background work that ends
+  restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
+  ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
+  minutes (and checks every second) for tests.
+- **Compact before stopping** (`codync_mem::compaction::idle_compaction_ahead`, `lifecycle.rs`): an agent whose chat
+  still has an idle compaction ahead (over 100k on a one-hour cache, Early or a set size) waits past its stop until
+  that compaction runs five minutes before the cache expires, as before, then stops. It is tried once per stretch of
+  idle (`idle_compacted` is set when it starts, so a failed one isn't queued again every minute) and only in the agent
+  still running (`tend_idle`): never in a stopped one, nor in an adopted one, which a new process replaces on its next
+  turn. The compaction turn, and a reload of the session in the same process for its new opening, don't reset the
+  stop's clock (`turn.rs`, `session.rs`), so the agent stops at its next check. Compacting at the 10-minute stop
+  instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary would save
+  nothing.
+- **Adopted agents** (`agent/bot/adopt.rs`): an agent the next host takes over keeps its last turn's end as its last
+  use and start, so a host restart doesn't give it a new wait.
+- **Analytics**: `agent_retired` with `reason: idle` carries `timer` and `idle_minutes`.
+
+## Recommendation
+
+1. **Measured** for Claude and Codex ([measured](#measured-does-a-reopened-session-read-the-cache)), written into
+   [Claude Code](../upstream-agents/claude-code.md) and [Codex](../upstream-agents/codex.md).
+   Left: OpenCode, Gemini, Copilot, Cursor, and Claude on an API key.
+2. **Built** for bots' own agents ([built](#built)): `cache_life + 5 minutes` from the last turn's end (options 1 + 2),
+   and 10 minutes for Claude, whose resume keeps the prefix (option 3). Left: turning `resume_reads_cache` on for
+   Codex once more and larger sessions show the same.
+3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done. Now part of
+   [thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md#idle-stop-detach-and-kill), which also limits the
+   30-minute idle stop for working threads to those waiting on an answer (`awaiting`).
+4. **Built** as "don't stop an agent with an idle compaction coming inside the cache life" ([built](#built)), so
+   compaction never relaunches an agent.
 5. **No keep-warm pings.** A per-bot override (option 4) only if users ask for it.
-6. Analytics: `agent_retired` gains the cache life it was stopped under, and a new event or field records whether the
-   first turn after a reopen read the cache, so the PostHog *Bug fixes*-style chart can show cold resumes per agent.
+6. Analytics: `agent_retired` carries the `timer` and `idle_minutes` it stopped under (built). Still proposed: a
+   field on the first turn after a reopen saying whether it read the cache, so a PostHog chart shows cold resumes per
+   agent. Until then the 10-minute stop for Claude is a known risk: a Claude Code release that changes the resumed
+   prefix makes every next message after it cold, and only `turn usage` in `host.log` shows it
+   ([Claude Code](../upstream-agents/claude-code.md#prompt-cache-across-a-reopen)).
 
 ## Interactions
 
-- **Agents that outlive a host restart** ([agent shim](../architecture/agent-shim.md)): an adopted agent's session
-  gets a fresh last-use time (`adopt.rs`), so a host restart pushes its idle stop back by a full `IDLE`. With a
-  cache-based timer that should restore the last turn's end instead, or a restart becomes a way to keep idle agents
-  forever. This design doesn't depend on the shim: without it a host restart stops the agent anyway.
+- **Agents that outlive a host restart** ([agent shim](../architecture/agent-shim.md)): built, an adopted agent's
+  session keeps its last turn's end (`adopt.rs`), so a host restart doesn't push its idle stop back. This design
+  doesn't depend on the shim: without it a host restart stops the agent anyway.
 - **Background work** keeps an agent regardless of the timer, as today.
 - **OpenCode 2.x** drops Codync's MCP servers after an idle hour (`Retired::ServersLost`); a timer over an hour on
   OpenCode would meet that first.

@@ -21,6 +21,8 @@ pub enum Stage {
     Credentials,
     /// Its command couldn't be started.
     Start,
+    /// Its command started, then ended before it answered (`docker` with its daemon stopped, #713).
+    Exited,
 }
 
 /// A local connector whose command isn't on this computer, which would stop some agents' whole turn (Antigravity):
@@ -40,7 +42,7 @@ fn on_own_path(connector: &Connector, command: &str) -> bool {
     bare && connector.env.keys().any(|k| if cfg!(windows) { k.eq_ignore_ascii_case("PATH") } else { k == "PATH" })
 }
 
-/// `connectorFailed`: `codync-host mcp local` couldn't start connector `id` for `bot`.
+/// `connectorFailed`: `codync-host mcp local` couldn't start connector `id` for `bot`, or it ended before it answered.
 pub fn failed(hub: &Hub, bot: &str, id: &str, stage: Stage, error: &str) -> Result<()> {
     hub.store.bot(bot)?.filter(|row| !row.deleted).context("unknown bot")?;
     let connector = super::connectors(&hub.store)?.into_iter().find(|c| c.id == id).context("unknown connector")?;
@@ -48,7 +50,7 @@ pub fn failed(hub: &Hub, bot: &str, id: &str, stage: Stage, error: &str) -> Resu
     Ok(())
 }
 
-/// Tells `bot`'s chat that `connector` isn't there and why (`error`: what failed, read for `Start`).
+/// Tells `bot`'s chat that `connector` isn't there and why (`error`: what failed, read for `Start` and `Exited`).
 fn tell(hub: &Hub, bot: &str, connector: &Connector, stage: Stage, error: Option<&str>) {
     let command = connector.command.as_deref().unwrap_or_default();
     let name = &connector.name;
@@ -60,7 +62,7 @@ fn tell(hub: &Hub, bot: &str, connector: &Connector, stage: Stage, error: Option
         Stage::Credentials => {
             format!("The connector {name} didn't start, so this chat goes on without it: its keys couldn't be read.")
         }
-        Stage::Start => format!(
+        Stage::Start | Stage::Exited => format!(
             "The connector {name} didn't start, so this chat goes on without it: {}",
             codync_agent::acp::truncate(error.unwrap_or_default(), 600)
         ),
@@ -124,6 +126,7 @@ mod tests {
         assert_eq!(notices(&hub, &bot).len(), 2, "the same connector isn't told again so soon");
         let stage: Value = json!(Stage::Credentials);
         assert_eq!(stage, "credentials", "the wire name `codync-host mcp local` sends");
+        assert_eq!(json!(Stage::Exited), "exited");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

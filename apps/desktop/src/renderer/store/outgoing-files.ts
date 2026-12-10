@@ -1,34 +1,19 @@
 import type { Entry } from '@shared/models'
-import { Observable } from '../lib/observable.ts'
 
 /** A file picked in the composer, sent with the next message. */
 export interface OutgoingFile {
   id: string
   name: string
   data: Uint8Array
+  /** Already on the computer under `id` (a recalled message's file): sent again by that id, never uploaded. `data`
+   *  holds its bytes only when this device has them (for the thumbnail). */
+  uploaded?: boolean
+  /** Its size when `data` doesn't hold it (`uploaded`). */
+  size?: number
 }
 
-export class DraftFiles extends Observable {
-  private readonly kept = new Map<string, OutgoingFile[]>()
-
-  get(key: string): OutgoingFile[] {
-    return this.kept.get(key) ?? []
-  }
-
-  update(key: string, change: (files: OutgoingFile[]) => OutgoingFile[]) {
-    const files = change(this.get(key))
-    if (files.length) this.kept.set(key, files)
-    else this.kept.delete(key)
-    this.changed()
-  }
-
-  removeBot(id: string) {
-    for (const key of this.kept.keys()) {
-      if (key === id || key.startsWith(`${id}/`)) this.kept.delete(key)
-    }
-    this.changed()
-  }
-}
+/** A file's size, also for one whose bytes stayed on the computer. */
+export const fileSize = (f: OutgoingFile) => (f.uploaded ? f.size ?? f.data.length : f.data.length)
 
 /** Anything larger is refused by the computer. */
 export const MAX_FILE_SIZE = 100 * 1024 * 1024

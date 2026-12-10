@@ -24,7 +24,8 @@ pub fn emit(hub: &Hub) {
 /// `canRecover`) and to each (`canRemove`, `canPromote`), and its rules;
 /// plus whether any cloud row lets assistants in (`assistants`, older apps' switch), whether they can reach this
 /// computer at all (`assistantsAvailable`), the account's assistant apps (`cloudAssistants`) and the access rules,
-/// grouped (`accessRules`). Never an invite: phones read it too.
+/// grouped (`accessRules`); and the computer's limit on a session's wakes by push (`sessionWakes`, `{on, at}`). Never an
+/// invite: phones read it too.
 pub fn status(hub: &Hub) -> Value {
     let networks: Vec<Value> = hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(network).collect();
     json!({
@@ -33,6 +34,7 @@ pub fn status(hub: &Hub) -> Value {
         "assistantsAvailable": crate::chat::team::assistant::available(hub),
         "cloudAssistants": crate::remote::assistants::view(hub),
         "accessRules": crate::access::api::view(hub),
+        "sessionWakes": super::sessions::wake_limit(&hub.store),
     })
 }
 
@@ -226,6 +228,26 @@ fn joined(hub: &Hub, network: Option<&str>) -> Result<Slot> {
         bail!("this computer isn't in {} yet", slot.name);
     }
     Ok(slot)
+}
+
+/// Whether this computer is in the network with id `key`.
+pub fn is_in(hub: &Hub, key: &str) -> bool {
+    hub.network.slots().iter().any(|s| s.node.network_id().as_deref() == Some(key))
+}
+
+/// A one-time invite into a network for a cloud computer (`remote::network_invites`).
+pub struct CloudInvite {
+    pub invite: String,
+    /// The network's connector, as *Add to the network* gives a computer managed over SSH.
+    pub connector: String,
+    /// The network's id.
+    pub network: String,
+}
+
+pub fn invite_for_cloud(hub: &Hub, network: Option<&str>) -> Result<CloudInvite> {
+    let slot = joined(hub, network)?;
+    let id = slot.node.network_id().context("this computer isn't in that network yet")?;
+    Ok(CloudInvite { invite: slot.node.invite()?, connector: slot.connector.to_string(), network: id })
 }
 
 /// `networkInvite`: a one-time invite and when it stops working (Unix ms).

@@ -82,7 +82,8 @@ Devices approved through your account only work while the computer stays in touc
 
 Everything between your phone and your computer is encrypted on one end and decrypted on the other: messages, files, approvals, bot output, terminals. The relay passes along data it can't read.
 
-- Each connection starts with a fresh key exchange, signed with the keys learned during pairing or approval.
+- Each connection starts with a fresh key exchange, signed with the keys learned during pairing or approval. The exchange is post-quantum (X-Wing: ML-KEM-768 together with X25519), so traffic someone records today can't be decrypted later with a quantum computer. Messages waiting for an offline computer and notification text use the same protection.
+- Since 2.58.1 there is no older, non-post-quantum way to connect: an app and a computer from before it can't talk to newer ones, and you see an update notice instead (see [Updates](/docs/updates#when-the-phone-and-computer-versions-dont-match)).
 - Only you can add a device to a computer: by showing a pairing code on it, or by approving a request on it. The relay can't add one (unless you turned on **Skip the 6-digit check**).
 - A direct connection on your local network is encrypted too. Other devices on that network can still see that your phone is connecting to your computer.
 
@@ -104,7 +105,7 @@ In the desktop app, open the **Computers** page and turn on **Reach from anywher
 
 ## Your own relay
 
-You can run a relay yourself and point a computer at it, instead of the Codync relay on Cloudflare. Chat stays end-to-end encrypted either way. The relay still cannot read it. How to set one up on a server is in the [private relay README](https://github.com/leepokai/Codync/blob/main/private-relay/README.md).
+You can run a relay yourself and point a computer at it, instead of the Codync relay on Cloudflare. Chat stays end-to-end encrypted either way. The relay still cannot read it. How to set one up on a server is in the [private relay README](https://github.com/leepokai/Codync/blob/main/private-relay/README.md). Update your relay before or together with Codync on its computers: a relay from before 2.58.1 turns away computers on 2.58.1 or newer, and they can't be reached through it until it's updated.
 
 On the computer, open the **Computers** page, turn on **Reach from anywhere** (choose **Use your own relay** if Codync asks you to add the computer to your account), and set **Relay address** to your relay, such as `https://relay.example.com`. A **Relay token** field then appears: paste the token the relay was started with. The field never shows the token again; it says it's saved, and typing a new one replaces it. On a computer without the desktop app:
 
@@ -162,6 +163,8 @@ A Windows computer can also be the SSH target, if it runs the OpenSSH Server and
 
 Codync can also list the computers in your SSH config. The first time you open **Over SSH**, it asks whether it may read `~/.ssh/config`. Choose **Allow**, and each host in it that you haven't added yet shows up with a **+** to add it. Nothing is sent anywhere, and nothing connects until you add a host. If you chose **Not now**, the magnifying glass next to **Over SSH** turns the list on.
 
+If the computer goes to sleep or drops off the network, it stays in the list with its bots and shows **Offline**, and Codync keeps reconnecting in the background; it's back as soon as the computer answers. To try again right away, click the **Reconnect** button (the circular arrow) on its heading in the list, or **Connect** on its row under **Over SSH**. Codync only says the host isn't installed when it signed in and found no `codync-host` on a computer that never connected.
+
 The SSH tunnel serves only the desktop app. To use that computer from your phone, pair the phone with it directly. Details for servers: [Linux servers](/docs/linux-servers).
 
 ## Public routine webhooks
@@ -175,7 +178,7 @@ Webhook deliveries are **not** end-to-end encrypted. The relay receives them ove
 
 ## Removing a device's access
 
-- **On the computer:** on the **Computers** page, the list **Devices that can use** the computer has **Revoke access** for each device. Without the desktop app, use `codync-host devices` to list devices and `codync-host devices revoke <key>` to remove one. The device disconnects right away and has to pair or ask again.
+- **On the computer:** on the **Computers** page, the list **… can be used by** (headed with the computer's name) has **Revoke access** for each device. Without the desktop app, use `codync-host devices` to list devices and `codync-host devices revoke <key>` to remove one. The device disconnects right away and has to pair or ask again.
 - **On the iPhone:** in **Manage computers**, remove a paired computer, or revoke this phone's account access to one. The computer keeps its bots and chats.
 - **Remove from account** on a computer's card disconnects every device of the account, phones paired with a QR code included. They have to pair again. On a computer without the desktop app, run `codync-host cloud --leave` in a terminal there; it asks before it removes anything.
 - **A computer that's gone** (reset, reinstalled or given away) stays offline in your account. In the desktop app, the **Computers** page lists it under **Other computers in your account**; choose **Remove from account** on its row. Any offline computer has it, so first make sure it's gone rather than asleep: every device of the account loses access, and it rejoins only when you add it again on that computer. Only the desktop app removes a computer that's gone, from another computer; on a phone you can only forget a computer you paired with a QR code.

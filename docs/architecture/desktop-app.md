@@ -25,7 +25,7 @@ reaching the end of a history response determines when there are no earlier mess
 | `src/main/` | Main process: host service (`host-controller.ts`), loopback HTTP/SSE proxy (`host-proxy.ts`), menu bar/tray, windows, account sign-in (Clerk Frontend API, `account.ts`), cloud API and device key (`cloud.ts`), updates (`updates.ts`), SSH tunnels (`ssh.ts`), Codync Screen agent (`screen.ts`), on-device speech (`speech.ts`) and its [voice input shortcut](../features/voice-call.md#voice-input-shortcut) (`voice-shortcut.ts`), browser sign-in callbacks (`auth.ts`), the [notch island](../features/notch-island.md) window (`island.ts`), system notifications for host alerts (`notifications.ts`, [desktop notifications](../design/push-and-live-activity.md#desktop-app)), [error tracking](../features/analytics.md#error-tracking) (`error-reports.ts`) and reloading a crashed window (`renderer-recovery.ts`) |
 | `src/preload/` | The `window.codync` bridge (types in `src/shared/ipc.ts`) |
 | `src/renderer/store/` | `BotStore` (port of kit's; `bot-store.ts` actions over `bot-sync.ts` events stream and `bot-mirror.ts` state), `AppModel` (window state, approvals), `CloudModel` (claims, cloud default), `AccountSession`, `ScreenSession` (another computer's screen over WebRTC, `screen-session.ts`) |
-| `src/renderer/components/` | Design system: controls, overlays (sheets, dialogs, menus), SF Symbol icons, character avatars, thinking orbs |
+| `src/renderer/components/` | Design system: controls, overlays (sheets, dialogs, menus), SF Symbol icons, character avatars, thinking orbs. Their behavior (focus trap and return, keyboard navigation, Escape and outside-click dismissal, anchored positioning, ARIA) is [Base UI](https://base-ui.com)'s (`@base-ui/react`): `Sheet` and `Dialog` are its `Dialog`, `AnchoredMenu` its `Menu` (with `FilterProvider` for a searchable one, `SubmenuRoot` for a submenu beside a row), `AnchoredPanel` (a panel of its own beside an anchor) its `Popover`, `Switch` its `Switch`, `SegmentedChoice` and `TabChoice` its `Tabs`, `ChipChoice` its `RadioGroup`. The look stays ours (theme tokens, `overlay.css` / `controls.css` on Base UI's `data-*` states); what every layer shares (window drag strips standing down, close requests, Escape) is in `layer.tsx`; only this folder imports Base UI (ESLint) |
 | `src/renderer/views/` | Screens, mirroring kit's folders (`thread/`, `bots/`, `marketplace/`, `settings/`, `routines/`, `call/`, `screen/`); ⌘F find in the open chat is `FindBar.tsx` over `use-conversation-find.ts`, which searches what messages say in the transcript (`data-find-root`; only text under `data-find-text`, as on the phones and the terminal; `data-find-block` keeps a table cell's text to itself) and paints matches with CSS custom highlights (`lib/transcript-find.ts`), keeping the current match as messages load and scrolling it into view on both axes (`lib/find-position.ts`) |
 | `native/speech-macos/` | `codync-speech`, a Swift helper running SFSpeechRecognizer for on-device calls |
 | `tools/export-symbols.swift` | Renders the SF Symbols the app uses into masks at build time (macOS) |
@@ -34,7 +34,8 @@ The renderer owns all state; closing the window hides it, so the menu bar keeps 
 HTTP to the host leaves from the main process (the loopback API has no CORS).
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
-`localStorage`, so switching conversations or restarting the app restores the exact text. Submitting clears only that conversation's draft. Drafts are
+`localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
+are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft-lifetime)). Submitting clears only that conversation's draft. Drafts are
 cleared when the host identity changes or the bot is deleted. iOS and the TUI keep drafts the
 same way; the shared desktop behavior covers macOS and Linux.
 
@@ -74,7 +75,10 @@ The TUI connects to one host at a time, so it keeps its single roster.
   exist. With no online computer, the detail pane shows each profile's connection
   progress, failures, reconnect and host-key confirmation controls, plus local host
   install/retry actions. Manage computers stays reachable throughout. The computer
-  filter distinguishes connecting, attention, disconnected and opening states and
+  filter distinguishes connecting, attention, disconnected and opening states (an SSH
+  computer that connected before is listed with the other computers as Offline while it
+  reconnects, not as a pending profile; an Offline heading on any client has
+  Reconnect, `arrow.clockwise`, that tries at once with a spinner while it runs) and
   keeps local recovery actions reachable when a remote computer is already online.
   iOS uses direct/encrypted host connections, and the TUI connects to one host;
   neither manages desktop SSH profiles. Windows uses the native OpenSSH Client
@@ -89,7 +93,7 @@ The TUI connects to one host at a time, so it keeps its single roster.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.
 - **Host**: the Mac app bundles `codync-host` in `Contents/Resources`; Linux uses the installed
   host (an AppImage's mount path changes on every launch, so a service can't point into it).
-- **Windows** (x64 or ARM64, per-user NSIS install, unsigned for now so SmartScreen warns once) bundles
+- **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development.md#windows-signing)) bundles
   `codync-host.exe` and `codync-hostw.exe` in `resources/`. `codync-host install` writes the
   per-user Run key (`HKCU\…\Run\CodyncHost`), which starts `codync-hostw.exe` at sign-in: a
   windowless launcher that runs the host with a hidden console (the agents share it, so none

@@ -1,4 +1,4 @@
-//! What Claude's adapter (claude-agent-acp) adds to a tool call in `_meta.claudeCode`: which subagent a call belongs
+//! What Claude's adapter adds to a tool call in `_meta.claudeCode`: which subagent a call belongs
 //! to, and what a subagent's launch reports. Without the `subagents` client capability the adapter runs a subagent
 //! as the parent's `Agent` tool call, and the subagent's own calls arrive on the same session.
 
@@ -37,7 +37,11 @@ pub(super) fn subagent(u: &Value) -> Option<Subagent> {
     if meta["toolName"] != "Agent" {
         return None;
     }
-    let (input, response) = (&u["rawInput"], &meta["toolResponse"]);
+    of_call(&u["rawInput"], &meta["toolResponse"])
+}
+
+/// What an `Agent` call's input and Claude Code's report of its result (`tool_use_result`) say about its subagent.
+pub(crate) fn of_call(input: &Value, response: &Value) -> Option<Subagent> {
     let text = |v: &Value| v.as_str().map(str::to_owned);
     let found = Subagent {
         id: text(&response["agentId"]),

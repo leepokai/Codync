@@ -172,15 +172,15 @@ test('islandTurnSteps scopes tool calls to the active conversation and current t
     entry('g-own', 'tool', { title: 'Group tool by A', toolKind: 'search', author: 'a' }, 270),
   ]
   assert.deepEqual(
-    islandTurnSteps({ id: 'a', status: 'working', workingChat: 'a', startedAt: 200 }, dmTools, dmTools, 3, 'Use a tool'),
+    islandTurnSteps({ id: 'a', status: 'working', workingChat: 'a', startedAt: 200 }, dmTools, dmTools, 3, (data) => data.title || 'Use a tool'),
     [{ title: 'Current DM tool', kind: 'execute' }],
   )
   assert.deepEqual(
-    islandTurnSteps({ id: 'a', status: 'working', workingChat: 'room-1', startedAt: 200 }, dmTools, groupTools, 3, 'Use a tool'),
+    islandTurnSteps({ id: 'a', status: 'working', workingChat: 'room-1', startedAt: 200 }, dmTools, groupTools, 3, (data) => data.title || 'Use a tool'),
     [{ title: 'Group tool by A', kind: 'search' }],
   )
   assert.deepEqual(
-    islandTurnSteps({ id: 'a', status: 'working', workingChat: 'a', startedAt: 300 }, dmTools, dmTools, 3, 'Use a tool'),
+    islandTurnSteps({ id: 'a', status: 'working', workingChat: 'a', startedAt: 300 }, dmTools, dmTools, 3, (data) => data.title || 'Use a tool'),
     [],
   )
 })

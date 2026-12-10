@@ -1,7 +1,6 @@
-import { useRef } from 'react'
 import type { Entry } from '@shared/models'
-import { groupExchanges, type BotExchange, type ChatSlot } from './bot-exchange'
-import { settledAs } from './requests'
+import { groupExchanges, type BotExchange, type ChatSlot } from './bot-exchange.ts'
+import { settledAs } from './requests.ts'
 
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
@@ -9,11 +8,27 @@ export type ChatItem =
   | { id: string; kind: 'exchanges'; entry: Entry; exchanges: BotExchange[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
+  /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
+  | { id: string; kind: 'routineRuns'; entry: Entry; count: number }
+
+/**
+ * The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21) and
+ * "Created routine" (no `runId`) name a routine too.
+ */
+const routineRun = (e: Entry) =>
+  e.kind === 'notice' && e.data.runId && e.data.retry === undefined && e.data.style !== 'error' ? e.data.routineId : undefined
+
+/**
+ * The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
+ * which start a moment more or less than an hour apart, stay together.
+ */
+const ROUTINE_RUN_GAP = 65 * 60_000
 
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
  * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Runs of bot
- * exchanges with one peer fold into one item, and approvals in a row that ended alike into one.
+ * exchanges with one peer fold into one item, approvals in a row that ended alike into one, and so do
+ * one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []
@@ -22,6 +37,13 @@ export function buildChat(entries: Entry[]): ChatItem[] {
   const slots: ChatSlot[] = groupExchanges(entries)
   for (const { entry: e, exchanges } of slots) {
     const id = e.kind === 'user' && e.data.clientNonce ? `user-${e.data.clientNonce}` : e.id
+    const routine = routineRun(e)
+    const previous = out.at(-1)
+    if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine && e.createdAt - previous.entry.createdAt <= ROUTINE_RUN_GAP) {
+      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, count: previous.kind === 'routineRuns' ? previous.count + 1 : 2 }
+      lastDate = e.createdAt
+      continue
+    }
     if (lastDate === null || e.createdAt - lastDate > 3_600_000) {
       out.push({ id: `sep-${id}`, kind: 'separator', date: e.createdAt })
       lastAuthor = null
@@ -46,27 +68,6 @@ export function buildChat(entries: Entry[]): ChatItem[] {
     lastDate = e.createdAt
   }
   return out
-}
-
-/**
- * Rows that arrived after the list first showed, while it follows the newest: they pop in
- * (`.row-in`, Grok Bot's). Earlier pages and rows that came in while reading history don't.
- */
-export function useArrivals(ids: string[], following: boolean): Set<string> {
-  const seen = useRef<Set<string> | null>(null)
-  const fresh = useRef(new Set<string>())
-  if (seen.current === null) seen.current = new Set(ids)
-  for (const id of ids) {
-    if (seen.current.has(id)) continue
-    seen.current.add(id)
-    if (following) fresh.current.add(id)
-  }
-  return fresh.current
-}
-
-/** A new row pops in from its bubble's side. */
-export function rowIn(item: ChatItem): string {
-  return item.kind === 'entry' && item.entry.kind === 'user' ? 'row-in mine' : 'row-in'
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })

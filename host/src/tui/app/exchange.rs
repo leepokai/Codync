@@ -8,6 +8,10 @@ use super::{Entry, Kind};
 /// Gap between exchanges that starts a new time separator.
 const SEPARATOR_GAP_MS: i64 = 3_600_000;
 
+/// The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
+/// start a moment more or less than an hour apart, stay together.
+const ROUTINE_RUN_GAP_MS: i64 = SEPARATOR_GAP_MS + 5 * 60_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Pending,
@@ -76,11 +80,16 @@ impl Exchange {
     }
 }
 
-/// One chat row: an entry, or a run of two or more exchanges with the same peer.
+/// One chat row: an entry, a run of two or more exchanges with the same peer, or of one routine's runs.
 #[derive(Debug)]
 pub enum Item<'a> {
     Entry(&'a Entry),
     Group(Group<'a>),
+    /// Two or more runs of one routine in a row; `last` has the routine's current name.
+    Runs {
+        last: &'a Entry,
+        count: usize,
+    },
 }
 
 #[derive(Debug)]
@@ -94,14 +103,35 @@ pub struct Group<'a> {
     pub failed: bool,
 }
 
-/// Whether the chat draws this entry (the rest is trace).
+/// Whether the chat draws this entry (the rest is trace, and memory and context bookkeeping).
 fn is_visible(e: &Entry) -> bool {
-    matches!(e.kind, Kind::User | Kind::Permission | Kind::Decision | Kind::Notice) || e.is_final()
+    match e.kind {
+        Kind::Notice => !e.is_silent_notice(),
+        Kind::User | Kind::Permission | Kind::Decision => true,
+        _ => e.is_final(),
+    }
+}
+
+/// Adds `e` to the line of the same routine's runs at the end of `out`, if there is one and the pause since is at most
+/// [`ROUTINE_RUN_GAP_MS`].
+fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
+    let Some(routine) = e.routine_run() else { return false };
+    let Some(item) = out.last_mut() else { return false };
+    let (last, count) = match item {
+        Item::Entry(last) => (*last, 1),
+        Item::Runs { last, count } => (*last, *count),
+        Item::Group(_) => return false,
+    };
+    if last.routine_run() != Some(routine) || e.created_at - last.created_at > ROUTINE_RUN_GAP_MS {
+        return false;
+    }
+    *item = Item::Runs { last: e, count: count + 1 };
+    true
 }
 
 /// The chat's rows: consecutive exchanges with one peer (either direction) become one group.
 /// Anything else the chat shows ends the run; trace entries neither break nor appear in it.
-/// A run of one stays a plain entry.
+/// A run of one stays a plain entry. One routine's runs in a row become one too.
 pub fn group<'a>(chat: &str, entries: &[&'a Entry]) -> Vec<Item<'a>> {
     fn flush<'a>(out: &mut Vec<Item<'a>>, run: &mut Vec<(&'a Entry, Exchange)>) {
         match run.as_slice() {
@@ -127,7 +157,9 @@ pub fn group<'a>(chat: &str, entries: &[&'a Entry]) -> Vec<Item<'a>> {
             run.push((e, x));
         } else if is_visible(e) {
             flush(&mut out, &mut run);
-            out.push(Item::Entry(e));
+            if !joins_runs(&mut out, e) {
+                out.push(Item::Entry(e));
+            }
         }
     }
     flush(&mut out, &mut run);
@@ -235,6 +267,7 @@ mod tests {
             .iter()
             .map(|i| match i {
                 Item::Entry(e) => e.id.clone(),
+                Item::Runs { .. } => unreachable!("no routine ran"),
                 Item::Group(g) => format!("{}x{}{}@{}", g.count, g.peer, if g.failed { "!" } else { "" }, g.first.id),
             })
             .collect()

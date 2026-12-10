@@ -39,18 +39,41 @@ impl Screen {
     }
 }
 
-/// The `computer` MCP tools on this computer.
-pub async fn computer_tools(hub: &Arc<Hub>) -> Value {
+/// The `computer` MCP tools on this computer, for `bot`: a plan thread gets only those that look.
+pub async fn computer_tools(hub: &Arc<Hub>, bot: &str) -> Value {
     let screen = &hub.screen;
     let mut tools = match backend() {
         Backend::Driver => cua::tools(screen).await,
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::tools(),
     };
-    if cfg!(not(windows)) {
+    if looks_only(hub, bot) {
+        let backend = backend();
+        tools.retain(|tool| tool["name"].as_str().is_some_and(|name| reads(backend, name)));
+    } else if cfg!(not(windows)) {
         tools.push(type_login_tool());
     }
     json!({"tools": tools})
+}
+
+/// Whether `bot` may only look at the computer: a plan thread, which reads and plans.
+fn looks_only(hub: &Hub, bot: &str) -> bool {
+    hub.store.bot(bot).ok().flatten().is_some_and(|row| row.config.plan)
+}
+
+/// Whether computer tool `name` only looks (lists apps and windows, reads a window, zooms in), changing nothing.
+pub fn read_only(name: &str) -> bool {
+    reads(backend(), name)
+}
+
+/// [`read_only`] on `backend`.
+fn reads(backend: Backend, name: &str) -> bool {
+    match backend {
+        _ if name == TYPE_LOGIN => false,
+        Backend::Driver => cua::offered(name) && cua::read_only(name),
+        #[cfg(target_os = "linux")]
+        Backend::Helper => helper_tools::read_only(name),
+    }
 }
 
 /// `bot`'s config, when it may use the computer now.
@@ -81,16 +104,16 @@ fn recheck<'a>(hub: &Hub, bot: &str, call: super::lock::Call<'a>) -> Result<supe
 
 /// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
 pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
+    let backend = backend();
+    if matches!(backend, Backend::Driver) && name != TYPE_LOGIN && !cua::offered(name) {
+        bail!("unknown computer tool `{name}`");
+    }
+    let read_only = reads(backend, name);
+    if !read_only && looks_only(hub, bot) {
+        bail!("A plan thread may only look at the computer: `{name}` would change something.");
+    }
     let cfg = allowed(hub, bot)?;
     let screen = &hub.screen;
-    let backend = backend();
-    let read_only = match backend {
-        _ if name == TYPE_LOGIN => false,
-        Backend::Driver if !cua::offered(name) => bail!("unknown computer tool `{name}`"),
-        Backend::Driver => cua::read_only(name),
-        #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::read_only(name),
-    };
     let _call = recheck(hub, bot, super::lock::take(hub, &cfg, read_only).await?)?;
     if name == TYPE_LOGIN {
         return type_login(hub, bot, backend, args).await;
@@ -188,6 +211,16 @@ async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::tests::assert_tool_arrays_declare_items;
+
+    #[test]
+    fn computer_tool_arrays_declare_items() {
+        let tools = serde_json::from_str::<Value>(include_str!("cua_tools.json")).expect("valid driver tool JSON");
+        assert_tool_arrays_declare_items("computer/driver", &tools);
+        assert_tool_arrays_declare_items("computer", &json!([type_login_tool()]));
+        #[cfg(target_os = "linux")]
+        assert_tool_arrays_declare_items("computer/helper", &json!(helper_tools::tools()));
+    }
 
     #[tokio::test]
     async fn a_call_whose_computer_use_was_turned_off_while_it_waited_gives_the_computer_back() {
@@ -204,6 +237,45 @@ mod tests {
         let refused = recheck(&hub, "mika", call).err().expect("refused").to_string();
         assert_eq!(refused, "Computer use is turned off for this bot.");
         assert!(hub.screen.state()["agentBot"].is_null(), "it gave the computer back");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A hub with bot `mika` saved with the computer on, as a plan thread when `plan`; its folder to remove.
+    fn hub_with_mika(plan: bool) -> (Arc<Hub>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("codync-computer-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(store, "computer-test".into(), identity, "t".into(), 0);
+        let mika: crate::store::BotConfig = serde_json::from_value(
+            json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp", "computer": true, "plan": plan}),
+        )
+        .unwrap();
+        hub.store.save_bot(&mika).unwrap();
+        (hub, dir)
+    }
+
+    #[tokio::test]
+    async fn a_plan_thread_may_only_look_at_the_computer() {
+        let (hub, dir) = hub_with_mika(true);
+        for name in ["click", TYPE_LOGIN] {
+            let refused = computer(&hub, "mika", name, json!({})).await.expect_err("refused").to_string();
+            assert!(refused.starts_with("A plan thread may only look at the computer"), "{name}: {refused}");
+        }
+        let tools = computer_tools(&hub, "mika").await;
+        let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(!names.is_empty() && names.iter().all(|name| read_only(name)), "{names:?}");
+        assert!(!names.contains(&TYPE_LOGIN));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bot_gets_every_computer_tool() {
+        let (hub, dir) = hub_with_mika(false);
+        let tools = computer_tools(&hub, "mika").await;
+        let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.iter().any(|name| !read_only(name)), "{names:?}");
+        assert_eq!(names.contains(&TYPE_LOGIN), cfg!(not(windows)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

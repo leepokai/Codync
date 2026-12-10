@@ -151,7 +151,7 @@
   pointer-events: none;
 }
 /* A picked skill: one token in the text, a quiet fill of the ink like the other chips, its name a step bolder. */
-.skill-chip {
+.command-capsule {
   /* Inline, so its fill and padding never make the line taller than the text around it. */
   display: inline;
   padding: 2px 5px;
@@ -164,7 +164,7 @@
   cursor: default;
   user-select: all;
 }
-.skill-chip-icon {
+.command-capsule-icon {
   /* As tall as the letters, the symbol centred in it, so the chip keeps the line's height. */
   display: inline-flex;
   align-items: center;
@@ -274,4 +274,22 @@
 /* Who a group of `/` commands comes from: Codync, or the bot's agent. */
 .composer-menu .menu-section {
   padding: 8px 10px 2px;
+}
+
+/* A queued message came back to the box: its outline flashes once. */
+.composer-recall-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--text);
+  opacity: 0;
+  animation: composer-recall-flash 0.7s var(--ease-out, ease-out);
+}
+@keyframes composer-recall-flash {
+  20% { opacity: 0.5; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-recall-flash { animation: none; }
 }

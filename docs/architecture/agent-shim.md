@@ -1,8 +1,8 @@
 # Agents that outlive a host restart
 
-A bot's agent runs under a **shim**, so a host that stops in the middle of a turn (an update, a reinstall, a
-restart while developing Codync with Codync) doesn't stop the agent: it keeps working, and the next host takes the
-turn over where it is. This is containerd's shim applied to ACP: a small process holds the agent's stdio, and the host
+A bot's agent runs under a **shim**, so a host that stops (an update, a reinstall, a restart while developing Codync
+with Codync) doesn't stop the agent: mid-turn it keeps working, idle it keeps what it runs in the background (a
+command started with Claude Code's `run_in_background`, a dev server), and the next host takes it over where it is. This is containerd's shim applied to ACP: a small process holds the agent's stdio, and the host
 that drives it can come and go.
 
 ## Process model
@@ -25,7 +25,11 @@ codync-host serve ──socket──▶ codync-host agent-shim <socket> ──st
   and usage reads start theirs directly.
 - The shim runs a copy of the host's executable (`<data dir>/shim/codync-host-<size>-<mtime>`, made once per build),
   so an install that replaces or overwrites `codync-host` never touches a running shim. A new build's copy replaces the
-  last one; a shim still running it keeps it until it ends.
+  last one; a shim still running it keeps it until it ends. The host runs the copy once (`--version`) before any
+  agent starts: macOS checks a new executable the first time it runs, which on a busy Mac outlasted the 15 s a shim
+  has to answer, so the agents started with the host ran without shims and couldn't outlive the next restart.
+- A shim that doesn't answer in time is killed before the host starts the agent itself, so a late one never starts a
+  second agent.
 - `CODYNC_AGENT_SHIMS=off` starts agents without shims (the host test suite's default).
 - macOS and Linux only. Windows keeps the agent as the host's child, and a restart resumes the turn as before.
 
@@ -53,9 +57,13 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   while no host is attached is reported to the next one that attaches within that time.
 - `Kill` stops the agent and its tree, then the shim exits and removes its socket.
 
-## Leaving a turn and taking it over
+## Leaving an agent and taking it over
 
-`agent/bot/adopt.rs`:
+`agent/bot/adopt.rs`. As the host stops, every bot whose agent runs under a shim leaves it running, mid-turn or idle,
+unless something below ties it to this process; each one logs `left the agent running for the next host` or
+`the agent stops with the host` with `why` (`shim::Tie`, or `unshimmed` / `no_mark` / `not_saved`), which is also
+reported (`turn_kept` `failed`, `error`: the same name). An agent that runs without a shim (one didn't start) stops
+with the host (`unshimmed`).
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
@@ -67,13 +75,27 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   agent) and what the turn has shown so far (tool entries, plan, sent
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
+- **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
+  no card or question, request, group or routine turn, compaction, steer, turn of the agent's own, and no restart it
+  is due for (`restart_before_turn` / `restart_after_turn`). Its record has no prompt or turn. A thread's idle agent is
+  left whenever its task still works (`work::works_on`), else `no_task`: whatever it still runs in the background
+  (reported in `runtime.background`, a command beside a server it left listening too, or detached), or nothing, its
+  report still to come. The restart is the host's, not the work's end, so what decides whether a turn's end ends the
+  task (`waits_on_background`, which lets a server alone end it) doesn't decide this: on 2026-12-03 a thread whose list
+  held a command beside a dev server after its workflow dropped off it stopped with the host there, and its task failed
+  as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
+- The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
+  it and a thread's task still waits on it.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
   names is stopped, waited for before any actor starts. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
-  once, as if nothing happened). Its next turn starts a fresh process
-  (`restart_before_turn`), set up and loaded by this host.
+  once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
+  said meanwhile (a background command's end, a request) is replayed to this host.
+- A taken-over agent's next turn starts a fresh process, set up and loaded by this host (`restart_when_free`), unless
+  the agent still runs work in the background then, which a restart would end: that turn goes on in the same agent,
+  and the one after checks again.
 - Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes)
   stops the kept agent **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two
   agents.
@@ -81,11 +103,13 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
 listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
 
-`turn_kept` (analytics) counts each turn left (`left`), taken over (`adopted`) or not (`failed`, with why), and
-a host whose bots' agents run without shims (`unavailable`).
+`turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
+an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no
+turn ran on (on `left`, `adopted`, and a `failed` as the host stopped) and `task: working` for a thread that stopped
+with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`).
 
 `codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
-working bot's agent goes on until a host is back, or for `UNATTENDED` after it.
+bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 
 ## Tests
 
@@ -93,8 +117,12 @@ working bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
 through two restarts, a crash that resumes as before, a record for another agent or one that can't be read stopping
 the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
-switch waiting for the turn to end stopping the agent with the host), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
+switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
+outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
+agent with nothing in the background starting again before its next turn), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `mcp`'s `host_call` tests, plus
-`work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`.
+`work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
+`a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and
+`a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart`.
 
 Not carried over: the host's dev servers stop with it, as before; the agent sees them gone.

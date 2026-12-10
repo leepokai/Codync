@@ -10,10 +10,11 @@ public enum ThreadGrouping: String, CaseIterable, Sendable {
     public static let noBotGroup = "bot:plain"
 }
 
-/// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the
-/// groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
+/// All bots' work as the Threads tab lists it, the desktop's `threadSections`: what needs the user on top, then the groups `grouping` makes (a folder a thread works in outside its bot's own, a worktree of it being the bot's; a
 /// routine's runs; a group per bot in the roster's order, which is the bot list's, every computer's threads without a
 /// bot in one; or one per computer, in the order the computers come; by status, `byStatus` instead), then the rest. Newest first inside each, or by when each last moved.
+/// A plan thread is listed where its group puts it; inside a group its plans come before its other threads
+/// (`Group.threads`, `Group.plans`).
 public struct ThreadSections<Row> {
     public struct Item: Identifiable {
         public let of: Row
@@ -31,6 +32,8 @@ public struct ThreadSections<Row> {
         /// failed run too), working, waiting, else done; a status that doesn't show (`shown`) counts as done.
         public var statusGroup: StatusGroup {
             if task.dot == .unread || task.dot == .failed { return .unread }
+            // An open plan waits for the user to start it: never done.
+            if task.planOpen { return .waiting }
             guard shown else { return .rest }
             return switch task.status {
             case .working: .working
@@ -47,7 +50,12 @@ public struct ThreadSections<Row> {
         public let kind: Kind
         /// The folder's last name, the routine's, the bot's or the computer's.
         public let title: String
+        /// Its plans, then its threads (`plans + threads`).
         public internal(set) var rows: [Item] = []
+        /// Its threads that aren't plans.
+        public var threads: [Item] { rows.filter { !$0.task.isPlan } }
+        /// Its plan threads, which it lists first, apart above its other threads under a small Plans heading.
+        public var plans: [Item] { rows.filter(\.task.isPlan) }
 
         /// The highest dot of the threads the user started in it.
         public var dot: NotificationDot? { rows.highestDot(\.task.dot) }
@@ -56,7 +64,13 @@ public struct ThreadSections<Row> {
         /// highest dot of the threads the user started, else the highest status mark its rows show (failed or
         /// stopped, then working; a bot-started thread's only while shown). Never a failed thread's mark as a fallback:
         /// one nobody can clear would stay for good.
-        public var folded: (mark: ThreadMark, from: Item)? {
+        public var folded: (mark: ThreadMark, from: Item)? { Self.foldedMark(of: rows) }
+        /// What its Plans heading shows while folded: `folded` over its plans.
+        public var foldedPlans: (mark: ThreadMark, from: Item)? { Self.foldedMark(of: plans) }
+        /// The key its Plans heading folds under, in the same set as its own.
+        public var plansKey: String { "plans/\(key)" }
+
+        private static func foldedMark(of rows: [Item]) -> (mark: ThreadMark, from: Item)? {
             for dot in [NotificationDot.needsYou, .failed, .unread] {
                 if let from = rows.first(where: { $0.task.dot == dot }) { return (.dot(dot), from) }
             }
@@ -129,7 +143,13 @@ public struct ThreadSections<Row> {
         case .folder, .status, .none: order
         }
         var seen: Set<String> = []
-        groups = keys.filter { seen.insert($0).inserted }.compactMap { found[$0] }
+        groups = keys.filter { seen.insert($0).inserted }.compactMap { key in
+            found[key].map { group in
+                var group = group
+                group.rows = group.plans + group.threads
+                return group
+            }
+        }
         self.recent = recent
     }
 

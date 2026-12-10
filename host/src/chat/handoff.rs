@@ -39,6 +39,8 @@ pub enum Reason {
     Away,
     /// Summaries stopped freeing room.
     Full,
+    /// The conversation reached the user's size, and its agent has no command to summarize it.
+    Long,
 }
 
 impl Reason {
@@ -52,6 +54,9 @@ impl Reason {
             }
             Self::Full => {
                 "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary."
+            }
+            Self::Long => {
+                "This conversation reached the size you set and its agent can't summarize it, so your next message starts a fresh one carrying this summary."
             }
         }
     }
@@ -93,7 +98,7 @@ fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
         .filter(|e| e.kind == user)
         .rev()
         .take(REQUESTS)
-        .map(|e| (crate::chat::memory::ymd(e.created_at), e.data["text"].as_str().unwrap_or_default().to_owned()))
+        .map(|e| (crate::chat::memory::ymd(e.created_at), crate::chat::calls::words_of(&e.data)))
         .collect::<Vec<_>>()
         .into_iter()
         .rev()

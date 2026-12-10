@@ -12,9 +12,9 @@ the client.
   that CSS sizes from one to eight lines, then it scrolls internally; it steps a line at
   a time, without a growth animation. The draft stays plain text: Shift-Return inserts a
   `\n` into it rather than a block, a paste goes in as plain text, and copying or cutting
-  gives the draft's text. A `/<skill id>` word of a skill the bot has on draws as a chip
-  ([commands](../features/marketplace.md#commands)) that copies as its `/<id>`. Drawing a
-  chip replaces the element's children, which the browser's undo can't follow, so the
+  gives the draft's text. A `/<name>` word draws as a capsule where its command acts
+  ([commands](../features/marketplace.md#commands)) that copies as its `/<name>`. Drawing a
+  capsule replaces the element's children, which the browser's undo can't follow, so the
   field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
   Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
 - The call, send, stop and interrupt actions share one button. Its symbol and
@@ -70,16 +70,30 @@ A long queue stays bounded, so the chat keeps its room. The desktop's tray stops
 phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
-Each row has icon-only Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S` (send the oldest
-now) and `D` (take back the newest). A host older than 2.39.0 has neither, so the rows only show. Remove hides the
-message at once and brings it back if the host refuses. What each does on the host:
-[turns](../features/context-and-memory.md#turns).
+Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
+(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). A host older than
+2.39.0 has none of them, so the rows only show; one older than 2.59.1 has no Edit. Remove hides the message at once and
+brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
+and Android grey all three on that row. What each does on the host: [turns](../features/context-and-memory.md#turns).
+
+**Edit** (`recallQueued`) brings the message back to this device's box to change and send again. The row's buttons
+wait (greyed) until the host answers, and nothing is filled in before then, so a message the agent took meanwhile never
+shows twice: the host answers `{text, attachments, replyTo?, pasted?}`, or `{refused: "sent" | "sending" | "gone"}`
+(the agent has it, Send now still waits on the agent, or it is gone), which shows as an error with the box left as it
+was. The words go before a draft already in the box, a blank line between, as a [rewind](../features/rewind.md)'s do;
+the files join the box's as files already on the computer (`uploaded` on iOS and desktop, `upload` on Android, the
+terminal's `uploaded`), sent again by their upload ids without uploading; a quote comes back to the chat's box; pasted
+text stays marked pasted. The box's outline flashes once (`Motion.flash`, 0.7 s). Sent again, it queues at the end.
+↑ in an empty box brings back the newest queued message on the desktop and in the terminal (again, while the box
+holds what that ↑ left: the one before; once typed in, ↑ moves the caret). Android checks the box can
+hold the message (size, file count) before asking, and the terminal keeps a thread's recalled message for its page if
+it closed before the answer. The draft is this device's alone; other devices see the row leave.
 
 ## Draft lifetime
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
-text. Deleting a bot removes its drafts.
+text and its attached files. Deleting a bot removes its drafts, files included.
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped
@@ -94,8 +108,23 @@ text if an earlier send finishes later. Save failures leave text in the session
 and display an error. Desktop/iOS submission transfers the text to their existing
 message/outbox flow and clears only that destination's draft.
 
-Drafts are local to each client, not synchronized between devices. Attachment
-bytes are not persisted across restarts.
+Drafts are local to each client, not synchronized between devices.
+
+A draft's files are kept beside its text, by the same draft key, and go when it is sent,
+when they are removed from the box, or with the draft:
+
+- iOS: copies in the caches (`SharedStore.Context.draftFilesFolder`, per account context and computer, named by
+  file id), referenced from the `composerDraftFiles` map (`BotStore+DraftFiles.swift`); reopened ones are
+  memory-mapped, not read. Start over, Delete account and forgetting the computer erase them; signing in moves them with the drafts.
+- Desktop: the files' bytes in the window's IndexedDB (`codync-draft-files`, one record per account context,
+  computer and draft; `store/draft-files.ts`). They come back a moment after the window opens; files added
+  before that go after them.
+- Android: copies in the account's outgoing folder, named in the draft book (`DraftBook`, `AppStoreDrafts.kt`).
+- Terminal UI: the dropped paths themselves (the files stay where they are), in `tui-draft-files-<URL hash>.json`
+  next to the text.
+
+A kept file that is gone at the next start (iOS emptied its caches, the terminal's file was moved) or can't be read
+is left out of its draft, and `draft_files_restore_failed` counts it ([analytics events](../reference/analytics-events.md)).
 
 ## Verification
 
@@ -104,8 +133,8 @@ as described in [development](development.md#component-checks). Regression tests
 cover exact-text restoration, independent destinations, selective clearing,
 retired stores, and send acknowledgements arriving after new text is entered.
 
-The desktop's `e2e/skill-chips.spec.ts` walks the `/` list mid-text, picking, stepping over
-and removing a chip, undo, Shift-Return and sending.
+The desktop's `e2e/command-capsules.spec.ts` walks the `/` list mid-text, picking, stepping over
+and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the box and the bubble.
 
 For a host-free visual check using the actual Electron renderer components:
 

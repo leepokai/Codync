@@ -32,7 +32,12 @@ tags:
       visible: "Skip"
     commands:
       - tapOn: "Skip"
-# The bot list's header (Computers, or how many are connected) opens a menu that leads there.
+# The bot list's filter button (Computers, or how many are connected) opens a menu that leads there.
+- runFlow:
+    when:
+      visible: ".*Filter conversations.*"
+    commands:
+      - tapOn: ".*Filter conversations.*"
 - runFlow:
     when:
       notVisible: "Manage computers"
@@ -54,3 +59,12 @@ tags:
     element: ".*${output.session}.*"
 - assertVisible: ".*Checks its mail.*"
 - takeScreenshot: network-sessions
+# The computer's own Limits card: Limit session wake-ups, off until turned on, then its Per hour stepper.
+- scrollUntilVisible:
+    element: "Limit session wake-ups.*"
+    centerElement: true
+- tapOn: "Limit session wake-ups.*"
+- assertVisible:
+    id: "limit-sessionWakes"
+- assertVisible: "Per hour"
+- tapOn: "Limit session wake-ups.*"

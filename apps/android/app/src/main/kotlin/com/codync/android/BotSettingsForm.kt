@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Agent", fold = "bot.agent") {
             fallbackBanner(state, store, bot)
             agentRows(state, store, draft, change, bot)
-            compactionRow(bot, draft, change)
         }
         CardSection("Profile", fold = "bot.profile") {
             avatarRows(state, store, draft, change, pickingAvatar) { pickingAvatar = !pickingAvatar }
@@ -74,6 +73,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
+        BotLimits(draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(draft, change)
@@ -156,14 +156,17 @@ private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
     }
 }
 
-/** The agent, its model and permissions, the fallbacks that carry on for it and Advisor mode's for its threads. */
+/** The agent, its model and permissions, the fallbacks that carry on for it and Thread settings' for its threads. */
 private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
     row {
         AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
             { model, options -> change(draft.copy(model = model, modelOptions = options)) }, { change(draft.copy(fastMode = it)) },
             agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
             chooseAgent = { change(draft.withAgent(it)) },
-            mode = draft.mode, setMode = { change(draft.copy(mode = it)) }, loginProfile = draft.loginProfile, store = store) {
+            mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
+            // Only where Codync summarizes the bot's chat (the host sends a choice).
+            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { change(draft.copy(compaction = it)) } },
+            loginProfile = draft.loginProfile, store = store) {
                 bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
                     Text(it, style = Type.caption, color = Palette.warning)
@@ -179,7 +182,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
         SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
             { change(draft.copy(selfFallbacks = it)) })
     }
-    advisorRow(state, store, draft, change, bot)
+    threadSettingsRow(state, store, draft, change, bot)
 }
 
 /** Where the bot works and how many of its threads work at once. */
@@ -194,13 +197,6 @@ private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft
                 Stepper(threadsStep(count), 1..top, { change(draft.copy(maxThreads = threadsOfStep(it))) },
                     label = { if (it > MAX_THREADS) tr("Unlimited") else "$it" })
             }
-        }
-    }
-    // From a host that has the setting (its bots say).
-    draft.slowNearLimit?.let { on ->
-        row {
-            SwitchRow("Slow down near usage limit", "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.", on,
-                { change(draft.copy(slowNearLimit = it)) })
         }
     }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one

@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use serde_json::json;
+use std::time::Instant;
 
 use super::editor::move_line;
 use super::{
@@ -55,7 +56,7 @@ impl App {
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
-                GroupField::Bots => None,
+                GroupField::Bots | GroupField::Limit(_) => None,
             },
             Overlay::Form(f) => match f.current() {
                 Field::Name => Some(&mut f.name),
@@ -90,6 +91,9 @@ impl App {
             self.overlay_key(k);
             return;
         }
+        if k.code == KeyCode::Esc && self.find.is_none() && self.double_esc(Instant::now()) {
+            return;
+        }
         if self.find.is_some() {
             self.find_key(k);
             return;
@@ -110,11 +114,15 @@ impl App {
             self.typing = false;
             return;
         };
-        if self.slash_key(k) || self.chip_key(k) {
+        if self.slash_key(k) || self.capsule_key(k) {
             return;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let reply = self.reply.clone();
+        // ↑ recalls in an empty box, or again in one the last recall filled and nothing changed since.
+        let untouched =
+            self.recalled_text.get(&key).is_some_and(|t| self.drafts.get(&key).is_some_and(|d| &d.text == t));
+        let recalls = self.recalls(&key);
         let draft = self.drafts.entry(key.clone()).or_default();
         match k.code {
             KeyCode::Esc => self.typing = false,
@@ -124,10 +132,11 @@ impl App {
                 let original = draft.text.clone();
                 let text = original.trim().to_owned();
                 let files = self.files.get(&key).cloned().unwrap_or_default();
-                if text.is_empty() && files.is_empty() {
+                let uploaded = super::queue::upload_ids(self.uploaded.get(&key));
+                if text.is_empty() && files.is_empty() && uploaded.is_empty() {
                     return;
                 }
-                if files.is_empty() && self.built_in_command(&text) {
+                if files.is_empty() && uploaded.is_empty() && self.built_in_command(&text) {
                     return;
                 }
                 if let Some(m) = &self.mismatch {
@@ -146,10 +155,13 @@ impl App {
                 let nonce = self
                     .sends
                     .get(&key)
-                    .filter(|s| s.text.trim() == text && s.files == files)
+                    .filter(|s| s.text.trim() == text && s.files == files && s.uploaded == uploaded)
                     .map_or_else(|| uuid::Uuid::new_v4().to_string(), |s| s.nonce.clone());
                 self.chat_scroll = 0;
                 let mut body = json!({"botId": key, "text": text, "clientNonce": nonce});
+                if !uploaded.is_empty() {
+                    body["attachments"] = json!(uploaded);
+                }
                 if let Some(reply) = reply {
                     body["replyTo"] = reply.into();
                 }
@@ -163,12 +175,15 @@ impl App {
                 } else {
                     super::SendReceiptCheck::Unverified
                 };
-                self.sends.insert(key, PendingSend { text: original, files, nonce, task: Some(task), receipt });
+                self.sends
+                    .insert(key, PendingSend { text: original, files, uploaded, nonce, task: Some(task), receipt });
                 self.flash("Sending… Your draft stays here until delivered.");
             }
             KeyCode::Backspace if draft.text.is_empty() => {
-                if let Some(files) = self.files.get_mut(&key) {
-                    files.pop();
+                if self.files.get_mut(&key).and_then(Vec::pop).is_none()
+                    && let Some(uploaded) = self.uploaded.get_mut(&key)
+                {
+                    uploaded.pop();
                 }
             }
             KeyCode::Char('c') if ctrl => {
@@ -178,6 +193,8 @@ impl App {
                     draft.clear();
                 }
             }
+            // ↑ in an empty box brings back the last queued message (again: the one before), else scrolls.
+            KeyCode::Up if (draft.text.is_empty() || untouched) && recalls => self.recall_last(),
             KeyCode::Up if draft.text.is_empty() => self.scroll_chat(1),
             KeyCode::Down if draft.text.is_empty() => self.scroll_chat(-1),
             KeyCode::PageUp => self.scroll_chat(page(self.chat_height)),
@@ -188,7 +205,7 @@ impl App {
                 draft.key(k);
             }
         }
-        self.keep_off_chip();
+        self.keep_off_capsule();
         self.slash_reopen();
         self.slash_typed();
     }
@@ -216,7 +233,7 @@ impl App {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('C') => self.open_connection(),
             KeyCode::Char('F') => self.retry_or_continue(),
-            KeyCode::Char('I') if self.error.is_some() && self.bots.is_empty() => self.install_host(),
+            KeyCode::Char('I') if self.offers_install() => self.install_host(),
             KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => self.overlays.push(Overlay::LeadAgent(0)),
             KeyCode::Char('?') => self.overlays.push(Overlay::Help(Editor::default())),
             KeyCode::Char('/') if !roster_page => self.open_find(),
@@ -390,6 +407,7 @@ impl App {
             }
             KeyCode::Char('S') => self.steer_next(),
             KeyCode::Char('D') => self.unqueue_last(),
+            KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
@@ -416,7 +434,9 @@ impl App {
             }
             KeyCode::Char('e') => self.edit_bot(),
             KeyCode::Char('p') => {
-                if let Some(b) = self.bot() {
+                if !self.hidden_selected()
+                    && let Some(b) = self.bot()
+                {
                     let (id, pinned) = (b.id.clone(), !b.pinned);
                     self.call("updateBot", json!({"id": id, "pinned": pinned}), After::Nothing);
                 }
@@ -425,6 +445,7 @@ impl App {
             KeyCode::Char('W') => self.ask_rename_section(),
             KeyCode::Char('E') => self.open_all_work(),
             KeyCode::Char('z') => self.toggle_section(),
+            KeyCode::Char('H') => self.unhide(),
             KeyCode::Char('c') => self.copy_last(),
             _ => {}
         }
@@ -478,6 +499,10 @@ impl App {
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);
+                        self.focus = Focus::Roster;
+                    }
+                    Some(Click::Hidden) => {
+                        self.click_hidden();
                         self.focus = Focus::Roster;
                     }
                     None => {

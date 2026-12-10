@@ -1,4 +1,59 @@
-import type { Entry } from '@shared/models'
+import type { Entry, PermissionOption } from '@shared/models'
+
+const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
+
+/**
+ * Label for a permission option: the agent's own words for it, since only they say its real scope ("Always allow
+ * `create_issue`"); Codync's standard label for its kind only when the agent sent no name.
+ */
+export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => string): string {
+  const name = nativeName(o.name)
+  if (name) return name
+  switch (o.kind) {
+    case 'allow_once':
+      return tr('Allow once')
+    case 'allow_always':
+      return tr('Always allow')
+    case 'reject_once':
+      return tr('Deny')
+    case 'reject_always':
+      return tr('Never')
+    default:
+      return ''
+  }
+}
+
+/** Label for a settled permission card: the chosen option's own name, or Codync's words for its kind when it has none. */
+export function permissionOutcomeLabel(
+  status: string | undefined,
+  selected: string | undefined,
+  options: PermissionOption[] | undefined,
+  tr: (s: string) => string,
+): string {
+  switch (status) {
+    case 'answered': {
+      const chosen = options?.find((o) => o.optionId === selected)
+      const name = nativeName(chosen?.name)
+      if (name) return name
+      switch (chosen?.kind) {
+        case 'allow_once':
+          return tr('Allowed once')
+        case 'allow_always':
+          return tr('Always allowed')
+        case 'reject_once':
+          return tr('Denied')
+        case 'reject_always':
+          return tr('Never allowed')
+        default:
+          return tr('Answered')
+      }
+    }
+    case 'cancelled':
+      return tr('Cancelled')
+    default:
+      return tr('Expired')
+  }
+}
 
 /**
  * How a request reads in a line: an MCP tool's call ("memory-read_memory: read_memory") as its tool's name in words
@@ -11,10 +66,15 @@ export function requestName(title: string): { name: string; source: string | nul
   return { name: words.charAt(0).toUpperCase() + words.slice(1), source: tool[1], literal: false }
 }
 
-/** What an answered (or cancelled, or expired) approval ended in; null while it waits or for any other entry. */
+/**
+ * What an answered (or cancelled, or expired) approval ended in; null while it waits or for any other entry. The chosen
+ * option's name is part of it, so a folded run's one line ("Always allow `create_issue`") is true of every row in it.
+ */
 export function settledAs(e: Entry): string | null {
   if (e.kind !== 'permission' || !e.data.status || e.data.status === 'pending') return null
-  return `${e.data.status}:${e.data.options?.find((o) => o.optionId === e.data.selected)?.kind ?? ''}`
+  const chosen = e.data.options?.find((o) => o.optionId === e.data.selected)
+  const name = nativeName(chosen?.name)
+  return `${e.data.status}:${chosen?.kind ?? ''}${name ? `:${name}` : ''}`
 }
 
 /**
@@ -39,11 +99,15 @@ export function requestDetail(text?: string): string | null {
 export function requestParams(detail: string | null): [string, string][] | null {
   if (!detail?.startsWith('{')) return null
   try {
-    const value: unknown = JSON.parse(detail)
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-    const rows = Object.entries(value).map(([k, v]): [string, string] => [k, typeof v === 'string' ? v : JSON.stringify(v)])
-    return rows.length ? rows : null
+    return paramRows(JSON.parse(detail))
   } catch {
     return null
   }
+}
+
+/** An object's fields as name and value rows, or `null` for anything else or an empty one. */
+export function paramRows(value: unknown): [string, string][] | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const rows = Object.entries(value).map(([k, v]): [string, string] => [k, typeof v === 'string' ? v : JSON.stringify(v)])
+  return rows.length ? rows : null
 }

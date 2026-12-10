@@ -16,18 +16,28 @@ const SEARCH_MAX: i64 = 30;
 const SEARCH_TERMS: usize = 8;
 const SEARCH_TEXT_CHARS: usize = 1_500;
 
-pub const INSTRUCTIONS: &str = "Your memory holds what you know about the user, and every session opens with it. \
-It is Markdown files you keep yourself: MEMORY.md, one short fact about the user per line, in every session in \
-full; and notes, one topic each, for detail too long for MEMORY.md (lists, itineraries, histories), listed in your \
-instructions. When the user tells you something lasting about themselves, or asks you to remember, change or \
-forget something, change the files with edit_memory (or your own file tools, where you were given the memory \
-folders). The user reads memory in the app but can't edit it: they ask you. Project and code knowledge worth \
-keeping goes in a note on that project, not MEMORY.md; don't make the project's CLAUDE.md or AGENTS.md your memory \
-unless the user asks. Only in a turn the user started in your own chat can memory lose or change a line; at other \
-times you can only add. search_memory finds lines of your memory files; search_history finds what was actually \
-said in your past chats. When the user asks you to forget something, take it out of MEMORY.md and your notes, and \
-don't bring it back from your chat history either.";
+pub const INSTRUCTIONS: &str = "Your memory is what you have learned working with the user, and every session \
+opens with it, so keep the most important things in the fewest words. It is Markdown files you keep yourself: \
+MEMORY.md, the index every session opens with in full, one short line per rule or fact every reply may need; and \
+notes, one topic each, listed in your instructions and read when their topic comes up. Write as you work, with your \
+own file tools where you were given the memory folders, else edit_memory: when the user corrects how you work, or \
+confirms an approach that wasn't obvious, save the rule in a feedback/<point>.md (the rule, then Why: and How to \
+apply:); when a decision is made, or you hit a problem and find its fix, add it to a decisions.md with the reason; \
+where something lives (a link, a dashboard) goes in a reference/ note. First decide which topic of work it belongs \
+to (a project, or another kind of work the user gives you: job-applications, trip-kyoto) and put it in that topic's \
+folder (<topic>/feedback/, <topic>/decisions.md, <topic>/reference/), an existing one when it fits, else a new one; \
+what holds across topics goes at the top (feedback/, reference/). Your own memory keeps only the work: what the user \
+tells you about themselves (who they are, their people, health, preferences outside the work) goes only in the \
+memory all their bots share (shared: true). What they ask you to remember, change or forget goes where it fits. Add a line to MEMORY.md pointing to a note (\"→ \
+codync/feedback/testing.md\") only when every reply may need it, under its topic's \"## <topic>\" heading. Don't \
+save what the code or the project's own files already say, nor a one-off task's progress; don't make the project's \
+CLAUDE.md or AGENTS.md your memory unless the user asks. The user can read and edit memory in the app too, or ask you; what they take out there stays forgotten. Only in a turn the user started in \
+your own chat can memory lose or change a line; at other times you can only add. search_memory finds lines of your \
+memory files; search_history finds what was actually said in your past chats. When the user asks you to forget \
+something, take it out of MEMORY.md and your notes, and don't bring it back from your chat history either.";
 
+/// Every memory tool carries `_meta {"anthropic/alwaysLoad": true}`: Claude Code defers MCP tools behind tool search,
+/// and a bot then called `edit_memory` without its schema ("This tool's input schema was not in your prompt").
 pub fn tools() -> Value {
     let mut tools = json!([
         {
@@ -56,13 +66,75 @@ pub fn tools() -> Value {
     ]);
     if let Some(list) = tools.as_array_mut() {
         list.extend(super::file_tools::definitions());
+        for tool in list {
+            tool["_meta"] = json!({"anthropic/alwaysLoad": true});
+        }
     }
     tools
 }
 
-/// A memory tool call of `bot_id`: a bot, or one of its threads, which reads and writes its bot's memory.
+/// The memory tools that only read: all a plan thread may call.
+pub const READS: [&str; 3] = ["read_memory", "search_memory", "search_history"];
+
+/// A memory tool call of `bot_id`: a bot, or one of its threads, which reads and writes its bot's memory. Analytics
+/// counts each (`memory_tool`), never what it reads or writes.
 pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Result<Value> {
     let actor = hub.store.bot(bot_id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let result = run(hub, &actor, name, args).await;
+    let mut use_ = serde_json::json!({
+        "tool": name,
+        "op": op(name, args),
+        "kind": kind(args["file"].as_str()),
+        "from": if actor.is_thread() { "thread" } else { "bot" },
+    });
+    crate::analytics::memory_tool(hub, &mut use_, result.as_ref().map(|_| ()));
+    result
+}
+
+/// What a call asked for, as analytics names it.
+fn op(name: &str, args: &Value) -> &'static str {
+    match name {
+        "edit_memory" if args["delete"] == true => "delete",
+        "edit_memory" if args["content"].is_string() => "write",
+        "edit_memory" if args["append"].is_string() => "append",
+        "edit_memory" => "replace",
+        "read_memory" if args["file"].is_string() => "read",
+        "read_memory" => "list",
+        _ => "search",
+    }
+}
+
+/// Which kind of memory file a call names: `MEMORY.md`, a note by its kind (`feedback/`, `decisions.md`,
+/// `reference/`, at the top or in a topic folder), or none.
+fn kind(file: Option<&str>) -> &'static str {
+    let Some(file) = file else { return "none" };
+    let parts: Vec<&str> = file.split('/').collect();
+    if file == MAIN {
+        "main"
+    } else if parts.last() == Some(&"decisions.md") {
+        "decisions"
+    } else if parts.contains(&"feedback") {
+        "feedback"
+    } else if parts.contains(&"reference") {
+        "reference"
+    } else {
+        "other"
+    }
+}
+
+/// The tools' answer while the bot's Codync memory is off (analytics' `memory_off` refusal).
+pub const MEMORY_OFF: &str = "Codync's memory is off for this bot: its engine's own memory is its memory.";
+
+async fn run(hub: &Arc<Hub>, actor: &BotConfig, name: &str, args: &Value) -> Result<Value> {
+    if !super::on(actor) {
+        bail!("{MEMORY_OFF}");
+    }
+    // A plan thread reads its bot's memory and never writes it (`chat::work::plan`).
+    if actor.plan && name == "edit_memory" {
+        bail!(
+            "edit_memory isn't available in a plan thread: it reads memory, and what should be kept goes in the plan"
+        );
+    }
     let cfg = actor.as_owner();
     match name {
         "search_memory" => search_memory(hub, &cfg, args["query"].as_str().unwrap_or_default()).await,
@@ -152,4 +224,35 @@ async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result
         })
         .collect();
     Ok(json!({"results": results, "next": next}))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn the_memory_tools_are_never_deferred_behind_tool_search() {
+        let tools = super::tools();
+        let tools = tools.as_array().expect("a list");
+        assert_eq!(tools.len(), 4);
+        for tool in tools {
+            assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true, "{} is always loaded", tool["name"]);
+        }
+    }
+
+    #[test]
+    fn analytics_names_a_call_by_its_shape_never_its_text() {
+        assert_eq!(super::op("edit_memory", &json!({"file": "a.md", "append": "- x"})), "append");
+        assert_eq!(super::op("edit_memory", &json!({"file": "a.md", "old": "x", "new": "y"})), "replace");
+        assert_eq!(super::op("edit_memory", &json!({"file": "a.md", "delete": true})), "delete");
+        assert_eq!(super::op("read_memory", &json!({})), "list");
+        assert_eq!(super::kind(Some("MEMORY.md")), "main");
+        assert_eq!(super::kind(Some("feedback/testing.md")), "feedback");
+        assert_eq!(super::kind(Some("codync/feedback/testing.md")), "feedback");
+        assert_eq!(super::kind(Some("codync/decisions.md")), "decisions");
+        assert_eq!(super::kind(Some("job-applications/reference/sites.md")), "reference");
+        assert_eq!(super::kind(Some("health/allergies.md")), "other");
+        assert_eq!(super::kind(Some("people.md")), "other");
+        assert_eq!(super::kind(None), "none");
+    }
 }

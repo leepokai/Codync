@@ -13,9 +13,10 @@ class MemoryTest {
             "bot": {"entries": [{"id": 7, "bot": "b", "state": "archived", "text": "Prefers tabs", "author": "bot", "authorBot": "b", "updatedAt": 3}],
                 "used": 4, "cap": 600},
             "files": {"yours": {"files": [], "folder": "/m"}, "bot": {"files": [{"bot": "b", "name": "release.md", "description": "How releases go",
-                "tokens": 812, "deleted": false, "updatedAt": 5}], "folder": "/m/b"}, "cap": 800, "folderCap": 20},
+                "tokens": 812, "deleted": false, "updatedAt": 5}], "folder": "/m/b"}, "cap": 800},
             "dreams": [{"id": 1, "at": 9, "undone": false, "added": [{"id": 8, "text": "Ships on Fridays"}], "archived": [],
                 "files": [{"name": "release.md", "shared": false, "version": 2}]}],
+            "dreamFailure": {"at": 5, "error": "Not logged in", "failures": 3},
             "projectMemory": {"path": "/home/me/.claude/projects/x/memory/MEMORY.md", "text": ""},
             "memoryRev": 41}"""))
         assertTrue(memory.shared)
@@ -25,6 +26,7 @@ class MemoryTest {
         assertEquals(812, memory.files?.bot?.files?.single()?.tokens)
         assertEquals("release.md", memory.dreams.single().files?.single()?.name)
         assertEquals("", memory.projectMemory?.text)
+        assertEquals(DreamFailure(at = 5, error = "Not logged in", failures = 3), memory.dreamFailure)
     }
 
     @Test fun `a host that keeps no harness notes or files still decodes`() {
@@ -32,5 +34,6 @@ class MemoryTest {
             "yours": {"entries": [], "used": 0, "cap": 900}, "bot": {"entries": [], "used": 0, "cap": 600}, "dreams": [], "projectMemory": null}"""))
         assertNull(memory.projectMemory)
         assertNull(memory.files)
+        assertNull(memory.dreamFailure)
     }
 }

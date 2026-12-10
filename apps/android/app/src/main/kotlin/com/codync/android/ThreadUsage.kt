@@ -7,14 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
-import com.codync.android.core.UsageReport
 import com.codync.android.core.UsageWindow
 import com.codync.android.core.PlanRing
 import com.codync.android.core.WorkTask
@@ -29,7 +27,7 @@ import com.codync.android.design.*
  */
 @Composable internal fun ThreadUsageSheet(bot: Bot, task: WorkTask, state: AppState) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.ThreadUsage))
-    val report = remember(state.usage) { runCatching { UsageReport.decode(state.usage) }.getOrNull() ?: UsageReport() }
+    val report = rememberUsageReport(state.usage)
     val reading = task.agentOf(bot)?.let { report.login(it, task.runningLogin) }?.takeIf { it.second.limits.isNotEmpty() }
     Column {
         ModalHeader("Usage")
@@ -72,7 +70,7 @@ import com.codync.android.design.*
             Text(usedText(percent), style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         percent?.let {
-            // The ring's colors: ink, amber past the usage guard's 75%, coral used up.
+            // The ring's colors: ink, amber past the host's fixed 75%, coral used up.
             val tint = PlanRing.Level.of(it).tint
             UsageTicks(it, tint, 10.dp, full = tint)
         }

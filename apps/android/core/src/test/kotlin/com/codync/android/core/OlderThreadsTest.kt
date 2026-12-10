@@ -25,6 +25,35 @@ class OlderThreadsTest {
         assertNull(OlderThreads().before)
     }
 
+    @Test fun aRestartKeepsTheRowsListedUntilTheFirstPageReplacesThem() {
+        val paged = OlderThreads(listOf(OlderThread("b1", task("t1", 50)), OlderThread("b1", task("t2", 40))), more = false)
+            .keep("b1", listOf(task("t3", 60)), emptyList())
+        val restarted = paged.restarted()
+        assertNull("the next page asked is the first", restarted.before)
+        assertEquals(true, restarted.more && restarted.stale)
+        assertEquals("still listed, so the list keeps its order", setOf("t1", "t2", "t3"), restarted.of("b1").map { it.id }.toSet())
+        // A thread leaving its bot's work during the catch-up stays over the first page.
+        val first = restarted.keep("b1", listOf(task("t4", 70)), emptyList()) + OlderThreads(listOf(OlderThread("b1", task("t1", 50))), more = true)
+        assertFalse(first.stale)
+        assertEquals(50L, first.before)
+        assertEquals("the stale rows went with the first page", listOf("t4", "t1"), first.of("b1").map { it.id })
+    }
+
+    @Test fun theMirrorsCopyReadsBackStale() {
+        val paged = OlderThreads(listOf(OlderThread("plain", task("t1", 50))), more = false).keep("b1", listOf(task("t3", 60)), emptyList())
+        val cached = OlderThreads.cached(paged.encode())
+        assertEquals(paged.shown, cached.threads)
+        assertEquals(true, cached.stale && cached.more)
+        assertNull(cached.before)
+    }
+
+    @Test fun aThreadDroppedFromTheStaleRowsStaysOutOfTheFirstPage() {
+        val rows = listOf(OlderThread("b1", task("t1", 50)), OlderThread("b1", task("t2", 40)))
+        // The page was asked before the drop reached the computer.
+        val first = OlderThreads(rows, more = true).restarted().drop("b1", "t1") + OlderThreads(rows, more = false)
+        assertEquals(listOf("t2"), first.of("b1").map { it.id })
+    }
+
     @Test fun pagesAddOnlyThreadsNotHeld() {
         val first = OlderThreads(listOf(OlderThread("b1", task("t1", 300)), OlderThread("b2", task("t1", 250))), more = true)
         val next = first + OlderThreads(listOf(OlderThread("b1", task("t1", 300)), OlderThread("b1", task("t2", 200))), more = false)

@@ -69,8 +69,8 @@ same normalized image and also renders it statically.
 
 Before deploying cloud code, create private buckets `codync-icons` and `codync-icons-dev`
 in the existing Cloudflare account, matching `cloud/wrangler.toml`. Do not enable public
-bucket access. Local Wrangler and Worker tests emulate R2 using their environment binding.
-Deploy the cloud worker before releasing clients/host; missing storage returns 503 and
+bucket access. Local Wrangler and Cloudflare Worker tests emulate R2 using their environment binding.
+Deploy the `cloud/` Cloudflare Worker before releasing clients/host; missing storage returns 503 and
 leaves previous icons intact. Private relays do not provide this hosted storage service.
 
 Checks: host image/URL/encryption/cache tests, cloud signed R2 isolation/limit tests,

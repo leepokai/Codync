@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 mod addresses;
-pub use addresses::{addresses, interface_addresses, public_addresses};
+pub use addresses::{addresses, interface_addresses, is_tailscale, public_addresses};
 pub mod bind;
 
 #[cfg(unix)]
@@ -92,6 +92,21 @@ fn wait_for_host_exit() -> Result<()> {
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     }
+}
+
+/// Once this host's own service has stopped, `port` must be free: another program on it (another
+/// user's Codync host, say) leaves the new service failing to start while `install` said it was started.
+/// Loopback is tried too: every local client dials it, and on macOS a wildcard bind succeeds beside a
+/// listener on `127.0.0.1` alone.
+fn ensure_port_free(port: u16) -> Result<()> {
+    for addr in [bind::load()?, std::net::Ipv4Addr::LOCALHOST.into()] {
+        std::net::TcpListener::bind((addr, port)).map_err(|e| {
+            anyhow::anyhow!(
+                "port {port} is taken by another program ({e}), such as another user's Codync host: install on a free port with `codync-host install --port <port>` and open it with `codync-host tui --port <port>`"
+            )
+        })?;
+    }
+    Ok(())
 }
 
 pub const DEFAULT_PORT: u16 = crate::environment::Environment::current().port();
@@ -175,7 +190,9 @@ impl KeepAwake {
                         .stderr(Stdio::null())
                         .spawn()
                 };
-                self.0 = child.map_err(|error| tracing::warn!(%error, "can't keep the machine awake")).ok();
+                self.0 = child
+                    .map_err(|error| tracing::warn!(error = format!("{error:#}"), "can't keep the machine awake"))
+                    .ok();
             }
             (false, true) => {
                 if let Some(mut c) = self.0.take() {
@@ -249,13 +266,12 @@ fn pct(s: &str) -> String {
     out
 }
 
-/// What the pairing QR carries (spec §4.1): public keys and a one-time code, no secrets
-/// that outlive the code.
+/// What the pairing QR carries (spec §4.1): the signing key and a one-time code, no secrets
+/// that outlive the code. The X-Wing box key (1.6 KB) comes over the channel instead.
 pub struct PairingQr<'a> {
     pub name: &'a str,
     pub computer_id: &'a str,
     pub sign_key: &'a str,
-    pub box_key: &'a str,
     pub code: &'a str,
     pub urls: &'a [String],
     pub cloud: Option<&'a str>,
@@ -263,12 +279,11 @@ pub struct PairingQr<'a> {
 
 pub fn pairing_url(q: &PairingQr) -> String {
     let mut url = format!(
-        "{}://pair?v=3&name={}&id={}&sk={}&bk={}&code={}&urls={}",
+        "{}://pair?v=4&name={}&id={}&sk={}&code={}&urls={}",
         crate::environment::Environment::current().url_scheme(),
         pct(q.name),
         q.computer_id,
         q.sign_key,
-        q.box_key,
         q.code,
         pct(&q.urls.join(","))
     );
@@ -382,6 +397,15 @@ mod tests {
     }
 
     #[test]
+    fn install_refuses_a_port_another_program_holds() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        assert!(ensure_port_free(port).unwrap_err().to_string().contains("--port"));
+        drop(held);
+        ensure_port_free(port).unwrap();
+    }
+
+    #[test]
     fn unit_tests_keep_out_of_the_real_data_folder() {
         assert!(
             std::env::var_os("CODYNC_HOME").is_some() || !data_dir().starts_with(home()),
@@ -408,7 +432,6 @@ mod tests {
             name: "Kevin's Mac",
             computer_id: "cid",
             sign_key: "sk",
-            box_key: "bk",
             code: "c0de",
             urls: &urls,
             cloud: None,
@@ -416,7 +439,7 @@ mod tests {
         assert_eq!(
             pairing_url(&q),
             format!(
-                "{}://pair?v=3&name=Kevin%27s%20Mac&id=cid&sk=sk&bk=bk&code=c0de&urls=http%3A%2F%2F100.1.2.3%3A19222%2Chttp%3A%2F%2Fa%3A1",
+                "{}://pair?v=4&name=Kevin%27s%20Mac&id=cid&sk=sk&code=c0de&urls=http%3A%2F%2F100.1.2.3%3A19222%2Chttp%3A%2F%2Fa%3A1",
                 crate::environment::Environment::current().url_scheme()
             )
         );

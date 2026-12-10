@@ -12,6 +12,8 @@ pub(super) struct Seen {
     opened: bool,
     screen: Option<Screen>,
     chat: Option<String>,
+    /// Files the saved drafts lost since the last run (`Drafts::missing_files`), reported with the launch.
+    lost_draft_files: u32,
 }
 
 impl App {
@@ -23,6 +25,14 @@ impl App {
         }
         self.seen.opened = true;
         self.track(Reported::AppOpened { at_login: None });
+        if self.seen.lost_draft_files > 0 {
+            self.track(Reported::DraftFilesRestoreFailed { files: self.seen.lost_draft_files });
+        }
+    }
+
+    /// The drafts came back without `files` of their files: reported once the host answers.
+    pub(in crate::tui) fn draft_files_lost(&mut self, files: u32) {
+        self.seen.lost_draft_files = files;
     }
 
     /// Before each draw: `screen_viewed` for a screen just opened, and for each conversation

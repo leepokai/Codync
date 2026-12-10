@@ -427,7 +427,7 @@ async fn next_frame(app: Option<&mut App>) -> Option<ToShim> {
         let line = app.lines.next_line().await.ok()??;
         match serde_json::from_str(&line) {
             Ok(msg) => return Some(msg),
-            Err(error) => tracing::debug!(%error, "ignoring a line that isn't a shim message"),
+            Err(error) => tracing::debug!(error = format!("{error:#}"), "ignoring a line that isn't a shim message"),
         }
     }
 }

@@ -83,7 +83,7 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
     }
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).map(|row| row.config);
     let Some(owner) = owner else { anyhow::bail!("unknown bot") };
-    // As its threads start (`dispatch`): in Advisor mode on the threads' agent and chain.
+    // As its threads start (`dispatch`): with Thread settings on on the threads' agent and chain.
     let chain = crate::agent::fallback::threads(&owner);
     // A thread that ended a while ago comes back into the box first, as a message to it does.
     archive::bring_back(hub, bot, id)?;
@@ -96,6 +96,15 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
         // What it runs on now: on a fallback, that step.
         let running = thread.as_ref().map(|row| running(hub, &row.config));
         let setup = picked(&task.setup, pick, running.as_ref());
+        // A plan thread in the user's own folder takes only an agent that can be held read only there.
+        let plan_in_place = task.kind == tasks::Kind::Plan && task.copy_of.is_none();
+        let backend = setup.over(&chain).backend;
+        if plan_in_place && !codync_agent::readonly::hold(&backend).in_place() {
+            anyhow::bail!(
+                "{} can't be held read only in this folder: pick another agent for this plan thread",
+                crate::agent::fallback::name(&backend)
+            );
+        }
         let switched = if let Some(row) = thread {
             switch(hub, &owner, &chain, row, &setup, agents, task)?
         } else {

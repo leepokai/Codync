@@ -10,10 +10,11 @@ use super::super::app::{ACTIONS, Action, App, Click, FILTERS, GotoItem, Mark, pa
 use super::super::l10n::tr;
 use super::super::manage::ThreadNavigationBlock;
 use super::super::md::truncate;
+use super::avatar::avatar;
 use super::buffer::{centered, frame_box, hline, put, put_line, restyle, rput};
 use super::overlay::field_line;
 use super::roster::preview;
-use super::style::{avatar, glyph, theme};
+use super::style::{glyph, theme};
 
 pub(super) fn goto(
     buf: &mut Buffer,

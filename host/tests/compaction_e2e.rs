@@ -106,6 +106,123 @@ async fn the_users_threshold_decides_when_the_host_compacts() {
     assert!(host.refused("updateBot", json!({"id": auto, "compaction": 123_456})).await.contains("multiple of"));
 }
 
+/// Waits until the bot offers Summarize long chats, which an ACP agent gets once it reported its window.
+async fn offered(host: &Host, bot: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while common::bot(&host.snapshot().await, bot)["compaction"].is_null() {
+        assert!(Instant::now() < deadline, "the setting never showed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Any ACP agent that reports its context use gets the setting: one that lists a command for it (Qwen Code's
+/// `/compress`) is compacted with that, one that lists none starts a new conversation from a handoff instead.
+#[tokio::test]
+async fn an_acp_agent_is_compacted_with_its_own_command_or_rolled_over() {
+    let host = Host::start().await;
+    let qwen = host.fixture_bot("Qwen-like", "instructions_agent.py", "listing").await;
+    assert!(common::bot(&host.snapshot().await, &qwen)["compaction"].is_null(), "not before it tells its window");
+    host.reply(&qwen, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &qwen).await;
+    host.call("updateBot", json!({"id": qwen, "compaction": "early"})).await;
+    host.reply(&qwen, "USAGE 210000 SIZE 1000000").await;
+    let line = notice(&host, &qwen, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    assert!(host.prompts(&qwen).iter().any(|p| p == "/compress"), "its own command: {:?}", host.prompts(&qwen));
+
+    let plain = host.fixture_bot("Plain", "instructions_agent.py", "silent").await;
+    host.reply(&plain, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &plain).await;
+    host.call("updateBot", json!({"id": plain, "compaction": "early"})).await;
+    host.reply(&plain, "USAGE 210000 SIZE 1000000").await;
+    let card = notice(&host, &plain, "handoff").await;
+    assert_eq!(card["data"]["handoff"]["reason"], "long");
+    assert!(!host.prompts(&plain).iter().any(|p| p.starts_with('/')), "nothing to compact with");
+}
+
+/// An agent whose compaction shows neither in a `compaction_update` nor in its usage during the command's turn still
+/// compacted: that counts once, and the lower usage it reports on the next prompt settles it instead of counting again.
+#[tokio::test]
+async fn an_unconfirmed_compaction_counts_once() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Quiet", "instructions_agent.py", "quiet").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    host.reply(&bot, "USAGE 30000 SIZE 1000000").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let notices = entries.iter().filter(|e| e["data"]["compaction"].is_object()).count();
+    assert_eq!(notices, 1, "one compaction, one notice: {history}");
+    assert_eq!(host.prompts(&bot).iter().filter(|p| *p == "/compress").count(), 1, "{:?}", host.prompts(&bot));
+}
+
+#[tokio::test]
+async fn a_size_restarts_claude_code_to_compact_there_itself() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Sized", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    // The settings of the latest session the agent opened (`session/new` or `session/load` after a restart).
+    let window = || {
+        let opened = |r: &&Value| r["method"] == "session/new" || r["method"] == "session/load";
+        let log = host.log(&bot, "requests.jsonl");
+        let last = log.iter().rev().find(opened).expect("a session").clone();
+        last["params"]["_meta"]["claudeCode"]["options"]["settings"]["autoCompactWindow"].clone()
+    };
+    let starts = || host.requests(&bot, "initialize").len();
+    assert_eq!((window(), starts()), (Value::Null, 1), "Auto leaves Claude Code's own");
+
+    host.call("updateBot", json!({"id": bot, "compaction": 300_000})).await;
+    host.reply(&bot, "next").await;
+    assert_eq!((window(), starts()), (json!(300_000), 2), "restarted before the turn, with the size");
+
+    host.call("updateBot", json!({"id": bot, "compaction": "off"})).await;
+    host.reply(&bot, "again").await;
+    assert_eq!((window(), starts()), (Value::Null, 3));
+}
+
+#[tokio::test]
+async fn auto_shows_the_size_claude_code_compacts_at_by_the_users_settings() {
+    let config = std::env::temp_dir().join(format!("codync-claude-config-{}", std::process::id()));
+    std::fs::create_dir_all(&config).expect("config folder");
+    std::fs::write(config.join("settings.json"), r#"{"autoCompactWindow": 400000}"#).expect("settings");
+    let host = Host::start_with(&[("CLAUDE_CONFIG_DIR", config.as_os_str())]).await;
+    let bot = host.fixture_bot("Own size", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    let own = async || common::bot(&host.snapshot().await, &bot)["agentCompactSize"].clone();
+    assert_eq!(own().await, 400_000, "read before the turn");
+
+    // Edited meanwhile: the next turn reads it again.
+    std::fs::write(config.join("settings.json"), r#"{"autoCompactWindow": "auto"}"#).expect("settings");
+    host.reply(&bot, "again").await;
+    assert_eq!(own().await, Value::Null, "auto: no number to show");
+
+    // A model's own size wins over the top-level one; `default` is looked up by the model its description names, as
+    // in Claude Code's list.
+    let list = json!({"at": 0, "list": {"models": [
+        {"id": "default", "name": "Default (recommended)", "description": "Opus 5.5"},
+        {"id": "sonnet", "name": "Sonnet 5.5", "description": "Most efficient for simpler tasks"},
+    ]}});
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    db.execute("INSERT OR REPLACE INTO kv(k, v) VALUES('models.claude/', ?1)", [list.to_string()]).expect("a list");
+    let settings = json!({"autoCompactWindow": 200_000, "modelSettings": {
+        "claude-opus-5-5": {"autoCompactWindow": 400_000},
+    }});
+    std::fs::write(config.join("settings.json"), settings.to_string()).expect("settings");
+    host.reply(&bot, "per model").await;
+    assert_eq!(own().await, 400_000, "the default model's entry");
+
+    // Another model's size isn't known until its turn reads it.
+    host.call("updateBot", json!({"id": bot, "model": "sonnet"})).await;
+    common::eventually("dropped with the model", Duration::from_secs(10), async || own().await.is_null()).await;
+    host.reply(&bot, "on sonnet").await;
+    assert_eq!(own().await, 200_000, "no entry of its own: the top-level size");
+    let _ = std::fs::remove_dir_all(&config);
+}
+
 #[tokio::test]
 async fn compacting_too_often_turns_into_a_rollover_the_user_can_edit_or_turn_down() {
     let host = Host::start().await;

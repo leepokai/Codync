@@ -1,25 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../../components/Icon'
+import { CommandIcon } from './CommandIcon'
 import { analytics } from '../../store/analytics'
-import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets } from './chip-editor'
+import { drawnAs, drawPieces, editorText, replaceOffsets, selectionOffsets, selectOffsets, type IconSlot } from './capsule-editor'
 import { EditHistory, type Snapshot } from './composer-history'
 import { composerEnter, pageUpFindsChatScrollable } from './composer-keyboard'
-import { draftPieces, type Caret, type ChipSkill } from './skill-chips'
+import { draftPieces, type Capsules, type Caret } from './command-capsules'
 
 /**
  * A message box's text field: it grows with its text up to eight lines. Return sends, Shift-Return adds a line, and
  * an input method's Return picks its candidate. `onKey` takes a key first (a menu's arrows, Escape) and says whether
- * it did. A `/<id>` of one of `skills` shows as a chip (skill-chips.ts) that the caret and Backspace treat as one
- * character; the draft itself stays plain text. `onCaret` hears where the caret is, as offsets in the draft. Undo and
+ * it did. A `/<name>` of one of `capsules` shows as a capsule (command-capsules.ts) that the caret and Backspace treat
+ * as one character; the draft itself stays plain text. `onCaret` hears where the caret is, as offsets in the draft. Undo and
  * Redo step through the box's own history (composer-history.ts).
  */
-export function ComposerField({ field, value, placeholder, label, skills, onChange, onCaret, onSend, onKey, onPaste }: {
+export function ComposerField({ field, value, placeholder, label, capsules, onChange, onCaret, onSend, onKey, onPaste }: {
   field: RefObject<HTMLDivElement | null>
   value: string
   placeholder: string
   label: string
-  skills: ReadonlyMap<string, ChipSkill>
+  capsules: Capsules
   onChange: (text: string, caret: Caret | null) => void
   onCaret: (caret: Caret | null) => void
   onSend: () => void
@@ -28,7 +28,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
 }) {
   const composing = useRef(false)
   const reportedPageUpScroll = useRef(false)
-  const [icons, setIcons] = useState<HTMLElement[]>([])
+  const [icons, setIcons] = useState<IconSlot[]>([])
   const history = useRef(new EditHistory())
   /** What the box showed after its last edit, and where the caret has been since: an edit's "before". */
   const shown = useRef<Snapshot>({ text: value, caret: { start: value.length, end: value.length } })
@@ -37,14 +37,14 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
   const redraw = (text: string, caret: Caret | null) => {
     const root = field.current
     if (!root || composing.current) return
-    const pieces = draftPieces(text, new Set(skills.keys()))
-    if (editorText(root) === text && drawnAs(root, pieces, skills)) return
-    setIcons(drawPieces(root, pieces, skills))
+    const pieces = draftPieces(text, capsules)
+    if (editorText(root) === text && drawnAs(root, pieces, capsules)) return
+    setIcons(drawPieces(root, pieces, capsules))
     if (caret && root === root.ownerDocument.activeElement) selectOffsets(root, Math.min(caret.start, text.length), Math.min(caret.end, text.length))
   }
 
   // The draft changed from outside (a send, dictation, another window): draw it, the caret at its end, and start the
-  // history over. A new skill list draws its chips again.
+  // history over. A new command list draws its capsules again.
   useLayoutEffect(() => {
     const root = field.current
     if (!root) return
@@ -54,7 +54,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
     if (own) return
     history.current.clear()
     shown.current = { text: value, caret: caret ?? { start: value.length, end: value.length } }
-  }, [value, skills])
+  }, [value, capsules])
 
   // Clicks, arrows and the like move the caret without any input.
   useEffect(() => {
@@ -69,7 +69,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
     return () => document.removeEventListener('selectionchange', changed)
   }, [onCaret])
 
-  /** The box now holds `text` with `caret`: draw its chips and tell the composer. */
+  /** The box now holds `text` with `caret`: draw its capsules and tell the composer. */
   const show = (text: string, caret: Caret | null) => {
     redraw(text, caret)
     shown.current = { text, caret: caret ?? { start: text.length, end: text.length } }
@@ -110,7 +110,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
     return () => root.removeEventListener('beforeinput', onHistory)
   })
 
-  /** Copies what is selected as the draft's text: a chip as its `/<id>`, not the name it shows. */
+  /** Copies what is selected as the draft's text: a capsule as its `/<name>`, not the name it shows. */
   const copy = (e: ClipboardEvent<HTMLDivElement>, cut: boolean) => {
     const caret = selectionOffsets(e.currentTarget)
     if (!caret || caret.start === caret.end) return
@@ -171,7 +171,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
         onPaste={(e) => {
           onPaste?.(e)
           if (e.defaultPrevented) return
-          // Text only, so a chip comes from what it says rather than from copied markup.
+          // Text only, so a capsule comes from what it says rather than from copied markup.
           e.preventDefault()
           const caret = selectionOffsets(e.currentTarget)
           const text = e.clipboardData.getData('text/plain')
@@ -180,7 +180,7 @@ export function ComposerField({ field, value, placeholder, label, skills, onChan
         onCopy={(e) => copy(e, false)}
         onCut={(e) => copy(e, true)}
       />
-      {icons.map((slot, i) => createPortal(<Icon name="book.pages" size={11} weight="medium" />, slot, String(i)))}
+      {icons.map(({ slot, icon }, i) => createPortal(<CommandIcon icon={icon} size={11} weight="medium" />, slot, String(i)))}
     </div>
   )
 }

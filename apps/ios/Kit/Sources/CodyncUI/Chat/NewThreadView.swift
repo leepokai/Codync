@@ -8,8 +8,8 @@ import SwiftUI
 /// permission control). It opens on no bot on the computer `plain` that starts one that way, else on the lead bot.
 /// The folder chip lists the bot's projects (its default first) and its own folder, or without a bot a folder of its
 /// own (an older host: the computer's home folder), then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
-/// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (in Advisor
-/// mode its threads' agent); the bot's own setup stays. Without
+/// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (with Thread
+/// settings on its threads' agent); the bot's own setup stays. Without
 /// a bot it runs on the agent and model the panel picks, at first the last such thread's on that computer in its
 /// mode, else in the agent's Auto mode.
 /// Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
@@ -151,7 +151,7 @@ public struct NewThreadView: View {
     }
 
     /// What it runs on, in the box's row: who it's with, the folder, then the model; scrolled sideways where the row
-    /// is too narrow for them.
+    /// is too narrow for them, opening at who it's with (as Android's and the desktop's).
     private var controls: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
@@ -163,7 +163,6 @@ public struct NewThreadView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(.trailing)
     }
 
     /// The folder it works in when none is picked: the bot's default project, else its own folder; without a bot nil,
@@ -207,7 +206,7 @@ public struct NewThreadView: View {
         .accessibilityLabel(L10n.tr("Workspace"))
         .accessibilityValue(folderTitle(picked))
         .accessibilityIdentifier("thread-folder")
-        .codyncSheet(isPresented: $browsing) {
+        .codyncSheet(isPresented: $browsing, stack: .own) {
             FolderPicker(start: picked ?? box.hello?.home) { path in
                 folder = path == fallback ? nil : path
                 browsing = false
@@ -227,7 +226,7 @@ public struct NewThreadView: View {
     }
 
     /// With a bot, the model it runs on: its threads' until one is picked, on the agent and login they start on (in
-    /// Advisor mode the threads' agent).
+    /// Thread settings the threads' agent).
     private func botModelChip(_ bot: Bot, on box: BotStore) -> some View {
         let agent = bot.threadsAgent
         return Button { choosingModel = true } label: {

@@ -36,7 +36,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "conversations",
         title: "Conversations",
         description:
-          "Chatting with a bot: messages and files, approval cards, tasks and threads, stopping, replies, reactions, commands, fresh conversations and notifications.",
+          "Chatting with a bot: messages and files, approval cards, tasks, threads and plan threads, stopping, replies, reactions, commands, fresh conversations and notifications.",
       },
       {
         slug: "groups",
@@ -133,7 +133,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "codync-cloud",
         title: "Codync Cloud",
         description:
-          "Run your bots on a cloud computer on your own Boat or InstaBox account: free from Codync, asleep while idle, woken by a message.",
+          "Run your bots on a cloud computer on your own Boat, InstaBox or E2B account: free from Codync, asleep while idle, woken by a message.",
       },
       {
         slug: "linux-servers",
@@ -152,6 +152,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         title: "Updates",
         description:
           "How the desktop app, the host and the iPhone app update, what happens when the phone and computer versions differ, and how to uninstall Codync.",
+      },
+      {
+        slug: "troubleshooting",
+        title: "Troubleshooting",
+        description:
+          "What to do when the host isn't running, the phone can't reach the computer, pairing fails, an agent won't start, or a bot seems stuck.",
       },
       {
         slug: "privacy",

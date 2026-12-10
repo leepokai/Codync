@@ -1,6 +1,7 @@
 //! Durable, non-secret connection requests. Only the client submits credentials;
 //! tools receive status, never credential values.
 use super::connectors;
+use crate::prompt::NoteKind;
 use crate::{
     agent::bot::Cmd,
     hub::Hub,
@@ -52,8 +53,8 @@ pub fn tools() -> Value {
 
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
     hub.store.bot(bot)?.filter(|b| !b.deleted && !b.config.is_group()).ok_or_else(|| anyhow!("unknown bot"))?;
-    // A card a group reply thread raises in its room is its bot's: the bot's connectors change, and the room shows who.
-    let asker = if crate::store::is_room_id(bot) { crate::chat::work::owner(&hub.store, bot) } else { bot.to_owned() };
+    // A card a group chat raises in its room is its bot's: the bot's connectors change, and the room shows who.
+    let asker = crate::chat::work::chat_owner(hub, bot);
     match name {
         "search_connectors" => super::browse_connectors(&hub.store, text(args, "query")?, "").await,
         "list_connectors" => super::list_connectors(&hub.store),
@@ -190,12 +191,12 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             text(args, "value")?,
         )?;
         let note = format!(
-            "[Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue your work.]",
+            "Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue your work.",
             login.site,
             login.id,
             if login.username.is_empty() { String::new() } else { format!(" (username {})", login.username) }
         );
-        return complete(hub, &e, id, note);
+        return complete(hub, &e, id, NoteKind::Login, &note);
     }
     let connector_id = request["connectorId"]
         .as_str()
@@ -236,35 +237,38 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
     hub.send_cmd(bot, Cmd::RefreshTools)?;
     let note = format!(
-        "[Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.]",
+        "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
         request["title"].as_str().unwrap_or("Connector")
     );
-    complete(hub, &e, id, note)
+    complete(hub, &e, id, NoteKind::Connection, &note)
 }
 
 /// Marks a request ready and resumes its bot once with `note`.
-fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, note: String) -> Result<Value> {
+/// The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
+/// connector's title are outside words).
+fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
     let mut data = e.data.clone();
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
     let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("Could not complete request"))?;
     let lane = Lane::main(&e.bot_id);
+    let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
         &format!("connection-ack-{id}"),
         &lane,
         EntryKind::User,
         0,
-        // Written for the user, not by them: memory doesn't take it as their words.
-        &json!({"text":note,"status":"queued","from":"host"}),
+        // Written for the user, not by them: memory doesn't take it as their words. A resend reads `told`.
+        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host"}),
     )?;
     if added {
-        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text: note })?;
+        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
     }
     Ok(json!({"entry":entry}))
 }
 
-/// Who goes on after `bot`'s request `e`: the bot, or for a card in a group its reply thread there, which asked, set
-/// up as the bot is now (`chat::group::thread`).
+/// Who goes on after `bot`'s request `e`: the bot, or for a card in a group its group chat there, which asked, set
+/// up as the bot is now (`chat::group::chats`).
 fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
     if !hub.store.bot(&e.bot_id)?.is_some_and(|row| row.config.is_group()) {
         return Ok(bot.to_owned());
@@ -274,7 +278,7 @@ fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
     if !group.iter().any(|m| m == bot) {
         bail!("The requesting bot left the group");
     }
-    Ok(crate::chat::group::thread::sync(hub, &e.bot_id, &member)?.0)
+    Ok(crate::chat::group::chats::sync(hub, &e.bot_id, &member)?.0)
 }
 
 #[cfg(test)]
@@ -330,9 +334,9 @@ pub(super) mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A request a member makes from its reply thread in a group is the member's, in the room.
+    /// A request a member makes from its group chat in a group is the member's, in the room.
     #[tokio::test]
-    async fn a_request_from_a_group_reply_thread_is_its_bots_in_the_room() {
+    async fn a_request_from_a_group_chat_is_its_bots_in_the_room() {
         let (hub, dir) = fixture();
         let group = hub
             .create_bot(
@@ -341,7 +345,7 @@ pub(super) mod tests {
             .unwrap();
         let group = group["id"].as_str().unwrap().to_owned();
         let member = hub.store.bot("bot").unwrap().unwrap().config;
-        let (thread, ..) = crate::chat::group::thread::sync(&hub, &group, &member).unwrap();
+        let (thread, ..) = crate::chat::group::chats::sync(&hub, &group, &member).unwrap();
         hub.set_runtime(&thread, |r| r.lane = Some(Lane::main(&group)));
         let r = call(
             &hub,
@@ -357,7 +361,7 @@ pub(super) mod tests {
         finish(&hub, &json!({"entryId":id,"value":"test-private-key"})).await.unwrap();
         assert!(hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
         let synced = hub.store.bot(&thread).unwrap().unwrap().config;
-        assert!(synced.connectors.contains(&"fixture".to_owned()), "its reply thread goes on with the connector");
+        assert!(synced.connectors.contains(&"fixture".to_owned()), "its group chat goes on with the connector");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -394,6 +398,10 @@ pub(super) mod tests {
         let history = hub.store.history("bot", i64::MAX, 100).unwrap();
         let history = serde_json::to_string(&history).unwrap();
         assert!(history.contains("type_login") && !history.contains("hunter2-private"));
+        // The chat shows the note as written; a resend of it reads the tagged note the bot heard.
+        let ack = hub.store.entry(&format!("connection-ack-{id}")).unwrap();
+        let told = NoteKind::Login.element().data(ack.data["text"].as_str().unwrap()).to_string();
+        assert_eq!(ack.data[crate::chat::prompt::TOLD], told);
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

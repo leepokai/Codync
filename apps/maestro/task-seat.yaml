@@ -81,7 +81,7 @@ onFlowComplete:
 - runFlow: subflows/thread-back.yaml
 - tapOn: "Close details"
 # Answered, the asking task goes on and reports, and the next task takes its seat.
-- tapOn: "Allow once"
+- tapOn: "Allow"
 - extendedWaitUntil:
     visible: "Relayed: Report Asks first.*"
     timeout: 20000

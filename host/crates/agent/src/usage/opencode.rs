@@ -20,11 +20,7 @@ pub fn collect() -> Option<Vec<Window>> {
 }
 
 fn db_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| !p.as_os_str().is_empty())
-        .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))?;
-    let path = base.join("opencode/opencode.db");
+    let path = crate::opencode::data_dir(&[])?.join("opencode.db");
     path.is_file().then_some(path)
 }
 

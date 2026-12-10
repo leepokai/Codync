@@ -46,6 +46,7 @@ export interface Env {
   CLOUD_SECRET_KEYS?: string;
   BOAT_API_URL?: string;
   INSTABOX_API_URL?: string;
+  E2B_API_URL?: string;
   CLOUD_KEY_LIMITER?: RateLimit;
   /** Dev and test clouds (docs/guides/cloud-computer-testing.md): `CODYNC_…=value` pairs for a cloud computer's
    * host service (its cloud URL, analytics off, a short idle time); a host build to run instead of the release;
@@ -98,6 +99,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/claims$/, api.createClaim],
   ["POST", /^\/v1\/cloud-computers$/, api.createCloudComputer],
   ["GET", /^\/v1\/cloud-computers$/, api.getCloudComputers],
+  ["GET", /^\/v1\/cloud-computers\/importable$/, api.importableCloudComputers],
   ["PATCH", new RegExp(`^/v1/cloud-computers/${ID}$`), api.renameCloudComputer],
   ["DELETE", new RegExp(`^/v1/cloud-computers/${ID}$`), api.deleteCloudComputer],
   ["DELETE", new RegExp(`^/v1/cloud-computers/${ID}/snapshots$`), api.deleteCloudSnapshots],
@@ -127,6 +129,8 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/decision$`), api.hostDecision],
   ["POST", new RegExp(`^/v1/host/grants/${ID}/revoke$`), api.hostRevokeGrant],
   ["POST", /^\/v1\/host\/unclaim$/, api.hostUnclaim],
+  ["POST", /^\/v1\/host\/network-invites$/, api.hostSendNetworkInvite],
+  ["POST", new RegExp(`^/v1/host/network-invites/${ID}$`), api.hostNetworkInviteDone],
   ["POST", /^\/v1\/host\/pairing-codes$/, api.createPairingCode],
   ["GET", new RegExp(`^/v1/pairing-codes/${ID}$`), api.redeemPairingCode],
   ["GET", /^\/v1\/relay\/host$/, api.relayHost],

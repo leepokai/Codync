@@ -1,16 +1,16 @@
-//! The project's agent files on their own sheet: a filter, then the groups, foldable, each open one with its files
-//! (full path and status) and what they need or carry.
+//! The project's agent files on their own sheet: a filter, then each agent and its groups, foldable (a folded agent
+//! sums up its files' statuses), each open group with its files (full path and status) and what they need or carry.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
-use super::super::app::{App, ProjectFilesRow as Row, ProjectFilesSheet};
+use super::super::app::{App, ProjectFilesRow as Row, ProjectFilesSheet, agent_summary};
 use super::super::l10n::tr;
 use super::super::md::truncate;
 use super::buffer::{centered, frame_box, hline, put, restyle, window};
 use super::overlay::field_line;
-use super::project_settings::{file_notes, group_title, status_label};
+use super::project_settings::{file_notes, status_label};
 use super::style::theme;
 
 pub(super) fn project_files(buf: &mut Buffer, area: Rect, app: &App, sheet: &ProjectFilesSheet) {
@@ -23,7 +23,7 @@ pub(super) fn project_files(buf: &mut Buffer, area: Rect, app: &App, sheet: &Pro
     field_line(buf, Rect::new(inner.x, inner.y, inner.width, 1), inner.y, &sheet.filter, "Filter files", true);
     hline(buf, inner.x, inner.y + 1, inner.width, t.dim.patch(t.panel));
     hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let help = tr("Enter or → opens a group, ← closes it, type to filter");
+    let help = tr("Enter or → opens an agent or a group, ← closes it, type to filter");
     put(buf, inner.x, inner.bottom() - 1, inner.width, help.as_ref(), t.dim.patch(t.panel));
 
     let body = Rect::new(inner.x, inner.y + 2, inner.width, inner.height - 4);
@@ -64,21 +64,36 @@ fn sheet_lines(app: &App, sheet: &ProjectFilesSheet) -> Vec<Line> {
     for (i, row) in rows.iter().enumerate() {
         let selected = i == at;
         match *row {
+            Row::Agent(g) => {
+                let agent = groups[g].agent;
+                let name = app.agent_name(agent);
+                let (text, style) = if sheet.agent_open(agent) {
+                    (format!("▾ {name}"), t.bold)
+                } else {
+                    let (problem, summary) = agent_summary(&groups, agent);
+                    (format!("▸ {name}  {summary}"), if problem { t.amber } else { t.bold })
+                };
+                lines.push(Line { selected, text, style });
+            }
             Row::Heading(g) => {
                 let group = &groups[g];
                 let chevron = if sheet.open(group) { "▾" } else { "▸" };
                 let style = if group.has_problem() { t.amber } else { t.bold };
-                let title = group_title(app, group);
-                let text = format!("{chevron} {title} ({})  {}", group.files.len(), group.summary());
+                let title = tr(group.category.label());
+                let text = format!("  {chevron} {title} ({})  {}", group.files.len(), group.summary());
                 lines.push(Line { selected, text, style });
             }
             Row::File(g, f) => {
                 let file = groups[g].files[f];
                 let style = if file.problem() { t.amber } else { t.text };
-                let text = format!("    {}  {}", file.path, status_label(file)).trim_end().to_owned();
+                let text = format!("      {}  {}", file.path, status_label(file)).trim_end().to_owned();
                 lines.push(Line { selected, text, style });
                 let notes = file_notes(file).into_iter();
-                lines.extend(notes.map(|(note, style)| Line { selected: false, text: format!("      {note}"), style }));
+                lines.extend(notes.map(|(note, style)| Line {
+                    selected: false,
+                    text: format!("        {note}"),
+                    style,
+                }));
             }
         }
     }
@@ -121,14 +136,17 @@ mod tests {
         app.open_project_files("b");
         let text = drawn(&mut app, 30);
         let agent = app.agent_name("codex");
+        let claude = app.agent_name("claude");
         for shown in [
             "Project agent settings".to_owned(),
-            format!("▾ {agent} · Settings (1)  1 not trusted"),
-            "    .codex/config.toml  Codex doesn't trust this project yet".to_owned(),
-            "      Open the project once with Codex and trust it".to_owned(),
-            "· MCP servers (1)  1 linked".to_owned(),
-            "· Skills (30)  30 linked".to_owned(),
-            "Enter or → opens a group, ← closes it, type to filter".to_owned(),
+            format!("▾ {agent}"),
+            "  ▾ Settings (1)  1 not trusted".to_owned(),
+            "      .codex/config.toml  Codex doesn't trust this project yet".to_owned(),
+            "        Open the project once with Codex and trust it".to_owned(),
+            format!("▾ {claude}"),
+            "  ▸ MCP servers (1)  1 linked".to_owned(),
+            "  ▸ Skills (30)  30 linked".to_owned(),
+            "Enter or → opens an agent or a group, ← closes it, type to filter".to_owned(),
         ] {
             assert!(text.contains(&shown), "{shown}: {text}");
         }
@@ -140,10 +158,16 @@ mod tests {
                 app.on_key(KeyEvent::from(code));
             }
         };
+        // Claude's heading (after Codex's 3 rows), folded: its files summed up; opened again, its Skills.
         press(&mut app, KeyCode::Down, 3);
+        press(&mut app, KeyCode::Left, 1);
+        let text = drawn(&mut app, 30);
+        assert!(text.contains(&format!("▸ {claude}  31 linked")) && !text.contains("MCP servers"), "folded: {text}");
+        press(&mut app, KeyCode::Enter, 1);
+        press(&mut app, KeyCode::Down, 2);
         press(&mut app, KeyCode::Enter, 1);
         let text = drawn(&mut app, 30);
-        assert!(text.contains("▾ ") && text.contains("    .claude/skills/skill-00  Linked"), "full paths: {text}");
+        assert!(text.contains("      .claude/skills/skill-00  Linked"), "full paths: {text}");
         press(&mut app, KeyCode::Down, 40);
         assert!(drawn(&mut app, 30).contains("skill-29"), "the list scrolls to the cursor");
         for c in "nothing".chars() {

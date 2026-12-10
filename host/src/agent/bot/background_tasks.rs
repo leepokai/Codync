@@ -5,9 +5,23 @@
 
 use super::{Actor, Done};
 use crate::analytics::{self, Event as Analytics};
+use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
+use std::time::{Duration, Instant};
+
+/// How long after its background work ended a thread's agent has to begin its own turn about it before the host asks
+/// for the report (`work::settle`); `CODYNC_OWN_TURN_WAIT_SECS` sets it for the end-to-end test.
+fn own_turn_wait() -> Duration {
+    static SET: std::sync::LazyLock<Duration> = std::sync::LazyLock::new(|| {
+        std::env::var("CODYNC_OWN_TURN_WAIT_SECS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .map_or(Duration::from_mins(1), Duration::from_secs)
+    });
+    *SET
+}
 
 /// A turn the agent began by itself, by the adapter's id for it.
 pub(super) enum AgentTurn {
@@ -78,11 +92,32 @@ impl Actor {
         });
         // An end the adapter reports twice (with its output file the second time) is one.
         let Some(task) = ended else { return };
-        self.capture(task.kind, outcome(end));
-        // The agent hears nothing of a stop, so no turn of its own follows: one that ended its task's last work
-        // is asked to report.
-        if end == TaskEnd::Stopped && self.turn.is_none() && !self.runs_in_background() {
-            crate::chat::work::ask_report(&self.hub, &self.cfg, &task.name);
+        self.capture(task.kind, end.as_str());
+        self.idle_from_now();
+        if self.turn.is_some() || self.runs_in_background() {
+            return;
+        }
+        // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
+        // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
+        // the report; if it doesn't within `own_turn_wait`, the host asks (`tend_background`).
+        if matches!(end, TaskEnd::Stopped | TaskEnd::Lost) && !self.held() {
+            work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundStopped);
+        } else {
+            self.own_turn_due = Some(Instant::now() + own_turn_wait());
+        }
+    }
+
+    /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
+    /// ended, so nothing runs any more and the thread is asked for its report (`work::settle`), once it waits on no one.
+    pub(super) fn tend_own_turn(&mut self) {
+        if !self.cfg.is_thread() || self.turn.is_some() || self.held() {
+            return;
+        }
+        if self.own_turn_due.is_some_and(|due| Instant::now() >= due) {
+            self.own_turn_due = None;
+            if !self.runs_in_background() {
+                work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
+            }
         }
     }
 
@@ -92,6 +127,7 @@ impl Actor {
         if self.conn.is_none() || !self.cfg.is_thread() {
             return;
         }
+        self.own_turn_due = None;
         if self.turn.is_some() {
             self.agent_turn = Some(AgentTurn::Joined(id));
             return;
@@ -115,7 +151,11 @@ impl Actor {
             r.message = None;
             r.session = session;
         });
-        let properties = json!({"agent": self.cfg.backend});
+        // A turn of the agent's own after its task ended: the task took a progress line as its report (the bug this
+        // property tracks).
+        let after_end =
+            self.cfg.thread_of.as_deref().is_some_and(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id));
+        let properties = json!({"agent": self.cfg.backend, "afterEnd": after_end});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
     }
 
@@ -124,7 +164,7 @@ impl Actor {
     fn agent_turn_ended(&mut self, end: TaskEnd) {
         self.end_agent_turn(match end {
             TaskEnd::Completed | TaskEnd::Stopped => Ok(json!({"stopReason": "end_turn"})),
-            TaskEnd::Failed => Err(anyhow::anyhow!("its agent's turn failed")),
+            TaskEnd::Failed | TaskEnd::Lost => Err(anyhow::anyhow!("its agent's turn failed")),
         });
     }
 
@@ -157,11 +197,11 @@ impl Actor {
         self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
         if self.turn.is_none() {
             let why = "its agent stopped while its background work still ran".to_owned();
-            self.turn_over(crate::chat::work::Outcome::Failed(crate::chat::work::Failure::Agent, why));
+            self.turn_over(work::Outcome::Failed(work::Failure::Agent, why));
         }
     }
 
-    fn capture(&self, kind: BackgroundKind, outcome: &str) {
+    pub(super) fn capture(&self, kind: BackgroundKind, outcome: &str) {
         let properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome});
         analytics::capture(&self.hub, Analytics::ThreadBackground, properties.as_object().cloned().unwrap_or_default());
     }
@@ -181,14 +221,6 @@ fn kind_of(kind: TaskKind) -> BackgroundKind {
         TaskKind::Workflow => BackgroundKind::Workflow,
         TaskKind::Monitor => BackgroundKind::Monitor,
         _ => BackgroundKind::Other,
-    }
-}
-
-fn outcome(end: TaskEnd) -> &'static str {
-    match end {
-        TaskEnd::Completed => "completed",
-        TaskEnd::Failed => "failed",
-        TaskEnd::Stopped => "stopped",
     }
 }
 

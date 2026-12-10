@@ -10,7 +10,8 @@ use crate::api::CATCH_UP_PER_BOT;
 use super::bot::CompletionReply;
 use super::completion_history::{LegacyReply, LegacyTurnStart, ObservedReply};
 use super::{
-    After, App, Bot, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SendReceiptCheck, Status, merge_toggles,
+    After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SendReceiptCheck, Status,
+    merge_toggles,
 };
 
 const SEND_EVENT_GRACE: Duration = Duration::from_secs(2);
@@ -579,7 +580,7 @@ impl App {
         }
         if let Some(old) = self.bots.insert(new.id.clone(), new.clone()) {
             self.threads_ended(&old.work, &new.work);
-            self.keep_details_cursor(&new.id, (&old.work, old.max_threads));
+            self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
             self.notify_bot_change(&old, &new, live);
         }
         self.follow_threads(&new.id);
@@ -634,6 +635,8 @@ impl App {
         self.completion_lookups.remove(id);
         self.drafts.remove(id);
         self.files.remove(id);
+        self.uploaded.remove(id);
+        self.recalled_text.remove(id);
         self.pasted.remove(id);
         if let Some(task) = self.sends.remove(id).and_then(|send| send.task) {
             task.abort();
@@ -715,6 +718,12 @@ impl App {
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
+                    After::Recalled(to) => {
+                        if let Some(id) = to["entryId"].as_str() {
+                            self.answering.remove(id);
+                        }
+                        self.flash(&e);
+                    }
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::Read(id) => self.read_failed(id),
                     After::Saved(_) => match self.overlays.last_mut() {
@@ -747,6 +756,8 @@ impl App {
         };
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
+            After::Rewound(bot) => self.rewound(&bot, &v),
+            After::Recalled(to) => self.recalled(&to, &v),
             After::Nothing
             | After::Read(_)
             | After::Queued(_)
@@ -788,6 +799,7 @@ impl App {
                 self.worktree_fill = v["worktreeFill"] == true;
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.rename_threads = v["renameThreads"] == true;
+                self.plan_threads = v["planThreads"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
@@ -910,9 +922,12 @@ impl App {
         let Some(sent) = self.sends.get(key).filter(|s| s.nonce == nonce) else { return false };
         if self.drafts.get(key).is_some_and(|d| d.text == sent.text)
             && self.files.get(key).map_or(&[][..], Vec::as_slice) == sent.files
+            && super::queue::upload_ids(self.uploaded.get(key)) == sent.uploaded
         {
             self.drafts.remove(key);
             self.files.remove(key);
+            self.uploaded.remove(key);
+            self.recalled_text.remove(key);
             self.pasted.remove(key);
             if self.selected.as_deref() == Some(key) {
                 self.reply = None;
@@ -1202,6 +1217,7 @@ mod tests {
         app.sends.insert(
             key.into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: "draft".into(),
                 files: files.clone(),
                 nonce: "same-nonce".into(),
@@ -1227,6 +1243,7 @@ mod tests {
         app.sends.insert(
             "bot".into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: "old draft".into(),
                 files: vec![],
                 nonce: "n".into(),
@@ -1251,6 +1268,7 @@ mod tests {
         app.sends.insert(
             "a".into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: "draft".into(),
                 files: files.clone(),
                 nonce: "pending".into(),
@@ -1297,6 +1315,7 @@ mod tests {
         app.sends.insert(
             "a".into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: "original".into(),
                 files: files.clone(),
                 nonce: "pending".into(),
@@ -2325,6 +2344,7 @@ mod tests {
             app.sends.insert(
                 "a".into(),
                 PendingSend {
+                    uploaded: Vec::new(),
                     text: "Another message".into(),
                     files: vec![],
                     nonce: "late".into(),
@@ -3190,6 +3210,7 @@ mod tests {
         app.sends.insert(
             "a".into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: text.into(),
                 files,
                 nonce: nonce.into(),
@@ -3941,6 +3962,7 @@ mod tests {
         app.sends.insert(
             "a".into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: "With attachment".into(),
                 files,
                 nonce: "pending".into(),
@@ -4124,6 +4146,7 @@ mod tests {
             app.sends.insert(
                 id.into(),
                 PendingSend {
+                    uploaded: Vec::new(),
                     text: "Unsent draft".into(),
                     files: files.clone(),
                     nonce: "pending".into(),
@@ -4322,6 +4345,7 @@ mod tests {
         app.sends.insert(
             "a".into(),
             PendingSend {
+                uploaded: Vec::new(),
                 text: "Retry me".into(),
                 files: files.clone(),
                 nonce: "pending".into(),

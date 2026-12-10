@@ -88,8 +88,8 @@ class NetworkTest {
         val new = WireJson.decodeFromJsonElement<Bot>(buildJsonObject {
             put("id", "b"); put("name", "New"); put("offeredToNetwork", true); put("reachableByAssistants", false)
         })
-        assertFalse("offeredToNetwork" in BotDraft.from(old).body())
-        val body = BotDraft.from(new).copy(offeredToNetwork = false).body()
+        assertFalse("offeredToNetwork" in BotDraft.from(old).body(null))
+        val body = BotDraft.from(new).copy(offeredToNetwork = false).body(null)
         assertEquals(JsonPrimitive(false), body["offeredToNetwork"])
         assertEquals(JsonPrimitive(false), body["reachableByAssistants"])
         assertFalse("not part of a template", "offeredToNetwork" in BotDraft.from(new).template())

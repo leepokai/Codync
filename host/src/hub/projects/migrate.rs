@@ -4,7 +4,7 @@
 //! Per bot, the config is saved last: a host that stops in between does the rest at its next start.
 
 use crate::LockExt;
-use crate::analytics::{self, Event};
+use crate::analytics::Event;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Context as _, Result};
@@ -13,25 +13,13 @@ use std::path::{Path, PathBuf};
 
 /// Set once every bot has moved.
 const DONE: &str = "projects.migrated";
+/// The start of a backup's file name.
+pub(super) const BACKUP_PREFIX: &str = "bot-projects-";
 
 /// Moves every bot that works in a project to its own folder, once. A failure is logged and tried again at the next
 /// start; the host starts either way.
 pub(crate) fn migrate(hub: &Hub) {
-    if hub.store.kv_get(DONE).is_some() {
-        return;
-    }
-    match migrate_all(hub) {
-        Ok(moved) => {
-            if moved > 0 {
-                let properties = json!({"count": moved}).as_object().cloned().unwrap_or_default();
-                analytics::capture(hub, Event::BotProjectsMigrated, properties);
-            }
-            if let Err(error) = hub.store.kv_set(DONE, "1") {
-                tracing::warn!(error = format!("{error:#}"), "couldn't mark the projects migration done");
-            }
-        }
-        Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't move bots to their own folders"),
-    }
+    crate::hub::once::once(hub, DONE, Event::BotProjectsMigrated, "move bots to their own folders", migrate_all);
 }
 
 /// The bots to move, the backup, then each bot. How many moved.
@@ -65,13 +53,18 @@ fn moves(cfg: &BotConfig) -> bool {
     moved.cwd != cfg.cwd && uuid::Uuid::parse_str(&cfg.id).is_ok()
 }
 
+/// Where the move writes its backups (`back_up`).
+pub(super) fn backups_dir() -> PathBuf {
+    crate::service::data_dir().join("backups")
+}
+
 /// Writes every config in `bots` and their routines, as they are, to a new file in the data folder's `backups`.
 fn back_up(store: &Store, bots: &[&BotConfig]) -> Result<PathBuf> {
     let ids: Vec<&str> = bots.iter().map(|b| b.id.as_str()).collect();
     let routines = crate::routines::of_bots(store, &ids)?;
-    let dir = crate::service::data_dir().join("backups");
+    let dir = backups_dir();
     std::fs::create_dir_all(&dir).context("creating the backups folder")?;
-    let file = dir.join(format!("bot-projects-{}.json", now_ms()));
+    let file = dir.join(format!("{BACKUP_PREFIX}{}.json", now_ms()));
     let backup = json!({"bots": bots, "routines": routines});
     std::fs::write(&file, serde_json::to_vec_pretty(&backup)?).context("writing the backup")?;
     Ok(file)
@@ -84,13 +77,7 @@ fn move_bot(hub: &Hub, mut cfg: BotConfig, session: Option<String>) -> Result<()
     let home = crate::agent::workspace::path(&cfg.id);
     std::fs::create_dir_all(&home).context("creating the bot's own folder")?;
     move_uploads(&crate::chat::uploads::data_root(&cfg.id), &home.join("uploads"))?;
-    // A bot whose routines run in its chat (computer use, Manage the team) keeps them there, with those tools; a
-    // folder would move each run into a thread without them. They run at home from here.
-    if crate::chat::work::boxed(&cfg) {
-        crate::routines::stamp_folder(&hub.store, &cfg.id, &old)?;
-    }
-    // Unset, "yours" follows its own folder (`chat::memory::shared`): a project bot didn't use it.
-    cfg.shared_memory.get_or_insert(false);
+    crate::routines::stamp_folder(&hub.store, &cfg.id, &old)?;
     crate::agent::bot::owe_move(&hub.store, &cfg, session)?;
     // As a move by the user does (`restart_agent`): the next turn starts new sessions in the new folder.
     hub.store.set_session(&cfg.id, None)?;
@@ -120,7 +107,7 @@ fn move_uploads(from: &Path, to: &Path) -> Result<()> {
         std::fs::rename(entry.path(), &target).context("moving an upload")?;
     }
     if let Err(error) = std::fs::remove_dir(from) {
-        tracing::info!(error = %error, "left the bot's old uploads folder");
+        tracing::info!(error = format!("{error:#}"), "left the bot's old uploads folder");
     }
     Ok(())
 }

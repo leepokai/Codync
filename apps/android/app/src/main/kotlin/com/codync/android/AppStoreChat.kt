@@ -62,10 +62,11 @@ internal fun AppStore.openCard(botId: String, task: WorkTask) {
     mutableState.update { it.copy(cardRequest = botId to task) }
 }
 
-/** Once. */
-internal fun AppStore.takeCardRequest(botId: String): Boolean {
+/** Once, counting whether the chat [found] the card. */
+internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
     if (state.value.cardRequest?.first != botId) return false
     mutableState.update { it.copy(cardRequest = null) }
+    Analytics.capture(AnalyticsEvent.NeedsYouOpened(if (found) NeedsYouTarget.Card else NeedsYouTarget.NoCard))
     return true
 }
 
@@ -79,7 +80,7 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
     try {
         pageUntil(found, more = { state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
     } finally {
-        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId)
+        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
     }
 }
 
@@ -144,7 +145,8 @@ internal fun readAfter(events: List<MirrorEvent>, chats: List<String>): List<Str
 /** [bots] with the rows of the [seen] threads without their white or red dot; an amber one stays until answered. */
 internal fun withSeenThreads(bots: List<Bot>, seen: Set<String>): List<Bot> {
     if (seen.isEmpty()) return bots
-    fun cleared(task: WorkTask) = task.thread in seen && task.dot?.clearsOnOpen == true
+    // A task without a thread is never seen: `null in seen` throws on the ConcurrentHashMap key set AppStore keeps.
+    fun cleared(task: WorkTask) = task.thread?.let { it in seen } == true && task.dot?.clearsOnOpen == true
     return bots.map { bot ->
         if (bot.work.none(::cleared)) bot else bot.copy(work = bot.work.map { if (cleared(it)) it.copy(dot = null) else it })
     }
@@ -320,9 +322,11 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
         if (withContext(Dispatchers.IO) { requireNotNull(database).hasNonce(send.botId, send.nonce) }) return
         savePending(send)
         val active = channel
-        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty()) {
+        // The mailbox seals to the key the computer's own hello pinned: without one, nothing can wait in the relay.
+        val boxKey = state.value.computer.pinnedBoxKey
+        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty() && boxKey != null) {
             savePending(send.copy(status = SendStatus.Waiting))
-            try { active.enqueue(send); ReviewPrompt.promptSent(application, send); return }
+            try { active.enqueue(send, boxKey); ReviewPrompt.promptSent(application, send); return }
             catch (error: IOException) {
                 if (error.message != "hostOnline") throw error
                 // Relay presence can lag; use the same nonce after the channel becomes ready.
@@ -365,7 +369,8 @@ internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: Pe
     progress: (Long) -> Unit = {}): List<String> {
     var completed = 0L
     return send.files.map { file ->
-        UUID.randomUUID().toString().also { id ->
+        // A recalled message's file is on the computer already.
+        file.upload ?: UUID.randomUUID().toString().also { id ->
             HostFiles(connection).upload(send.botId, id, file, taskId) { offset -> progress(completed + offset) }
             completed += file.size
             withContext(Dispatchers.IO) { attachments.cache(id, file) }
@@ -381,7 +386,7 @@ internal fun afterFailure(send: PendingSend, cloud: String?, error: Exception): 
 /** Can't reach a computer with no relay: text waits on this phone until it can (iOS `BotStore.holdsOnPhone`). */
 internal fun holdsOnPhone(cloud: String?, link: LinkState): Boolean = cloud == null && when (link) {
     LinkState.Connecting -> true
-    is LinkState.Failed -> link.status !in listOf(403, 426)
+    is LinkState.Failed -> !link.isTerminal
     else -> false
 }
 
@@ -407,7 +412,7 @@ fun AppStore.decide(entry: Entry, option: String) = action("decision:" + entry.i
 }
 
 /** A queued message goes now: into the running turn when the agent can take it, else as the next turn (the host decides). */
-internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), "steer:" + entry.id)
+internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), queuedKey(entry))
 
 /** A queued message never goes out: gone at once, back if the computer refuses (its error shows). */
 internal fun AppStore.unqueue(entry: Entry) {
@@ -428,7 +433,7 @@ internal fun withRemovals(entries: List<Entry>, pending: Map<String, Long>): Lis
 /** Carries on with the bot's current conversation instead of the handoff. */
 internal fun AppStore.keepConversation(entry: Entry) = command("keepConversation", body("entryId" to entry.id), "handoff:" + entry.id)
 
-/** Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+/** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
 internal fun AppStore.continueChain(entry: Entry) = command("continueChain", body("entryId" to entry.id), "continue:" + entry.id)
 
 /** Saves the user's version of a handoff that hasn't been sent; whether it did (its error shows). */

@@ -30,6 +30,7 @@ Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) },
 })
 
+const { MIN_HOST } = await import('@shared/compat')
 const { BotSync } = await import('./bot-sync.ts')
 const { BotStore } = await import('./bot-store.ts')
 const { HostClient, HostError, parseEvent } = await import('../client/host-client.ts')
@@ -50,7 +51,7 @@ function storeWithAlerts() {
 const alert = (botId: string): HostAlert => ({ botId, kind: 'done', title: botId, body: 'Finished.' })
 
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
-const hostHello = { version: '2.54.0', name: 'Mac', backends: [] }
+const hostHello = { version: MIN_HOST, name: 'Mac', backends: [] }
 
 function storeWithStream(t: TestContext, call: HostTransport['call'] = async () => hostHello) {
   let onData!: (line: string) => void
@@ -70,7 +71,7 @@ function storeWithStream(t: TestContext, call: HostTransport['call'] = async () 
       return () => { closed.push(request) }
     },
   }
-  const store = new BotStore({ id: 'stream', name: 'Mac', signKey: '', urls: [] }, false, () => transport, '2.54.0')
+  const store = new BotStore({ id: 'stream', name: 'Mac', signKey: '', urls: [] }, false, () => transport, MIN_HOST)
   t.after(() => store.retire())
   const send = (event: object) => onData(JSON.stringify(event))
   const nextStream = () => new Promise<(event: object) => void>((resolve) => { opened = resolve })
@@ -1120,7 +1121,7 @@ for (const counted of [true, false]) {
     store.selection = 'a'
     const file = { id: 'file', name: 'report.txt', data: Uint8Array.of(65) }
     store.composerDrafts.set('a', 'Unsent draft')
-    store.draftFiles.update('a', () => [file])
+    store.draftFiles.set('a', [file])
     store.send('Retry me', 'a', { nonce: 'pending', files: [file] })
     await nextTurn()
 
@@ -1163,7 +1164,7 @@ for (const counted of [true, false]) {
     const file = { id: 'file', name: 'report.txt', data: Uint8Array.of(65) }
     for (const id of ['a', 'b']) {
       store.composerDrafts.set(id, `Draft ${id}`)
-      store.draftFiles.update(id, () => [file])
+      store.draftFiles.set(id, [file])
       store.send(`Pending ${id}`, id, { nonce: id })
     }
     await connect(26, 0)
@@ -1920,7 +1921,7 @@ test('an existing thread finishes its attachments after an event stream reconnec
   await nextTurn()
 
   const ids = assertUploadedFiles(uploads, files, thread)
-  assert.deepEqual(messages, [{ method: 'send', body: { ...thread, itemId: thread.taskId, text: reportText, clientNonce: reportNonce, attachments: ids } }])
+  assert.deepEqual(messages, [{ method: 'send', body: { ...thread, text: reportText, clientNonce: reportNonce, attachments: ids } }])
   assert.deepEqual(store.threadEntriesOf('thread').map(({ id }) => id), ['sent-report'])
 })
 
@@ -2513,6 +2514,25 @@ for (const confirmedBy of ['RPC', 'history']) {
   })
 }
 
+test('a replacement host keeps its draft file scope when the window reopens', async (t) => {
+  t.after(() => storage.clear())
+  const key = 'codync-mirror-local-stream'
+  storage.delete(key)
+  const first = storeWithStream(t)
+  await first.connect(12, 0)
+  first.send({ type: 'hello', hostId: 'replacement', rev: 1, catchUp: 0 })
+  const saved = JSON.parse(storage.get(key)!)
+  assert.equal(saved.hostId, 'replacement')
+  assert.ok(saved.draftFileGeneration)
+  first.store.retire()
+  const reopened = storeWithStream(t)
+  await reopened.connect(1, 0, 'replacement')
+  reopened.store.saveCache()
+  assert.equal(JSON.parse(storage.get(key)!).draftFileGeneration, saved.draftFileGeneration)
+  reopened.send({ type: 'hello', hostId: 'third', rev: 1, catchUp: 0 })
+  assert.notEqual(JSON.parse(storage.get(key)!).draftFileGeneration, saved.draftFileGeneration)
+})
+
 test('a new host hello rejects a send success from the previous host', { timeout: 5000 }, async (t) => {
   const { store, startSend, disconnect, reopen, send, update, uploads, sends, confirmedCount } = storeWithDeferredSend(t)
   t.after(() => storage.clear())
@@ -2639,7 +2659,7 @@ test('restored send receipts leave a different draft and its files alone', async
   t.after(() => storage.clear())
   const file = { id: 'file', name: 'draft.txt', data: Uint8Array.of(65) }
   const drafts = store.draftFiles
-  drafts.update('a', () => [file])
+  drafts.set('a', [file])
   assert.deepEqual(drafts.get('another-chat'), [])
 
   await connect(24, 0)
@@ -2654,7 +2674,7 @@ test('restored send receipts leave a different draft and its files alone', async
   assert.deepEqual(store.draftFiles.get('a'), [file])
 
   await connect(24, 0, 'another-host')
-  drafts.update('a', () => [file])
+  drafts.set('a', [file])
   assert.deepEqual(store.draftFiles.get('a'), [])
 })
 

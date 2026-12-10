@@ -24,6 +24,10 @@ A workflow is also a script. On the desktop, the script button opens it. A scrip
 
 On the desktop, a chat sits beside the canvas (the button at the top right of the window hides and shows it). Say what the workflow should do, for example "every weekday at 9, have Reviewer summarize new issues and notify me". It starts with no bot, running an agent on its own; pick a bot in the box to talk to that bot instead. Add files and pictures with **+**, as in a chat. It reads this workflow, changes it, and asks before each save; the canvas shows the change as soon as you allow it. Each save is a version, so you can go back. It works in a folder Codync keeps for the workflow unless you pick another. **New chat** begins another conversation, and **Previous chats** goes back to an earlier one.
 
+### From a bot's chat
+
+You can also ask any bot in its own chat to make a workflow or run one. The bot asks before every save and every run with an approval card, even when its permissions are set to skip approvals. A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
+
 ## Run
 
 On the desktop, choose Run to start the whole workflow, or run one trigger or one assistant from its card. A workflow only runs one at a time. While one is going, the button stops it.
@@ -31,6 +35,8 @@ On the desktop, choose Run to start the whole workflow, or run one trigger or on
 Pause keeps schedules and webhooks from starting a new run. You can still run it yourself. Pausing does not stop the run that is already going.
 
 An assistant step shows up in that bot's chat as its own turn. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
+
+A step that runs more than 20 times in one run (a loop that never ends) fails with "This step repeated too many times".
 
 ## Webhooks and schedules
 
@@ -40,7 +46,7 @@ Someone calling the webhook while a run is already going gets a busy response an
 
 ## Versions
 
-Each workflow keeps older copies of the graph. On the desktop you can open one and restore it. Restoring keeps the graph you had as a version too. If the workflow was saved somewhere else while you were editing, your next save is refused and the editor loads the saved graph. The message is "This workflow was edited somewhere else".
+Each workflow keeps its last 50 versions. Saves less than five minutes apart count as one version. On the desktop you can open one and restore it. Restoring keeps the graph you had as a version too. If the workflow was saved somewhere else while you were editing, your next save is refused and the editor loads the saved graph. The message is "This workflow was edited somewhere else".
 
 ## Pin a workflow
 

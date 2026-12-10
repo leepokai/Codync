@@ -10,12 +10,14 @@ mod a11y;
 mod backend;
 mod candidates;
 mod connection;
+mod encoding;
 mod input;
 mod link;
 mod negotiation;
 mod portal;
 mod portal_input;
 mod sessions;
+mod stats;
 mod stream;
 mod video;
 mod x11;
@@ -164,6 +166,11 @@ async fn handle(h: &Arc<Helper>, method: &str, p: &Value) -> Result<Value> {
                 .await?;
             json!({"sdp": answer})
         }
+        "tune" => {
+            let id = p["session"].as_str().context("missing session")?;
+            h.sessions.tune(id, encoding::Encoding::new(p)).await?;
+            json!({})
+        }
         "candidate" => {
             let id = p["session"].as_str().context("missing session")?;
             let candidate = serde_json::from_value(p["candidate"].clone())?;
@@ -299,10 +306,12 @@ impl Helper {
         });
     }
 
-    async fn connected(&self, id: &str, peer: &gst::Element) {
-        let live = self.sessions.is_live(id, peer).await;
-        if live {
+    async fn connected(self: &Arc<Self>, id: &str, peer: &gst::Element) {
+        if let Some(first) = self.sessions.connected(id, peer).await {
             self.notify_session(id, "connected");
+            if first {
+                stats::watch(self.clone(), id.to_owned(), peer.clone());
+            }
         }
     }
 

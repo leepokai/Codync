@@ -4,11 +4,11 @@ import { Icon } from '../../components/Icon'
 import { ModalHeader } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { copyText } from '../../lib/image-clipboard'
 import { useStore } from '../../store/context'
 import { botConversation, buildBotConversation, groupSummary, peerNameIn, verbOf, type BotConversationRow, type BotExchange } from './bot-exchange'
 import { AuthorLabel, Bubble, TimeSeparator } from './ChatRows'
 import { MarkdownText } from './Markdown'
+import { textCopyItem } from './use-image-actions'
 import './bot-conversation.css'
 import { useFetched } from '../../lib/use-fetched'
 import { useTr } from '../../lib/use-language'
@@ -84,7 +84,7 @@ export function BotConversationView({ botId, peerId }: { botId: string; peerId: 
   return (
     <div className="bot-conversation">
       <ModalHeader title={<BotPair botId={botId} peer={peer} />} />
-      <div className="bot-conversation-scroll" ref={scroller}>
+      <div className="bot-conversation-scroll scroll-edges" ref={scroller}>
         <div className="bot-conversation-rows">
           {error ? <Text as="div" size="footnote" tone="danger" className="bot-conversation-note">{error}</Text> : null}
           {!error && fetched && rows.length === 0 ? <Text as="div" size="footnote" tone="tertiary" className="bot-conversation-note">{tr(`No messages yet.`)}</Text> : null}
@@ -108,7 +108,7 @@ function ConversationRow({ row, peer }: { row: BotConversationRow; peer: Peer })
           {row.showsAuthor ? <AuthorLabel botId={row.author} name={name(row.author)} /> : null}
           <div className="message agent">
             <div className="message-body">
-              <Bubble className="bubble agent selectable" items={() => [{ title: 'Copy', icon: 'square.on.square', action: () => void copyText(row.text) }]}>
+              <Bubble className="bubble agent selectable" items={(selection) => [textCopyItem(row.text, selection)]}>
                 <MarkdownText text={row.text} />
               </Bubble>
             </div>

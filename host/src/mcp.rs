@@ -2,6 +2,7 @@
 //! creates bots and changes any bot's setup, and `computer` operates the desktop, when enabled. Calls go through authenticated loopback
 //! HTTP to the running host, which owns delegation and screen control.
 
+use crate::LockExt;
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -12,10 +13,14 @@ use tokio::sync::mpsc;
 mod local;
 mod push;
 mod remote;
+pub(crate) mod stderr;
+mod tasks;
 pub use local::serve_local;
 pub use remote::serve_remote;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
+/// The protocol versions the `codync` server speaks, newest first (`server/discover`).
+const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", PROTOCOL_VERSION, "2025-03-26"];
 
 /// A call that may wait for a session's mail, with time for the host to answer.
 const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAIT_MAX_SECS + 15);
@@ -107,10 +112,18 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         Server::Chat => {
             let chat = ChatOf::of(&bot);
             let told = match chat {
-                ChatOf::Bot => crate::chat::outbox::BOT_SERVER.to_owned(),
-                ChatOf::Thread | ChatOf::Room => crate::chat::outbox::instructions(true),
+                ChatOf::Bot | ChatOf::Group => crate::chat::outbox::BOT_SERVER.to_owned(),
+                ChatOf::Thread => crate::chat::outbox::instructions(true),
+                ChatOf::Plan => crate::chat::work::plan::PROMPT.to_owned(),
             };
-            ("codync-chat", told, chat_tools(chat))
+            let mut tools = chat_tools(chat);
+            // Only the lead bot suggests plan threads; the host refuses any other's call too.
+            if LEAD_CHAT.get() != Some(&true)
+                && let Some(list) = tools.as_array_mut()
+            {
+                list.retain(|tool| tool["name"] != crate::chat::work::plan::tools::OPEN);
+            }
+            ("codync-chat", told, tools)
         }
         Server::Team => ("codync-team", crate::chat::team::INSTRUCTIONS.to_owned(), crate::chat::team::tools()),
         Server::Manage => ("codync-manage", crate::chat::manage::INSTRUCTIONS.to_owned(), crate::chat::manage::tools()),
@@ -153,16 +166,32 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                     }
                     let info = json!({
                         "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
-                        "capabilities": {"tools": {}},
+                        "capabilities": capabilities(server),
                         "serverInfo": {"name": name, "version": env!("CARGO_PKG_VERSION")},
                         "instructions": instructions,
                     });
                     Ok((info, None))
                 }
+                // Stateless clients (2026-07-28) ask this instead of `initialize`; the `codync` server alone speaks it.
+                "server/discover" if matches!(server, Server::Network) => Ok((
+                    json!({"resultType": "complete", "supportedVersions": VERSIONS,
+                        "capabilities": capabilities(server), "instructions": instructions,
+                        "_meta": {"io.modelcontextprotocol/serverInfo": {"name": name, "version": env!("CARGO_PKG_VERSION")}}}),
+                    None,
+                )),
+                method @ ("tasks/get" | "tasks/update" | "tasks/cancel") if matches!(server, Server::Network) => {
+                    tasks::method(port, &token, client.get().map_or("", String::as_str), method, params)
+                        .await
+                        .map(|v| (v, None))
+                }
+                "subscriptions/listen" if matches!(server, Server::Network) => {
+                    let client = client.get().map_or("", String::as_str);
+                    tasks::listen(port, &token, client, &id, params, &replies).await.map(|v| (v, None))
+                }
                 "ping" => Ok((json!({}), None)),
                 "tools/list" => Ok((
                     match server {
-                        Server::Computer => computer_tools(port, &token).await,
+                        Server::Computer => computer_tools(port, &token, &bot).await,
                         _ => json!({"tools": available_tools}),
                     },
                     None,
@@ -186,21 +215,51 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     Ok(())
 }
 
+/// What `server` offers: its tools, and for the `codync` server the Tasks extension.
+fn capabilities(server: Server) -> Value {
+    match server {
+        Server::Network => json!({"tools": {}, "extensions": {tasks::EXTENSION: {}}}),
+        _ => json!({"tools": {}}),
+    }
+}
+
 /// Whose `chat` server it is, for what it lists.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ChatOf {
     Bot,
     /// A thread of the bot's box.
     Thread,
-    /// A group reply thread (`chat::group::thread`): a thread that answers a room, so it reacts there.
-    Room,
+    /// The bot's chat in a group (`chat::group::chats`): another chat of the bot's, with its tools.
+    Group,
+    /// A plan thread (`chat::work::plan`): its plan tools and what reads, nothing else.
+    Plan,
+}
+
+/// Set as a `chat` server starts for a plan thread (`codync-host mcp chat --plan`).
+static PLAN_CHAT: OnceLock<bool> = OnceLock::new();
+/// Set as a `chat` server starts for the lead bot (`--lead`): it lists `open_plan`.
+static LEAD_CHAT: OnceLock<bool> = OnceLock::new();
+
+/// Serves the `chat` server for `bot`, a plan thread's when `plan`, the lead bot's when `lead`.
+pub async fn serve_chat(bot: String, port: u16, plan: bool, lead: bool) -> Result<()> {
+    // Set once, as the process starts: there is no earlier value to keep.
+    let _ = PLAN_CHAT.set(plan);
+    let _ = LEAD_CHAT.set(lead);
+    serve(bot, port, Server::Chat).await
 }
 
 impl ChatOf {
+    /// Whose `chat` server `bot`'s is, as the host's config says (`BotConfig::plan` for a plan thread).
+    pub(crate) fn of_config(cfg: &crate::store::BotConfig) -> Self {
+        if cfg.plan { Self::Plan } else { Self::of(&cfg.id) }
+    }
+
     pub(crate) fn of(bot: &str) -> Self {
-        if crate::store::is_room_id(bot) {
-            Self::Room
-        } else if crate::store::is_thread_id(bot) {
+        if PLAN_CHAT.get() == Some(&true) {
+            Self::Plan
+        } else if crate::store::is_group_chat_id(bot) {
+            Self::Group
+        } else if crate::store::is_side_id(bot) {
             Self::Thread
         } else {
             Self::Bot
@@ -220,20 +279,22 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
+        list.extend(crate::chat::work::plan::tools::tools());
         list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
         if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
+            list.extend(crate::chat::work::peer::tools());
         }
     }
     tools
 }
 
-/// The `computer` tools the host offers; none when it can't be reached.
-async fn computer_tools(port: u16, token: &str) -> Value {
+/// The `computer` tools the host offers `bot` (a plan thread: only those that look); none when it can't be reached.
+async fn computer_tools(port: u16, token: &str, bot: &str) -> Value {
     let res = crate::http()
         .post(format!("http://127.0.0.1:{port}/api/computerTools"))
         .bearer_auth(token)
-        .json(&json!({}))
+        .json(&json!({"botId": bot}))
         .timeout(Duration::from_secs(30))
         .send()
         .await;
@@ -253,28 +314,12 @@ struct Ack {
 /// agent that loads the user's own `codync` server gets nothing from it: the bot has its team tools.
 /// A read of its mailbox comes with the call that acknowledges it.
 async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> (Value, Option<Ack>) {
-    // This server's process, with a nonce so a reused pid never takes over another's session.
-    static PROCESS: LazyLock<String> =
-        LazyLock::new(|| format!("{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
     if let Some(refusal) = refuse_bot(std::env::var_os(BOT_ENV)) {
         return (refusal, None);
     }
-    let kind = codync_network::AgentKind::of_mcp_client(client);
-    let meta = params.get("_meta").cloned().unwrap_or(Value::Null);
-    // Claude Code's session is read from its registry: file work, off the async workers.
-    let looked = tokio::task::spawn_blocking(move || {
-        codync_network::sessions::session_id(kind, |k| std::env::var(k).ok(), &meta)
-    });
-    let caller = crate::network::sessions::Caller {
-        kind,
-        session: looked.await.unwrap_or_default(),
-        process: PROCESS.clone(),
-        cwd: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
-    };
-    let mut body = json!({"agent": caller});
-    if let Some(app) = APP_TOKEN.get() {
-        body["mcpToken"] = app.as_str().into();
-    }
+    let mut body = network_body(client, params).await;
+    // A client that declares the Tasks extension on this call may get a task for work that runs on.
+    body["tasks"] = tasks::declared(&params["_meta"]).into();
     let result = send(port, token, Server::Network, params, body.clone()).await;
     let reads = params["name"] == "check_inbox" || params["name"] == "read_replies";
     let cursor = reads.then(|| read_cursor(&result)).flatten();
@@ -283,6 +328,41 @@ async fn network_call(port: u16, token: &str, client: &str, params: &Value) -> (
         body,
     });
     (result, ack)
+}
+
+/// Who calls the host's `agentCall` from this server: its session (learned from `params`' `_meta` or its agent's
+/// files) and the outside app's token, when it has one. A call whose `_meta` names no session (a Tasks method of a
+/// client that names it on `tools/call` only) is from the last session this process served, so its tasks stay its own.
+async fn network_body(client: &str, params: &Value) -> Value {
+    // This server's process, with a nonce so a reused pid never takes over another's session.
+    static PROCESS: LazyLock<String> =
+        LazyLock::new(|| format!("{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8]));
+    static LAST_SESSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let kind = codync_network::AgentKind::of_mcp_client(client);
+    let meta = params.get("_meta").cloned().unwrap_or(Value::Null);
+    // Claude Code's session is read from its registry: file work, off the async workers.
+    let looked = tokio::task::spawn_blocking(move || {
+        codync_network::sessions::session_id(kind, |k| std::env::var(k).ok(), &meta)
+    });
+    let session = {
+        let found = looked.await.unwrap_or_default();
+        let mut last = LAST_SESSION.locked();
+        if found.is_some() {
+            last.clone_from(&found);
+        }
+        found.or_else(|| last.clone())
+    };
+    let caller = crate::network::sessions::Caller {
+        kind,
+        session,
+        process: PROCESS.clone(),
+        cwd: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+    };
+    let mut body = json!({"agent": caller});
+    if let Some(app) = APP_TOKEN.get() {
+        body["mcpToken"] = app.as_str().into();
+    }
+    body
 }
 
 /// The `cursor` of a read's result, as `send` wrote it for the agent.
@@ -321,18 +401,6 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Chat if params["name"] == crate::dev_servers::START => {
             ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))
         }
-        // The actor's 270-second choice window must fit inside the actual MCP HTTP request.
-        Server::Chat if params["name"] == crate::chat::decision::TOOL => {
-            ("chatCall", crate::chat::decision::WAIT + Duration::from_secs(20))
-        }
-        // `ask_thread` waits for the thread's answer.
-        Server::Chat if params["name"] == crate::chat::work::ask::TOOL => {
-            ("chatCall", crate::chat::work::ask::WAIT + Duration::from_secs(20))
-        }
-        // `ask_chat` waits for the bot's answer.
-        Server::Chat if params["name"] == crate::chat::work::ask_chat::TOOL => {
-            ("chatCall", crate::chat::work::ask_chat::WAIT + Duration::from_secs(20))
-        }
         Server::Chat => ("chatCall", Duration::from_secs(if params["name"] == "send_file" { 70 } else { 30 })),
         Server::Team => ("teamCall", Duration::from_secs(30)),
         Server::Manage => ("manageCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
@@ -356,6 +424,8 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
                     return match server {
                         Server::Computer if v["isError"] == true => json!({"content": v["content"], "isError": true}),
                         Server::Computer => json!({"content": v["content"]}),
+                        // A task (the Tasks extension) is the call's whole answer.
+                        Server::Network if v["resultType"] == "task" => v,
                         Server::Chat
                         | Server::Team
                         | Server::Manage
@@ -410,10 +480,62 @@ pub(crate) async fn host_call(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::AsyncReadExt;
+
+    pub(crate) fn assert_tool_arrays_declare_items(server: &str, tools: &Value) {
+        let Some(tools) = tools.as_array() else { panic!("{server}: tools must be an array") };
+        assert!(!tools.is_empty(), "{server}: tools must not be empty");
+        for tool in tools {
+            let Some(name) = tool["name"].as_str() else { panic!("{server}: tool must have a name: {tool}") };
+            let path = format!("{server}/{name}/inputSchema");
+            let schema = &tool["inputSchema"];
+            assert!(schema.is_object(), "{path} must be an object");
+            assert_schema_arrays_declare_items(&path, schema);
+        }
+    }
+
+    fn assert_schema_arrays_declare_items(path: &str, schema: &Value) {
+        if schema.get("type").and_then(Value::as_str) == Some("array") {
+            assert!(schema.get("items").is_some_and(Value::is_object), "{path} must declare an items object");
+        }
+        for keyword in ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"] {
+            for (name, child) in schema.get(keyword).and_then(Value::as_object).into_iter().flatten() {
+                assert_schema_arrays_declare_items(&format!("{path}/{keyword}/{name}"), child);
+            }
+        }
+        for keyword in ["oneOf", "anyOf", "allOf", "prefixItems"] {
+            for (index, child) in schema.get(keyword).and_then(Value::as_array).into_iter().flatten().enumerate() {
+                assert_schema_arrays_declare_items(&format!("{path}/{keyword}/{index}"), child);
+            }
+        }
+        for keyword in ["items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else"] {
+            if let Some(child) = schema.get(keyword).filter(|child| child.is_object()) {
+                assert_schema_arrays_declare_items(&format!("{path}/{keyword}"), child);
+            }
+        }
+    }
+
+    #[test]
+    fn built_in_tool_arrays_declare_items() {
+        for (server, tools) in [
+            ("workflows", crate::workflows::tool_list()),
+            ("routines", crate::routines::tools()),
+            ("chat/bot", chat_tools(ChatOf::Bot)),
+            ("chat/thread", chat_tools(ChatOf::Thread)),
+            ("chat/group", chat_tools(ChatOf::Group)),
+            ("manage", crate::chat::manage::tools()),
+            ("team", crate::chat::team::tools()),
+            ("network", crate::chat::team::assistant::tools()),
+            ("memory", crate::chat::memory::tools()),
+            ("connectors", crate::market::requests::tools()),
+            ("composio", crate::market::composio::tools()),
+        ] {
+            assert_tool_arrays_declare_items(server, &tools);
+        }
+    }
 
     #[tokio::test]
     async fn a_call_waits_for_a_host_that_isnt_listening_yet() {
@@ -455,7 +577,7 @@ mod tests {
             let tools = chat_tools(chat);
             tools.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
         };
-        let (chat, thread, room) = (names(ChatOf::Bot), names(ChatOf::Thread), names(ChatOf::Room));
+        let (chat, thread, group) = (names(ChatOf::Bot), names(ChatOf::Thread), names(ChatOf::Group));
         let kept =
             ["request_decision", "send_file", "publish_artifact", "list_artifacts", "start_dev_server", "ask_chat"];
         for kept in kept {
@@ -469,9 +591,10 @@ mod tests {
         }
         assert!(!told.contains("(pass)"), "{told}");
         assert!(!chat.iter().any(|n| n == "ask_chat"), "the chat has no bot to ask");
-        // A group reply thread reacts in its room, and has no task to ask its bot about.
-        assert!(room.iter().any(|n| n == "react") && !room.iter().any(|n| n == "ask_chat" || n == "send_message"));
-        assert_eq!(ChatOf::of("thread-room-g.b"), ChatOf::Room);
+        // A bot's chat in a group is another chat of the bot's: the same tools (`message_bot` is the team server's,
+        // refused there by `work::acting_as`).
+        assert_eq!(group, chat);
+        assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
     }
 
     #[test]

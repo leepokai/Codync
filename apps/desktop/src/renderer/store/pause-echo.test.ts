@@ -64,11 +64,16 @@ async function settle(called: Promise<void>) {
   await new Promise((resolve) => setImmediate(resolve))
 }
 
-test("an older host that accepts updateBot and omits paused does not leave the roster showing Paused", async () => {
-  const { store, bot, sent, called } = onlineStore({ bot: { id: 'b', name: 'Ada' } })
+/** The menu's pause through a real online store whose `updateBot` answers with `answer`, with the echo landed. */
+async function pauseWithEcho(answer: unknown) {
+  const { store, bot, sent, called } = onlineStore(answer)
   store.setPaused(bot, true)
   await settle(called)
-  const shown = store.bots.get('b')!
+  return { store, sent, shown: store.bots.get('b')! }
+}
+
+test("an older host that accepts updateBot and omits paused does not leave the roster showing Paused", async () => {
+  const { store, sent, shown } = await pauseWithEcho({ bot: { id: 'b', name: 'Ada' } })
   assert.equal(sent[0]?.[0], 'updateBot')
   assert.equal((sent[0]?.[1] as { paused?: boolean }).paused, true)
   assert.equal(rowSaysPaused(shown), false)
@@ -77,29 +82,20 @@ test("an older host that accepts updateBot and omits paused does not leave the r
 })
 
 test('a host that echoes paused true leaves the roster showing Paused and no error', async () => {
-  const { store, bot, called } = onlineStore({ bot: { id: 'b', name: 'Ada', paused: true } })
-  store.setPaused(bot, true)
-  await settle(called)
-  const shown = store.bots.get('b')!
+  const { store, shown } = await pauseWithEcho({ bot: { id: 'b', name: 'Ada', paused: true } })
   assert.equal(rowSaysPaused(shown), true)
   assert.equal(store.lastError, null)
 })
 
 test('a host that echoes paused as a string does not leave the roster showing Paused', async () => {
-  const { store, bot, called } = onlineStore({ bot: { id: 'b', name: 'Ada', paused: 'yes' } })
-  store.setPaused(bot, true)
-  await settle(called)
-  const shown = store.bots.get('b')!
+  const { store, shown } = await pauseWithEcho({ bot: { id: 'b', name: 'Ada', paused: 'yes' } })
   assert.equal(rowSaysPaused(shown), false)
   assert.equal(shown.paused, false)
   assert.equal(store.lastError, 'Not applied on this computer')
 })
 
 test('a host that echoes paused false after a pause request does not leave the roster showing Paused', async () => {
-  const { store, bot, called } = onlineStore({ bot: { id: 'b', name: 'Ada', paused: false } })
-  store.setPaused(bot, true)
-  await settle(called)
-  const shown = store.bots.get('b')!
+  const { store, shown } = await pauseWithEcho({ bot: { id: 'b', name: 'Ada', paused: false } })
   assert.equal(rowSaysPaused(shown), false)
   assert.equal(store.lastError, 'Not applied on this computer')
 })

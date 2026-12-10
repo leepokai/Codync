@@ -371,10 +371,11 @@ impl App {
         let mut body = f.changes();
         // Checked at send, not when the form opened: the connection can change. An unsupported host
         // never receives `paused`, so the rest of the profile can still save.
-        let pause = if self.bot_pause { body.get("paused").and_then(Value::as_bool) } else { None };
         if !self.bot_pause {
             body.as_object_mut().map(|fields| fields.remove("paused"));
         }
+        // The save expects back exactly what it sent, so it reads the flag off the outgoing body.
+        let pause = body.get("paused").and_then(Value::as_bool);
         let id = f.bot_id.clone();
         body["id"] = id.clone().into();
         f.saving = true;
@@ -901,6 +902,8 @@ mod tests {
         let mut f = f;
         f.paused = true;
         app.overlays.push(Overlay::Form(f));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Form(f)) if f.saving));
         app.on_msg(Msg::Reply(
             After::BotSaved { id: "b".into(), pause: Some(true) },
             Ok(json!({"bot": {"id": "b", "name": "B"}})),

@@ -128,7 +128,7 @@ macOS runners are scarce (five at once, queues of an hour or more) and [code cha
 
 A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads only the checks that ran, so the release PR's macOS checks are what gate `main`.
 
-The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
+A macOS runner's screen (about 1024 × 768; a Linux run's Xvfb screen is 1920 × 1080 and fits it) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
 
 ### Stand-in agents
 

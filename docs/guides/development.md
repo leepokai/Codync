@@ -158,7 +158,7 @@ Everything else runs in CI on the pull request into `dev`: clippy, tests and bui
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
 `host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
 `kit.yml` (SwiftLint and the Kit tests), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
-`screen-macos.yml`, `desktop-e2e.yml`, `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup); `repo-lint.yml` and
+`screen-macos.yml`, `desktop-e2e.yml`, `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS ones only on the release PR into `main`; `repo-lint.yml` and
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
 manual) run on every PR. `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements

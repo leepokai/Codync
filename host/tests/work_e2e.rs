@@ -3063,6 +3063,45 @@ async fn a_thread_stops_waiting_when_the_thread_it_asked_is_stopped() {
 }
 
 #[tokio::test]
+async fn stopping_everything_leaves_a_waiting_thread_no_message() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:never").await;
+    task(&host, &bot, "Refactor", "working").await;
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    let asker = wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "thread").await;
+    host.call("stopWork", json!({"botId": bot})).await;
+    task(&host, &bot, "OAuth", "stopped").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let entries = history(&host, asker["thread"].as_str().unwrap()).await;
+    assert!(entries.iter().all(|e| !e["data"]["fromThread"].is_object()), "{entries:?}");
+}
+
+#[tokio::test]
+async fn another_threads_message_never_stops_the_users_turn() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Refactor|HOLD:brief").await;
+    let refactor = task(&host, &bot, "Refactor", "working").await;
+    tell(&host, &bot, &refactor, "again HOLD:mine").await;
+    // It waits for the brief's turn to end, then starts the user's own.
+    release(&host, &bot, "brief");
+    wait("the user's turn", async || (!thread_prompts(&host, &bot).is_empty()).then_some(())).await;
+
+    host.reply(&bot, "ADD OAuth|PEERQ:Refactor;").await;
+    wait_for_row(&host, &bot, "OAuth", |row| row["awaiting"] == "thread").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    release(&host, &bot, "mine");
+
+    // The user's turn ran to its end, then the sibling's message was read and answered.
+    let asked = task(&host, &bot, "OAuth", "done").await;
+    assert_eq!(asked["result"], "Heard thread: only new files", "{asked}");
+    let thread = history(&host, refactor["thread"].as_str().unwrap()).await;
+    let finished = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Thread again HOLD:mine"));
+    assert!(thread.iter().any(finished), "{thread:?}");
+}
+
+#[tokio::test]
 async fn a_question_its_chat_leaves_unanswered_goes_with_its_stopped_task() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;

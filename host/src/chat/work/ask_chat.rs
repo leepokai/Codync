@@ -61,7 +61,7 @@ enum Closed {
     Unanswered,
 }
 
-fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
+pub(super) fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
     let properties = json!({"outcome": outcome});
     analytics::capture(hub, event, properties.as_object().cloned().unwrap_or_default());
 }
@@ -254,7 +254,7 @@ pub(super) fn forget(hub: &Hub, thread: &str) {
     let open = hub.work.questions.locked().remove(thread);
     match open.map(|w| w.on) {
         Some(On::Chat) => counted(hub, Event::ChatAnswered, Closed::Unanswered),
-        Some(On::Thread { .. }) => super::peer::counted(hub, super::peer::WaitEnded::Abandoned),
+        Some(On::Thread { .. }) => counted(hub, Event::ThreadWaitEnded, super::peer::WaitEnded::Abandoned),
         None => {}
     }
 }

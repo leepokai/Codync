@@ -8,7 +8,7 @@
 //! that already waits on another can't be asked, so two never wait on each other. Only the tasks the bot's chat
 //! handed out take part: never a thread the user started, a plan, a routine's run or another bot's request.
 
-use super::ask_chat::{On, Waiting};
+use super::ask_chat::{On, Waiting, counted};
 use super::tasks::{self, Kind, Status, Task};
 use super::tell;
 use super::thread::{Refused, post_to, thread_of};
@@ -22,6 +22,7 @@ use crate::store::{BotConfig, LimitKey};
 use anyhow::{Result, anyhow};
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const STATUS: &str = "work_status";
@@ -39,11 +40,6 @@ pub(super) enum WaitEnded {
     TargetEnded,
     /// Its own task ended or was set aside first.
     Abandoned,
-}
-
-pub(super) fn counted(hub: &Hub, outcome: WaitEnded) {
-    let properties = json!({"outcome": outcome});
-    analytics::capture(hub, Event::ThreadWaitEnded, properties.as_object().cloned().unwrap_or_default());
 }
 
 /// A thread's two tools, in place of the chat's of the same names.
@@ -152,72 +148,30 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         let Some(target) = tasks.iter().find(|t| t.id == id) else {
             return Err(refused("unknown", "no working thread has that id: work_status lists them".into()));
         };
-        let title = &target.title;
-        if target.id == sender_id {
-            return Err(refused("self", "that is your own thread".into()));
-        }
-        if !handed_out(target) {
-            return Err(refused("not_handed_out", format!("\"{title}\" takes no messages from threads")));
-        }
-        let gone = match target.status {
-            Status::Working | Status::NeedsYou => None,
-            Status::Waiting => Some(("not_started", "hasn't started yet")),
-            Status::Done | Status::Failed => Some(("ended", "has ended")),
-            Status::Stopped => Some(("stopped", "was stopped")),
-        };
-        if let Some((category, how)) = gone {
-            return Err(refused(category, format!("\"{title}\" {how}: nothing was sent")));
-        }
-        if let Some(most) = owner.limits.cap(LimitKey::ThreadMessages).filter(|most| sent >= *most) {
-            let why = format!(
-                "this task has sent {most} messages to other threads, the most the user allows (Settings, Limits): \
-                 nothing was sent"
-            );
-            return Err(refused("limit", why));
-        }
+        check_target(target, &sender_id, sent, owner.limits.cap(LimitKey::ThreadMessages))?;
         let thread = thread_of(&hub.store, target)?;
-        let title = title.clone();
         let mut data = json!({"text": text, "from": "host", FROM: from});
         if reply {
             data["ask"] = true.into();
         }
+        let ask = reply.then(|| {
+            let on = On::Thread { thread: thread.id.clone(), task: target.id.clone(), title: target.title.clone() };
+            Waiting { task: sender_id.clone(), on }
+        });
         // The waits change before the message goes out: the turn it starts must find them so.
-        let answered = {
-            let mut waits = hub.work.questions.locked();
-            let waits_on = |thread: &str, waits: &std::collections::HashMap<String, Waiting>| {
-                waits.get(thread).and_then(|w| match &w.on {
-                    On::Thread { thread, .. } => Some(thread.clone()),
-                    On::Chat => None,
-                })
-            };
-            // This message is what the other thread waits for, if it waits for this one.
-            let answers = waits_on(&thread.id, &waits).is_some_and(|on| on == me.id);
-            if reply {
-                if waits.contains_key(&me.id) {
-                    let why = "you wait for an answer already: it comes to you as a message";
-                    return Err(refused("busy", why.into()));
-                }
-                if !answers && waits_on(&thread.id, &waits).is_some() {
-                    let why = format!("\"{title}\" waits on another thread itself: tell it without reply");
-                    return Err(refused("target_waits", why));
-                }
-            }
-            if answers {
-                waits.remove(&thread.id);
-            }
-            if reply {
-                let on = On::Thread { thread: thread.id.clone(), task: id.to_owned(), title };
-                waits.insert(me.id.clone(), Waiting { task: sender_id.clone(), on });
-            }
-            answers
-        };
+        let answered = open_wait(&mut hub.work.questions.locked(), &me.id, &thread.id, &target.title, ask)?;
+        let was_answer = answered.is_some();
         let (entry, queued) = post_to(hub, &thread, data).inspect_err(|_| {
+            let mut waits = hub.work.questions.locked();
             if reply {
-                hub.work.questions.locked().remove(&me.id);
+                waits.remove(&me.id);
+            }
+            if let Some(wait) = answered {
+                waits.insert(thread.id.clone(), wait);
             }
         })?;
-        if answered {
-            counted(hub, WaitEnded::Answered);
+        if was_answer {
+            counted(hub, Event::ThreadWaitEnded, WaitEnded::Answered);
         }
         if let Some(sender) = tasks.iter_mut().find(|t| t.id == sender_id) {
             sender.messaged += 1;
@@ -228,6 +182,66 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value, reply: bool) -> Result<
         hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
     }
     Ok(id.to_owned())
+}
+
+/// Whether `target` takes a message from the task `sender`, which sent `sent` so far, at most `most`.
+fn check_target(target: &Task, sender: &str, sent: u32, most: Option<u32>) -> Result<()> {
+    let refused = |category, why: String| Err(Refused::error(category, why));
+    let title = &target.title;
+    if target.id == sender {
+        return refused("self", "that is your own thread".into());
+    }
+    if !handed_out(target) {
+        return refused("not_handed_out", format!("\"{title}\" takes no messages from threads"));
+    }
+    let gone = match target.status {
+        Status::Working | Status::NeedsYou => None,
+        Status::Waiting => Some(("not_started", "hasn't started yet")),
+        Status::Done | Status::Failed => Some(("ended", "has ended")),
+        Status::Stopped => Some(("stopped", "was stopped")),
+    };
+    if let Some((category, how)) = gone {
+        return refused(category, format!("\"{title}\" {how}: nothing was sent"));
+    }
+    if let Some(most) = most.filter(|most| sent >= *most) {
+        let why = format!(
+            "this task has sent {most} messages to other threads, the most the user allows (Settings, Limits): \
+             nothing was sent"
+        );
+        return refused("limit", why);
+    }
+    Ok(())
+}
+
+/// The waits as thread `me`'s message to thread `to` (titled `title`) leaves them: `ask`, when `me` wants an answer,
+/// is its new wait. Returns `to`'s wait when this message is the answer it waited for.
+fn open_wait(
+    waits: &mut HashMap<String, Waiting>,
+    me: &str,
+    to: &str,
+    title: &str,
+    ask: Option<Waiting>,
+) -> Result<Option<Waiting>> {
+    let to_waits_on = waits.get(to).and_then(|w| match &w.on {
+        On::Thread { thread, .. } => Some(thread.as_str()),
+        On::Chat => None,
+    });
+    let answers = to_waits_on == Some(me);
+    if ask.is_some() {
+        if waits.contains_key(me) {
+            let why = "you wait for an answer already: it comes to you as a message";
+            return Err(Refused::error("busy", why.to_owned()));
+        }
+        if !answers && to_waits_on.is_some() {
+            let why = format!("\"{title}\" waits on another thread itself: tell it without reply");
+            return Err(Refused::error("target_waits", why));
+        }
+    }
+    let answered = if answers { waits.remove(to) } else { None };
+    if let Some(wait) = ask {
+        waits.insert(me.to_owned(), wait);
+    }
+    Ok(answered)
 }
 
 /// `thread`'s task ended or was set aside: the threads that wait for it hear that no answer comes. May run under the
@@ -250,7 +264,7 @@ pub(super) fn gone(hub: &Hub, thread: &str) {
         waiting
     };
     for (asker, from) in waiting {
-        counted(hub, WaitEnded::TargetEnded);
+        counted(hub, Event::ThreadWaitEnded, WaitEnded::TargetEnded);
         let data = json!({"text": "Ended without answering.", "from": "host", FROM: from});
         if let Err(error) = hub.send_cmd(&asker, Cmd::PeerGone(data)) {
             tracing::warn!(thread = asker, error = format!("{error:#}"), "couldn't tell a thread its wait is over");

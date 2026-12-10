@@ -530,7 +530,13 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     pull::refresh(hub, bot, &cfg.id, pull::TURN_EVERY);
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
-        Ok(None) => next(hub),
+        Ok(None) => {
+            // Set aside to start again, it never reaches `task_over`.
+            if !works_on(&hub.store, cfg) {
+                peer::gone(hub, &cfg.id);
+            }
+            next(hub);
+        }
         Err(error) => {
             host_error!(hub, "couldn't save a task's end", thread = %cfg.id, error = format!("{error:#}"));
             next(hub);

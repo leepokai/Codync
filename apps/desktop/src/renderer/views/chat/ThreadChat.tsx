@@ -1,7 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
-import { fill } from '@shared/fill'
 import { isTold } from '@shared/threads'
 import { agentOf, groupLine, startedByLine, isLive, phaseWords, readOnlyReason, workStatusWord, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
@@ -48,7 +47,7 @@ import { WhereCopy } from './WorkWhere'
 import { UsageRing } from './UsageRing'
 import { PullChip } from './PullChip'
 import { useThreadPr } from './use-thread-pr'
-import { Folded, Mine, ThreadReadFailed, Told, useThreadEntries } from './WorkThreadTranscript'
+import { Folded, Mine, ThreadReadFailed, Told, ToldQuote, useThreadEntries } from './WorkThreadTranscript'
 import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { PlanLines } from './PlanLines'
 import { PlanNotice } from './PlanNotice'
@@ -172,21 +171,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     if (e.botId === bot.id || it.kind === 'exchanges') return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={setArtifactId} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
-    // Another thread's message says whose it is above its words.
-    if (isTold(e)) {
-      const from = e.data.fromThread
-      return (
-        <VStack align="stretch" gap={4} className="chat-row group-start">
-          {from ? (
-            <HStack gap={4}>
-              <Icon name="arrow.turn.down.right" size={11} />
-              <Text size="caption" tone="tertiary">{fill(tr('From thread {name}'), { name: from.title })}</Text>
-            </HStack>
-          ) : null}
-          <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{e.data.text ?? ''}</Text>
-        </VStack>
-      )
-    }
+    if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
       return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>

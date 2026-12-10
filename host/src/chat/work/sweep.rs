@@ -62,6 +62,8 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
+                // One set aside to start again never reaches `task_over`.
+                super::peer::gone(hub, thread);
                 end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
             })
             .collect::<Vec<_>>();

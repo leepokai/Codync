@@ -4,12 +4,12 @@
 //! The bot's instructions (name, description, skills, memory) are rendered once
 //! and kept as a [`Snapshot`] keyed by the ACP session and its *compaction
 //! epoch*. How it reaches the agent depends on the harness (`agent::bot::Instructions`).
-//! The snapshot stays byte-identical, so the prompt cache stays warm, until the
-//! agent compacts its context (a `compaction_update`) or a new session starts.
+//! The snapshot stays byte-identical, so the prompt cache stays warm, for as
+//! long as the session lasts: only a new session renders it anew.
 //! Profile edits in between are announced once as an `<agent_profile_update>`
-//! block on the next message and folded into the snapshot after the next
-//! compaction. Memory changes in between are told on the next message the same way
-//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]).
+//! block on the next message. Memory changes in between are told on the next message the same way
+//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]). When the agent
+//! compacts its context (a `compaction_update`, a new epoch) it may drop what it was told, so all of it is owed again.
 
 mod missing;
 
@@ -77,7 +77,7 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unprompted: bool,
     /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
-    /// over, as its instructions hold them all.
+    /// over, as its instructions hold them all, and so does a compaction, which may have dropped them.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
     pub told: Vec<Missing>,
     /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
@@ -530,7 +530,7 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
 }
 
 /// After the turn that carried an update reached the agent: remember it heard
-/// `identity`, unless the snapshot moved on meanwhile (a compaction re-rendered it).
+/// `identity`, unless the snapshot moved on meanwhile (rendered anew, or a compaction counted).
 pub fn mark_announced(store: &Store, bot_id: &str, turn_snapshot: &Snapshot, identity: Identity) -> Result<()> {
     update_if_current(store, bot_id, turn_snapshot, |current| {
         let changed = current.announced != identity;
@@ -554,7 +554,7 @@ pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> 
 }
 
 /// After the turn whose prompt told the session `missing` (paragraphs its instructions predate) went through: they
-/// aren't told again until its instructions are rendered anew.
+/// aren't told again until a compaction may have dropped them, or its instructions are rendered anew.
 pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missing]) -> Result<()> {
     update_if_current(store, bot_id, sent, |current| {
         let before = current.told.len();

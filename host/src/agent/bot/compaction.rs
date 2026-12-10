@@ -242,8 +242,9 @@ impl Actor {
         }
     }
 
-    /// The agent summarized its context: the next turn gets freshly rendered instructions and memory (see
-    /// `context`), a harness that got them in its first message gets them again, and the chat shows the summary.
+    /// The agent summarized its context: the next turn is told again what the summary may have dropped (see
+    /// `context`, `memory::compacted`), a harness that got its instructions in its first message gets them again, and
+    /// the chat shows the summary.
     pub(super) fn compacted(&mut self, id: &str, summary: Option<String>) {
         let Some(sid) = self.turn_session.clone() else { return };
         match context::bump_epoch(&self.hub.store, self.cfg.owner(), &sid, id) {
@@ -464,8 +465,8 @@ impl Actor {
         }
     }
 
-    /// Runs a compaction the host decided on, as a hidden turn in the main chat. Dreaming goes first, and Claude's
-    /// opening is rendered again, so the compaction keeps current memory (render, load, compact).
+    /// Runs a compaction the host decided on, as a hidden turn in the main chat. Dreaming goes first; the session and
+    /// its instructions stay as they are.
     pub(super) async fn start_compaction(&mut self, idle: bool, done_tx: &tokio::sync::mpsc::UnboundedSender<Done>) {
         let (Some(sid), Some(command)) = (self.session_id.clone(), self.compact_command()) else { return };
         // Decided when it was queued; another turn or a change of the setting may have come first.

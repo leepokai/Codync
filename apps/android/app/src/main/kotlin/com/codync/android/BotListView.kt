@@ -472,7 +472,7 @@ private class RosterReorder {
 }
 
 /** Roster order: pinned bots, then where the user dragged them, then most recent activity. */
-internal fun roster(bots: List<Bot>): List<Bot> = bots.filter { !it.deleted && !it.hidden }
+internal fun roster(bots: List<Bot>): List<Bot> = bots.filter { !it.deleted && !it.hidden && it.conversation == null }
     .sortedWith(compareBy<Bot> { it.band }.thenBy { it.position }.thenByDescending { it.lastAt })
 
 /**

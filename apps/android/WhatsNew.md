@@ -9,10 +9,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.61.0
 ### zh-Hant
+- 機器人之間的訊息現在是一個可以打開、你也能加入的對話。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
 
 ### en-US
+- Messages between bots are now a conversation you can open and join. Updating to this version is required.
 - A bot's threads can now message each other directly.
 - A routine that runs again and again now takes one line in the chat, with a count.
 

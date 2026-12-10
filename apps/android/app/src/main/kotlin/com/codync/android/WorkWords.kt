@@ -100,9 +100,13 @@ internal fun outsideLine(bot: Bot, tr: (String) -> String): String = when {
 internal fun startedByLine(task: WorkTask, tr: (String) -> String): String? =
     task.startedBy?.label?.takeIf { it.isNotEmpty() }?.let { tr("Started by {name} (MCP)").replace("{name}", it) }
 
-/** The group chat its bot started it from, under the thread's title; null for any other. */
-internal fun groupLine(task: WorkTask, tr: (String) -> String): String? =
-    task.group?.name?.takeIf { it.isNotEmpty() }?.let { fill(tr("From group {name}"), "name" to it) }
+/** The group chat, or the conversation with another bot (one of [bots]), its bot started it from, under the thread's
+ *  title; null for any other. */
+internal fun groupLine(task: WorkTask, tr: (String) -> String, bots: List<Bot> = emptyList()): String? {
+    val from = task.group?.takeIf { it.name.isNotEmpty() } ?: return null
+    val conversation = bots.any { it.id == from.id && it.conversation != null }
+    return fill(tr(if (conversation) "From conversation {name}" else "From group {name}"), "name" to from.name)
+}
 
 /** A member's line about its task in a group, as its bubble shows it: how the task stands (the template translated first,
  *  then the title, which is content), and what it reported under it. */

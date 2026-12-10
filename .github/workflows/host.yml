@@ -8,7 +8,7 @@ on:
     branches: [dev]
     paths: ["host/**", "apps/screen-linux/**", "packaging/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/host.yml"]
+    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", ".github/workflows/host.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag and dev runs always finish (dev runs queue, so
 # channel uploads never overlap).

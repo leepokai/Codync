@@ -26,7 +26,7 @@ committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` a
 tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow
 ticks every item with "N/A: release PR"). Items are counted, not matched word for word, so
 rewording one in the template doesn't fail open PRs; adding one does. `python3 tools/pr-validation-test.py` tests the
-script, and the pre-commit hook runs it when the script or the template changes. A ticked box is the author's claim, not proof: the review still
+script (CI runs it on every PR). A ticked box is the author's claim, not proof: the review still
 checks it against the diff and our own end-to-end run.
 
 ## Steps
@@ -60,7 +60,7 @@ checks it against the diff and our own end-to-end run.
    deviations and the part of the problem it misses are fixed on its branch first, each with a test. We may edit
    it as much as it needs, its tests included. Then the `after-change` workflow runs on the worktree (a PR's branch
    included): review, fixes and e2e, at the tier [below](#tiers) gives it.
-5. **Merge.** An issue's fix lands on `dev` by the after-change handoff (commit with `Refs #N`), and the issue is closed as soon as it is on `dev`. A PR's fixes are
+5. **Merge.** An issue's fix goes into `dev` through a pull request of our own ([the after-change handoff](clean-code.md#into-dev-through-a-pull-request), `Refs #N`), and the issue is closed as soon as it is on `dev`. A PR's fixes are
    pushed to its branch, and it merges into `dev` (squash) only when the **gate** passes on its head commit: CI
    green, no conflict with `dev`, and Greptile's confidence score **4/5 or more** (`python3 tools/pr-gate.py <n>`),
    and the squash is pinned to that commit (`gh pr merge --match-head-commit`). Up to two rounds fix the failing
@@ -140,5 +140,5 @@ head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub ca
 push itself; `@greptileai review` is commented once, and only when the head is stable and CI is green.
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
-workflow's routing with canned agent results (the pre-commit hook runs both), and
+workflow's routing with canned agent results (CI runs both), and
 `python3 tools/pr-gate-test.py` the gate's parsing and decision.

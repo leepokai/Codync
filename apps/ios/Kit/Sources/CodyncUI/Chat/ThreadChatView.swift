@@ -232,7 +232,7 @@ struct ThreadChatView: View {
     private func menu(_ task: WorkTask) -> [MenuItem] {
         guard let bot else { return [] }
         return ThreadMenu(
-            task: task, bot: bot, enabled: !model.isOffline,
+            task: task, bot: bot, home: model.hello?.home ?? "", enabled: !model.isOffline,
             details: showsDetails ? { details = DetailsRequest() } : nil,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
@@ -460,8 +460,7 @@ private struct ThreadStatusLine: View {
 }
 
 /// What a thread runs on, in its composer's row: the agent, or where the computer can switch it its model
-/// (`ThreadModelChip`), then where it works unless that is its bot's own folder, which goes without saying (the
-/// desktop's).
+/// (`ThreadModelChip`). Where it works is the ⋯ menu's (`ThreadMenu`), which a narrow row has no room for.
 struct ThreadComposerChips: View {
     let bot: Bot
     let task: WorkTask
@@ -480,9 +479,6 @@ struct ThreadComposerChips: View {
                 }
                 .foregroundStyle(Palette.secondary)
                 .accessibilityElement(children: .combine)
-            }
-            if !(bot.managedWorkspace && task.worktree == nil && task.folder == bot.cwd) {
-                WhereCopy(task: task).layoutPriority(-1)
             }
         }
     }

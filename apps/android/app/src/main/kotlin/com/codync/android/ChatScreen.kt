@@ -187,7 +187,7 @@ import kotlinx.coroutines.delay
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
             openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
     }
-    CodyncDialog("Microphone access is off", micDenied, { micDenied = false },
+    NoticeDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone in Android settings to talk to your bot.") {
         listOf(DialogAction("Open settings") { openAppSettings(context) })
     }

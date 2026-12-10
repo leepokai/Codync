@@ -130,7 +130,7 @@ With the agent's own memory on, the **This bot** section also has a **Codync's m
 
 ### Both memories on
 
-Turning on the agent's own memory (or Codync's again beside it) leaves the bot with two memories, so Codync asks first: the bot may remember the same thing twice, the two can disagree, both take up room in its context, and what you edit or forget in Codync doesn't reach the agent's. **Cancel** leaves things as they were. While both are on, a line under **Codync's memory** says so.
+Turning on the agent's own memory (or Codync's again beside it) leaves the bot with two memories, so Codync asks first: the bot may remember the same thing twice, the two can disagree, both take up room in its context, and what you edit or forget in Codync doesn't reach the agent's. **Cancel** (on a phone, a tap outside the question) leaves things as they were. While both are on, a line under **Codync's memory** says so.
 
 ## Remembering things about you
 
@@ -159,8 +159,8 @@ The terminal UI says the same in the memory sheet's note.
 The bot's chat, its memory and the agent's session are separate things.
 
 - **New session** gives the agent a fresh context. The chat stays in the app, and memory carries over: every new session starts with MEMORY.md in full and the list of notes.
-- **During a session,** when memory changes (by another bot sharing About you, dreaming, or your own edit), the bot is told with its next message which memory files changed, and reads them when they matter. The session that made a change isn't told of it. After a compaction or in a new session it has the whole memory again.
-- **Compaction:** on Auto, the default, the agent summarizes a full conversation itself, and the bot then gets its instructions and memory again. With another [Summarize long chats](/docs/bots#summarize-long-chats) choice, Codync has the agent summarize sooner: dreaming runs first, so what you said reaches memory before it's summarized, and afterwards the bot's instructions and memory are applied again. Sometimes Codync starts a fresh conversation with a summary card instead. See [Fresh conversations](/docs/conversations#fresh-conversations).
+- **During a session,** when memory changes (by another bot sharing About you, dreaming, or your own edit), the bot is told with its next message which memory files changed, and reads them when they matter. The session that made a change isn't told of it. After a compaction it's told again which files changed since the session began; a new session has the whole memory again.
+- **Compaction:** on Auto, the default, the agent summarizes a full conversation itself. The bot keeps the instructions its session started with, and its next message tells it again what the summary may have dropped: changes to its profile and which memory files changed. With another [Summarize long chats](/docs/bots#summarize-long-chats) choice, Codync has the agent summarize sooner: dreaming runs first, so what you said reaches memory before it's summarized, and the same happens afterwards. Sometimes Codync starts a fresh conversation with a summary card instead. See [Fresh conversations](/docs/conversations#fresh-conversations).
 - If the agent has deleted an old session, the bot starts fresh, and its memory is still there.
 
 ## Limits

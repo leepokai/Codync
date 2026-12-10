@@ -4,12 +4,12 @@
 //! The bot's instructions (name, description, skills, memory) are rendered once
 //! and kept as a [`Snapshot`] keyed by the ACP session and its *compaction
 //! epoch*. How it reaches the agent depends on the harness (`agent::bot::Instructions`).
-//! The snapshot stays byte-identical, so the prompt cache stays warm, until the
-//! agent compacts its context (a `compaction_update`) or a new session starts.
+//! The snapshot stays byte-identical, so the prompt cache stays warm, for as
+//! long as the session lasts: only a new session renders it anew.
 //! Profile edits in between are announced once as an `<agent_profile_update>`
-//! block on the next message and folded into the snapshot after the next
-//! compaction. Memory changes in between are told on the next message the same way
-//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]).
+//! block on the next message. Memory changes in between are told on the next message the same way
+//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]). When the agent
+//! compacts its context (a `compaction_update`, a new epoch) it may drop what it was told, so all of it is owed again.
 
 mod missing;
 
@@ -77,7 +77,7 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unprompted: bool,
     /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
-    /// over, as its instructions hold them all.
+    /// over, as its instructions hold them all, and so does a compaction, which may have dropped them.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
     pub told: Vec<Missing>,
     /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
@@ -142,15 +142,22 @@ fn save(store: &Store, bot_id: &str, s: &Snapshot) -> Result<()> {
     store.kv_set(&key(bot_id, &s.session), &serde_json::to_string(s)?)
 }
 
-/// The snapshot for `session` at its current epoch, rendering a fresh one when
-/// the stored one belongs to another session or an earlier epoch.
+/// The instructions of `session`: rendered once, then kept for as long as the session lasts. A compaction keeps them
+/// too, but may drop what the conversation was told since (profile updates, paragraphs they predate): those are owed
+/// again.
 pub fn resolve(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot> {
     // A thread's sessions are kept with its bot's, as its memory is.
     let owner = cfg.owner();
     let epoch = epoch(store, owner, session);
     let stored = load(store, owner, session);
-    if let Some(s) = stored.as_ref().filter(|s| s.epoch == epoch && !s.system.is_empty()) {
-        return Ok(s.clone());
+    if let Some(mut s) = stored.clone().filter(|s| !s.system.is_empty()) {
+        if s.epoch != epoch {
+            s.epoch = epoch;
+            s.announced = s.system_identity.clone();
+            s.told.clear();
+            save(store, owner, &s)?;
+        }
+        return Ok(s);
     }
     let identity = Identity::of(store, cfg);
     let memory = crate::chat::memory::current_revision(store, owner);
@@ -170,18 +177,6 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str) -> Result<Snapshot
     };
     save(store, owner, &s)?;
     Ok(s)
-}
-
-/// One session's instructions are rendered again on its next turn: before a compaction the host starts, so the
-/// compaction keeps them as they are now.
-pub fn refresh(store: &Store, bot_id: &str, session: &str) -> Result<()> {
-    match load(store, bot_id, session) {
-        Some(mut s) => {
-            s.system.clear();
-            save(store, bot_id, &s)
-        }
-        None => Ok(()),
-    }
 }
 
 /// Every session of the bot renders its instructions again on its next turn (after the move from the old memory).
@@ -532,7 +527,7 @@ pub fn profile_update(store: &Store, snapshot: &Snapshot, cfg: &BotConfig) -> Op
 }
 
 /// After the turn that carried an update reached the agent: remember it heard
-/// `identity`, unless the snapshot moved on meanwhile (a compaction re-rendered it).
+/// `identity`, unless the snapshot moved on meanwhile (rendered anew, or a compaction counted).
 pub fn mark_announced(store: &Store, bot_id: &str, turn_snapshot: &Snapshot, identity: Identity) -> Result<()> {
     update_if_current(store, bot_id, turn_snapshot, |current| {
         let changed = current.announced != identity;
@@ -556,7 +551,7 @@ pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> 
 }
 
 /// After the turn whose prompt told the session `missing` (paragraphs its instructions predate) went through: they
-/// aren't told again until its instructions are rendered anew.
+/// aren't told again until a compaction may have dropped them, or its instructions are rendered anew.
 pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missing]) -> Result<()> {
     update_if_current(store, bot_id, sent, |current| {
         let before = current.told.len();
@@ -749,7 +744,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_is_frozen_until_compaction_and_updates_are_announced_once() {
+    fn snapshot_stays_frozen_and_updates_are_announced_once_per_compaction() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
         let first = adopt(&store, &a, "s1", "SYSTEM v1".into(), String::new()).expect("adopt");
@@ -767,12 +762,17 @@ mod tests {
         assert_eq!(snap.system, "SYSTEM v1");
         assert!(profile_update(&store, &snap, &b).is_none());
 
-        // A compaction folds the new identity into a fresh render.
+        // A compaction keeps the instructions, and may have dropped the update: it is owed again.
+        mark_told(&store, &a.id, &snap, &[Missing::FollowUp]).expect("mark");
         assert!(bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
         assert!(!bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
-        let folded = resolve(&store, &b, "s1").expect("resolve");
-        assert_eq!(folded.epoch, 1);
-        assert!(folded.system.contains("Description: Fix bugs and write tests"));
+        let kept = resolve(&store, &b, "s1").expect("resolve");
+        assert_eq!((kept.epoch, kept.system.as_str()), (1, "SYSTEM v1"));
+        assert_eq!(kept.told, [] as [Missing; 0]);
+        let (text, identity) = profile_update(&store, &kept, &b).expect("owed again");
+        assert!(text.expect("something to say").contains("Current description: Fix bugs and write tests"));
+        mark_announced(&store, &a.id, &kept, identity).expect("mark");
+        assert!(profile_update(&store, &resolve(&store, &b, "s1").unwrap(), &b).is_none(), "told once");
         // A new session starts over at epoch 0.
         assert_eq!(epoch(&store, &a.id, "s2"), 0);
     }

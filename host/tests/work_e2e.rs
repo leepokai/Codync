@@ -340,6 +340,36 @@ async fn a_workflow_its_agent_reports_holds_its_task_until_the_agents_own_turn_r
     assert!(asked.contains(&true) && asked.contains(&false), "a thread asks, the chat doesn't: {asked:?}");
 }
 
+/// A compaction only summarizes the conversation: the next message goes to the session as it is, even with memory
+/// changed since it opened. Loading it again would stop the agent's process, and the workflow it runs with it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_compaction_while_a_workflow_runs_leaves_the_session_and_the_workflow_as_they_are() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks claude").await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    wait("the thread's turn to end", async || (!finals(&host, &bot, &thread).await.is_empty()).then_some(())).await;
+    let answered = async |words: &str| {
+        tell(&host, &bot, &working, words).await;
+        let reply = format!("Thread {words}:");
+        wait("the thread's answer", async || {
+            finals(&host, &bot, &thread).await.iter().any(|f| f.starts_with(&reply)).then_some(())
+        })
+        .await;
+    };
+    answered("COMPACT").await;
+    host.write_memory(Some(&bot), "food.md", "---\ndescription: Allergic to peanuts\n---\n- No peanuts\n");
+    answered("and now").await;
+
+    assert_eq!(host.log(&bot, "loads.jsonl"), [] as [Value; 0], "loading the session again would end the workflow");
+    let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
+    assert_eq!(now["background"][0]["name"], "code-change", "the workflow still runs: {now}");
+    release(&host, &bot, "review");
+    task(&host, &bot, "Review", "done").await;
+}
+
 /// The agent hears nothing of a stop of its background work, so no turn of its own follows: the task that waited on
 /// the last of it asks its thread for the report.
 #[cfg(unix)]

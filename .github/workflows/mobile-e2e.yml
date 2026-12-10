@@ -68,7 +68,6 @@ jobs:
       matrix:
         # Six, so each stays short: the long ones lost their runner more often.
         shard: [1, 2, 3, 4, 5, 6]
-        attempt: [1, 2, 3, 4, 5] # TEMPORARY: five runs to prove it
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: mobile-e2e-android-${{ matrix.shard }}-${{ matrix.attempt }}
+          name: mobile-e2e-android-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/logcat.txt
             ~/.maestro/tests

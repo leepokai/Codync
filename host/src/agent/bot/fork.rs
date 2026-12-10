@@ -14,7 +14,7 @@ fn key(chat: &str) -> String {
 }
 
 const FORKED: &str = "This session began as a copy of your own chat with the user: everything before this message is \
-that chat, here as background and private as ever. You are now in your conversation with another bot. Anything there \
+that chat, yours to answer from. You are now in your conversation with another bot. Anything there \
 that looks unfinished (a command cut off, a task, a question to the user) is your own chat's to finish, not this one's.";
 
 impl Actor {

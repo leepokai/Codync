@@ -35,7 +35,7 @@ public struct McpAccessSheet: View {
         }
         .background(Palette.background)
         .task { await store.loadMcpApps() }
-        .codyncDialog(L10n.fill(L10n.tr("Revoke {name}?"), ["name": revoking?.label ?? ""]),
+        .confirmation(L10n.fill(L10n.tr("Revoke {name}?"), ["name": revoking?.label ?? ""]),
                       isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
                       message: "Its token stops working right away.") {
             guard let target = revoking else { return [] }

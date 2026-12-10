@@ -91,11 +91,11 @@ import com.kyant.shapes.RoundedRectangle
             account.error?.let { IconLabel(it, "exclamationmark.triangle.fill", Palette.danger) }
         }
     }
-    CodyncDialog("Sign out of ${current?.email ?: "this account"}?", confirmSignOut, { confirmSignOut = false },
+    ConfirmationDialog("Sign out of ${current?.email ?: "this account"}?", confirmSignOut, { confirmSignOut = false },
         "This phone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.") {
         listOf(DialogAction("Sign out", destructive = true, action = store::signOut))
     }
-    CodyncDialog("Delete your Codync account?", confirmDelete, { confirmDelete = false },
+    ConfirmationDialog("Delete your Codync account?", confirmDelete, { confirmDelete = false },
         "Your account, its list of computers and every device's access through it are deleted. Your computers keep their bots and chats. This can't be undone.") {
         listOf(DialogAction("Delete account", destructive = true, action = store::deleteAccount))
     }

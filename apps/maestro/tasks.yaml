@@ -248,7 +248,9 @@ onFlowComplete:
 - tapOn: "Stop"
 - assertVisible: "Stop this task\\?"
 - assertVisible: "What it already changed stays."
-- tapOn: "Cancel"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
 - assertVisible: "Work · .*"
 - tapOn: "Stop"
 - tapOn:

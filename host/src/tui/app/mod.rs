@@ -507,11 +507,11 @@ impl App {
     /// Next bot (after the selected one, wrapping) whose mark matches.
     fn jump(&mut self, want: Mark) {
         // A bot busy in a group needs you there, and the group is marked too: skip the bot. A conversation isn't in
-        // the roster but may hold the card.
+        // the roster but may hold the card: only `!` goes there.
         let ids: Vec<(String, bool)> = self
             .roster()
             .into_iter()
-            .chain(self.bots.values().filter(|b| b.conversation))
+            .chain(self.bots.values().filter(|b| b.conversation && want == Mark::Need))
             .map(|b| (b.id.clone(), b.roster_mark() == want && (want != Mark::Need || b.away().is_none())))
             .collect();
         let start = self.selected.as_ref().and_then(|s| ids.iter().position(|(x, _)| x == s)).map_or(0, |i| i + 1);

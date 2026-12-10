@@ -77,8 +77,10 @@ struct MemoryCard: View {
         }
         .confirmation("Forget this?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
                       message: "No bot or dreaming will write it back.") {
-            [DialogAction("Forget", destructive: true) {
-                if let fact = forgetting { memory?.editInPlace(.line(old: fact.text, new: nil), shared: fact.shared) }
+            // Taken now: the system dialog clears `forgetting` before it runs the action.
+            let target = forgetting
+            return [DialogAction("Forget", destructive: true) {
+                if let fact = target { memory?.editInPlace(.line(old: fact.text, new: nil), shared: fact.shared) }
             }]
         }
     }

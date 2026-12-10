@@ -162,6 +162,49 @@ async fn routine(host: &Host, bot: &str, name: &str, instruction: &str) -> Strin
     host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned()
 }
 
+async fn workflow_with_agent_step(host: &Host, bot: &str) -> String {
+    let created =
+        host.call("createWorkflow", json!({"title": "Pause step", "graph": {"nodes": [], "edges": []}})).await;
+    let workflow = created["workflow"]["id"].as_str().unwrap().to_owned();
+    let graph = json!({
+        "nodes": [{
+            "id": "a",
+            "kind": "agent",
+            "at": {"x": 80, "y": 80},
+            "fields": {"botId": bot, "task": "WORKFLOW_SHOULD_NOT_RUN"}
+        }],
+        "edges": []
+    });
+    host.call(
+        "saveWorkflowGraph",
+        json!({"id": workflow, "baseRevision": created["workflow"]["revision"], "graph": graph}),
+    )
+    .await;
+    workflow
+}
+
+async fn observed_workflow_agent_step(host: &Host, run_id: &str) -> (Value, Value) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let detail = loop {
+        let detail = host.call("workflowRun", json!({"runId": run_id})).await;
+        let status = detail["run"]["steps"]
+            .as_array()
+            .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
+            .and_then(|step| step["status"].as_str())
+            .unwrap_or("");
+        if status != "running" || Instant::now() >= deadline {
+            break detail;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let step = detail["run"]["steps"]
+        .as_array()
+        .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    (detail, step)
+}
+
 #[tokio::test]
 async fn a_request_queued_before_a_pause_does_not_start_after_resume() {
     let gates = Gates::new();
@@ -481,23 +524,7 @@ async fn a_workflow_step_queued_before_a_pause_ends_cancelled() {
     host.call("send", json!({"botId": bot, "text": "HOLD:chat", "clientNonce": "hold-chat"})).await;
     wait_for("the held turn's prompt", async || prompt_blob(&host).contains("HOLD:chat")).await;
 
-    let created =
-        host.call("createWorkflow", json!({"title": "Pause step", "graph": {"nodes": [], "edges": []}})).await;
-    let workflow = created["workflow"]["id"].as_str().unwrap();
-    let graph = json!({
-        "nodes": [{
-            "id": "a",
-            "kind": "agent",
-            "at": {"x": 80, "y": 80},
-            "fields": {"botId": bot, "task": "WORKFLOW_SHOULD_NOT_RUN"}
-        }],
-        "edges": []
-    });
-    host.call(
-        "saveWorkflowGraph",
-        json!({"id": workflow, "baseRevision": created["workflow"]["revision"], "graph": graph}),
-    )
-    .await;
+    let workflow = workflow_with_agent_step(&host, &bot).await;
 
     gates.arm("workflow_step_queued");
     let run = host.call("startWorkflowRun", json!({"id": workflow, "requestId": "pause-step-1"})).await;
@@ -507,24 +534,7 @@ async fn a_workflow_step_queued_before_a_pause_ends_cancelled() {
     host.call("updateBot", json!({"id": bot, "paused": false})).await;
     gates.release("workflow_step_queued");
 
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let detail = loop {
-        let detail = host.call("workflowRun", json!({"runId": run_id})).await;
-        let status = detail["run"]["steps"]
-            .as_array()
-            .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
-            .and_then(|step| step["status"].as_str())
-            .unwrap_or("");
-        if status != "running" || Instant::now() >= deadline {
-            break detail;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    let step = detail["run"]["steps"]
-        .as_array()
-        .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
-        .cloned()
-        .unwrap_or(Value::Null);
+    let (detail, step) = observed_workflow_agent_step(&host, &run_id).await;
     assert_eq!(
         step["status"], "stopped",
         "a workflow step queued before the pause failed at admission instead of being cancelled: {detail}"
@@ -542,23 +552,7 @@ async fn a_workflow_step_read_after_pause_and_resume_is_cancelled() {
     let host = gates.host().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
 
-    let created =
-        host.call("createWorkflow", json!({"title": "Pause step", "graph": {"nodes": [], "edges": []}})).await;
-    let workflow = created["workflow"]["id"].as_str().unwrap();
-    let graph = json!({
-        "nodes": [{
-            "id": "a",
-            "kind": "agent",
-            "at": {"x": 80, "y": 80},
-            "fields": {"botId": bot, "task": "WORKFLOW_SHOULD_NOT_RUN"}
-        }],
-        "edges": []
-    });
-    host.call(
-        "saveWorkflowGraph",
-        json!({"id": workflow, "baseRevision": created["workflow"]["revision"], "graph": graph}),
-    )
-    .await;
+    let workflow = workflow_with_agent_step(&host, &bot).await;
 
     gates.arm("before_cmd");
     let run = host.call("startWorkflowRun", json!({"id": workflow, "requestId": "pause-step-read"})).await;
@@ -568,24 +562,7 @@ async fn a_workflow_step_read_after_pause_and_resume_is_cancelled() {
     host.call("updateBot", json!({"id": bot, "paused": false})).await;
     gates.release("before_cmd");
 
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let detail = loop {
-        let detail = host.call("workflowRun", json!({"runId": run_id})).await;
-        let status = detail["run"]["steps"]
-            .as_array()
-            .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
-            .and_then(|step| step["status"].as_str())
-            .unwrap_or("");
-        if status != "running" || Instant::now() >= deadline {
-            break detail;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    let step = detail["run"]["steps"]
-        .as_array()
-        .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
-        .cloned()
-        .unwrap_or(Value::Null);
+    let (detail, step) = observed_workflow_agent_step(&host, &run_id).await;
     assert_eq!(
         step["status"], "stopped",
         "a workflow step read after the resume failed at admission instead of being cancelled: {detail}"
@@ -603,23 +580,7 @@ async fn a_pause_between_the_step_guard_and_its_stamp_cancels_it() {
     let host = gates.host().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
 
-    let created =
-        host.call("createWorkflow", json!({"title": "Pause step", "graph": {"nodes": [], "edges": []}})).await;
-    let workflow = created["workflow"]["id"].as_str().unwrap();
-    let graph = json!({
-        "nodes": [{
-            "id": "a",
-            "kind": "agent",
-            "at": {"x": 80, "y": 80},
-            "fields": {"botId": bot, "task": "WORKFLOW_SHOULD_NOT_RUN"}
-        }],
-        "edges": []
-    });
-    host.call(
-        "saveWorkflowGraph",
-        json!({"id": workflow, "baseRevision": created["workflow"]["revision"], "graph": graph}),
-    )
-    .await;
+    let workflow = workflow_with_agent_step(&host, &bot).await;
 
     gates.arm("before_workflow_step_stamp");
     let run = host.call("startWorkflowRun", json!({"id": workflow, "requestId": "pause-step-stamp"})).await;
@@ -629,24 +590,7 @@ async fn a_pause_between_the_step_guard_and_its_stamp_cancels_it() {
     host.call("updateBot", json!({"id": bot, "paused": false})).await;
     gates.release("before_workflow_step_stamp");
 
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let detail = loop {
-        let detail = host.call("workflowRun", json!({"runId": run_id})).await;
-        let status = detail["run"]["steps"]
-            .as_array()
-            .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
-            .and_then(|step| step["status"].as_str())
-            .unwrap_or("");
-        if status != "running" || Instant::now() >= deadline {
-            break detail;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    let step = detail["run"]["steps"]
-        .as_array()
-        .and_then(|steps| steps.iter().find(|step| step["kind"] == "agent"))
-        .cloned()
-        .unwrap_or(Value::Null);
+    let (detail, step) = observed_workflow_agent_step(&host, &run_id).await;
     assert_eq!(
         step["status"], "stopped",
         "a workflow step stamped after the resume started under the new generation: {detail}"

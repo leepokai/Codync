@@ -73,7 +73,9 @@ const paste = async (page: Page, lines: number, scope = '') => {
 const pageUpToTop = async (page: Page, grown: { dockTop: number }, scope = '') => {
   let pressed = 0
   let now = (await read(page, scope))!
-  while (now.fieldTop > 0 && pressed < 80) {
+  // The cap only ends a stuck run: the narrow side chat wraps the paste into more pages than the chat's box, and
+  // Linux's fonts into more still (80 presses left it 455px short there).
+  while (now.fieldTop > 0 && pressed < 200) {
     await page.keyboard.press('PageUp')
     pressed++
     now = await settled(page, scope)

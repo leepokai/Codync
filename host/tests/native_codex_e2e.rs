@@ -10,7 +10,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// #822: Codex asks to approve an MCP tool call with a form that has no fields. It reaches the client as a tool
-/// permission, and the option picked goes back as Codex's answer, the session scope included.
+/// permission, and the option picked goes back as Codex's answer, the session scope included. Two approvals for calls
+/// with the same arguments each go on their own call.
 #[test]
 fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
     if common::python_missing() {
@@ -59,6 +60,8 @@ fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
 
     let asked = until(&|l| l["method"].is_string() && !l["id"].is_null());
     assert_eq!(asked["method"], "session/request_permission", "{asked:#}");
+    let second = until(&|l| l["method"] == "session/request_permission");
+    assert_eq!(second["params"]["toolCall"]["toolCallId"], "call_2", "the second card is on the other call");
     let params = &asked["params"];
     assert_eq!(params["toolCall"]["toolCallId"], "call_1", "the card is on the call it asks for");
     assert_eq!(params["toolCall"]["title"], "demo.echo");
@@ -70,11 +73,17 @@ fn a_codex_mcp_tool_approval_asks_for_a_permission_and_answers_with_the_pick() {
 
     send(json!({"jsonrpc": "2.0", "id": asked["id"],
         "result": {"outcome": {"outcome": "selected", "optionId": "allow-always"}}}));
+    send(json!({"jsonrpc": "2.0", "id": second["id"],
+        "result": {"outcome": {"outcome": "selected", "optionId": "reject"}}}));
     let ended = until(&|l| l["id"] == 3);
     assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended:#}");
     let answer: Value =
         serde_json::from_slice(&std::fs::read(&answer_file).expect("Codex got an answer")).expect("JSON");
-    assert_eq!(answer, json!({"action": "accept", "content": null, "_meta": {"persist": "session"}}));
+    assert_eq!(
+        answer,
+        json!([{"action": "accept", "content": null, "_meta": {"persist": "session"}},
+        {"action": "decline", "content": null}])
+    );
 
     let _ = child.kill();
     let _ = child.wait();

@@ -65,8 +65,8 @@ pub struct Session {
     totals: Mutex<Value>,
     /// Each running command's output so far, and when the client last got it.
     output: Mutex<HashMap<String, (String, Option<Instant>)>>,
-    /// Each running MCP tool call's `server.tool` and arguments by its item id, for the approval Codex asks for it.
-    mcp_calls: Mutex<HashMap<String, (String, Value)>>,
+    /// This turn's running MCP tool calls in the order they started, for the approvals Codex asks for them.
+    mcp_calls: Mutex<Vec<McpCall>>,
     ended: AtomicBool,
 }
 
@@ -399,6 +399,7 @@ impl Session {
         let turn =
             params["turn"]["id"].as_str().filter(|_| method == "turn/started" && params["threadId"] == *self.id)?;
         *self.turn.lock().await = Some(turn.to_owned());
+        self.mcp_calls.lock().await.clear();
         self.cancelled.load(Ordering::Acquire).then(|| turn.to_owned())
     }
 
@@ -410,6 +411,7 @@ impl Session {
         for event in reader.read(line).events {
             match event {
                 Event::TurnEnded(end) => {
+                    self.mcp_calls.lock().await.clear();
                     if let Some(waiting) = self.waiting.lock().await.take() {
                         let _ = waiting.send(Ended::Turn(end));
                     }
@@ -464,12 +466,13 @@ impl Session {
         }
         let mut calls = self.mcp_calls.lock().await;
         match line["method"].as_str() {
-            Some("item/started") => {
-                calls.insert(id.to_owned(), (format!("{server}.{tool}"), item["arguments"].clone()));
-            }
-            Some("item/completed") => {
-                calls.remove(id);
-            }
+            Some("item/started") => calls.push(McpCall {
+                id: id.to_owned(),
+                title: format!("{server}.{tool}"),
+                arguments: item["arguments"].clone(),
+                claimed: false,
+            }),
+            Some("item/completed") => calls.retain(|call| call.id != id),
             _ => {}
         }
     }
@@ -536,22 +539,16 @@ impl Session {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
         }
-        let ask = json!({"sessionId": self.id, "mode": "form", "message": params["message"],
+        let mut ask = json!({"sessionId": self.id, "mode": "form", "message": params["message"],
             "requestedSchema": params["requestedSchema"]});
+        if let Some(kind) = params["_meta"]["codex_approval_kind"].as_str() {
+            // An approval this adapter doesn't turn into a permission: marked so the client can count it.
+            ask["_meta"] = json!({"codex_approval_kind": kind});
+        }
         match self.client.request("elicitation/create", ask).await {
             Ok(answer) => json!({"action": answer["action"], "content": answer["content"]}),
             Err(_) => json!({"action": "cancel"}),
         }
-    }
-
-    /// The running call to `title` with `arguments`, else any running call to `title`.
-    async fn mcp_call(&self, title: &str, arguments: &Value) -> Option<String> {
-        let calls = self.mcp_calls.lock().await;
-        let running = |with: Option<&Value>| {
-            let call = calls.iter().find(|(_, (tool, args))| tool == title && with.is_none_or(|with| args == with));
-            call.map(|(id, _)| id.clone())
-        };
-        running(Some(arguments)).or_else(|| running(None))
     }
 
     /// Codex's approval of an MCP tool call (a form with no fields) as `session/request_permission`.
@@ -562,7 +559,8 @@ impl Session {
             params["serverName"].as_str().unwrap_or("mcp"),
             meta["tool_name"].as_str().unwrap_or("tool")
         );
-        let id = self.mcp_call(&title, &meta["tool_params"]).await.unwrap_or_else(|| title.clone());
+        let claimed = claim_mcp_call(&mut self.mcp_calls.lock().await, &title, &meta["tool_params"]);
+        let id = claimed.unwrap_or_else(|| format!("mcp-approval-{}", uuid::Uuid::new_v4()));
         let call = ToolCall {
             id,
             title: Some(title),
@@ -582,6 +580,26 @@ impl Session {
         let picked = self.ask_permission(tool_call, options).await;
         mcp_approval_answer(picked.as_deref())
     }
+}
+
+/// A running MCP tool call: its item id, `server.tool`, arguments, and whether an approval card is already on it.
+struct McpCall {
+    id: String,
+    title: String,
+    arguments: Value,
+    claimed: bool,
+}
+
+/// Claims the first running call to `title` with `arguments` that no approval has yet, else the first such call to
+/// `title`; its id.
+fn claim_mcp_call(calls: &mut [McpCall], title: &str, arguments: &Value) -> Option<String> {
+    let free = |call: &McpCall| !call.claimed && call.title == title;
+    let at = calls
+        .iter()
+        .position(|call| free(call) && call.arguments == *arguments)
+        .or_else(|| calls.iter().position(free))?;
+    calls[at].claimed = true;
+    Some(calls[at].id.clone())
 }
 
 /// Whether an elicitation is Codex's approval of an MCP tool call: marked so, and a form with no fields.
@@ -755,6 +773,27 @@ mod tests {
         for form in [url, fields, unmarked] {
             assert!(!is_mcp_tool_approval(&form), "{form}");
         }
+    }
+
+    #[test]
+    fn identical_concurrent_mcp_calls_each_get_their_own_approval() {
+        let call = |id: &str, text: &str| McpCall {
+            id: id.into(),
+            title: "demo.echo".into(),
+            arguments: json!({"text": text}),
+            claimed: false,
+        };
+        let mut calls = [call("a", "other"), call("b", "hi"), call("c", "hi")];
+        let hi = json!({"text": "hi"});
+        assert_eq!(claim_mcp_call(&mut calls, "demo.echo", &hi).as_deref(), Some("b"));
+        assert_eq!(claim_mcp_call(&mut calls, "demo.echo", &hi).as_deref(), Some("c"));
+        assert_eq!(
+            claim_mcp_call(&mut calls, "demo.echo", &hi).as_deref(),
+            Some("a"),
+            "then any free call to the tool"
+        );
+        assert_eq!(claim_mcp_call(&mut calls, "demo.echo", &hi), None, "never one that has a card");
+        assert_eq!(claim_mcp_call(&mut [call("d", "hi")], "demo.other", &hi), None);
     }
 
     #[test]

@@ -30,6 +30,9 @@ pub struct Form {
 impl Form {
     /// The question in `params`, or why a card can't ask it.
     pub fn parse(params: &Value) -> Result<Self, Declined> {
+        if params["_meta"]["codex_approval_kind"].is_string() {
+            return Err(Declined::ToolApproval);
+        }
         if params["mode"] != "form" {
             return Err(Declined::Mode);
         }
@@ -158,6 +161,8 @@ pub enum Declined {
     TextRules,
     /// Options a card can't show: fewer than 2 or more than 12, not all different, or too long.
     Options,
+    /// A Codex tool approval the adapter didn't turn into a permission card (#822): never asked as a question.
+    ToolApproval,
 }
 
 /// Records what the agent was told about one question, content-free.
@@ -177,6 +182,13 @@ mod tests {
     fn ask(field: &Value) -> Value {
         json!({"sessionId": "s1", "mode": "form", "message": "Which database?",
             "requestedSchema": {"type": "object", "properties": {"answer": field}, "required": ["answer"]}})
+    }
+
+    #[test]
+    fn a_codex_tool_approval_is_never_asked_as_a_question() {
+        let mut approval = ask(&json!({"type": "string"}));
+        approval["_meta"] = json!({"codex_approval_kind": "mcp_tool_call"});
+        assert_eq!(Form::parse(&approval).unwrap_err(), Declined::ToolApproval);
     }
 
     #[test]

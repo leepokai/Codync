@@ -288,7 +288,7 @@ const NEXT = {
   reply: SHOW,
   changes: `Add why it goes back (why) to the review draft where it lacks it. ${SHOW} It is posted as a review requesting changes. Remove its worktree if it has one (confirm.worktree).`,
   merged: `${SHOW} Then close the linked issues with "fixed on dev by #N, ships in the next release" (gh issue close N --reason completed): a fix merged into dev closes its issue. \`git -C <main checkout> pull --ff-only origin dev\`.`,
-  unfinished: 'Report to the maintainer what stopped it (why). Its worktree is kept: stop its `npm run dev` sandbox, keeping the files. A head that moved needs a fresh run (never resumeFromRunId, which replays the old security check) before anything else.',
+  unfinished: 'Report to the maintainer what stopped it (why). Its worktree is kept: stop its `npm run dev` sandbox, keeping the files. A head that moved needs a fresh run (never resumeFromRunId, which replays the old security check) before anything else. Any drafts (replies to Greptile threads): ' + SHOW,
 }
 
 // Why an item stops right after its security check, if it does.
@@ -330,7 +330,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   if (repro.problem !== 'real') return { outcome: 'reply', ...seen, drafts: draft(it, repro.reply) }
   const back = pr && sendBack(sec, repro, verdict, routine || smallFeature)
   if (back) return changes(back)
-  const merged = (how) => ({ outcome: 'merged', ...seen, ...how, drafts: draft(it, verdict.drafts.merged) })
+  const merged = (how, more = []) => ({ outcome: 'merged', ...seen, ...how, drafts: [...draft(it, verdict.drafts.merged), ...more] })
 
   phase('Merge')
   const check = pr ? defects(sec, verdict) : []
@@ -353,12 +353,15 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   // A lite item's change gets the tier its own diff picks; other people's larger changes at least standard.
   const atLeast = e2e === 'full' ? 'full' : plan.codeChangeAtLeast === 'standard' ? 'standard' : undefined
   const report = await workflow('code-change', {
-    change: `${change} ${knownOnDev(baseline)} ${UNTRUSTED}`, check, base: 'origin/dev', dir: repro.worktree,
+    // Its walk is what checks the fix against the reproduction, so it runs even where no app test covers the diff.
+    change: `${change} ${knownOnDev(baseline)} ${UNTRUSTED}`, check, walk: true, base: 'origin/dev', dir: repro.worktree,
     ...(pr ? { pr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
     ...(atLeast ? { atLeast } : {}),
   })
-  if (report?.pr?.merged) return merged({ codeChange: report })
-  return { outcome: 'unfinished', ...seen, codeChange: report, why: report ? report.blocked ?? report.next : 'code-change did not finish' }
+  // Its gate-fix replies to Greptile threads are drafts too: posted only once the maintainer has read them.
+  const replies = (report?.pr?.fixes ?? []).flatMap((f) => f.replies ?? []).flatMap((r) => draft(it, r.text, `reply to thread ${r.thread}`))
+  if (report?.pr?.merged) return merged({ codeChange: report }, replies)
+  return { outcome: 'unfinished', ...seen, codeChange: report, why: report ? report.blocked ?? report.next : 'code-change did not finish', drafts: replies }
 }
 
 // A security check that didn't report: fail closed.

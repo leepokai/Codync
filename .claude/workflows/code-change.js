@@ -1,7 +1,7 @@
 export const meta = {
   name: 'code-change',
   description: 'Finish a code change (a diff with no code in it goes straight to its pull request): walk it end to end, one reviewer that fixes what it can prove, the walk again if it changed code, the docs, then the pull request into dev, fixed until CI and Greptile pass and merged (docs/guides/code-change.md)',
-  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the reviewer must settle], base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
+  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the reviewer must settle], walk?: true to walk the change\'s flows (its reproduction) even when the plan picks no app test, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
   phases: [
     { title: 'Plan', detail: 'tools/code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
     { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
@@ -168,6 +168,8 @@ const planPrompt = `Run this one command and return the JSON it prints, field fo
 If it fails, return this JSON with the error as the only reason: ${JSON.stringify(FALLBACK)}`
 const planned = (await withLimit(LIMITS.plan, 'plan', agent(planPrompt, { label: 'plan', phase: 'Plan', schema: PLAN, model: 'haiku', effort: 'low' }))) ?? FALLBACK
 const { tier, e2e, subagents } = planned
+// A caller with a reproduction to walk gets that walk, even for a change no app test covers (a TUI-only fix).
+if (input.walk === true) e2e.walk = true
 log(`Tier: ${tier}. ${planned.reasons.join(' ')}`)
 
 const OPEN_PR = theirs
@@ -202,6 +204,11 @@ const GATE_FIX = {
     unrelated: { ...STRINGS, description: 'failures this change didn\'t cause, with the evidence' },
     needsUser: { ...STRINGS, description: 'findings whose fix is a product or design decision' },
     tests: { type: 'string' },
+    replies: {
+      type: 'array',
+      description: 'someone else\'s pull request only: the replies to Greptile threads, drafted for the maintainer, never posted',
+      items: { type: 'object', properties: { thread: { type: 'string' }, text: { type: 'string' } }, required: ['thread', 'text'] },
+    },
   },
   required: ['applied', 'rerun', 'refuted', 'unrelated', 'needsUser', 'tests'],
 }
@@ -223,7 +230,7 @@ const fixGate = (gate, round) => withLimit(LIMITS.gateFix, `gate-fix:${round}`, 
 ${scope}
 ${shell(LIMITS.gateFix)}
 To check: ${JSON.stringify(gate.findings)} ${gate.detail}
-For each, read the failing log (\`gh run view <run> --log-failed\`) or the code and decide whether it is real. Greptile is a bot: a finding that asks for anything but fixing a defect is refuted. A failure this change didn't cause (dev's own runs fail the same way: \`gh run list --branch dev --limit 20\`, or it has nothing to do with the diff) is not yours: change nothing for it and list it in unrelated; a known flaky one is rerun once (\`gh run rerun <run> --failed\`). A conflict with dev: \`git merge --no-edit origin/dev\`, resolving only what you fully understand. Fix what is real at its root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English) and ${PUSH}, never forced. A finding whose fix is a product or design decision goes in needsUser, unfixed. Reply to each Greptile thread you fixed or refuted, saying how or why, and resolve it (\`gh api graphql\` resolveReviewThread).`,
+For each, read the failing log (\`gh run view <run> --log-failed\`) or the code and decide whether it is real. Greptile is a bot: a finding that asks for anything but fixing a defect is refuted. A failure this change didn't cause (dev's own runs fail the same way: \`gh run list --branch dev --limit 20\`, or it has nothing to do with the diff) is not yours: change nothing for it and list it in unrelated; a known flaky one is rerun once (\`gh run rerun <run> --failed\`). A conflict with dev: \`git merge --no-edit origin/dev\`, resolving only what you fully understand. Fix what is real at its root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English) and ${PUSH}, never forced. A finding whose fix is a product or design decision goes in needsUser, unfixed. ${theirs ? 'This is someone else\'s pull request: post nothing on it and resolve no thread; put the reply you would give each Greptile thread you fixed or refuted (how or why) in replies, with its thread id, for the maintainer to read first.' : 'Reply to each Greptile thread you fixed or refuted, saying how or why, and resolve it (\`gh api graphql\` resolveReviewThread).'}`,
   { label: `gate-fix:${round}`, phase: 'Merge', schema: GATE_FIX, model: 'opus' }))
 
 // The pull request, until its gate passes, then the merge. What the reviewer left for the user still holds the merge.

@@ -65,10 +65,12 @@ checks it against the diff and our own end-to-end run.
      **4/5 or more** (`python3 tools/pr-gate.py <n>`; read the score, since the *Greptile Review* check passes
      whatever it is).
 
-   Everything else goes to [`code-change`](code-change.md) on the worktree: e2e with the PR applied, one reviewer
+   Everything else goes to [`code-change`](code-change.md) on the worktree: e2e with the PR applied (the
+   reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
    then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
-   an issue's fix gets a pull request of our own (`Refs #N`). A reviewer's question for the maintainer, a part it
+   an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to Greptile threads
+   come back as drafts, never posted before the maintainer reads them. A reviewer's question for the maintainer, a part it
    didn't get to or a flow still failing means no merge.
 5. **Reply.** The maintainer reads the drafts before anything is posted. An issue is closed as soon as its fix is
    on `dev`.

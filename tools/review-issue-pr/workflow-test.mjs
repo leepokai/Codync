@@ -47,6 +47,9 @@ let passedTo = x.passed['code-change']
 check(passedTo.ship === undefined && passedTo.pr.number === 1 && passedTo.pr.head === head && passedTo.pr.headRef === 'fix/x', `code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.pr)}`)
 check(passedTo.atLeast === 'standard' && !passedTo.tier, `other people's changes get at least the standard tier: ${passedTo.atLeast}`)
 check(x.results[0].drafts[0].text === 'thanks', 'the judge drafted the thank-you')
+check(passedTo.walk === true, 'code-change walks the reproduction even where no app test covers the diff (a TUI-only fix)')
+x = await run('pr 1', { ...pr, codeChange: { ...done, pr: { merged: true, fixes: [{ replies: [{ thread: 'T1', text: 'fixed in abc' }] }] } } })
+check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes('T1')), `gate-fix replies to Greptile come back as drafts: ${JSON.stringify(x.results[0].drafts)}`)
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
 
 // The shortcut: every condition met merges the PR as it is, with no reviewer and no app.

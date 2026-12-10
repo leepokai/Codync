@@ -295,7 +295,8 @@ chat's own queue: nothing here is a second copy of it.
   the bot is over its ceiling, and neither it nor the hourly look ends the thread. The thread's actor starts again and
   opens its session as an actor does after a restart: `session/load` or `session/resume` where the agent can, so
   the session holds the work; else a new session that is told the task first (`prompts::picked_up`: title, brief,
-  the user's words and notes, what it reported). A worktree that was kept is its folder again; one that was
+  the user's words and notes, what it reported; not when a fallback's recap of the conversation already told it,
+  [agent fallback](agent-fallback.md)). A worktree that was kept is its folder again; one that was
   removed or is gone leaves the thread in its folder (`Task::folder`). When that turn ends the task ends again and reports again. A
   restart or the hourly look that cuts a reopened task's turn off, where the session can't be picked up, ends it
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
@@ -307,7 +308,8 @@ chat's own queue: nothing here is a second copy of it.
   (`Report.told`): the newest five messages, each cut at 280 characters, in a line that says they are the user's own
   words and not the thread's. Only what reached the thread counts: a message taken back, dropped by Stop or failed by
   a restart isn't there. Nothing is added when the user wrote nothing. The same words join the task's `notes`, so
-  a session that starts the task again reads them.
+  a session that starts the task again reads them: once per turn (a turn a fallback retries doesn't add them again),
+  and never the opening message of a thread the user started, which its brief already holds (`prompts::opening`).
 - **Read-only threads.** A routine's run and another bot's request refuse a message (`"<title>" is a routine's
   run: it can be read and stopped, not written to`, `… is another bot's request: …`): their result has an owner
   already. A task that hasn't started has no thread yet (`"<title>" hasn't started yet: there is nothing to
@@ -991,7 +993,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   nothing left to show or look at again; held for a task that goes on in that thread (`after`), it is noted gone as
   its task ends (`worktree::gone_meanwhile`), so that report says so too. The task that goes on works in its folder,
   its agent started again there (`Actor::leave_gone_folder`) resuming the session where the agent can; a new session
-  hears the earlier task's brief and report before the task (`work::went_on`).
+  hears the earlier task's brief and report before the task (`work::went_on`), unless a fallback's recap of the
+  conversation already told it.
 - **Codync never merges, rebases, resets, forces or deletes a branch that has work on it**, and never touches a
   worktree it didn't make: what a box says is checked first (the folder is `~/.codync/worktrees/<id>/<id>`, the
   branch `codync/…`). Git runs with an argument list, never through a shell, each command for at most a minute.

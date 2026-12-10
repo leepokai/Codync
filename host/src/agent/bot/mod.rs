@@ -160,6 +160,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         done_tx: None,
         plan_entry: None,
         last_text: None,
+        turn_notes: Vec::new(),
         sent: Vec::new(),
         reacted: Reacted::No,
         joined: false,
@@ -407,6 +408,8 @@ struct Actor {
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
     last_text: Option<String>,
+    /// Streamed narration entries of this attempt, oldest first: read by `Actor::so_far` on a mid-turn takeover.
+    turn_notes: Vec<String>,
     /// Messages the bot sent the user this turn (`send_message`); none: its last text is the reply.
     sent: Vec<String>,
     /// The bot's `react` this turn; with no message sent, it is the reply.

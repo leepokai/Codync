@@ -1255,7 +1255,7 @@ test("a thread whose agent runs a workflow in the background shows it over its m
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Review the PR'))
     const background = thread.locator('[data-background-capsule]')
-    await expect(background).toContainText('after-change · Review: diff')
+    await expect(background).toContainText('code-change · Review: diff')
     await expect.poll(async () => (await statuses(page, botId!))['Review the PR']).toBe('working')
 
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-capsule'), '')

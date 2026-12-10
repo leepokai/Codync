@@ -332,7 +332,7 @@ async fn a_workflow_its_agent_reports_holds_its_task_until_the_agents_own_turn_r
     assert_eq!(now["status"], "working", "the workflow still runs: {now}");
     assert_eq!(now["activity"], "Review: diff", "what it does now is the workflow's: {now}");
     let background = &now["background"][0];
-    assert_eq!((&background["kind"], &background["name"]), (&json!("workflow"), &json!("after-change")), "{now}");
+    assert_eq!((&background["kind"], &background["name"]), (&json!("workflow"), &json!("code-change")), "{now}");
     let done = task(&host, &bot, "Review", "done").await;
     assert_eq!(done["result"], "Report Review: the workflow passed", "the agent's own turn reported: {done}");
     assert!(done.get("background").is_none(), "{done}");
@@ -438,7 +438,7 @@ async fn a_task_waiting_on_its_agents_workflow_stops_or_fails_with_its_agent() {
     waits("One").await;
     host.reply(&bot, "STATUS").await;
     let status = reply(&host, &bot, "Status:").await;
-    assert!(status.contains(r#""inBackground":["after-change"]"#), "{status}");
+    assert!(status.contains(r#""inBackground":["code-change"]"#), "{status}");
     let one = task(&host, &bot, "One", "working").await;
     host.call("stopWork", json!({"botId": bot, "taskId": id(&one)})).await;
     let agent = agent_of("One");
@@ -1119,7 +1119,7 @@ async fn a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once() 
 /// a host restart: the idle stop counts from the workflow's end, not from the thread's last turn, so the turn the agent
 /// begins by itself once it read the workflow's end (seconds later, as Claude's does) finds it running; and the
 /// restart leaves the agent in its shim for the next host. The task ends with that turn's report, nothing said of a
-/// restart, and the thread's agent never started twice (2026-12-03: both killed after-change runs mid-task).
+/// restart, and the thread's agent never started twice (2026-12-03: both killed code-change runs mid-task).
 #[cfg(unix)]
 #[tokio::test]
 async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart() {
@@ -1137,7 +1137,7 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
     host.restart(|_| {}).await;
     tokio::time::sleep(Duration::from_secs(idle * 2)).await;
     let now = work(&host, &bot).await.into_iter().find(|i| i["title"] == "Review").unwrap();
-    assert_eq!((&now["status"], &now["background"][0]["name"]), (&json!("working"), &json!("after-change")), "{now}");
+    assert_eq!((&now["status"], &now["background"][0]["name"]), (&json!("working"), &json!("code-change")), "{now}");
 
     // The workflow ends; the agent's own turn comes seconds later, past the host's next looks at its idle stop.
     release(&host, &bot, "review");

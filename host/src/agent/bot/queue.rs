@@ -37,14 +37,7 @@ impl Actor {
                 }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
-            Cmd::PeerGone(data) => {
-                // Stopped along with the one it asked: nothing reaches an ended task.
-                if work::works_on(&self.hub.store, &self.cfg)
-                    && let Err(error) = crate::chat::messages::post(&self.hub, &self.cfg, data)
-                {
-                    tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't end a thread's wait");
-                }
-            }
+            Cmd::PeerGone(data) => work::peer::told_gone(&self.hub, &self.cfg, data),
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {

@@ -245,31 +245,42 @@ fn open_wait(
 }
 
 /// `thread`'s task ended or was set aside: the threads that wait for it hear that no answer comes. May run under the
-/// box's lock, so each one's actor posts the message itself.
+/// box's lock, so each one's actor posts the message itself ([`told_gone`]), and its wait stays until then.
 pub(super) fn gone(hub: &Hub, thread: &str) {
-    let waiting: Vec<(String, Value)> = {
-        let mut waits = hub.work.questions.locked();
-        let waiting = waits
-            .iter()
-            .filter_map(|(asker, w)| match &w.on {
-                On::Thread { thread: on, task, title } if on == thread => {
-                    Some((asker.clone(), json!({"taskId": task, "title": title, "ended": true})))
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        for (asker, _) in &waiting {
-            waits.remove(asker);
-        }
-        waiting
-    };
+    let waiting: Vec<(String, Value)> = hub
+        .work
+        .questions
+        .locked()
+        .iter()
+        .filter_map(|(asker, w)| match &w.on {
+            On::Thread { thread: on, task, title } if on == thread => {
+                Some((asker.clone(), json!({"taskId": task, "title": title, "ended": true})))
+            }
+            _ => None,
+        })
+        .collect();
     for (asker, from) in waiting {
-        counted(hub, Event::ThreadWaitEnded, WaitEnded::TargetEnded);
         let data = json!({"text": "Ended without answering.", "from": "host", FROM: from});
         if let Err(error) = hub.send_cmd(&asker, Cmd::PeerGone(data)) {
             tracing::warn!(thread = asker, error = format!("{error:#}"), "couldn't tell a thread its wait is over");
+            hub.work.questions.locked().remove(&asker);
         }
     }
+}
+
+/// Thread `me`'s actor, on `Cmd::PeerGone`: saves the notice `data`, then lets the wait go, so a turn of its that
+/// ends meanwhile finds one or the other and never ends the task unheard. Nothing reaches a thread that stopped
+/// waiting, or whose task ended along with the one it asked.
+pub fn told_gone(hub: &Arc<Hub>, me: &BotConfig, data: Value) {
+    let waits = |w: &Waiting| matches!(w.on, On::Thread { .. });
+    if !hub.work.questions.locked().get(&me.id).is_some_and(waits) || !super::works_on(&hub.store, me) {
+        return;
+    }
+    if let Err(error) = crate::chat::messages::post(hub, me, data) {
+        tracing::warn!(thread = %me.id, error = format!("{error:#}"), "couldn't end a thread's wait");
+    }
+    hub.work.questions.locked().remove(&me.id);
+    counted(hub, Event::ThreadWaitEnded, WaitEnded::TargetEnded);
 }
 
 /// `text`, a message of `data` another thread sent, as the thread that got it hears it. None for any other message.
@@ -383,7 +394,10 @@ mod tests {
 
         say(&hub, "thread-1", "b", true).expect("asked");
         gone(&hub, "thread-2");
+        assert!(waits("thread-1"), "its wait holds until its actor saved the notice: its turn may end meanwhile");
+        told_gone(&hub, &config(&hub, "thread-1"), json!({"text": "Ended.", "from": "host", FROM: {"taskId": "b"}}));
         assert!(!waits("thread-1"), "the one it asked ended");
+        assert!(super::super::thread::unheard(&hub.store, "thread-1"), "and the notice keeps its task going");
     }
 
     #[tokio::test]

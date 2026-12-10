@@ -7,7 +7,7 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.61.0
+## 2.61.1
 ### zh-Hant
 - 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。

@@ -194,6 +194,8 @@ pub fn sender(profiles: &Profiles, origin: Origin) -> Option<Value> {
         }
     };
     if let Some((_, profile)) = profile {
+        // The owner's file names this person, whatever the profile holds (what analytics counts).
+        sender["profile"] = true.into();
         for (key, value) in [("name", &profile.name), ("notes", &profile.notes)] {
             let value = value.trim();
             if !value.is_empty() {
@@ -250,9 +252,10 @@ mod tests {
         let on = profiles(r#"{"alice": {"name": "Alice Martin", "notes": " Backend lead "}, "bob": {"name": ""}}"#);
         assert_eq!(
             sender(&on, login("alice")),
-            Some(json!({"login": "alice", "name": "Alice Martin", "notes": "Backend lead"}))
+            Some(json!({"login": "alice", "profile": true, "name": "Alice Martin", "notes": "Backend lead"}))
         );
-        assert_eq!(sender(&on, login("bob")), Some(json!({"login": "bob"})), "empty fields are left out");
+        let bob = Some(json!({"login": "bob", "profile": true}));
+        assert_eq!(sender(&on, login("bob")), bob, "empty fields are left out, the profile still counts");
         assert_eq!(sender(&on, login("carol")), Some(json!({"login": "carol"})));
         assert_eq!(sender(&on, login("a b")), None, "not a login");
     }
@@ -265,13 +268,14 @@ mod tests {
         );
         assert_eq!(
             sender(&on, login("amartin")),
-            Some(json!({"login": "amartin", "name": "Another Martin"})),
+            Some(json!({"login": "amartin", "profile": true, "name": "Another Martin"})),
             "a profile's own login wins"
         );
         let on = profiles(r#"{"alice": {"name": "Alice", "logins": ["amartin"], "devices": ["phone-key"]}}"#);
-        assert_eq!(sender(&on, login("amartin")), Some(json!({"login": "alice", "name": "Alice"})));
+        assert_eq!(sender(&on, login("amartin")), Some(json!({"login": "alice", "profile": true, "name": "Alice"})));
         let phone = Origin::Device { key: "phone-key", name: "Alice's iPhone" };
-        assert_eq!(sender(&on, phone), Some(json!({"login": "alice", "name": "Alice", "device": "Alice's iPhone"})));
+        let alice_phone = json!({"login": "alice", "profile": true, "name": "Alice", "device": "Alice's iPhone"});
+        assert_eq!(sender(&on, phone), Some(alice_phone));
         let other = Origin::Device { key: "other-key", name: " Bob\n's Pixel " };
         assert_eq!(sender(&on, other), Some(json!({"device": "Bob's Pixel"})), "an unknown device by its own name");
         let unnamed = Origin::Device { key: "other-key", name: "" };
@@ -288,7 +292,8 @@ mod tests {
         assert_eq!(sender(&on, login("shared")), Some(json!({"login": "shared"})));
         let tablet = Origin::Device { key: "tablet", name: "Team iPad" };
         assert_eq!(sender(&on, tablet), Some(json!({"device": "Team iPad"})));
-        assert_eq!(sender(&on, login("al")), Some(json!({"login": "alice", "name": "Alice"})), "the rest still works");
+        let alice = Some(json!({"login": "alice", "profile": true, "name": "Alice"}));
+        assert_eq!(sender(&on, login("al")), alice, "the rest still works");
         let phone = Origin::Device { key: "alice-phone", name: "iPhone" };
         assert_eq!(sender(&on, phone).unwrap()["login"], "alice");
     }
@@ -401,7 +406,7 @@ mod tests {
         let from_phone = send(phone, "from my phone").await;
         let spoofed = send(stranger, "I am alice").await;
         FILE.with(|file| file.borrow_mut().take());
-        let expected = json!({"login": "alice", "name": "Alice Martin", "notes": "Backend lead"});
+        let expected = json!({"login": "alice", "profile": true, "name": "Alice Martin", "notes": "Backend lead"});
         assert_eq!(sent["entry"]["data"]["sender"], expected);
         let mut expected_phone = expected.clone();
         expected_phone["device"] = "Alice's iPhone".into();

@@ -493,7 +493,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         // unknown device's own name; never who.
         Event::MessageSent if !answer["entry"]["data"]["sender"].is_null() => {
             let sender = &answer["entry"]["data"]["sender"];
-            let how = match (sender["name"].is_string(), sender["login"].is_string()) {
+            let how = match (sender["profile"] == true, sender["login"].is_string()) {
                 (true, _) => "profile",
                 (false, true) => "login",
                 (false, false) => "device",

@@ -146,9 +146,13 @@ fn settings_routines_screen_and_devices() {
 fn a_labeled_message_reports_how_its_sender_was_named_never_who() {
     let (event, p) = observe(&Caller::Local, "send", &json!({"botId": "b1", "text": "hi"})).expect("tracked");
     let sender = |data: Value| answered(event, p.clone(), &json!({"entry": {"data": data}})).expect("reported");
-    let named = sender(json!({"sender": {"login": "alice", "name": "Alice", "notes": "lead"}}));
+    let named = sender(json!({"sender": {"login": "alice", "name": "Alice", "notes": "lead", "profile": true}}));
     assert_eq!(named["sender"], "profile");
     assert!(!Value::Object(named).to_string().contains("lice"));
+    // A profile with notes only, and a device a profile lists, are still a profile's.
+    assert_eq!(sender(json!({"sender": {"login": "carol", "notes": "lead", "profile": true}}))["sender"], "profile");
+    let listed_device = json!({"sender": {"device": "Pixel", "login": "carol", "profile": true}});
+    assert_eq!(sender(listed_device)["sender"], "profile");
     assert_eq!(sender(json!({"sender": {"login": "bob"}}))["sender"], "login");
     assert_eq!(sender(json!({"sender": {"device": "Pixel"}}))["sender"], "device");
     assert!(sender(json!({"text": "hi"})).get("sender").is_none(), "unlabeled when the feature is off");

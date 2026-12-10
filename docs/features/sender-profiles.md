@@ -61,7 +61,8 @@ People who share one Unix account on the server (each running `codync-host tui` 
 ## What the bot sees
 
 `send` resolves the profile once (`senders::of_caller`) and stores it on the user message as `data.sender`: `login`
-(the profile's key), `name` / `notes` when the profile has them, and `device`, the device's name, for a message from a
+(the profile's key), `profile: true` when a profile matched (analytics counts it, whatever the profile holds),
+`name` / `notes` when the profile has them, and `device`, the device's name, for a message from a
 paired device. `chat::prompt::of_entry` puts a `message_sender` element first inside the
 message's `user_message`, before what it replies to and the words ([prompt format](../architecture/prompt-format.md));
 a plain bot gets it first in the turn:

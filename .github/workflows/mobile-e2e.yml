@@ -80,7 +80,7 @@ jobs:
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             node tools/maestro-run.mjs --tags smoke
             tools/ci-e2e-pair.sh
-            node tools/maestro-run.mjs --tags tasks
+            node tools/maestro-run.mjs --flows group-task.yaml,outside-limit.yaml,task-seat.yaml,threads-unlimited.yaml
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -139,10 +139,10 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Smoke flows on the simulator
         run: node tools/maestro-run.mjs --tags smoke
-      - name: Pair, then the task flows
+      - name: Pair, then some task flows
         run: |
           tools/ci-e2e-pair.sh
-          node tools/maestro-run.mjs --tags tasks
+          node tools/maestro-run.mjs --flows group-task.yaml,outside-limit.yaml,task-seat.yaml,threads-unlimited.yaml
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -4,6 +4,7 @@
 # `codync-host pair --json`, and, while it runs, `codync-host access approve <code>` with the code the phone shows.
 # Pairing finishes setup, so it runs on its own, apart from `smoke`:
 #   maestro --device "<simulator udid>" test --include-tags signed-out-pairing -e PAIRING_URL="<link>" apps/maestro
+# maestro-run: not in CI: tools/ci-e2e-pair.sh runs it with a fresh link.
 appId: com.pokai.Codync.ios.dev
 tags:
   - signed-out-pairing

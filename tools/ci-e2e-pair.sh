@@ -7,17 +7,24 @@ export CODYNC_HOME
 CODYNC_HOME="$HOME/.codync-dev-$(basename "$root")"
 host="$root/host/target/debug/codync-host"
 port=19300
-PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl)
-export PAIRING_URL
-# A computer in no account asks before a phone comes in. Answer as a person would, not at once: the flow first checks
-# the phone shows what to compare, which is gone the moment the computer says yes (it waits 90 seconds).
-(
-  until code=$("$host" access --port "$port" list | grep -oE 'code [0-9]{6}' | head -1 | cut -d' ' -f2); do
-    sleep 2
-  done
-  sleep 20
-  "$host" access --port "$port" approve "$code" --phone-only
-) &
-approver=$!
-trap 'kill "$approver" 2>/dev/null || true' EXIT
-node "$root/tools/maestro-run.mjs" --flows signed-out-pairing.yaml
+pair() {
+  PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl)
+  export PAIRING_URL
+  # A computer in no account asks before a phone comes in. Answer as a person would, not at once: the flow first checks
+  # the phone shows what to compare, which is gone the moment the computer says yes (it waits 90 seconds).
+  (
+    until code=$("$host" access --port "$port" list | grep -oE 'code [0-9]{6}' | head -1 | cut -d' ' -f2); do
+      sleep 2
+    done
+    sleep 20
+    "$host" access --port "$port" approve "$code" --phone-only
+  ) &
+  approver=$!
+  local status=0
+  node "$root/tools/maestro-run.mjs" --flows signed-out-pairing.yaml || status=1
+  kill "$approver" 2>/dev/null || true
+  return "$status"
+}
+
+# Once more with a new code when it fails: nothing else can run unpaired.
+pair || pair

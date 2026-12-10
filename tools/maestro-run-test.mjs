@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { planRuns, readFlow } from './maestro-run.mjs'
+import { failedFlows, narrow, planRuns, readFlow } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -37,6 +37,19 @@ assert.equal(readFlow('# maestro-run: alone. It reads the host\'s usage.\nappId:
 const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, 'u', true), flow({}, false, 'a'), flow({}, false, 'h', true)])
 assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
 assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
+
+// What CI narrows: the flows it can't run, one kind of state at a time, a shard.
+assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)
+assert.equal(read.notInCI, false)
+const many = ['a', 'b', 'c', 'd', 'e'].map((file) => ({ ...flow({}, file === 'e', file), notInCI: file === 'b' }))
+const names = (options) => narrow(many, options).map((f) => f.file)
+assert.deepEqual(names({}), ['a', 'b', 'c', 'd', 'e'])
+assert.deepEqual(names({ ci: true, state: 'keeping' }), ['a', 'c', 'd'])
+assert.deepEqual(names({ ci: true, state: 'keeping', shard: '2/2' }), ['c'])
+assert.deepEqual(names({ state: 'clearing' }), ['e'])
+
+// A retry runs only what the report says failed.
+assert.deepEqual(failedFlows('<testsuite><testcase id="a" name="a" status="SUCCESS"/><testcase id="b" name="b" status="ERROR"><failure>no</failure></testcase><testcase id="c" name="c" status="SUCCESS"></testcase></testsuite>'), ['b'])
 
 // Every flow in apps/maestro reads, and the smoke flows are the ones that clear state.
 const dir = resolve(import.meta.dirname, '../apps/maestro')

@@ -22,20 +22,6 @@ secrets.
   `wrangler secret put` or `gh secret set` instead of typing it on the command line.
 - This page changes in the same change that adds, renames or removes a key.
 
-## Where the development values live
-
-Infisical (US cloud) holds the development values; each computer exports them into its `.env.development`
-([local secrets](../guides/dev-app.md#local-secrets)). Production and release secrets are not in it.
-
-| Infisical project | Holds | Who reads it |
-|---|---|---|
-| `codync` | `CODYNC_CLERK_SECRET_KEY`, `CODYNC_DEVICE_CERT_KEY`, `CODYNC_CLOUD_SECRET_KEYS` (`dev`) | The owner's computers (`infisical login`) |
-| `codync-ci` | `CODYNC_CLERK_SECRET_KEY` only, a second copy: rolling the key means changing both | The `codync-ci` machine identity, read-only |
-
-CI has no stored Infisical key: `desktop-e2e.yml` trades GitHub's OIDC token for one that lasts an hour. The identity
-takes tokens of `leepokai/Codync` only, and runs from forks get none. It is a project of its own because folder
-permissions need a paid Infisical plan.
-
 ## Cloud: Cloudflare Worker (`cloud/`)
 
 `codync-cloud` (main, `api.codync.dev`) and `codync-cloud-dev` (dev, `dev-api.codync.dev`), set with
@@ -93,6 +79,7 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 | `DISCORD_RELEASES_WEBHOOK` | `auto-tag` | Posts release notes to Discord | Delete the webhook, make a new one |
 | `DISCORD_MENTIONS_SECRET` | `auto-tag` | Signs the release notes it sends to the Discord Cloudflare Worker's `/mentions`; the same key as its `MENTIONS_SECRET` | Change it on both ends |
 | `CODYNC_MEM_DEPLOY_KEY`, `CODYNC_NETWORK_DEPLOY_KEY`, `CODYNC_AGENT_DEPLOY_KEY` | `memory-crate`, `network-crate`, `agent-crate` | Deploy keys that mirror the crates to their own repositories | Make a new deploy key on that repository |
+| `CODYNC_CLERK_SECRET_KEY` | `desktop-e2e` | The Clerk **development** key (the same as in `.env.development`): signs each CI sandbox into a test account and deletes it afterwards. Fork runs don't get it | Roll it in Clerk, set it here and in `.env.development` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `issue-triage` | Labels new issues and pull requests | `claude setup-token`, then set it again |
 
 ## Sign-in providers (in Clerk)

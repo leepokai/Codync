@@ -60,9 +60,6 @@ jobs:
     needs: host
     runs-on: macos-26
     timeout-minutes: 45
-    permissions:
-      contents: read
-      id-token: write # Infisical, for the Clerk key of the sandbox's test account
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +68,9 @@ jobs:
       # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run, attempt and shard,
       # so a re-run never takes over an old account that --prune may delete.
       CHECKOUT: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+      # Fork and Dependabot runs get no secrets: their sandbox is in no account, and the specs that need one skip
+      # themselves. The key itself goes only to the two steps that use it.
+      ACCOUNT: ${{ secrets.CODYNC_CLERK_SECRET_KEY != '' }}
     defaults:
       run:
         working-directory: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}/apps/desktop
@@ -94,18 +94,10 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/host/codync-host"
           echo "CODYNC_HOST_BIN=$RUNNER_TEMP/host/codync-host" >> "$GITHUB_ENV"
-      # GitHub's OIDC token, never a stored key. Not for forks or Dependabot, which get none: their sandbox is in no
-      # account, and the specs that need one skip themselves.
-      - name: Clerk key for the test account
-        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
-        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
-        with:
-          method: oidc
-          identity-id: 44378362-80ea-45de-a1f1-d7db3d31fbf9
-          project-slug: codync-ci
-          env-slug: dev
       # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
       - name: Start the sandbox
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           npm run dev -- --sandbox --cdp ${CODYNC_CLERK_SECRET_KEY:+--cloud} > "$RUNNER_TEMP/sandbox.log" 2>&1 &
           for _ in $(seq 1 150); do
@@ -118,7 +110,7 @@ jobs:
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
       - name: The app is signed into the test account
-        if: env.CODYNC_CLERK_SECRET_KEY != ''
+        if: env.ACCOUNT == 'true'
         run: npm run e2e -- signed-in.spec.ts
         env:
           CODYNC_E2E_ACCOUNT: 1
@@ -140,6 +132,8 @@ jobs:
             ${{ env.CHECKOUT }}/apps/desktop/test-results
           retention-days: 14
       - name: Delete the test account
-        if: always() && env.CODYNC_CLERK_SECRET_KEY != ''
+        if: always() && env.ACCOUNT == 'true'
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           node -e "import('./tools/dev-account.mjs').then((m) => m.deleteTestAccount(process.env.CHECKOUT)).then((had) => console.log(had ? 'Deleted.' : 'No account.'))"

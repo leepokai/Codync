@@ -58,15 +58,6 @@ It removes the worktrees (Codync's task worktrees, `.claude/worktrees`) whose co
 
 Secrets for running the project locally live in git-ignored env files at the main checkout's root, one per environment: `.env.development` for the Clerk and Cloudflare **development** instances, `.env.production` for production. `.gitignore` covers `.env` and `.env.*` but not `.env.*.example`, so each file has a committed template (`.env.development.example`, `.env.production.example`) listing its variables with placeholders; copy it and fill it in. Linked worktrees read the main checkout's file (through `git rev-parse --git-common-dir`), so a new worktree needs no setup. Real values never go in a template, a commit or a log.
 
-The development values are shared through Infisical (project `codync`, environment `dev`; `.infisical.yaml` names it, and holds no secret), so every computer gets the same file. Once per computer: install the CLI (`npm i -g @infisical/cli`) and run `infisical login`. Then, in the main checkout:
-
-```sh
-[ -f .env.development ] && cp .env.development .env.development.bak
-infisical export --env=dev --output-file=.env.development
-```
-
-The export replaces the whole file, comments included: copy any note you keep there out of the backup, then delete it. A value that changes is changed in Infisical and exported again. Production keys are not in Infisical.
-
 - Dev tooling reads `.env.development` only and never loads `.env.production`; a variable already in the environment wins over the file.
 - A development key is checked before use (`CODYNC_CLERK_SECRET_KEY` must be `sk_test_...`), so a production key put there by mistake is refused.
 - Deployed secrets are set with `wrangler secret put` / `gh secret set`; only keys that can't be reissued keep a copy in these files. Every variable and every other key the project uses: [secrets](../reference/secrets.md).

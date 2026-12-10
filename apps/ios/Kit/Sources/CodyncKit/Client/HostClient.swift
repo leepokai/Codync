@@ -374,6 +374,23 @@ public extension HostClient {
         let _: Empty = try await call("setThreadModel", req)
     }
 
+    /// Changes `botId`'s task `taskId`'s permissions, Fast mode or compaction as `options` name them (`ThreadOptions`).
+    func setThreadOptions(botId: String, taskId: String, options: ThreadOptions) async throws {
+        struct Req: Encodable {
+            var botId: String
+            var taskId: String
+            var options: ThreadOptions
+            func encode(to encoder: Encoder) throws {
+                try options.encode(to: encoder)
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(botId, forKey: .botId)
+                try c.encode(taskId, forKey: .taskId)
+            }
+            private enum CodingKeys: String, CodingKey { case botId, taskId }
+        }
+        let _: Empty = try await call("setThreadOptions", Req(botId: botId, taskId: taskId, options: options))
+    }
+
     func renameWork(botId: String, taskId: String, title: String) async throws {
         struct Req: Encodable { var botId: String; var taskId: String; var title: String }
         let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))

@@ -27,7 +27,7 @@ const threadPrompts = (botId: string, title: string) =>
 const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
-interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
+interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
 interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
@@ -254,10 +254,24 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     const seats = panel.locator('.model-picker-agent:not(.model-picker-add)')
     await expect(seats.first()).toHaveAttribute('aria-label', 'Custom command')
     await expect(seats.first()).toHaveAttribute('aria-pressed', 'true')
-    // Its permissions show as they are, with no menu: a thread follows its bot's, changed in the bot's Settings.
-    await expect(panel.locator('.model-picker-permissions')).toContainText('Ask me')
-    await expect(panel.locator('.model-picker-permissions')).toHaveClass(/static/)
-    await expect(panel.locator('.model-picker-footer.locked')).toContainText("Threads follow their bot's permissions. Change them in the bot's Settings.")
+    // Its footer is the chat's: a permission menu that changes this thread alone (the bot's Thread settings are off),
+    // which then keeps them of its own until Use the bot's settings gives it the bot's again.
+    const permissions = panel.locator('.model-picker-permissions')
+    await expect(permissions).toContainText('Ask me')
+    await expect(permissions).not.toHaveClass(/static/)
+    await expect(panel.locator('.model-picker-footer.locked')).toHaveCount(0)
+    await permissions.click()
+    await page.getByRole('menuitemradio', { name: 'Approve automatically' }).click()
+    const permissionsOf = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.permissions
+    await expect.poll(permissionsOf).toEqual({ mode: 'approveAll', own: true })
+    expect((await api<{ bot: { mode?: string | null } }>(page, 'updateBot', { id: botId })).bot.mode ?? null).not.toBe('approveAll')
+    await chip.click()
+    await expect(permissions).toContainText('Approve automatically')
+    await panel.locator('.model-picker-status').getByRole('button', { name: "Use the bot's settings" }).click()
+    await expect.poll(async () => (await permissionsOf())?.own ?? false).toBe(false)
+    await chip.click()
+    await expect(permissions).toContainText('Ask me')
+    await expect(panel.locator('.model-picker-status')).toHaveCount(0)
     // An agent the computer doesn't have is refused, and the thread stays where it is.
     const audit = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')!
     const { id: auditId, model: before } = await audit()
@@ -829,10 +843,11 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await expect(thread('Count the files')).toHaveClass(/selected/)
     await expect(thread('Count the files')).toHaveAttribute('data-work-status', 'done')
     await expect(header).toContainText('Count the files')
-    // Its model panel shows the approvals it was started with, as they are.
+    // Its model panel shows the approvals it was started with, its own, which it may give up for the bot's.
     await shown.locator('.composer-toolbar .thread-option[title="Model"]').click()
     await expect(approval).toContainText('Approve automatically')
-    await expect(page.locator('.model-picker-footer.locked')).toContainText('Set when this thread started.')
+    await expect(page.locator('.model-picker-status')).toContainText('Settings picked for this thread')
+    await expect(page.locator('.model-picker-status').getByRole('button', { name: "Use the bot's settings" })).toBeVisible()
     await page.keyboard.press('Escape')
   } finally {
     await openPage(page, 'Bots').catch(() => {})

@@ -2966,6 +2966,8 @@
   "Couldn't load this login's connectors.": "無法讀取此登入的連接器。",
   "Needs authentication": "需要驗證",
   "Failed to connect": "連線失敗",
-  "Threads follow their bot's permissions. Change them in the bot's Settings.": "thread 跟隨 bot 的許可權。要改請到 bot 的設定。",
-  "Set when this thread started.": "這個 thread 開始時就定好了。"
+  "Use the bot's settings": "使用 bot 的設定",
+  "Settings picked for this thread": "這個 thread 用你選的設定",
+  "U uses the bot's settings": "U 使用 bot 的設定",
+  "m permissions · v Fast · c summarize": "m 權限 · v 快速 · c 摘要"
 }

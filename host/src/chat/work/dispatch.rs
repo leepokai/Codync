@@ -590,6 +590,9 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
         // A thread runs no threads of its own.
         thread_agent: None,
         thread_fallbacks: Vec::new(),
+        thread_mode: None,
+        thread_fast_mode: None,
+        thread_compaction: None,
         ..base
     }
 }

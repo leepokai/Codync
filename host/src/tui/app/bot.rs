@@ -106,6 +106,11 @@ pub struct Bot {
     pub thread_agent: Option<crate::store::Fallback>,
     /// The threads' fallbacks; `None`: the host has no Thread settings.
     pub thread_fallbacks: Option<Vec<crate::store::Fallback>>,
+    /// With Thread settings on, the threads' mode, Fast mode and compaction; `None`: the chat's (Fast mode: on the chat's
+    /// agent only).
+    pub thread_mode: Option<String>,
+    pub thread_fast_mode: Option<bool>,
+    pub thread_compaction: Option<codync_mem::compaction::Threshold>,
     /// The fallback agent it's on now; `None` on its own.
     pub agent_step: Option<String>,
     /// The login profile of that agent the step runs on; `None`: its default one.
@@ -358,6 +363,9 @@ impl Bot {
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
             thread_fallbacks: serde_json::from_value(v["threadFallbacks"].clone()).ok(),
+            thread_mode: v["threadMode"].as_str().map(str::to_owned),
+            thread_fast_mode: v["threadFastMode"].as_bool(),
+            thread_compaction: serde_json::from_value(v["threadCompaction"].clone()).ok().flatten(),
             agent_step: v["agentStep"]["agent"].as_str().map(str::to_owned),
             step_login_profile: v["agentStep"]["loginProfile"].as_str().map(str::to_owned),
             step: v["agentStep"]["step"].as_u64().and_then(|s| usize::try_from(s).ok()),

@@ -4,9 +4,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import com.codync.android.core.Compaction
 import com.codync.android.core.Login
+import com.codync.android.core.WireJson
 import com.codync.android.core.ThreadSetup
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -117,6 +120,41 @@ internal suspend fun AppStore.lastPlainThread(): ThreadSetup? =
  *  with `follow`, Follow the bot); sync brings its row with it. */
 internal fun AppStore.followBot(botId: String, taskId: String) =
     command("setThreadModel", buildJsonObject { put("botId", botId); put("taskId", taskId); put("follow", true) }, threadModelKey(botId, taskId))
+
+/** One of a thread's settings its model panel's footer changes (`setThreadOptions`): its key there and its value. */
+internal sealed class ThreadOption(val name: String) {
+    class Mode(val mode: String) : ThreadOption("mode")
+    class Fast(val on: Boolean) : ThreadOption("fastMode")
+    class Summarize(val compaction: Compaction) : ThreadOption("compaction")
+
+    fun put(body: JsonObjectBuilder) = when (this) {
+        is Mode -> body.put(name, mode)
+        is Fast -> body.put(name, on)
+        is Summarize -> body.put(name, WireJson.encodeToJsonElement(Compaction.serializer(), compaction))
+    }
+}
+
+/**
+ * Changes [option] of [botId]'s task [taskId] (`setThreadOptions`, only that key): the thread's own, or with Thread settings
+ * on the bot's threads'; the chat's never. Sync brings the row with it; [done] gets null, or why it didn't take.
+ */
+internal fun AppStore.setThreadOption(botId: String, taskId: String, option: ThreadOption, done: (String?) -> Unit) =
+    action(threadOptionKey(botId, taskId, option.name)) {
+        try {
+            callHost("setThreadOptions", buildJsonObject { put("botId", botId); put("taskId", taskId); option.put(this) })
+            done(null)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { done(failure.message ?: "Couldn't save the changes.") }
+    }
+
+/** [botId]'s task [taskId] drops the permissions, Fast mode and summarizing it keeps of its own and follows its bot's
+ *  threads' again (`setThreadOptions` with `follow`, Use the bot's settings). */
+internal fun AppStore.useBotSettings(botId: String, taskId: String) =
+    command("setThreadOptions", buildJsonObject { put("botId", botId); put("taskId", taskId); put("follow", true) },
+        threadOptionKey(botId, taskId, "follow"))
+
+/** Busy while [botId]'s task [taskId] changes its setting [name] (`follow`: drops its own). */
+internal fun threadOptionKey(botId: String, taskId: String, name: String) = "threadOptions:$botId/$taskId/$name"
 
 /** Busy while [botId]'s task [taskId] is being switched to another model. */
 internal fun threadModelKey(botId: String, taskId: String) = "threadModel:$botId/$taskId"

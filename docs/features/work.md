@@ -375,10 +375,11 @@ task's row names the model its thread runs on, or will (`model`, `loginProfile`)
 (`olderThreads`); `hello.threadModel: true` on a host that takes the switch, `hello.threadAgent: true` on one that
 takes `backend` (an older host's clients offer only the thread's own login). A thread on a fallback agent shows that
 step: its row's `model` and `loginProfile` are the step's (with `runsOn` and `fallback`). Its row's `permissions`
-(`{mode, own?}`, `tasks::Runs::put`) say how it is approved, which its model panel shows read only, since a thread's
-mode isn't switched there: `mode` is the one it works in on the agent it runs on, the bot's (`work::follow`) or, with
-`own`, the approvals the user started it with (`approval_of`), and on an agent that lacks it that agent's stand-in by
-its last read model list (`codync_agent::modes::in_effect`); `null` is the agent's default. A pick there heads its chain
+(`{mode, own?}`, `tasks::Runs::put`) say how it is approved: `mode` is the one it works in on the agent it runs on,
+its bot's threads' (`work::follow`) or, with `own`, settings of its own (`tasks::own_of`), and on an agent that lacks
+it that agent's stand-in by its last read model list (`codync_agent::modes::in_effect`); `null` is the agent's
+default. `fastMode` and `compaction` on the row are the rest of its panel's footer as it works now. The footer changes
+them ([a thread's permissions](#a-threads-permissions-fast-mode-and-compaction)). A pick there heads its chain
 like any other (a model alone is a pick of the login it runs on), and a picked login that rests stops resting, as
 **Switch back** ends it: a running actor gets `Cmd::SwitchBack` and moves now when idle, else after the turn that runs;
 with none, it starts there next, told what the fallback did. **Switch back** itself (`switchBack {botId, taskId}`)
@@ -387,7 +388,33 @@ starts from its row as saved under that lock (`dispatch::begin`), so a switch ma
 terminal shows no model chip in a thread, as it shows none in a bot's chat: a bot's model is set in its setup form
 there, and a thread has none (it shows the step and its head in the thread page's header, `b` switches back, `F`
 follows the bot). Event: `thread_model_switched` (with `agentChanged`, `loginChanged`, `onFallback`: `no`, `stepModel`
-for a pick of the fallback's own login, `left` for another, and `follow`).
+for a pick of the fallback's own login, `left` for another, `follow`, and `threadSettings`).
+
+With [Thread settings](#thread-settings) on, a model picked in a thread that the threads' chain already has (that
+login and that model) also becomes the threads' agent, first of their chain, with the settings picked, every other step
+behind it (`chat::work::thread_chain`): new threads start on it. A pick the chain lacks, and any pick while Thread
+settings are off, stays the thread's own: no default or chain changes, and the chat's never does. A pick that runs out
+of usage falls back along the chain as any thread does.
+
+### A thread's permissions, Fast mode and compaction
+
+The footer of a thread's model panel is the chat's: **Permissions** (the modes of the agent it runs on), Standard /
+Fast (where the agent has Fast mode) and **Summarize long chats** (where the bot's agent reports its context use), each
+a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?}` → `{applied}`,
+`chat::work::thread_options`, `hello.threadOptions`). The bot's chat never changes. Where a change goes:
+
+- **Thread settings off**: the thread keeps it as its own (`Setup::approval`, `fast_mode`, `compaction` on each of its
+  tasks, as a thread the user started with approvals of its own keeps them), so the bot's other threads stay as they
+  are and a later change of the bot's passes it by. Its row says `permissions.own`, and the panel offers **Use the
+  bot's settings** (`follow: true`), which drops what it keeps of its own.
+- **Thread settings on**: it is the bot's threads' (`threadMode`, `threadFastMode`, `threadCompaction`, saved through
+  `updateBot`), so this thread, every thread that keeps none of its own and every new one take it (`applied:
+  "threadSettings"`); the thread drops its own of that setting.
+
+The thread switches at once, as a change of the bot's reaches it (`Cmd::Reconfigure`: a running turn from its next
+tool call where the agent can). Refused: a routine's run, another bot's request and a plan thread (`read_only`; a plan
+thread's footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
+`applied`).
 
 ## How a thread's session begins
 
@@ -567,15 +594,16 @@ answer**, **Waiting for another thread**, **Waiting to resend**, **Writing its r
 
 A thread's permission request becomes a card in **its bot's chat**, with `data.thread = {id, title}` (the thread bot's id,
 its task's title), `data.task` (the task's id) and the bot as `data.author`, so `respondPermission` reaches the
-thread's actor and a client can link the card to the task. The approval setting (the bot's `mode`) is the bot's as it is
-now (`tasks::approval_of`, applied with computer use and Manage the team by `work::follow`): as the bot's row reads when
+thread's actor and a client can link the card to the task. The approval setting (the bot's `mode`, with Thread settings on
+the threads' `threadMode` where set) is the bot's as it is now (`tasks::approval_of`, applied with computer use and Manage the team by `work::follow`): as the bot's row reads when
 the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
 under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
 comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
 runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
 an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
 stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
-started with approvals of its own (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
+started with approvals of its own, or gave them since in its panel ([its
+permissions](#a-threads-permissions-fast-mode-and-compaction)) (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
 keeps them; a thread on another agent than the bot's (Thread settings, or a user's thread on another agent) keeps the
 bot's mode as is, which that agent runs in its stand-in where it lacks it (`Modes::stand_in`: never freer than the
 picked mode, [agent fallback](agent-fallback.md)), as Thread settings' threads always have. A waiting card stops only its thread; the chat goes on.
@@ -675,11 +703,17 @@ terminal's thread page `C` signs in there as in the chat; the failure that offer
 The bot's chat plans and hands work on; its threads may run on another agent, model or login, with fallbacks of their
 own: a strong model in the chat and a cheaper or faster one for the work, or another vendor's. Bot settings → Agent →
 **Thread settings** sets `threadAgent` (a fallback-shaped step; null: off, the threads run on the bot's own) and
-`threadFallbacks` (`updateBot`; `threadAgent: null` turns it off, and the host then keeps no threads' chain).
-Turning it on in the apps starts the threads on the bot's own agent, model and fallbacks, for the user to change.
+`threadFallbacks` (`updateBot`; `threadAgent: null` turns it off, and the host then keeps no threads' chain), and
+the threads' own **Permissions**, Standard / Fast and **Summarize long chats** in the threads' agent card, the same
+controls as the chat's agent card (`threadMode`, `threadFastMode`, `threadCompaction`; none: the chat's, Fast mode only
+on the chat's agent; cleared with Thread settings off). Turning it on in the apps starts the threads on the bot's own
+agent, model, fallbacks, mode, Fast mode and compaction, for the user to change. A change in a thread's footer, or a
+model picked there that the threads' chain has, writes through to them ([a thread's
+model](#a-threads-model), [its permissions](#a-threads-permissions-fast-mode-and-compaction)).
 
-- **`agent::fallback::threads`** is the bot as its threads run it: that agent, model, options and login, its chain, and
-  Auto for a mode the chat's agent named (the chat's Fast mode only on the same agent). Every thread starts from it,
+- **`agent::fallback::threads`** is the bot as its threads run it: that agent, model, options and login, its chain,
+  the threads' mode, Fast mode and compaction (else the chat's mode and compaction, and its Fast mode only on the same
+  agent). Every thread starts from it,
   routine runs and other bots' requests too.
 - **A change of the threads' agent leaves threads already started on theirs.** Turning Thread settings on or off, or
   picking another threads' agent, reaches new threads; running ones keep theirs, and their chain follows the one that
@@ -1158,7 +1192,10 @@ only recalled, never listed.
   their group), oldest first, `[{group, status, activity, startedAt}]` (`status` `working` or `needsYou`;
   `chat::group::chats::working`, read from the runtimes, so a group chat's turn starting or ending re-sends the
   member, as any thread's does, and so does a group chat deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
-- Bot: `threadAgent` and `threadFallbacks` ([Thread settings](#thread-settings)), set with `updateBot`. Absent on an older host.
+- Bot: `threadAgent`, `threadFallbacks`, `threadMode`, `threadFastMode` and `threadCompaction` ([Thread
+  settings](#thread-settings)), set with `updateBot`. Absent on an older host (the last three before `hello.threadOptions`).
+- Task row: `permissions {mode, own?}`, `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
+  permissions](#a-threads-permissions-fast-mode-and-compaction)).
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
 - Bot: `projects` (strings, the first the default; `createBot` / `updateBot`, the whole list), and `projectGitRepos`

@@ -42,7 +42,9 @@ mod sweep;
 mod tasks;
 mod tell;
 mod thread;
+mod thread_chain;
 mod thread_model;
+mod thread_options;
 mod tools;
 mod watch;
 mod worktree;
@@ -66,6 +68,7 @@ pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
+pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -259,16 +262,20 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 }
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, when its chats are summarized, and its mode (`tasks::approval_of`; `tasks`: the bot's box).
+/// bot has them, and its memory switches; and, unless the thread keeps its own (`tasks::own_of`), its threads' mode,
+/// Fast mode (on the agent they run on only) and when its chats are summarized (`fallback::threads`: Thread settings'
+/// where set, else the bot's; `tasks`: the bot's box).
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
-    thread.compaction = cfg.compaction;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
-    let approval = tasks::approval_of(cfg, tasks, thread);
-    thread.mode = approval.mode;
+    let chain = crate::agent::fallback::threads(cfg);
+    let own = tasks::own_of(tasks, &thread.id);
+    thread.compaction = own.compaction.unwrap_or(chain.compaction);
+    thread.fast_mode = own.fast_mode.unwrap_or(chain.fast_mode && thread.backend == chain.backend);
+    thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
 /// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way

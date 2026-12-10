@@ -20,6 +20,7 @@ use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::Result;
 use serde_json::Value;
+use std::sync::Arc;
 
 /// An agent and the login it runs on (none: its default one), as the user picks them.
 pub struct Agent {
@@ -44,6 +45,8 @@ pub struct Switched {
     pub login: bool,
     /// What the switch did to a fallback its thread was on.
     pub on_fallback: OnFallback,
+    /// With Thread settings on, the pick was in the threads' chain and leads it now (`thread_chain::lead`).
+    pub thread_settings: bool,
 }
 
 /// What a switch did to the fallback its thread was on (`onFallback` in analytics).
@@ -69,15 +72,20 @@ impl OnFallback {
 }
 
 /// Puts `bot`'s task `id` on `pick`; its thread, if it has one, runs on it from now on.
-pub fn set_model(hub: &Hub, bot: &str, id: &str, pick: &Pick) -> Result<Switched> {
+pub fn set_model(hub: &Arc<Hub>, bot: &str, id: &str, pick: &Pick) -> Result<Switched> {
     // Read once, before the box's lock: whether the agent is installed and its logins signed in (a model alone stays
     // on the login the thread runs on).
     let agents = if matches!(pick, Pick::Model(_, None)) { Vec::new() } else { codync_agent::backends::list() };
-    set_on(hub, bot, id, pick, &agents)
+    let (mut switched, head) = set_on(hub, bot, id, pick, &agents)?;
+    if let Some(head) = head {
+        switched.thread_settings = super::thread_chain::lead(hub, bot, &head)?;
+    }
+    Ok(switched)
 }
 
-/// [`set_model`] with the computer's `agents` (`backends::list`).
-fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Result<Switched> {
+/// [`set_model`] with the computer's `agents` (`backends::list`): what changed, and the head of the thread's chain now
+/// for a model picked (none for Follow the bot).
+fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Result<(Switched, Option<BotConfig>)> {
     if let Pick::Model(model, _) = pick {
         model.check()?;
     }
@@ -110,8 +118,9 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
         } else {
             check(hub, &task.setup.over(&chain), &setup.over(&chain), agents)?
         };
+        let head = matches!(pick, Pick::Model(..)).then(|| setup.over(&chain));
         task.setup = setup;
-        Ok(switched)
+        Ok((switched, head))
     })?;
     hub.emit_bot(bot);
     Ok(switched)
@@ -263,6 +272,7 @@ fn check(hub: &Hub, was: &BotConfig, run: &BotConfig, agents: &[Value]) -> Resul
         agent: run.backend != was.backend,
         login: login::of(run) != login::of(was),
         on_fallback: OnFallback::No,
+        thread_settings: false,
     };
     if switched.login {
         let profile = crate::agent::login_profiles::of_bot(&hub.store, &run.backend, run);

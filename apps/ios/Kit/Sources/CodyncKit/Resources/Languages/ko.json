@@ -2966,6 +2966,8 @@
   "Couldn't load this login's connectors.": "이 로그인의 커넥터를 불러오지 못했습니다.",
   "Needs authentication": "인증 필요",
   "Failed to connect": "연결 실패",
-  "Threads follow their bot's permissions. Change them in the bot's Settings.": "thread는 봇의 권한을 따릅니다. 봇 설정에서 변경하세요.",
-  "Set when this thread started.": "이 thread를 시작할 때 정해졌습니다."
+  "Use the bot's settings": "봇 설정 사용",
+  "Settings picked for this thread": "이 thread에 선택한 설정",
+  "U uses the bot's settings": "U 봇 설정 사용",
+  "m permissions · v Fast · c summarize": "m 권한 · v 빠르게 · c 요약"
 }

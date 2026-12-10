@@ -10,12 +10,12 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### zh-Hant
 - 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
-- thread 的模型面板現在會顯示它的權限模式（唯讀）：跟隨 bot 的設定，換到別的 agent 時顯示實際生效的模式。
+- thread 的模型面板底部現在可以直接改權限模式、Fast 和摘要時機，跟聊天的一樣；開啟「Thread 設定」時改的是所有 thread 的設定，聊天不受影響。Thread 設定也有自己的權限模式、Fast 和摘要時機。
 
 ### en-US
 - Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A routine that runs again and again now takes one line in the chat, with a count.
-- A thread's model panel now shows its permissions, read only: its bot's, or on another agent the mode actually in effect.
+- A thread's model panel now ends in the same controls as the chat's: change its permissions, Fast mode and when it's summarized right there. With Thread settings on, a change goes to all the bot's threads; the chat stays as it is. Thread settings get their own permissions, Fast mode and summarizing.
 
 ## 2.60.0
 ### zh-Hant

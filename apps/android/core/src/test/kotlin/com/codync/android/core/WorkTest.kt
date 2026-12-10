@@ -27,8 +27,17 @@ class WorkTest {
             {"id":"b","status":"working","permissions":{"mode":null,"own":true}},{"id":"c","status":"working"}]""")
         assertEquals(ThreadPermissions("agent-full-access"), tasks[0].permissions)
         assertEquals(ThreadPermissions(null, own = true), tasks[1].permissions)
-        assertEquals("Set when this thread started.", tasks[1].permissions?.note)
         assertNull(tasks[2].permissions)
+    }
+
+    @Test fun `a thread's Fast mode and summarizing decode as the host sends them, and as off and none from an older host`() {
+        val tasks = work("""[{"id":"a","status":"working","fastMode":true,"compaction":"early"},
+            {"id":"b","status":"working","fastMode":false,"compaction":120000},
+            {"id":"c","status":"working","fastMode":"yes","compaction":{"odd":1}},{"id":"d","status":"working"}]""")
+        assertEquals(listOf(true, false, false, false), tasks.map { it.fastMode })
+        assertEquals(listOf(Compaction.Early, Compaction.Tokens(120_000), Compaction.Off, null), tasks.map { it.compaction })
+        val mirrored = HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot(""","work":[]""").copy(work = tasks))).jsonObject)
+        assertEquals("they survive the mirror's copy", tasks, mirrored.work)
     }
 
     @Test fun `a bot's work decodes, and survives the mirror's copy`() {

@@ -359,6 +359,8 @@ pub enum Event {
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
     ThreadModelSwitched,
+    /// The user changed one of their threads' permissions, Fast mode or compaction (`setThreadOptions`).
+    ThreadOptionsSet,
     /// The user renamed one of their threads (`renameWork`, `chat::work::rename`).
     ThreadRenamed,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
@@ -701,6 +703,7 @@ impl Event {
             Self::McpTask => "mcp_task",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
+            Self::ThreadOptionsSet => "thread_options_set",
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",

@@ -54,7 +54,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
   compaction?: Compaction | null
   /** The footer shows `fast`, `compaction` and `modes` as they are, without changing them (the bot's own settings while
-   *  a fallback runs, or a thread's permissions): this says where they change, under them. */
+   *  a fallback runs): this says where they change, under them. */
   locked?: string | null
   /** Why it runs where it does, on a fallback or a thread's own pick: the panel's first row, and the chip's marks. */
   status?: PickerStatus | null

@@ -23,6 +23,7 @@ use super::transcript::shared_entry_lines;
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
+use codync_mem::compaction::Threshold;
 
 /// A thread's plan ring as the heading says it, "Weekly 42% used", its window named as the apps' Usage names it
 /// ("Session" for the 5-hour one, the model for a model's own week): amber near the limit, coral used up; grey, then
@@ -142,6 +143,20 @@ impl FallbackKeys {
     }
 }
 
+/// What the page's keys change of the thread's settings: `change`, `m` / `v` / `c` its permissions, Fast mode and
+/// summarize setting; `follow`, `U` the bot's settings again, where it keeps any of its own.
+#[derive(Clone, Copy, Default)]
+struct OptionKeys {
+    change: bool,
+    follow: bool,
+}
+
+impl OptionKeys {
+    fn of(app: &App, task: &WorkTask) -> Self {
+        app.thread_options_of(task).map_or_else(Self::default, |p| Self { change: true, follow: p.own })
+    }
+}
+
 /// What a plan thread's page offers: `plan`, its plan, which `P` shows; `links`, heading links `l` picks.
 #[derive(Clone, Copy, Default)]
 struct PlanKeys {
@@ -150,8 +165,17 @@ struct PlanKeys {
 }
 
 /// The transcript's keys, on its last line; `pr`: the thread is tied to a pull request, which `p` opens; `renames`: `R`
-/// names it anew; `fallback`: what it does about its fallback; `plan`: what it has of a plan's.
-fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: FallbackKeys, plan: PlanKeys) -> String {
+/// names it anew; `fallback`: what it does about its fallback; `plan`: what it has of a plan's; `options`: what it changes
+/// of its settings.
+fn thread_keys(
+    live: bool,
+    pr: bool,
+    renames: bool,
+    keys: Keys,
+    fallback: FallbackKeys,
+    plan: PlanKeys,
+    options: OptionKeys,
+) -> String {
     let lines = match keys {
         Keys::Typing => return format!(" ↵ {} · esc", if live { "sends after this turn" } else { "sends" }),
         Keys::Picked { opens, saves } => {
@@ -165,6 +189,8 @@ fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: Fallba
     let stop = if fallback.resend { Some(tr("X cancels the resend")) } else { live.then(|| tr("X stops")) };
     let back = fallback.back.then(|| tr("b switches back"));
     let follow = fallback.follow.then(|| tr("F follows the bot"));
+    let change = options.change.then(|| tr("m permissions · v Fast · c summarize"));
+    let own = options.follow.then(|| tr("U uses the bot's settings"));
     let tab = lines.then_some(Cow::Borrowed("tab picks a card or file"));
     let shows = plan.plan.then(|| tr("P the plan"));
     let link = plan.links.then(|| tr("l picks a link"));
@@ -174,6 +200,8 @@ fn thread_keys(live: bool, pr: bool, renames: bool, keys: Keys, fallback: Fallba
         .into_iter()
         .chain(back)
         .chain(follow)
+        .chain(change)
+        .chain(own)
         .chain(shows)
         .chain(link)
         .chain(tab)
@@ -257,13 +285,20 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         if let Some(title) = super::fallbacks::thread_step_title(app, task) {
             line.push(Span::styled(format!(" · {title}"), t.amber.patch(t.panel)));
         }
-        // How it is approved, shown only: its bot's (changed in the bot's Settings), or what it was started with, which
-        // says so. A plan thread's read-only line says its own.
+        // How it is approved, its Fast mode and summarize setting (`m`, `v`, `c` change them): its bot's threads', or
+        // its own, which says so. A plan thread's read-only line says its own.
         if let Some(p) = task.permissions.as_ref().filter(|_| !task.is_plan()) {
             let shown = format!("{}: {}", tr("Permissions"), app.permissions_shown(p));
             line.push(Span::styled(format!(" · {shown}"), secondary));
+            if p.fast {
+                line.push(Span::styled(format!(" · {}", tr("Fast mode")), secondary));
+            }
+            if let Some(at) = p.compaction.filter(|at| *at != Threshold::Off) {
+                let shown = format!("{}: {}", tr("Summarize"), super::forms::compaction_label(at, None));
+                line.push(Span::styled(format!(" · {shown}"), secondary));
+            }
             if p.own {
-                line.push(Span::styled(format!(" · {}", tr("Set when this thread started.")), t.dim.patch(t.panel)));
+                line.push(Span::styled(format!(" · {}", tr("Settings picked for this thread")), t.dim.patch(t.panel)));
             }
         }
         if let Some(app) = &task.started_by {
@@ -336,6 +371,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
             PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
+            task.map(|t| OptionKeys::of(app, t)).unwrap_or_default(),
         ),
         t.dim.patch(t.panel),
     );
@@ -511,7 +547,8 @@ mod tests {
                 false,
                 Keys::Reading { lines: false },
                 FallbackKeys::default(),
-                PlanKeys::default()
+                PlanKeys::default(),
+                OptionKeys::default()
             )
             .contains("p opens the PR")
         );
@@ -522,7 +559,8 @@ mod tests {
                 false,
                 Keys::Reading { lines: false },
                 FallbackKeys::default(),
-                PlanKeys::default()
+                PlanKeys::default(),
+                OptionKeys::default()
             )
             .contains("PR")
         );
@@ -533,7 +571,8 @@ mod tests {
                 true,
                 Keys::Reading { lines: false },
                 FallbackKeys::default(),
-                PlanKeys::default()
+                PlanKeys::default(),
+                OptionKeys::default()
             )
             .contains("R renames")
         );
@@ -542,15 +581,23 @@ mod tests {
     #[test]
     fn a_thread_on_a_fallback_or_pinned_or_waiting_for_a_limit_hints_its_keys() {
         let reading = Keys::Reading { lines: false };
-        let plain = thread_keys(true, false, false, reading, FallbackKeys::default(), PlanKeys::default());
+        let plain = thread_keys(
+            true,
+            false,
+            false,
+            reading,
+            FallbackKeys::default(),
+            PlanKeys::default(),
+            OptionKeys::default(),
+        );
         assert!(plain.starts_with(" X stops") && !plain.contains("b switches") && !plain.contains("F follows"));
         let on = FallbackKeys { resend: false, back: true, follow: true };
         assert!(
-            thread_keys(true, false, false, reading, on, PlanKeys::default())
+            thread_keys(true, false, false, reading, on, PlanKeys::default(), OptionKeys::default())
                 .starts_with(" X stops · b switches back · F follows the bot")
         );
         let waits = FallbackKeys { resend: true, back: false, follow: false };
-        let keys = thread_keys(true, false, false, reading, waits, PlanKeys::default());
+        let keys = thread_keys(true, false, false, reading, waits, PlanKeys::default(), OptionKeys::default());
         assert!(keys.starts_with(" X cancels the resend") && !keys.contains("X stops"), "{keys}");
     }
 
@@ -797,7 +844,7 @@ mod tests {
         assert_eq!(heading(&app, "full"), "◷ Working · Permissions: Full access", "named as Codex lists it");
         assert_eq!(
             heading(&app, "own"),
-            "◷ Working · Permissions: Read-only · Set when this thread started.",
+            "◷ Working · Permissions: Read-only · Settings picked for this thread",
             "what it was started with says so"
         );
         assert_eq!(heading(&app, "old"), "◷ Working", "an older host says nothing");

@@ -85,6 +85,7 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
             .map(|mode| work::Approval { mode: Some(mode) }),
         workflow: None,
         place,
+        ..work::Setup::default()
     };
     Ok((approval, setup))
 }

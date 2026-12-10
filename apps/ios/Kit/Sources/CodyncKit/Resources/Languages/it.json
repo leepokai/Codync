@@ -2966,6 +2966,8 @@
   "Couldn't load this login's connectors.": "Impossibile caricare i connettori di questo accesso.",
   "Needs authentication": "Autenticazione richiesta",
   "Failed to connect": "Connessione non riuscita",
-  "Threads follow their bot's permissions. Change them in the bot's Settings.": "I thread seguono le autorizzazioni del loro bot. Modificale nelle Impostazioni del bot.",
-  "Set when this thread started.": "Impostato all'avvio di questo thread."
+  "Use the bot's settings": "Usa le impostazioni del bot",
+  "Settings picked for this thread": "Impostazioni scelte per questo thread",
+  "U uses the bot's settings": "U usa le impostazioni del bot",
+  "m permissions · v Fast · c summarize": "m permessi · v Veloce · c riassumi"
 }

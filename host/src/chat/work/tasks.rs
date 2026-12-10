@@ -209,6 +209,12 @@ pub struct Setup {
     pub model: Option<Model>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
+    /// Fast mode of its own, picked in its thread's model panel (`setThreadOptions`); none: its bot's threads'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast_mode: Option<bool>,
+    /// When its thread's conversation is summarized, picked in its model panel; none: its bot's threads'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<codync_mem::compaction::Threshold>,
     /// A thread opened beside a workflow to build it by talking (`BotConfig::workflow`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
@@ -290,6 +296,12 @@ impl Setup {
         if let Some(approval) = &self.approval {
             cfg.mode.clone_from(&approval.mode);
         }
+        if let Some(fast) = self.fast_mode {
+            cfg.fast_mode = fast;
+        }
+        if let Some(compaction) = self.compaction {
+            cfg.compaction = compaction;
+        }
         if self.workflow.is_some() {
             cfg.workflow.clone_from(&self.workflow);
         }
@@ -308,24 +320,49 @@ impl Setup {
     }
 }
 
-/// How `thread`, one of bot `cfg`'s, is approved now: as the setup of a task of its says when the user started it
-/// with approvals of its own (a task that went on there after it has none), else as its bot is (its mode, on the
-/// agent the thread runs on). Every thread follows its bot's mode, set before it started or since
-/// (`work::bot_changed`).
+/// What a thread keeps of its own rather than following its bot's threads: approvals, Fast mode and compaction, each
+/// from the first of its tasks whose setup has it (the user started it with them, or picked them in its model panel
+/// since, `setThreadOptions`, which gives them to every task of the thread).
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct Own {
+    pub approval: Option<Approval>,
+    pub fast_mode: Option<bool>,
+    pub compaction: Option<codync_mem::compaction::Threshold>,
+}
+
+impl Setup {
+    /// Whether it keeps approvals, Fast mode or compaction of its own ([`Own`]).
+    pub fn has_own(&self) -> bool {
+        self.approval.is_some() || self.fast_mode.is_some() || self.compaction.is_some()
+    }
+}
+
+/// What thread `thread` keeps of its own ([`Own`]).
+pub(super) fn own_of(tasks: &[Task], thread: &str) -> Own {
+    let ours = || tasks.iter().filter(|t| t.thread.as_deref() == Some(thread));
+    Own {
+        approval: ours().find_map(|t| t.setup.approval.clone()),
+        fast_mode: ours().find_map(|t| t.setup.fast_mode),
+        compaction: ours().find_map(|t| t.setup.compaction),
+    }
+}
+
+/// How `thread`, one of bot `cfg`'s, is approved now: as its own approvals say ([`own_of`]), else as its bot's threads
+/// are (`fallback::threads`: Thread settings' mode, else the bot's, on the agent the thread runs on). Every thread
+/// follows them, set before it started or since (`work::bot_changed`).
 pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
-    let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());
-    own.unwrap_or_else(|| Approval { mode: cfg.mode.clone() })
+    own_of(tasks, &thread.id).approval.unwrap_or_else(|| Approval { mode: crate::agent::fallback::threads(cfg).mode })
 }
 
-/// The threads of `tasks` the user started with approvals of their own ([`approval_of`]).
+/// The threads of `tasks` that keep settings of their own ([`Own`]).
 pub(super) fn own_approvals<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> HashSet<String> {
-    tasks.into_iter().filter(|t| t.setup.approval.is_some()).filter_map(|t| t.thread.clone()).collect()
+    tasks.into_iter().filter(|t| t.setup.has_own()).filter_map(|t| t.thread.clone()).collect()
 }
 
-/// Whether `task`'s thread keeps approvals of its own (`own`: [`own_approvals`]); a task waiting for its thread, its
+/// Whether `task`'s thread keeps settings of its own (`own`: [`own_approvals`]); a task waiting for its thread, its
 /// own setup's.
 pub(super) fn keeps_own(task: &Task, own: &HashSet<String>) -> bool {
-    task.thread.as_ref().map_or(task.setup.approval.is_some(), |thread| own.contains(thread))
+    task.thread.as_ref().map_or(task.setup.has_own(), |thread| own.contains(thread))
 }
 
 /// One piece of work in a bot's box.
@@ -902,6 +939,9 @@ impl Runs<'_> {
         if own {
             row["permissions"]["own"] = true.into();
         }
+        // The rest of its model panel's footer, as it works now.
+        row["fastMode"] = self.on.fast_mode.into();
+        row["compaction"] = json!(self.on.compaction);
         if let Some(profile) = &self.on.login_profile {
             row["loginProfile"] = profile.clone().into();
         }

@@ -19,7 +19,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -355,6 +355,12 @@ export class BotStore extends BotSync {
   /** A thread picked onto its own agent can follow its bot again here (`setThreadModel` with `follow`). */
   get threadsFollowBots() {
     return this.hello?.threadFollow === true
+  }
+
+  /** A thread's permissions, Fast mode and compaction change in its model panel here (`setThreadOptions`), and Thread
+   *  settings have their own. */
+  get changesThreadOptions() {
+    return this.hello?.threadOptions === true
   }
 
   /** A thread can be renamed here (`renameWork`). */
@@ -852,6 +858,12 @@ export class BotStore extends BotSync {
   /** The thread follows its bot again: the agent, login and model picked for it go (`setThreadModel` with `follow`). */
   followBot(botId: string, taskId: string): Promise<boolean> {
     return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, follow: true }))
+  }
+
+  /** Changes one thread's permissions (`mode`), Fast mode or compaction, only the one named: the thread's own, or with
+   *  Thread settings on the bot's threads' (the chat stays); `follow` drops what the thread keeps of its own. */
+  setThreadOptions(botId: string, taskId: string, options: ThreadOptions): Promise<boolean> {
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadOptions', { botId, taskId, ...options }))
   }
 
   /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */

@@ -39,12 +39,15 @@ pub enum Source {
 }
 
 /// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
-/// bot's, or that agent's stand-in for it; none: the agent's default), and whether it keeps the approvals it was started
-/// with rather than its bot's.
+/// bot's, or that agent's stand-in for it; none: the agent's default), its Fast mode and summarize setting, and whether
+/// it keeps any of them of its own rather than its bot's threads'.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Permissions {
     pub mode: Option<String>,
     pub own: bool,
+    pub fast: bool,
+    /// `None`: a host before it, or none to show.
+    pub compaction: Option<codync_mem::compaction::Threshold>,
     pub agent: String,
     pub login_profile: Option<String>,
 }
@@ -57,6 +60,8 @@ impl Permissions {
         Some(Self {
             mode: p.get("mode").and_then(text),
             own: p.get("own").is_some_and(|own| own == true),
+            fast: v["fastMode"] == true,
+            compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             agent: text(&v["runsOn"]).unwrap_or_default(),
             login_profile: text(&v["loginProfile"]),
         })

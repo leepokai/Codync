@@ -647,3 +647,11 @@ test("a thread's permissions read as the host sends them, and as nothing from an
   assert.deepEqual(row({ permissions: { mode: null, own: true } }).permissions, { mode: null, own: true }, "the agent's default")
   assert.equal(row({}).permissions, undefined, 'an older host')
 })
+
+test("a thread's Fast mode and compaction read as the host sends them, and as nothing from an older host", () => {
+  const row = (extra: object) => normalizeWork([{ id: 't', title: 'Fix', status: 'working', ...extra }])[0]
+  assert.deepEqual([row({ fastMode: true, compaction: 'early' }).fastMode, row({ fastMode: true, compaction: 'early' }).compaction], [true, 'early'])
+  assert.equal(row({ compaction: 120000 }).compaction, 120000, 'a size in tokens')
+  assert.equal(row({ compaction: 'soon' }).compaction, undefined, 'one this app does not know')
+  assert.deepEqual([row({}).fastMode, row({}).compaction], [undefined, undefined], 'an older host')
+})

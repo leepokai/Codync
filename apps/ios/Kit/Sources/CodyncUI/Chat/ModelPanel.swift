@@ -17,7 +17,8 @@ struct ModelPanel: View {
     @Binding var options: [String: String]
     /// Fast mode, when this place can change it: shown where the agent offers it or it is on.
     var fast: Binding<Bool>?
-    /// The saved bot, for whether its sessions offer Fast mode; nil for a thread without one.
+    /// The saved bot, for whether its sessions offer Fast mode and the sizes its chat is summarized at; nil for a
+    /// thread without one.
     var bot: Bot?
     /// The mode the bot works in (its permissions, `ModeMenu`), where this place can change it.
     var mode: Binding<String?>?
@@ -32,8 +33,7 @@ struct ModelPanel: View {
     /// A plan thread's: its permissions show as Read only, not a choice.
     var readOnly = false
     /// Fast mode, the summarizing and the permissions are shown as they are, not chosen here (the bot's own settings
-    /// while a fallback runs, or a thread's permissions, which follow its bot or what it started with): where they
-    /// change.
+    /// while a fallback runs): where they change.
     var locked: String?
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -251,9 +251,8 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                // A thread's mode (no bot here) is named as the agent it runs on lists it.
                 PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.catalog, locked: locked,
-                           ownModes: bot == nil ? models.catalog : ownModels)
+                           ownModes: ownModels)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

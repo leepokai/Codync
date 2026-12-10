@@ -117,6 +117,15 @@ pub struct BotConfig {
     /// With Thread settings on, the agents that carry on, in order, when the threads' own can't answer.
     #[serde(default)]
     pub thread_fallbacks: Vec<Fallback>,
+    /// With Thread settings on, how the threads are approved (a mode id, as `mode`); none: as the chat is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_mode: Option<String>,
+    /// With Thread settings on, whether the threads ask for Fast mode; none: the chat's, on the chat's agent only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_fast_mode: Option<bool>,
+    /// With Thread settings on, when the threads' conversations are summarized; none: as the chat's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_compaction: Option<codync_mem::compaction::Threshold>,
     /// The bot may set its own fallbacks (`chat` server's `set_fallbacks`). On unless the user turns it off.
     #[serde(default = "yes")]
     pub self_fallbacks: bool,

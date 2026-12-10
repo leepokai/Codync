@@ -287,8 +287,13 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// Its thread runs on an agent, login or model the user picked for it (`setThreadModel`), not its bot's: it can
     /// follow the bot again. False from an older host.
     public var pinned: Bool
-    /// How its thread is approved, shown read only in its model panel; nil from an older host.
+    /// How its thread is approved, the mode its model panel's footer shows and changes (`setThreadOptions`); nil from
+    /// an older host.
     public var permissions: Permissions?
+    /// Its thread asks for Fast mode, as it works now. False from an older host.
+    public var fastMode: Bool
+    /// When its thread's conversation is summarized, as it works now; nil from an older host.
+    public var compaction: CompactionThreshold?
     /// The fallback step its thread runs on; nil on the head of its chain, and from an older host.
     public var fallback: Fallback?
     /// What its thread does while the task works, as its host decides; nil otherwise, and from an older host.
@@ -297,7 +302,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var awaiting: Awaiting?
 
     /// How a thread is approved: the mode it works in on the agent it runs on (its bot's, or that agent's stand-in for
-    /// it; nil: the agent's default), and whether it keeps the approvals it was started with rather than its bot's.
+    /// it; nil: the agent's default), and whether the thread keeps any of its mode, Fast mode or compaction of its own
+    /// (picked when it started or in its model panel) rather than its bot's threads'.
     public struct Permissions: Codable, Hashable, Sendable {
         public var mode: String?
         public var own: Bool
@@ -369,7 +375,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
-                permissions: Permissions? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
+                permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
                 planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
                 startCard: Bool = false, planOpen: Bool = false) {
         self.id = id
@@ -403,6 +409,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.dot = origin == .user ? dot : nil
         self.pinned = pinned
         self.permissions = permissions
+        self.fastMode = fastMode
+        self.compaction = compaction
         self.fallback = fallback
         self.phase = phase
         self.awaiting = awaiting
@@ -454,6 +462,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
         pinned = (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? false
         permissions = (try? c.decodeIfPresent(Permissions.self, forKey: .permissions)) ?? nil
+        fastMode = (try? c.decodeIfPresent(Bool.self, forKey: .fastMode)).flatMap { $0 } ?? false
+        compaction = (try? c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)).flatMap { $0 }
         fallback = (try? c.decodeIfPresent(Fallback.self, forKey: .fallback)) ?? nil
         // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
         phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? nil

@@ -138,6 +138,10 @@ impl Hub {
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
+                || cfg.thread_mode != before.thread_mode
+                || cfg.thread_fast_mode != before.thread_fast_mode
+                || cfg.thread_compaction != before.thread_compaction
+                || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
                 || cfg.compaction != before.compaction

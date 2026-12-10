@@ -52,6 +52,11 @@ export interface Bot {
   threadAgent: Fallback | null
   /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
+  /** With Thread settings on, the threads' own mode, Fast mode and compaction; null follows the chat's (Fast mode: only
+   *  where the threads' agent is the chat's, `threadsOptions`). */
+  threadMode: string | null
+  threadFastMode: boolean | null
+  threadCompaction: CompactionThreshold | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -200,6 +205,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     selfFallbacks: raw.selfFallbacks ?? null,
     threadAgent: raw.threadAgent ?? null,
     threadFallbacks: raw.threadFallbacks ?? null,
+    threadMode: raw.threadMode ?? null,
+    threadFastMode: raw.threadFastMode ?? null,
+    threadCompaction: raw.threadCompaction ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     resting: raw.resting ?? [],
@@ -976,6 +984,10 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
+   *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
+   *  `threadCompaction`). */
+  threadOptions?: boolean
 }
 
 export interface PairingInfo {
@@ -1119,6 +1131,10 @@ export interface BotDraft {
   /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
+  /** With Thread settings on, the threads' own; null follows the chat's. Left out where the bot has none. */
+  threadMode?: string | null
+  threadFastMode?: boolean | null
+  threadCompaction?: CompactionThreshold | null
   pinned?: boolean
   /** A name puts the bot in that roster section, null takes it out; left out, the host keeps it. */
   section?: string | null
@@ -1179,6 +1195,9 @@ export function draftOf(bot: Bot): BotDraft {
     fallbacks: bot.fallbacks,
     selfFallbacks: bot.selfFallbacks ?? undefined,
     ...(bot.threadFallbacks === null ? {} : { threadAgent: bot.threadAgent, threadFallbacks: bot.threadFallbacks }),
+    ...(bot.threadMode === null ? {} : { threadMode: bot.threadMode }),
+    ...(bot.threadFastMode === null ? {} : { threadFastMode: bot.threadFastMode }),
+    ...(bot.threadCompaction === null ? {} : { threadCompaction: bot.threadCompaction }),
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,

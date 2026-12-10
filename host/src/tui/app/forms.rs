@@ -1,13 +1,12 @@
 //! The bot settings form.
 
-use codync_mem::compaction::Threshold;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, SHAPES,
-    Threads, Toggle, cycle, merge_toggles, pressed,
+    After, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, Runs, SHAPES,
+    Scope, Threads, Toggle, cycle, merge_toggles, pressed,
 };
 use crate::tui::manage::Page;
 
@@ -48,12 +47,14 @@ impl App {
             login_profile: b.login_profile.clone(),
             model: Editor::with(b.model.as_deref().unwrap_or_default()),
             model_options: (b.model.clone().unwrap_or_default(), b.model_options.clone()),
-            fast: b.fast_mode,
+            chat: Runs::chat(&b),
             fallbacks: b.fallbacks.clone(),
             self_fallbacks: b.self_fallbacks,
             has_thread_settings: b.thread_fallbacks.is_some(),
             thread_agent: b.thread_agent.clone(),
             thread_fallbacks: b.thread_fallbacks.clone().unwrap_or_default(),
+            has_thread_options: self.thread_options,
+            threads: Runs::threads(&b),
             cwd: if b.managed_workspace { String::new() } else { b.cwd.clone() },
             max_threads: b.max_threads,
             // A bot's own folder keeps all its work in one place: no switch there. With projects, the mode instead.
@@ -71,16 +72,13 @@ impl App {
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
-            mode: b.mode.clone(),
             notify: b.notify,
             computer: b.computer,
             manage_team: b.manage_team,
             offered_to_network: b.offered_to_network,
             reachable_by_assistants: b.reachable_by_assistants,
-            compaction: b.compaction,
             compaction_sizes: b.compaction_sizes.clone(),
             agent_compact_size: b.agent_compact_size,
-            compaction_typed: String::new(),
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
             connectors: b.connectors.iter().map(|id| Toggle { id: id.clone(), name: id.clone(), on: true }).collect(),
@@ -202,15 +200,20 @@ impl App {
                 }
             }
             KeyCode::Char('c') if field == Field::ThreadAgent => self.cycle_thread_login(&mut f),
-            KeyCode::Char(c) if field == Field::Compaction && c.is_ascii_digit() => f.type_compaction(Some(c)),
-            KeyCode::Backspace if field == Field::Compaction => f.type_compaction(None),
+            KeyCode::Char(c)
+                if let Field::Compaction(scope) = field
+                    && c.is_ascii_digit() =>
+            {
+                f.type_compaction(scope, Some(c));
+            }
+            KeyCode::Backspace if let Field::Compaction(scope) = field => f.type_compaction(scope, None),
             KeyCode::Enter => self.save_form(&mut f),
             KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
                 if matches!(
                     field,
                     Field::Agent
                         | Field::LoginProfile
-                        | Field::Fast
+                        | Field::Fast(_)
                         | Field::SelfFallbacks
                         | Field::ThreadSettings
                         | Field::ThreadAgent
@@ -221,8 +224,8 @@ impl App {
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
-                        | Field::Permissions
-                        | Field::Compaction
+                        | Field::Permissions(_)
+                        | Field::Compaction(_)
                         | Field::Notify
                         | Field::Computer
                         | Field::Team
@@ -257,7 +260,7 @@ impl App {
                         self.cycle_login_profile(&mut f, d);
                         self.want_models(&f.backend, f.login_profile.as_deref());
                     }
-                    Field::Fast => f.fast = !f.fast,
+                    Field::Fast(scope) => f.toggle_fast(scope),
                     Field::SelfFallbacks => f.self_fallbacks = !f.self_fallbacks,
                     Field::ThreadSettings => self.toggle_thread_settings(&mut f),
                     Field::ThreadAgent if space => {
@@ -294,8 +297,8 @@ impl App {
                         let step = |n: u8| (if d < 0 { n.saturating_sub(1) } else { n + 1 }).clamp(1, top);
                         f.max_threads = f.max_threads.map(|n| Threads::of_step(step(n.step())));
                     }
-                    Field::Permissions => self.cycle_mode(&mut f, d),
-                    Field::Compaction => f.cycle_compaction(d),
+                    Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
+                    Field::Compaction(scope) => f.cycle_compaction(scope, d),
                     Field::Notify => f.notify = !f.notify,
                     Field::Computer => f.computer = !f.computer,
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
@@ -406,10 +409,10 @@ impl Form {
             "pauseNearLimit": self.pause_near_limit.map(|b| b.on),
             "pauseNearLimitPercent": self.pause_near_limit.and_then(|b| b.percent),
             "limits": self.limits,
-            "mode": self.mode,
+            "mode": self.chat.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
             "modelOptions": self.model_options().cloned().unwrap_or_default(),
-            "fastMode": self.fast,
+            "fastMode": self.chat.fast,
             "fallbacks": self.fallbacks,
             "selfFallbacks": self.self_fallbacks,
             "notify": self.notify,
@@ -417,10 +420,7 @@ impl Form {
             "manageTeam": self.manage_team.unwrap_or_default(),
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),
             "reachableByAssistants": self.reachable_by_assistants.unwrap_or(true),
-            "compaction": self.compaction.map(|at| match (at, &self.compaction_sizes) {
-                (Threshold::Tokens(n), Some(sizes)) => Threshold::Tokens(sizes.fit(n)),
-                _ => at,
-            }),
+            "compaction": self.compaction_saved(Scope::Chat),
             "avatarColor": COLORS[self.color],
             "avatarShape": SHAPES[self.shape],
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
@@ -442,44 +442,14 @@ impl Form {
             body["threadAgent"] = json!(self.thread_agent);
             body["threadFallbacks"] = json!(self.thread_fallbacks);
         }
+        // Only to a host that has the threads' own, which Thread settings off leaves to the chat's.
+        if self.has_thread_options {
+            let on = self.thread_agent.is_some();
+            body["threadMode"] = json!(self.threads.mode.as_ref().filter(|_| on));
+            body["threadFastMode"] = json!(on.then_some(self.threads.fast));
+            body["threadCompaction"] = json!(self.compaction_saved(Scope::Threads).filter(|_| on));
+        }
         body
-    }
-
-    /// When Codync summarizes the chat, in the order ← → steps through: the three choices, then the sizes a menu lists.
-    pub fn compaction_choices(&self) -> Vec<Threshold> {
-        let presets = self.compaction_sizes.iter().flat_map(|s| s.presets.iter().map(|&n| Threshold::Tokens(n)));
-        [Threshold::Off, Threshold::Early, Threshold::NearLimit].into_iter().chain(presets).collect()
-    }
-
-    /// A digit typed into the size (thousands of tokens), or Backspace (`None`); held to the window's sizes on save.
-    fn type_compaction(&mut self, digit: Option<char>) {
-        if self.compaction.is_none() || self.compaction_sizes.is_none() {
-            return;
-        }
-        match digit {
-            Some(c) if self.compaction_typed.len() < 4 => self.compaction_typed.push(c),
-            Some(_) => return,
-            None => {
-                self.compaction_typed.pop();
-            }
-        }
-        if let Ok(k) = self.compaction_typed.parse::<u64>() {
-            self.compaction = Some(Threshold::Tokens(k * 1000));
-        }
-    }
-
-    fn cycle_compaction(&mut self, d: isize) {
-        let Some(now) = self.compaction else { return };
-        self.compaction_typed.clear();
-        let mut choices = self.compaction_choices();
-        // A size of one's own steps from its place among the presets.
-        if let Threshold::Tokens(n) = now
-            && !choices.contains(&now)
-        {
-            choices.insert(choices.partition_point(|c| !matches!(c, Threshold::Tokens(p) if *p > n)), now);
-        }
-        let i = choices.iter().position(|c| *c == now).unwrap_or(0);
-        self.compaction = Some(choices[cycle(i, d, choices.len())]);
     }
 
     /// The limit a limit field edits; `None` for other fields or a host without it.
@@ -522,6 +492,7 @@ impl Form {
 mod tests {
     use super::super::{AgentModel, Bot, test_app};
     use super::*;
+    use codync_mem::compaction::Threshold;
 
     #[tokio::test]
     async fn a_brake_turns_on_with_space_and_steps_its_percent_within_the_hosts_range() {
@@ -687,7 +658,7 @@ mod tests {
         app.selected = Some("b".into());
         app.edit_bot();
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
-        f.field = FIELDS.iter().position(|x| *x == Field::Compaction).expect("a compaction field");
+        f.field = FIELDS.iter().position(|x| *x == Field::Compaction(Scope::Chat)).expect("a compaction field");
         f
     }
 
@@ -701,7 +672,7 @@ mod tests {
         assert_eq!(f.changes(), json!({"compaction": 100_000}));
         let f = press(&mut app, f, [KeyCode::Left, KeyCode::Left, KeyCode::Left]);
         assert_eq!(f.changes(), json!({}));
-        assert_eq!(f.compaction_choices().len(), 5, "auto, early, near the limit, 100K, 200K");
+        assert_eq!(f.compaction_choices(Scope::Chat).len(), 5, "auto, early, near the limit, 100K, 200K");
 
         for (key, next) in [(KeyCode::Right, 200_000), (KeyCode::Left, 100_000)] {
             let f = compaction_editor(&mut app, &json!(150_000));
@@ -714,7 +685,7 @@ mod tests {
         app.selected = Some("g".into());
         app.edit_bot();
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
-        f.field = FIELDS.iter().position(|x| *x == Field::Compaction).expect("a compaction field");
+        f.field = FIELDS.iter().position(|x| *x == Field::Compaction(Scope::Chat)).expect("a compaction field");
         let f = press(&mut app, f, [KeyCode::Right]);
         assert_eq!(f.changes(), json!({}), "nothing to choose where Codync doesn't summarize");
     }
@@ -724,7 +695,7 @@ mod tests {
         let mut app = test_app();
         let f = compaction_editor(&mut app, &json!("off"));
         let f = press(&mut app, f, "35490".chars().map(KeyCode::Char));
-        assert_eq!(f.compaction, Some(Threshold::Tokens(3_549_000)), "as typed, four digits at most");
+        assert_eq!(f.chat.compaction, Some(Threshold::Tokens(3_549_000)), "as typed, four digits at most");
         let f = press(&mut app, f, [KeyCode::Backspace]);
         assert_eq!(f.changes(), json!({"compaction": 260_000}), "held to the largest size the window takes");
         let f = press(&mut app, f, [KeyCode::Backspace; 3].into_iter().chain("155".chars().map(KeyCode::Char)));

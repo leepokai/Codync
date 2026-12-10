@@ -444,6 +444,14 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
+    /// Messages its thread sent to other threads (`peer`), which the user's limit counts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub messaged: u32,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if takes a reference")]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -547,6 +555,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
+            messaged: 0,
         }
     }
 

@@ -39,7 +39,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     let asked = match crate::chat::work::Passed::of(data) {
         Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(&asked, kind),
         Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(&asked, kind),
-        None => asked,
+        None => crate::chat::work::peer::framed(data, &asked).unwrap_or(asked),
     };
     let id = (!asked.starts_with('/') && data["from"] != "host").then(|| format!("[Codync: message {}]", e.id));
     let note = replies::note(hub, &bot.id, &data["replyTo"]);

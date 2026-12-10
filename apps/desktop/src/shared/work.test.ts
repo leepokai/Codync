@@ -190,6 +190,7 @@ test("how a task stands is why it waits, what its thread does, or how it ended",
     taskLine(normalizeWork([{ id: 'p', status: 'working', activity: 'Reading', phase, awaiting }])[0], same)
   assert.equal(phased('background'), 'In the background')
   assert.equal(phased('awaiting', 'chat'), "Waiting for the chat's answer")
+  assert.equal(phased('awaiting', 'thread'), 'Waiting for another thread')
   assert.equal(phased('awaiting', 'resend'), 'Waiting to resend')
   assert.equal(phased('settling'), 'Writing its report')
   assert.equal(phased('turn'), 'Reading')
@@ -517,6 +518,8 @@ test("a thread's transcript folds what the host told the thread first, and leave
   assert.equal(told, brief)
   assert.deepEqual(rest.map((e) => e.id), ['e2', 'e3', 'e5'], 'what it is told later stays in its place')
   assert.deepEqual(threadEntries([typed]), { told: null, rest: [typed] })
+  const sibling = entry('e0', 'user', { text: 'I split auth.rs.', from: 'host', fromThread: { taskId: 't7', title: 'Refactor' } })
+  assert.deepEqual(threadEntries([sibling]), { told: null, rest: [sibling] }, "another thread's message is never the brief")
   assert.deepEqual(threadEntries([]), { told: null, rest: [] })
 })
 

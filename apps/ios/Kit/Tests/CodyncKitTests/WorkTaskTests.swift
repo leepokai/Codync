@@ -72,9 +72,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     }
 
     @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {
-        let work = try bot(#","work":[{"id":"a","title":"CI","status":"working","activity":"Thinking…","phase":"background","next":"thread"},{"id":"b","title":"Q","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},{"id":"c","title":"R","status":"working","phase":"settling","next":"host"},{"id":"d","title":"T","status":"working","activity":"Thinking…","phase":"turn"},{"id":"e","title":"N","status":"working","phase":"future"},{"id":"f","title":"L","status":"working","phase":"awaiting","awaiting":"resend"}]"#).work
+        let work = try bot(#","work":[{"id":"a","title":"CI","status":"working","activity":"Thinking…","phase":"background","next":"thread"},{"id":"b","title":"Q","status":"working","phase":"awaiting","awaiting":"chat","next":"chat"},{"id":"c","title":"R","status":"working","phase":"settling","next":"host"},{"id":"d","title":"T","status":"working","activity":"Thinking…","phase":"turn"},{"id":"e","title":"N","status":"working","phase":"future"},{"id":"f","title":"L","status":"working","phase":"awaiting","awaiting":"resend"},{"id":"g","title":"P","status":"working","phase":"awaiting","awaiting":"thread"}]"#).work
         #expect(work.map { $0.line(english) } == [
-            "In the background", "Waiting for the chat's answer", "Writing its report", "Thinking…", "Working", "Waiting to resend",
+            "In the background", "Waiting for the chat's answer", "Writing its report", "Thinking…", "Working", "Waiting to resend", "Waiting for another thread",
         ], "a phase this app doesn't know says what it did before")
         #expect(work[2].line(traditional) == "正在寫報告")
         #expect(work[0].phaseWords == "In the background")

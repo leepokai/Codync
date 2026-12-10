@@ -92,10 +92,20 @@ function sandbox() {
 
 /** The worktree's booted simulator `Codync <name>` and the running emulator, as Maestro's `--device`. */
 function devices(name) {
-  const sims = JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], { encoding: 'utf8' })).devices
-  const sim = Object.values(sims).flat().find((d) => d.name === `Codync ${name}`)
-  const emulator = execFileSync('adb', ['devices'], { encoding: 'utf8' }).split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
+  const booted = output('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'])
+  const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
+  const emulator = output('adb', ['devices'])?.split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
   return [sim?.udid, emulator?.[0]].filter(Boolean)
+}
+
+/** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
+function output(command, args) {
+  try {
+    return execFileSync(command, args, { encoding: 'utf8' })
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
 }
 
 /** Whether process `pid` still runs. */
@@ -114,7 +124,8 @@ function running(pid) {
  * hour old. Returns its release, which removes the lock only while it is still this run's.
  */
 function lock() {
-  const dir = `/private/tmp/claude-${userInfo().uid}/maestro.lock`
+  const tmp = process.platform === 'darwin' ? '/private/tmp' : '/tmp'
+  const dir = `${tmp}/claude-${userInfo().uid}/maestro.lock`
   mkdirSync(resolve(dir, '..'), { recursive: true })
   if (existsSync(dir)) {
     const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''

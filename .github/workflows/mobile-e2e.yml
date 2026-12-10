@@ -1,0 +1,141 @@
+name: Mobile e2e
+
+# The phone apps' Maestro flows (apps/maestro) on a GitHub emulator and simulator, each job with a host of its own
+# (docs/guides/test-stack.md#in-ci). A trial for now: it runs only when it or its runner changes, until it has
+# passed five times in a row.
+on:
+  pull_request:
+    paths: [".github/workflows/mobile-e2e.yml", "tools/maestro-run.mjs", "tools/ci-e2e-host.sh"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The version the flows are written against, and its release archive's checksum.
+  MAESTRO_VERSION: 2.1.0
+  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
+
+jobs:
+  android:
+    # Linux has KVM for the emulator; GitHub's arm64 macOS runners have no nested virtualization.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Build the app
+        working-directory: apps/android
+        run: ./gradlew :app:assembleDebug
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: host
+          shared-key: host-test
+          save-if: false
+      - name: Start a host
+        run: tools/ci-e2e-host.sh
+      - name: Install Maestro
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke flows on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save
+          script: |
+            adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
+            node tools/maestro-run.mjs --tags smoke
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mobile-e2e-android
+          path: |
+            ~/.maestro/tests
+            ~/.codync-dev-*/host.log
+          include-hidden-files: true
+          retention-days: 14
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Boot a simulator
+        # tools/maestro-run.mjs looks for the booted `Codync <checkout folder>`.
+        run: |
+          DEVICE=$(xcrun simctl create "Codync $(basename "$PWD")" "iPhone 17")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$DEVICE" -b
+      - name: Build and install the app
+        run: |
+          xcodegen generate --spec apps/project.yml
+          xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
+            -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+          app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          xcrun simctl install "$DEVICE" "$app"
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: host
+          shared-key: host-test
+          save-if: false
+      - name: Start a host
+        run: tools/ci-e2e-host.sh
+      - name: Install Maestro
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Smoke flows on the simulator
+        run: node tools/maestro-run.mjs --tags smoke
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mobile-e2e-ios
+          path: |
+            ~/.maestro/tests
+            ~/.codync-dev-*/host.log
+          include-hidden-files: true
+          retention-days: 14

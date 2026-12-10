@@ -219,7 +219,7 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Not built
 
-- **Limits of an account** of an agent other than Claude Code and Codex: its row says **No reading yet**.
+- **Limits of an account** of an agent other than Claude Code, Codex and Google Antigravity: its row says **No reading yet**.
 - **A second real account on each agent.** Only Claude Code has had two accounts signed in at once here. The
   others are checked as far as the table says.
 - **Adopting a folder the user already has** (`~/.claude-work`) without a new sign-in.

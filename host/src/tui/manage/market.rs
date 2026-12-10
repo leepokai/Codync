@@ -1,6 +1,6 @@
 //! The marketplace: agents, connectors and skills.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay, fuzzy};
@@ -36,7 +36,24 @@ impl App {
             loading: true,
             cursor: 0,
             error: None,
+            show_disabled: false,
         })));
+    }
+
+    /// Pins an agent on this terminal, or unpins it (client-local, newest first, at most 20, like the phones').
+    pub fn toggle_pinned_agent(&mut self, id: &str) {
+        if self.pinned_agents.iter().any(|p| p == id) {
+            self.pinned_agents.retain(|p| p != id);
+        } else {
+            self.pinned_agents.insert(0, id.to_owned());
+            self.pinned_agents.truncate(20);
+        }
+        let file = super::super::app::pinned_agents_file(&self.url);
+        if let Err(error) =
+            super::super::choice::write(&file, &serde_json::to_string(&self.pinned_agents).unwrap_or_default())
+        {
+            tracing::warn!(error = format!("{error:#}"), "couldn't save this terminal's pinned agents");
+        }
     }
 
     fn load_more_connectors(&self, m: &mut Market) {
@@ -67,12 +84,25 @@ impl App {
         };
         match m.tab {
             Tab::Agents => {
-                let agents = self
+                let pool: Vec<&Value> = self
                     .backends
                     .iter()
-                    .filter(|b| b["available"] == true || b["installed"] == true || b["curated"] == true);
-                let node = agents.clone().any(|b| b["node"] == "missing").then_some(Row::Node);
-                node.into_iter().chain(agents.filter(|b| hit(b, &["name", "id"])).map(Row::Agent)).collect()
+                    .filter(|b| b["available"] == true || b["installed"] == true || b["curated"] == true)
+                    .collect();
+                let node = pool.iter().any(|b| b["node"] == "missing").then_some(Row::Node);
+                // Disabled agents stay out of Extensions too, until asked for (a search always finds them);
+                // this terminal's pinned agents come first, in the order they were pinned.
+                let mut agents: Vec<&Value> = pool
+                    .iter()
+                    .copied()
+                    .filter(|b| m.show_disabled || !q.is_empty() || b["enabled"] != false)
+                    .filter(|b| hit(b, &["name", "id"]))
+                    .collect();
+                let pins = &self.pinned_agents;
+                agents.sort_by_key(|b| {
+                    pins.iter().position(|p| Some(p.as_str()) == b["id"].as_str()).unwrap_or(usize::MAX)
+                });
+                node.into_iter().chain(agents.into_iter().map(Row::Agent)).collect()
             }
             Tab::Connectors => {
                 let installed: Vec<&str> = self.plugins.0.iter().filter_map(|c| c["registryName"].as_str()).collect();
@@ -127,6 +157,20 @@ impl App {
                 self.call("connectors", json!({}), After::Connectors);
                 self.call("skills", json!({}), After::Skills);
                 self.call("refreshBackends", json!({}), After::Backends);
+            }
+            KeyCode::Char('h') if k.modifiers.contains(KeyModifiers::ALT) => {
+                if m.tab == Tab::Agents {
+                    m.show_disabled = !m.show_disabled;
+                    m.cursor = 0;
+                }
+            }
+            KeyCode::Char('p') if k.modifiers.contains(KeyModifiers::ALT) => {
+                if m.tab == Tab::Agents
+                    && let Some(Row::Agent(b)) = self.market_rows(&m).get(m.cursor)
+                {
+                    let id = s(b, "id");
+                    self.toggle_pinned_agent(&id);
+                }
             }
             KeyCode::Enter if Self::market_stale(&m) => {
                 let search = m.query.text.trim().to_owned();
@@ -354,7 +398,7 @@ pub(super) fn connector_inputs(f: &mut Fields, host: &str) {
 mod tests {
     use super::super::super::app::{App, Editor, Overlay};
     use super::super::super::net::Client;
-    use super::super::{Market, Reply, Tab};
+    use super::super::{Market, Reply, Row, Tab};
     use crossterm::event::{KeyCode, KeyEvent};
     use serde_json::{Value, json};
 
@@ -389,6 +433,35 @@ mod tests {
         m.cursor = row;
         app.load_near_end(&mut m);
         app.overlays.push(Overlay::Market(m));
+    }
+
+    fn agent_ids<'a>(rows: &[Row<'a>]) -> Vec<&'a str> {
+        rows.iter()
+            .filter_map(|r| match r {
+                Row::Agent(b) => b["id"].as_str(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn disabled_agents_hide_in_extensions_until_shown_and_pinned_come_first() {
+        let mut app = open();
+        app.backends = vec![
+            json!({"id": "a", "name": "A", "available": true, "enabled": false}),
+            json!({"id": "b", "name": "B", "available": true}),
+            json!({"id": "c", "name": "C", "available": true}),
+        ];
+        app.pinned_agents = vec!["c".into()];
+        assert_eq!(agent_ids(&app.market_rows(market(&app))), ["c", "b"], "pinned first, disabled hidden");
+        let Some(Overlay::Market(mut m)) = app.overlays.pop() else { panic!("the marketplace is open") };
+        m.show_disabled = true;
+        assert_eq!(agent_ids(&app.market_rows(&m)), ["c", "a", "b"]);
+        app.overlays.push(Overlay::Market(m));
+        app.toggle_pinned_agent("b");
+        assert_eq!(app.pinned_agents, ["b", "c"]);
+        app.toggle_pinned_agent("b");
+        assert_eq!(app.pinned_agents, ["c"]);
     }
 
     #[tokio::test]

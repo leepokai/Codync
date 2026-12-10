@@ -425,6 +425,10 @@ pub enum Event {
     AgentSetupStarted,
     /// An install (or Codync's Node.js) ended, with or without a client watching (`step`, `outcome`, `agent`).
     AgentSetupFinished,
+    /// An agent was turned on or off for new picks (`agent`, `enabled`).
+    AgentEnabledChanged,
+    /// Everything Codync installed for an agent was uninstalled (`agent`).
+    AgentUninstalled,
     /// A bot's terminal opened (or shown again) in its folder.
     BotTerminalOpened,
     AgentSignedIn,
@@ -734,6 +738,8 @@ impl Event {
             Self::CredentialsReset => "credentials_reset",
             Self::AgentSetupStarted => "agent_setup_started",
             Self::AgentSetupFinished => "agent_setup_finished",
+            Self::AgentEnabledChanged => "agent_enabled_changed",
+            Self::AgentUninstalled => "agent_uninstalled",
             Self::BotTerminalOpened => "bot_terminal_opened",
             Self::AgentSignedIn => "agent_signed_in",
             Self::LoginProfileChanged => "login_profile_changed",

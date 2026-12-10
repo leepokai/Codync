@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Backend } from '@shared/models'
+import { agentEnabled, type Backend } from '@shared/models'
 import { Button, ChoicePicker, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Dialog, SheetPage } from '../../components/Overlay'
@@ -23,6 +23,8 @@ import { AgentsPanel, ConnectorsPanel, MarketPanel, SkillsPanel } from './Market
 import { AppLogo, ExtensionTabs, FormSheet, ItemGrid, ItemRow, MarketSection, ScreenHeader, ServiceLogo, SkillGlyph, SlideStack } from './pieces'
 import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
+import { usePref } from '../../lib/prefs'
+import { agentPins, pinAgent } from './agent-pins'
 import { pageIcon } from '../NavRail'
 import { fill } from '@shared/fill'
 
@@ -65,11 +67,16 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   }, [focus])
   const [showInstalled, setShowInstalled] = useState(false)
   const [showCredentials, setShowCredentials] = useState(false)
+  /** Disabled agents stay out of Extensions too, until asked for (a search always finds them). */
+  const [showDisabled, setShowDisabled] = useState(false)
+  const [pinnedIds] = usePref(agentPins(store.computer.id))
 
   const query = search.trim()
   const matches = (text: string | null | undefined) => (text ?? '').toLowerCase().includes(query.toLowerCase())
   const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true)
-  const agents = query ? allAgents.filter((b) => matches(b.name)) : allAgents
+  const disabledCount = allAgents.filter((b) => !agentEnabled(b)).length
+  const visibleAgents = showDisabled || query ? allAgents : allAgents.filter(agentEnabled)
+  const agents = query ? visibleAgents.filter((b) => matches(b.name)) : visibleAgents
   const shownSkills = query ? skills.filter((s) => matches(s.name) || matches(s.description)) : skills
   const installedCount = plugins.installedConnectors.length + plugins.installedSkills.length
   const installedConnectorPreview = plugins.installedConnectors.slice(0, 3)
@@ -191,6 +198,11 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               needsNode={allAgents.some((b) => b.node === 'missing')}
               onAddNode={() => setAddingNode(true)}
               onAgent={(backend, install = false) => setAgent({ backend, install })}
+              pinned={pinnedIds}
+              onPin={(backend, pinned) => pinAgent(store.computer.id, backend.id, pinned)}
+              showDisabled={showDisabled}
+              onShowDisabled={setShowDisabled}
+              disabledCount={disabledCount}
             />
           ) : section === 'logins' ? (
             <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} focusLogin={focus?.loginProfile ?? undefined} onAgent={(backend) => setAgent({ backend, install: false })} />

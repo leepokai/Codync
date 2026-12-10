@@ -834,7 +834,19 @@ export interface Backend {
   loginKeys?: string[]
   /** True when the host lists this agent's MCP servers per login (`agentMcp`). Absent on older hosts. */
   agentMcp?: boolean
+  /** Offered for new picks on this computer (`setAgentEnabled`); absent from older hosts, which offer every agent. */
+  enabled?: boolean
+  /** Codync installed part of this agent itself and can uninstall it (`uninstallAgent`). Absent on older hosts. */
+  uninstallable?: boolean
+  /** The first uninstallable piece's kind: its downloaded build, npm package, script CLI or npx cache. */
+  uninstallKind?: 'download' | 'npm' | 'script' | 'npx' | null
 }
+
+/** Whether `backend` is offered for new picks: a host that doesn't say (an older one) offers every agent. */
+export const agentEnabled = (backend: Backend) => backend.enabled !== false
+
+/** Whether Codync can uninstall what it installed for `backend` on this computer. */
+export const agentUninstallable = (backend: Backend) => backend.uninstallable === true
 
 /** One more login to an agent, beside the one the computer already has: the agent's own sign-in in a folder of the profile's (`account`), or named environment variables (`apiKey`). */
 export interface LoginProfile {
@@ -939,6 +951,8 @@ export interface Hello {
   workflowThreads?: boolean
   /** A thread may be started on a login of its agent (`startThread` with `setup.loginProfile`). */
   threadLogins?: boolean
+  /** Agents carry `enabled` and `uninstallable`, managed by `setAgentEnabled` and `uninstallAgent`. Absent from older hosts. */
+  agentManagement?: boolean
   /** A thread may start with files (`startThread` with `attachments`; `upload` without `botId` for one without a bot). */
   threadFiles?: boolean
   /** A routine may name the folder its runs work in (`saveRoutine` with `folder`). Absent from older hosts. */

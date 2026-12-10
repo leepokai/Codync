@@ -108,6 +108,17 @@ fn kept(setup: &Setup) -> Setup {
     }
 }
 
+/// Forgets the kept setup when it names `canonical` (its agent was uninstalled): the next thread without a
+/// bot starts on the app's default then, not on an agent that is no longer here.
+pub(crate) fn forget_last(store: &Store, canonical: &str) {
+    let kept = kept_last(store).and_then(|setup| setup.backend);
+    if kept.is_some_and(|backend| codync_agent::backends::agent_id(&backend) == canonical)
+        && let Err(error) = store.kv_delete(LAST)
+    {
+        tracing::warn!(error = format!("{error:#}"), "couldn't forget the last thread without a bot's agent");
+    }
+}
+
 /// The last thread without a bot's setup as kept, if any.
 fn kept_last(store: &Store) -> Option<Setup> {
     store.kv_get(LAST).and_then(|last| serde_json::from_str(&last).ok())

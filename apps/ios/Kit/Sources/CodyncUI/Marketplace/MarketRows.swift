@@ -12,6 +12,8 @@ struct ItemGrid<Content: View>: View {
 
 struct AgentCard: View {
     let backend: Backend
+    var pinned = false
+    var onPin: (() -> Void)?
     let action: () -> Void
     @Environment(BotStore.self) private var model
     @State private var hovering = false
@@ -21,6 +23,7 @@ struct AgentCard: View {
     private var status: String {
         // A failed run says so until the agent is there after all.
         if let phrase = install?.statusPhrase, install?.isLive == true || backend.installed != true { return phrase }
+        if !backend.isEnabled { return "Disabled" }
         if backend.installed != true, backend.curated == true { return "Not installed" }
         if backend.needsNode { return "Needs Node.js" }
         if backend.installed != true { return "Sets up on first use" }
@@ -57,6 +60,20 @@ struct AgentCard: View {
         .buttonStyle(PressScale())
         .onHover { h in withAnimation(Motion.hover) { hovering = h } }
         .help(backend.name)
+        .overlay(alignment: .topTrailing) {
+            if let onPin {
+                Button(action: onPin) {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(pinned ? Palette.accentFill : Palette.tertiary)
+                        .padding(8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.tr(pinned ? "Unpin agent" : "Pin agent"))
+                .help(L10n.tr(pinned ? "Unpin agent" : "Pin agent"))
+            }
+        }
     }
 }
 

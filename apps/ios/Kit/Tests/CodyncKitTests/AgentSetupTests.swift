@@ -78,6 +78,19 @@ struct AgentSetupTests {
         #expect(InstallPhase.needsInput.isLive && !InstallPhase.failed.isLive)
     }
 
+    @Test func aBackendAnOlderHostListsIsEnabledAndNotUninstallable() throws {
+        let decoder = JSONDecoder()
+        func backend(_ extra: String) throws -> Backend {
+            try decoder.decode(Backend.self, from: Data(#"{"id": "claude", "name": "Claude Code", "available": true, "command": "", "installHint": "hint""#.appending(extra) + "}".utf8))
+        }
+        let older = try backend("")
+        #expect(older.isEnabled && !older.canUninstall, "absent fields read as offered, not uninstallable")
+        let off = try backend(#", "enabled": false, "uninstallable": true"#)
+        #expect(!off.isEnabled && off.canUninstall)
+        let on = try backend(#", "enabled": true"#)
+        #expect(on.isEnabled && !on.canUninstall)
+    }
+
     @Test func terminalOutputReadsAsTextItsLastLinePastTheCommand() {
         let raw = "\u{1b}[1m$ npm install -g x\u{1b}[0m\r\n\u{1b}]0;npm\u{07}added 3 packages\r\n⠋\r⠙\r\n"
         #expect(TermText.plain(raw) == "$ npm install -g x\nadded 3 packages\n⠙")

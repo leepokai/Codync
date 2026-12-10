@@ -3,8 +3,10 @@
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-use super::super::app::{After, AgentModel, App, BotWork, Entry, ModelKey, Overlay, Toggle, rename_fold};
-use super::super::l10n::tr;
+use super::super::app::{
+    After, AgentModel, App, BotWork, Confirm, ConfirmAct, Entry, ModelKey, Overlay, Toggle, rename_fold,
+};
+use super::super::l10n::{fill, tr};
 use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
 use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, Reported};
 
@@ -189,7 +191,33 @@ impl App {
                 }
                 self.call("refreshBackends", json!({}), After::Nothing);
             }
-            Reply::LoginProfiles(backend) => self.login_profiles_changed(&backend, &v),
+            Reply::LoginProfiles(backend) | Reply::AgentManaged(backend) => self.login_profiles_changed(&backend, &v),
+            // Who still uses the agent, before turning it off: nobody follows through at once; anybody gets a warning naming them.
+            Reply::AgentUsage(backend) => {
+                let users: Vec<String> =
+                    v["users"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(str::to_owned)).collect();
+                self.set_agent_busy(&backend, users.is_empty());
+                if users.is_empty() {
+                    self.sheet(
+                        "setAgentEnabled",
+                        json!({"backend": backend, "enabled": false}),
+                        Reply::AgentManaged(backend),
+                    );
+                } else {
+                    let name = self.agent_name(&backend);
+                    let c = Confirm {
+                        title: tr("Disable {name}?").replace("{name}", &name),
+                        detail: fill(
+                            &tr("{name} is still used by {users}. Bots already set to it keep running it."),
+                            &[("name", &name), ("users", &users.join(", "))],
+                        ),
+                        note: String::new(),
+                        button: "Disable",
+                        act: ConfirmAct::DisableAgent(backend),
+                    };
+                    self.overlays.push(Overlay::Confirm(c));
+                }
+            }
             Reply::LoginProfileAdded(backend) => {
                 self.login_profiles_changed(&backend, &v);
                 if let Some(id) = v["loginProfile"]["id"].as_str() {
@@ -348,7 +376,11 @@ impl App {
             }
             Reply::LoginKeys(_) => self.login_keys_failed(e),
             Reply::ShellVariables(login_profile) => self.shell_variables(login_profile, Err(e)),
-            Reply::Auth(backend) | Reply::LoginProfiles(backend) | Reply::LoginProfileAdded(backend) => {
+            Reply::Auth(backend)
+            | Reply::LoginProfiles(backend)
+            | Reply::LoginProfileAdded(backend)
+            | Reply::AgentUsage(backend)
+            | Reply::AgentManaged(backend) => {
                 for o in &mut self.overlays {
                     if let Overlay::Agent(a) = o
                         && a.backend == *backend

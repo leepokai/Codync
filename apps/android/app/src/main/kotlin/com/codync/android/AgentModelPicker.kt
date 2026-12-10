@@ -165,11 +165,14 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     CodyncDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED, cancel = "OK") { emptyList() }
 }
 
-/** [agents] as the Agent pickers list them, one row per login ("(not installed)" after an agent that isn't), in the app's language. */
+/** [agents] as the Agent pickers list them, one row per login ("(not installed)" after an agent that isn't,
+ *  "(disabled)" after a turned-off one, which is hidden unless it is the one [on]), in the app's language. */
 @Composable internal fun pickerSeats(agents: List<AgentBackend>, on: Login, logins: ((AgentBackend) -> List<String?>?)? = null): List<LoginSeat> =
-    agents.map { if (it.available) it else it.copy(name = "${it.name} (not installed)") }.loginSeats(on, tr("Default login profile"), tr("New login profile"), logins)
+    agents.filter { it.isEnabled || it.id == on.backend }
+        .map { if (!it.isEnabled) it.copy(name = "${it.name} (disabled)") else if (it.available) it else it.copy(name = "${it.name} (not installed)") }
+        .loginSeats(on, tr("Default login profile"), tr("New login profile"), logins)
 
 /** The logins a chat's box can switch to (iOS `BotStore.readySeats`, the desktop's `readySeats`): the installed agents and the one [on]. */
 @Composable internal fun readySeats(state: AppState, on: Login): List<LoginSeat> =
-    pickerSeats(agentBackends(state).filter { it.available || it.id == on.backend }, on) { it.readyLogins(on) }
+    pickerSeats(agentBackends(state).filter { (it.available && it.isEnabled) || it.id == on.backend }, on) { it.readyLogins(on) }
 

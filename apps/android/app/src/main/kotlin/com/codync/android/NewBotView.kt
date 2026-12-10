@@ -39,6 +39,8 @@ import com.codync.android.core.BotDraft
 import com.codync.android.core.GroupDraft
 import com.codync.android.core.LinkState
 import com.codync.android.design.*
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /** A new bot from its face and name (iOS `NewBotView`); the rest starts on the defaults and changes later in its Settings. */
 /** [computers] (ID, label) can take the bot; with more than one it can move to another before it's created ([choose]). */
@@ -113,6 +115,8 @@ import com.codync.android.design.*
 /** Picks an installed agent we know (a registry agent nobody chose is never the default). */
 private fun fillDefaults(draft: BotDraft, state: AppState): BotDraft {
     val backends = backends(state)
-    if (backends.any { it.text("id") == draft.backend && it.available }) return draft
-    return backends.firstOrNull { it.available && it.curated }?.text("id")?.let { draft.copy(backend = it) } ?: draft
+    // An agent an older host lists says nothing (offered); an explicit false is turned off there.
+    fun kotlinx.serialization.json.JsonObject.enabled() = this["enabled"]?.jsonPrimitive?.booleanOrNull != false
+    if (backends.any { it.text("id") == draft.backend && it.available && it.enabled() }) return draft
+    return backends.firstOrNull { it.available && it.curated && it.enabled() }?.text("id")?.let { draft.copy(backend = it) } ?: draft
 }

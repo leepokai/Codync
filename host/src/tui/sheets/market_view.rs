@@ -53,6 +53,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                 let setup = setup_status(install).filter(|_| setup_live(install) || b["installed"] != true);
                 let status = match (b["installed"] == true, b["signedIn"].as_bool()) {
                     _ if let Some(status) = setup => status,
+                    _ if b["enabled"] == false => "Disabled",
                     (false, _) if b["curated"] == true => "not installed",
                     _ if b["node"] == "missing" => "needs Node.js",
                     (_, Some(true)) => "signed in",
@@ -70,7 +71,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
                 } else {
                     "↓"
                 };
-                (mark, s(b, "name").into(), s(b, "description").into(), status.into_owned())
+                let name = if app.pinned_agents.iter().any(|p| Some(p.as_str()) == b["id"].as_str()) {
+                    format!("{} ★", s(b, "name"))
+                } else {
+                    s(b, "name").to_owned()
+                };
+                (mark, name, s(b, "description").into(), status.into_owned())
             }
             Row::Installed(c) => {
                 let right = match s(c, "auth") {
@@ -105,6 +111,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
         put(buf, inner.x, y, inner.width, &msg, t.dim.patch(t.panel));
     }
     let keys = match m.tab {
+        Tab::Agents if app.agent_management => std::borrow::Cow::Owned(format!(
+            "{} · alt+h {} · alt+p {}",
+            tr("tab switch · ↵ install / sign in · ^r refresh · esc close"),
+            tr("show disabled"),
+            tr("Pin")
+        )),
         Tab::Agents => tr("tab switch · ↵ install / sign in · ^r refresh · esc close"),
         Tab::Connectors => tr("tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc"),
         Tab::Skills => tr("tab switch · ↵ details · ^x remove · esc close"),

@@ -145,6 +145,10 @@ pub fn start(hub: &Arc<Hub>) {
                     {
                         tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
                     }
+                    // What the install left behind is now Codync's to uninstall for that agent.
+                    if f.outcome == Outcome::Done && f.step == Step::Install && !f.backend.is_empty() {
+                        crate::agent::agents::record_install(&hub.store, &f.backend);
+                    }
                     let mut props = serde_json::Map::new();
                     props.insert("step".into(), json!(f.step));
                     props.insert("outcome".into(), f.outcome.as_str().into());

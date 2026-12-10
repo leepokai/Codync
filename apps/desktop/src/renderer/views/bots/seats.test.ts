@@ -39,6 +39,32 @@ test('a chat or a new thread runs on installed agents and signed-in logins, and 
   assert.deepEqual(keys({ backend: 'claude', loginProfile: 'w' }, false), ['claude/w', 'gemini/'])
 })
 
+test('a disabled agent is hidden from new picks, and the one in use stays, saying so', () => {
+  const off = agent('codex', { enabled: false })
+  assert.deepEqual(
+    loginSeats({ backends: [claude, off], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.key),
+    ['claude/', 'claude/w'],
+  )
+  assert.deepEqual(
+    loginSeats({ backends: [off], on: { backend: 'codex' }, tr, pick: () => {} }).map((s) => s.name),
+    ['CODEX (disabled)'],
+  )
+  // A chat or new thread never starts on a disabled agent it isn't already on.
+  assert.deepEqual(
+    readySeats({ backends: [claude, off], on: { backend: 'claude', loginProfile: 'w' }, tr, pick: () => {} }).map((s) => s.key),
+    ['claude/', 'claude/w'],
+  )
+  assert.deepEqual(
+    readySeats({ backends: [claude, off], on: { backend: 'codex' }, tr, pick: () => {} }).map((s) => s.key),
+    ['claude/', 'claude/w', 'codex/'],
+  )
+  // An older host doesn't say: every agent is offered.
+  assert.deepEqual(
+    loginSeats({ backends: [agent('codex')], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.key),
+    ['codex/'],
+  )
+})
+
 test('an agent that is not installed says so', () => {
   assert.deepEqual(loginSeats({ backends: [agent('kiro', { available: false })], on: { backend: 'claude' }, tr, pick: () => {} }).map((s) => s.name), ['KIRO (not installed)'])
 })

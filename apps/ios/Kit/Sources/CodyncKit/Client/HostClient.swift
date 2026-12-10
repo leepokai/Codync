@@ -726,6 +726,30 @@ public extension HostClient {
         return res.backends
     }
 
+    /// Offers an agent for new picks on this computer, or hides it from the pickers (`enabled` false; bots
+    /// already set to it keep running). Returns the agent list with it.
+    func setAgentEnabled(_ backend: String, enabled: Bool) async throws -> [Backend] {
+        struct Body: Encodable { var backend: String; var enabled: Bool }
+        struct Res: Decodable { var backends: [Backend] }
+        let res: Res = try await call("setAgentEnabled", Body(backend: backend, enabled: enabled))
+        return res.backends
+    }
+
+    /// Who still uses an agent, by name: the warning before disabling one.
+    func agentUsage(_ backend: String) async throws -> [String] {
+        struct Res: Decodable { var users: [String] }
+        let res: Res = try await call("agentUsage", ["backend": backend])
+        return res.users
+    }
+
+    /// Removes everything Codync installed for an agent on this computer; fails, in words to show, while
+    /// something still uses it. Returns the agent list with it.
+    func uninstallAgent(_ backend: String) async throws -> [Backend] {
+        struct Res: Decodable { var backends: [Backend] }
+        let res: Res = try await call("uninstallAgent", ["backend": backend], timeout: 180)
+        return res.backends
+    }
+
     /// Fails while something still uses the login profile.
     func removeLoginProfile(_ loginProfile: String) async throws -> [Backend] {
         struct Res: Decodable { var backends: [Backend] }

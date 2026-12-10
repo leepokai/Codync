@@ -168,6 +168,15 @@ impl Store {
         Ok(Some(serde_json::from_str(&config)?))
     }
 
+    /// Every parked thread bot's config: they are invisible to `thread_bots` until recalled, but their agent
+    /// pick is still saved configuration (an agent uninstall must still see it).
+    pub fn parked_threads(&self) -> Result<Vec<BotConfig>> {
+        let c = self.db.locked();
+        let mut st = c.prepare("SELECT config FROM parked_threads")?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.iter().filter_map(|config| serde_json::from_str(config).ok()).collect())
+    }
+
     /// The ids of `bot`'s parked thread bots.
     pub fn parked_of(&self, bot: &str) -> Result<Vec<String>> {
         let c = self.db.locked();

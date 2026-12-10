@@ -68,8 +68,9 @@ private extension BotStore {
     /// empty cwd requests the bot's own folder from the host. Connectors and skills stay unset:
     /// the host turns on every one it can run.
     func fillDefaults(_ draft: inout BotDraft) {
-        if hello?.backends.first(where: { $0.id == draft.backend })?.available != true,
-           let first = hello?.backends.first(where: { $0.available && $0.curated == true }) {
+        let current = hello?.backends.first { $0.id == draft.backend }
+        if current?.available != true || current?.isEnabled == false,
+           let first = hello?.backends.first(where: { $0.available && $0.isEnabled && $0.curated == true }) {
             draft.backend = first.id
         }
     }

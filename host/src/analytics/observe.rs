@@ -285,6 +285,20 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             }
             if method == "agentSetup" { Event::AgentSetupStarted } else { Event::AgentSignedIn }
         }
+        // An agent turned on or off, or uninstalled: its catalog id, and the new state when turning it.
+        "setAgentEnabled" | "uninstallAgent" => {
+            if let Some(agent) = b["backend"].as_str().filter(|a| !a.is_empty()) {
+                p.insert("agent".into(), agent.into());
+            }
+            if method == "uninstallAgent" {
+                Event::AgentUninstalled
+            } else {
+                if let Some(enabled) = b["enabled"].as_bool() {
+                    p.insert("enabled".into(), enabled.into());
+                }
+                Event::AgentEnabledChanged
+            }
+        }
         // Never the profile's name or id.
         "addLoginProfile" | "renameLoginProfile" | "removeLoginProfile" => {
             let action = method.strip_suffix("LoginProfile").unwrap_or(method);

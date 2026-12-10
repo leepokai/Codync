@@ -1,5 +1,5 @@
 import type { Login } from '../../../shared/fallbacks.ts'
-import { loginProfileChoices, type Backend } from '../../../shared/models.ts'
+import { agentEnabled, loginProfileChoices, type Backend } from '../../../shared/models.ts'
 
 /** One entry of the model panel's rail: an agent on one of its logins, named on hover, its login's initials on a badge.
  *  `login`: its login profile's name, for a login beside the agent's default one; `note`: why it can't answer now
@@ -23,10 +23,11 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
   /** What a login says on hover while it can't answer (its rest), already in the app's language. */
   note?: (login: Login) => string | null
 }): Seat[] {
-  return backends.flatMap((b) => {
+  // A disabled agent is hidden from new picks; the one in use stays, so its row can still be read and changed.
+  return backends.filter((b) => agentEnabled(b) || b.id === on.backend).flatMap((b) => {
     const current = b.id === on.backend ? on.loginProfile ?? null : undefined
     const ids = logins?.(b) ?? [null, ...loginProfileChoices(b, current ?? null).map((p) => p.id)]
-    const agent = b.available ? b.name : tr(`${b.name} (not installed)`)
+    const agent = !agentEnabled(b) ? tr(`${b.name} (disabled)`) : b.available ? b.name : tr(`${b.name} (not installed)`)
     return ids.map((id) => {
       const login = id
         ? b.loginProfiles?.find((p) => p.id === id)?.name ?? tr('New login profile')
@@ -54,7 +55,7 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
  */
 export function readySeats({ backends, on, pick, tr, note, profiles = true }: Omit<Parameters<typeof loginSeats>[0], 'logins'> & { profiles?: boolean }): Seat[] {
   return loginSeats({
-    backends: backends.filter((b) => b.available || b.id === on.backend), on, pick, tr, note,
+    backends: backends.filter((b) => (b.available && agentEnabled(b)) || b.id === on.backend), on, pick, tr, note,
     logins: (b) => {
       const current = b.id === on.backend ? on.loginProfile ?? null : undefined
       if (!profiles) return [current ?? null]

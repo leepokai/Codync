@@ -391,17 +391,20 @@ public final class BotStore {
 
     /// An agent as the Agent pickers list it.
     func agentLabel(_ backend: Backend) -> String {
-        backend.available ? backend.name : "\(backend.name) (not installed)"
+        !backend.isEnabled ? "\(backend.name) (disabled)"
+            : backend.available ? backend.name : "\(backend.name) (not installed)"
     }
 
-    /// `backends` as the Agent pickers list them, once per login (`Backend.loginSeats`).
+    /// `backends` as the Agent pickers list them, once per login (`Backend.loginSeats`). A disabled agent is
+    /// hidden from new picks; the one in use stays, so its row can still be read and changed.
     func loginSeats(_ backends: [Backend], on: AgentLogin, logins: (Backend) -> [String?]? = { _ in nil }) -> [LoginSeat] {
-        backends.flatMap { $0.loginSeats(label: agentLabel($0), on: on, logins: logins($0)) }
+        backends.filter { $0.isEnabled || $0.id == on.backend }
+            .flatMap { $0.loginSeats(label: agentLabel($0), on: on, logins: logins($0)) }
     }
 
     /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use (`readyLogins`).
     public func readySeats(on: AgentLogin) -> [LoginSeat] {
-        loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
+        loginSeats((hello?.backends ?? []).filter { ($0.available && $0.isEnabled) || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
     }
 
     /// The bots hidden from the list, never the plain box; unsorted: `HiddenRoster.items` orders them.

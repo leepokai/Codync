@@ -72,19 +72,23 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** An agent in the Agents grid: its logo on a tile, its name and where it stands. [install]: its install's latest run on the computer. */
-@Composable internal fun AgentCard(backend: AgentBackend, install: AgentSetup?, modifier: Modifier, action: () -> Unit) {
+/** An agent in the Agents grid: its logo on a tile, its name and where it stands. [install]: its install's latest run on the computer.
+ *  [pinned], with [onPin]: this phone's pin on the card's corner, beside the card's own tap. */
+@Composable internal fun AgentCard(backend: AgentBackend, install: AgentSetup?, modifier: Modifier, pinned: Boolean = false,
+    onPin: (() -> Unit)? = null, action: () -> Unit) {
     // A failed run says so until the agent is there after all.
     val setup = install?.takeIf { it.isLive || !backend.installed }?.statusPhrase
     val status = when {
         setup != null -> setup
+        !backend.isEnabled -> "Disabled"
         !backend.installed && backend.curated -> "Not installed"
         backend.needsNode -> "Needs Node.js"
         !backend.installed -> "Sets up on first use"
         backend.signedIn == false -> "Not signed in"
         else -> "Installed"
     }
-    Column(modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f)).plainButton(action = action)
+    Box(modifier) {
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent.copy(alpha = 0.45f)).plainButton(action = action)
         .semantics(mergeDescendants = true) {}.padding(horizontal = 10.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(64.dp).clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
@@ -101,6 +105,10 @@ import com.kyant.shapes.RoundedRectangle
                 Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+    if (onPin != null) Box(Modifier.align(Alignment.TopEnd)) {
+        IconButton(if (pinned) "Unpin agent" else "Pin agent", if (pinned) "pin.fill" else "pin") { onPin() }
+    }
     }
 }
 

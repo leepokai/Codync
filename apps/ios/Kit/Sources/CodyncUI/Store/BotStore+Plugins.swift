@@ -134,6 +134,22 @@ extension BotStore {
         showBackends(try await ready().renameLoginProfile(backend, loginProfile: loginProfile, name: name))
     }
 
+    /// Offers an agent for new picks, or hides it from the pickers. Throws the host's words on failure.
+    func setAgentEnabled(_ backend: String, enabled: Bool) async throws {
+        showBackends(try await ready().setAgentEnabled(backend, enabled: enabled))
+    }
+
+    /// Who still uses an agent, by name: the warning before disabling one.
+    func agentUsage(_ backend: String) async throws -> [String] {
+        try await ready().agentUsage(backend)
+    }
+
+    /// Removes everything Codync installed for an agent on this computer. Throws the host's words while
+    /// something still uses it.
+    func uninstallAgent(_ backend: String) async throws {
+        showBackends(try await ready().uninstallAgent(backend))
+    }
+
     /// Fails, in words to show, while something still uses the login profile.
     func removeLoginProfile(_ loginProfile: String) async throws {
         showBackends(try await ready().removeLoginProfile(loginProfile))

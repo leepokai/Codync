@@ -11,10 +11,10 @@
 
 import { LLMock } from "@copilotkit/aimock";
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pointAtMock } from "./agents.mjs";
+import { pointAtMock, withOldCli } from "./agents.mjs";
 import { driver, sleep } from "./driver.mjs";
 import { turnOf } from "./model.mjs";
 import { stopDaemons, stopHost } from "./processes.mjs";
@@ -35,7 +35,7 @@ const latest = Object.fromEntries(registry.agents.map((agent) => [agent.id, agen
 
 const rows = [];
 const started = Date.now();
-for (const [id, { backend, version = "-", mode, registry: listed = true, known = {} }] of Object.entries(accepted)) {
+for (const [id, { backend, version = "-", mode, registry: listed = true, server, known = {} }] of Object.entries(accepted)) {
   if (only && only !== backend) continue;
   // An agent outside the ACP registry runs on its installed CLI: no version to follow, so it runs every time.
   const now = listed ? latest[id] : "installed";
@@ -50,7 +50,7 @@ for (const [id, { backend, version = "-", mode, registry: listed = true, known =
   const scenarios = SCENARIOS.filter((s) => (!s.agents || s.agents.includes(backend)) && (!picked || picked.includes(s.name)));
   console.log(`${id} ${version} -> ${now}: ${scenarios.map((s) => s.name).join(", ")} on ${backend}`);
   const at = Date.now();
-  for (const result of await runAgent(backend, mode, scenarios)) {
+  for (const result of await runAgent(backend, mode, scenarios, server)) {
     const { reason, match } = known[result.scenario] ?? {};
     // Known only as the failure it names: any other failure of that scenario still fails.
     if (reason && result.result === "failed" && new RegExp(match, "u").test(result.detail)) Object.assign(result, { result: "known", detail: `${reason} (${result.detail})` });
@@ -81,16 +81,20 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 // Out, even with a failed scenario's card answering or event reading still waiting on its stopped host.
 process.exit(rows.some((r) => r.result === "failed") ? 1 : 0);
 
-/** `scenarios` on new bots of `backend` in `mode`, in a host of its own with a home of its own: a row for each. */
-async function runAgent(backend, mode, scenarios) {
+/** `scenarios` on new bots of `backend` in `mode`, in a host of its own with a home of its own: a row for each. `server`
+ * (`cli`/`registry`): the one an agent with both must run on, a row of its own. */
+async function runAgent(backend, mode, scenarios, server) {
   const asked = [];
   const mock = new LLMock({ port: 0, responsesTools: "extended" });
   // Each scenario answers its own mark; a request of none (titles, summaries) gets "ok".
   // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
   mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
   const of = (request) => scenarios.find((s) => s.mark === turnOf(request).mark || turnOf(request).mark?.startsWith(`${s.mark}-`));
+  // Gemini ends a tool call with STOP: aimock's FUNCTION_CALL is no Gemini finish reason, and agy >= 1.5.28 discards
+  // the response ("unspecified provider stop reason"). Antigravity is the one backend on the Gemini wire.
+  const finished = (reply) => (backend === "antigravity" && reply?.toolCalls && !reply.finishReason ? { ...reply, finishReason: "stop" } : reply);
   for (const scenario of scenarios) {
-    mock.on({ predicate: (request) => of(request) === scenario }, (request) => scenario.model(request, turnOf(request)), scenario.latency);
+    mock.on({ predicate: (request) => of(request) === scenario }, (request) => finished(scenario.model(request, turnOf(request))), scenario.latency);
   }
   mock.on({ predicate: (request) => turnOf(request).mark === "CODYNC-NEXT" }, () => ({ content: "next-ok" }));
   mock.on({ predicate: () => true }, () => ({ content: "ok" }));
@@ -122,7 +126,8 @@ async function runAgent(backend, mode, scenarios) {
   };
   try {
     for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
-    const base = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
+    const own = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
+    const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
     env = { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
     await startHost();
     t.restartHost = async () => {
@@ -142,6 +147,13 @@ async function runAgent(backend, mode, scenarios) {
     }
     const leftover = await stopHost(host);
     if (leftover) results.push({ scenario: "processes", result: "failed", detail: `agent processes outlived the host: ${leftover}` });
+    // Which server ran: the host downloads a registry build into its own data folder, and an installed CLI needs none.
+    const builds = path.join(data, "agents");
+    const downloaded = existsSync(builds) ? readdirSync(builds) : [];
+    const ran = downloaded.length ? "registry" : "cli";
+    const detail = ran === "registry" ? `the registry build (${downloaded.join(", ")})` : "the installed CLI";
+    console.log(`  ran on ${detail}`);
+    if (server) results.push({ scenario: "server", result: ran === server ? "passed" : "failed", detail: `ran on ${detail}` });
   } catch (error) {
     results.push({ scenario: "host", result: "failed", detail: `${error.message}\n${log.slice(-1500)}` });
   } finally {

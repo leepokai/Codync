@@ -467,6 +467,7 @@ impl Actor {
             if let Some(e) = self.add(k, self.turn.unwrap_or(0), data) {
                 if kind == SegKind::Text {
                     self.last_text = Some(e.id.clone());
+                    self.turn_notes.push(e.id.clone());
                 }
                 self.seg =
                     Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };

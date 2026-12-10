@@ -302,9 +302,14 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var loginProfileSignIn: String?
     /// The variable names its API key usually goes in, to start a key form with.
     public var loginKeys: [String]?
+    /// True when the host lists this agent's MCP servers per login (`agentMcp`). Nil on older hosts.
+    public var agentMcp: Bool?
 
     /// An account login profile's agent signs it in itself, in a browser on the computer: no terminal opens.
     public var loginProfilesSignInInBrowser: Bool { loginProfileSignIn == "browser" }
+
+    /// The host lists this agent's MCP servers per login (`agentMcp`).
+    public var supportsAgentMcp: Bool { agentMcp == true }
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }

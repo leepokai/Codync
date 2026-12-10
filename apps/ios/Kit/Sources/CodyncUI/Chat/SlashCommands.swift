@@ -223,7 +223,7 @@ enum SlashCommands {
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
         let side = hostVersion.map({ !AppVersion.isBelow($0, sideHost) }) ?? true
             ? [SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                            detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)",
+                            detail: "Ask one question about the chat so far, without tools or a new turn",
                             action: .side)]
             : []
         // The bot menu's New session, typed: no confirm, typing it is the ask.

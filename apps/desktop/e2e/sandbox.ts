@@ -251,7 +251,7 @@ export async function holdTask(page: Page, botId: string, title: string) {
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
-export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null } }
+export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
 
 /** The agents the sandbox host knows, as its `hello` lists them. */
 export async function agents(page: Page) {
@@ -394,7 +394,11 @@ export async function finishStandInSignIn(page: Page) {
   await expect(input).toBeFocused()
   await input.press('Enter')
   await expect(terminal).toContainText('Signed in.')
-  await page.getByRole('button', { name: 'Done' }).click()
+  const done = page.getByRole('button', { name: 'Done' })
+  await expect(done).toBeVisible()
+  // A clean finish leaves the footer to Done alone, with no "Finished." line beside it.
+  await expect(page.locator('.setup-terminal-status')).toHaveText('Done')
+  await done.click()
 }
 
 /**

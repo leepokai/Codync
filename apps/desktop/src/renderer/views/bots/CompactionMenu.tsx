@@ -30,9 +30,16 @@ export function CompactionMenu({ selection, sizes, own, pick, onCustom, classNam
   return (
     <DropdownMenu title={tooltip} className={className}
       items={() => compactionMenu(selection, sizes, pick, () => onCustom(typeof selection === 'number' ? String(selection / 1000) : ''))}>
-      {children(shown(compactionValue(selection, own)))}
+      {children(compactionShown({ selection, own }, tr))}
     </DropdownMenu>
   )
+}
+
+/** The setting's short value in the app's language (`compactionValue`): the menu's button, and the value shown
+ *  read-only on a fallback. */
+export function compactionShown({ selection, own }: Pick<Compaction, 'selection' | 'own'>, tr: (text: string) => string): string {
+  const value = compactionValue(selection, own)
+  return value.verbatim ? value.title : tr(value.title)
 }
 
 /** "Custom size": a number of thousands of tokens, held to what the window takes. Open while `text` is set. */

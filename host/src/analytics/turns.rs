@@ -154,15 +154,18 @@ pub fn stop_forced(
 
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
 /// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
-/// the next step is another model on the same login or another login.
+/// the next step is another model on the same login or another login. `done_bytes`: the size of what the agent taking
+/// over hears the failed attempt did (`carry::so_far`, 0 when nothing), so a summary that grows unbounded again shows.
 pub fn agent_fell_back(
     hub: &Hub,
     agent: &str,
     login_profile: bool,
     reason: crate::agent::fallback::Reason,
     step: StepKind,
+    done_bytes: usize,
 ) {
-    let p = on_login_profile(json!({"agent": agent, "reason": reason, "step": step}), login_profile);
+    let p = json!({"agent": agent, "reason": reason, "step": step, "done_bytes": done_bytes});
+    let p = on_login_profile(p, login_profile);
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -369,18 +372,61 @@ pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
     capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
+/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent.
+pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent::backends::LaunchReport>) {
+    let Some(report) = report else { return };
+    let server = report.server.map_or("none", codync_agent::backends::Server::as_str);
+    let mut p = json!({"agent": agent, "server": server});
+    if let Some(fallback) = report.fallback {
+        p["fallback"] = fallback.as_str().into();
+    }
+    capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `thread_phase_invalid`: a working task's thread was found in no phase (`found_by`: `idle`, `sweep`, `watchdog`).
 pub fn thread_phase_invalid(hub: &Hub, agent: &str, found_by: &str) {
     let p = json!({"agent": agent, "found_by": found_by});
     capture(hub, Event::ThreadPhaseInvalid, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, and at
-/// which of the user's thresholds.
-pub fn context_compacted(hub: &Hub, agent: &str, idle: bool, threshold: codync_mem::compaction::Threshold) {
+/// How Codync summarizes a bot's chat (`context_compacted`'s `how`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactBy {
+    /// The agent's own command: Claude's and Codex's `/compact`, the one another agent lists.
+    Command,
+    /// A new conversation from a handoff, as the agent lists no command for it.
+    Rollover,
+}
+
+/// `context_compacted`: Codync started summarizing a bot's chat, at the end of a turn or while it rested, at which of
+/// the user's thresholds, and how.
+pub fn context_compacted(
+    hub: &Hub,
+    agent: &str,
+    idle: bool,
+    threshold: codync_mem::compaction::Threshold,
+    how: CompactBy,
+) {
     let when = if idle { "idle" } else { "turn_end" };
-    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind()});
+    let p = json!({"agent": agent, "when": when, "threshold": threshold.kind(), "how": how});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Why a compaction Codync ran with the agent's command came to nothing (`context_compaction_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionFailure {
+    /// The command's turn ended in an error.
+    TurnFailed,
+    /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
+    Unconfirmed,
+}
+
+pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
+    let p = json!({"agent": agent, "reason": reason});
+    capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
 }
 
 /// What became of a queued message the user had handled now (`message_steered`).
@@ -591,14 +637,17 @@ mod tests {
         use crate::agent::fallback::Reason;
         use crate::chat::calls::context::tests::hub;
         let hub = hub();
-        agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model);
-        agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login);
+        agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model, 0);
+        agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login, 120);
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut steps = Vec::new();
+        let mut done = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
             steps.push(event["properties"]["step"].clone());
+            done.push(event["properties"]["done_bytes"].clone());
         }
         assert_eq!(steps, [json!("model"), json!("login")]);
+        assert_eq!(done, [json!(0), json!(120)]);
     }
 
     #[test]

@@ -359,16 +359,18 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
   It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
   it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
-  `CODEX_CONFIG` `compact_prompt`. Other harnesses compact on their own. The keep-list is also in the opening.
+  `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
+  `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
+  keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
-- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
-  bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
-  (`null` for other agents, or a custom command until it turns out to run Claude's or Codex's adapter) and
-  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept in
-  `context.window.<bot>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
+  (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
+  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
+  `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag

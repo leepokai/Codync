@@ -31,6 +31,9 @@ struct ModelPanel: View {
     var resting: [AgentRest] = []
     /// A plan thread's: its permissions show as Read only, not a choice.
     var readOnly = false
+    /// Fast mode, the summarizing and the permissions are shown as they are, not chosen here (the bot's own settings
+    /// while a fallback runs): where they change.
+    var locked: String?
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismissModal) private var dismiss
@@ -48,8 +51,16 @@ struct ModelPanel: View {
     private var choices: [(id: String, name: String)] { AgentModels.choices(models.catalog, selection: model) }
     private var value: String { AgentModels.listValue(models.catalog, model: model) }
     private var selected: AgentModels.Model? { AgentModels.selected(models.catalog, model: model) }
+    /// While `locked`, the bot's own agent's model list: Fast mode and the mode are that agent's, not the fallback's.
+    private var ownModels: AgentModels? {
+        guard locked != nil, let bot else { return nil }
+        return store.models(for: AgentLogin(backend: bot.backend, loginProfile: bot.loginProfile))
+    }
     private var showsFast: Bool {
         guard let fast else { return false }
+        if locked != nil, let bot {
+            return AgentModels.showsFast(ownModels, backend: bot.backend, on: fast.wrappedValue, bot: bot)
+        }
         return AgentModels.showsFast(models.catalog, backend: backend, on: fast.wrappedValue, bot: bot)
     }
     private var typed: String { query.trimmingCharacters(in: .whitespaces) }
@@ -85,7 +96,7 @@ struct ModelPanel: View {
         // The one in use is never folded away.
         .onChange(of: models.catalog == nil) { unfoldSelected() }
         .onAppear(perform: unfoldSelected)
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
     }
 
     private var content: some View {
@@ -223,7 +234,15 @@ struct ModelPanel: View {
                     }
                 }
                 if let error = selected?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
-                if showsFast, let fast {
+                if showsFast, let fast, locked != nil {
+                    HStack {
+                        Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)
+                        Spacer(minLength: 8)
+                        Text(L10n.tr(fast.wrappedValue ? "Fast" : "Standard")).font(.subheadline).foregroundStyle(Palette.secondary)
+                    }
+                    .frame(minHeight: 32)
+                    .accessibilityElement(children: .combine)
+                } else if showsFast, let fast {
                     Toggle(isOn: fast) {
                         Label(L10n.tr("Fast mode"), systemImage: "bolt").font(.subheadline).foregroundStyle(Palette.secondary)
                     }
@@ -231,7 +250,8 @@ struct ModelPanel: View {
                     .frame(minHeight: 32)
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.catalog)
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, readOnly: readOnly, catalog: models.catalog, locked: locked,
+                           ownModes: ownModels)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

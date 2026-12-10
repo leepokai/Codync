@@ -42,6 +42,8 @@ pub enum Cmd {
         /// The task's hops: a task added in that turn carries them on.
         hops: u8,
     },
+    /// The thread this one waited for ended without answering (`chat::work::peer`): the message that says so.
+    PeerGone(Value),
     /// The user wrote in the bot's chat.
     Send {
         lane: Lane,

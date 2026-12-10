@@ -33,6 +33,8 @@ pub enum Await {
     User,
     /// Its `ask_chat` question, while its call waits for the bot's answer.
     Chat,
+    /// Another thread's answer to its message (`tell_thread`'s `reply`).
+    Thread,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,
 }
@@ -47,6 +49,8 @@ pub enum Next {
     User,
     /// The bot's chat: a question to answer.
     Chat,
+    /// Another thread's: a message to send back.
+    OtherThread,
     /// The host's: a timer of its own (a limit's reset, the report's deadline).
     Host,
 }
@@ -95,6 +99,7 @@ impl Phase {
             Self::Turn | Self::Background => Next::Thread,
             Self::Awaiting(Await::User) => Next::User,
             Self::Awaiting(Await::Chat) => Next::Chat,
+            Self::Awaiting(Await::Thread) => Next::OtherThread,
             Self::Awaiting(Await::Resend) | Self::Settling => Next::Host,
         }
     }
@@ -121,6 +126,8 @@ pub struct Facts {
     pub settling: bool,
     pub needs_user: bool,
     pub question: bool,
+    /// It waits for another thread's answer.
+    pub peer: bool,
     pub resend: bool,
     pub turn: bool,
     pub background: bool,
@@ -137,6 +144,8 @@ pub fn decide(f: Facts) -> Option<Phase> {
         Phase::Awaiting(Await::User)
     } else if f.question {
         Phase::Awaiting(Await::Chat)
+    } else if f.peer {
+        Phase::Awaiting(Await::Thread)
     } else if f.turn {
         Phase::Turn
     } else if f.background {
@@ -153,10 +162,12 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
+    let asked_chat = hub.work.questions.locked().get(thread).map(|w| matches!(w.on, super::ask_chat::On::Chat));
     decide(Facts {
         settling: task.settling.is_some(),
         needs_user: rt.status == BotStatus::NeedsYou,
-        question: hub.work.questions.locked().contains_key(thread),
+        question: asked_chat == Some(true),
+        peer: asked_chat == Some(false),
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
@@ -184,8 +195,15 @@ mod tests {
 
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {
-        let all =
-            Facts { settling: true, needs_user: true, question: true, resend: true, turn: true, background: true };
+        let all = Facts {
+            settling: true,
+            needs_user: true,
+            question: true,
+            peer: true,
+            resend: true,
+            turn: true,
+            background: true,
+        };
         assert_eq!(decide(all), Some(Phase::Settling), "the turn asked for the report reports");
         assert_eq!(decide(Facts { settling: false, ..all }), Some(Phase::Awaiting(Await::Resend)), "a limit's wait");
         let card = Facts { needs_user: true, question: true, turn: true, ..Facts::default() };

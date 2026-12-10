@@ -314,6 +314,10 @@ pub enum Event {
     /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
     /// chat, answered but not delivered there, or its task ended first.
     ThreadReplied,
+    /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
+    ThreadMessaged,
+    /// A thread's wait for another thread's answer ended.
+    ThreadWaitEnded,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
@@ -674,6 +678,8 @@ impl Event {
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
+            Self::ThreadMessaged => "thread_messaged",
+            Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::ThreadAnswered => "thread_answered",

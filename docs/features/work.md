@@ -529,11 +529,12 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
-`needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
+`needsYou`; `chat`: its `ask_chat` question waits for the bot's answer; `thread`: it waits for
+[another thread](#threads-talking-to-each-other)'s message; `resend`: its turn waits for a usage limit's reset or
 the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs). The wire row
-carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `host`), additive; `work_status` too. Every client
+carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherThread` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's
-answer**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
+answer**, **Waiting for another thread**, **Waiting to resend**, **Writing its report**; during a turn the activity, as before.
 
 - **`settling`.** When nothing of a thread runs or waits and it hasn't reported, the host asks it for its report once,
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
@@ -682,6 +683,32 @@ Turning it on in the apps starts the threads on the bot's own agent, model and f
 - **Both chains count**: the host validates the threads' chain as a bot's own (each login and model once, at most three
   fallbacks), settles and protects its login profiles, reads usage for its agents and shows its rests (`resting`).
 - `bot_updated` carries `advisorMode` and `threadAgent`, and `maxThreads` (the count, or `unlimited`) when it changes ([analytics](../reference/analytics-events.md)).
+
+## Threads talking to each other
+
+Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's chat in between: when their work
+touches, one says which files it is changing or asks the other. A thread's `chat` server has its own two tools of
+these names (the chat's are unchanged):
+
+- `work_status {}` → `{working}`: the other threads that are working now, one a line: `<taskId> · <title> · <branch>`
+  (no branch outside a worktree). Ended work isn't listed and a thread has no `recall_task`: what earlier threads did
+  is in the project's docs and the bot's memory, which keeps a thread's context small.
+- `tell_thread {thread, text, reply?}` → `{thread, note}`: sends a message to a **working** thread (a turn running,
+  background work, or waiting on a card, the chat or another thread). One that waits to start, or is done, failed or
+  stopped, refuses, and nothing is sent, kept or woken. It lands in that thread as a host message marked
+  `data.fromThread = {taskId, title}` (every client labels it **From thread …**), reaching the agent as
+  `<thread_message thread title>`: at its next step where the agent takes a message mid-turn, else once its turn ends,
+  before it reports. It never stops a running turn.
+- With `reply` the call still returns at once; a thread whose turn then ends waits (`awaiting: thread`, **Waiting for
+  another thread**) until the other one sends it any message, or that task ends or is set aside (it is told **Ended
+  without answering**). One wait at a time (an open `ask_chat` question counts), and a thread that itself waits on
+  another can't be asked, so two never wait on each other; asking back the thread that waits on you answers it first.
+  The wait is gone with the host process, as an `ask_chat` question is.
+
+Only the tasks the bot's chat handed out take part: not a thread the user started, a plan thread, a routine's run or
+another bot's request, and never another bot's threads (a thread reaches another bot through its chat, `ask_chat`).
+**Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
+past that many. Analytics: `thread_messaged`, `thread_wait_ended`.
 
 ## Asking and sharing from a thread
 

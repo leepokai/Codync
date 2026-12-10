@@ -83,11 +83,13 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
 }
 
 /// Whether nothing of `thread` runs: no turn of its (however long and quiet a running one is), none its actor is
-/// about to resume, and none about to start for what the user wrote to its thread (a task they just reopened).
+/// about to resume, none about to start for what the user wrote to its thread (a task they just reopened), and it
+/// waits for no answer (its chat's, another thread's).
 fn is_lost(hub: &Hub, thread: &str) -> bool {
     !matches!(dispatch::thread_state(hub, thread, None), ThreadState::Busy)
         && !crate::agent::bot::resumable(&hub.store, thread)
         && !super::thread::unheard(&hub.store, thread)
+        && !super::ask_chat::waits(hub, thread)
 }
 
 #[cfg(test)]

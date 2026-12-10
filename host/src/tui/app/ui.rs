@@ -295,7 +295,7 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 41] = [
+pub const FIELDS: [Field; 42] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -326,6 +326,7 @@ pub const FIELDS: [Field; 41] = [
     Field::Limit(LimitKey::BackgroundNearLimit),
     Field::Limit(LimitKey::WaitingRequests),
     Field::Limit(LimitKey::WaitingTasks),
+    Field::Limit(LimitKey::ThreadMessages),
     Field::Limit(LimitKey::FollowUpChain),
     Field::Limit(LimitKey::WaitingFollowUps),
     Field::Limit(LimitKey::RoutineQueue),

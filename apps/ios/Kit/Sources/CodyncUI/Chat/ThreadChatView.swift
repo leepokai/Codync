@@ -536,11 +536,19 @@ private struct ToldText: View {
     let entry: Entry
 
     var body: some View {
-        Text(entry.data.text ?? "")
-            .font(.subheadline)
-            .foregroundStyle(Palette.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            // Another thread's message says whose it is above its words.
+            if let sender = entry.data.fromThread {
+                Label(L10n.fill(L10n.tr("From thread {name}"), ["name": sender.title]), systemImage: "arrow.turn.down.right")
+                    .font(.caption)
+                    .foregroundStyle(Palette.tertiary)
+            }
+            Text(entry.data.text ?? "")
+                .font(.subheadline)
+                .foregroundStyle(Palette.secondary)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -25,6 +25,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 mod leftovers;
+pub mod peer;
 mod phase;
 pub mod plain;
 pub mod plan;
@@ -212,7 +213,7 @@ pub struct Work {
     /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
     /// comes after a restart is the thread's report's.
     replies: Mutex<HashMap<String, reply::Pending>>,
-    /// Thread → its question to its bot that waits for the answer (`ask_chat`).
+    /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
     questions: Mutex<HashMap<String, ask_chat::Waiting>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
@@ -798,6 +799,7 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
 fn task_over(hub: &Hub, thread: &str) {
     reply::forget(hub, thread);
     ask_chat::forget(hub, thread);
+    peer::gone(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
 }

@@ -67,14 +67,15 @@ onFlowComplete:
 - takeScreenshot: thread-own-folder-thread
 - tapOn:
     id: "thread-more"
+# By Copy path, which only the menu has: the thread's own title starts with "Own folder" too, behind the menu.
 - extendedWaitUntil:
-    visible: ".*Own folder.*"
+    visible: ".*Copy path.*"
     timeout: 5000
-- assertVisible: ".*Copy path.*"
+- assertVisible: ".*Own folder.*"
 - assertNotVisible: "Copy folder path"
 - takeScreenshot: thread-own-folder-menu
 # A tap copies the path and closes the menu.
-- tapOn: ".*Own folder.*"
+- tapOn: ".*Copy path.*"
 - extendedWaitUntil:
     notVisible: ".*Copy path.*"
     timeout: 5000

@@ -150,7 +150,7 @@ import kotlinx.coroutines.launch
             }
             // One item: each agent's card keeps its state (a browser sign-in under way) while the list scrolls.
             ExtensionSection.Logins -> item {
-                val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
+                val shown = allAgents.filter { it.loginProfiles != null }
                 if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
                     style = Type.body, color = Palette.secondary)
                 else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {

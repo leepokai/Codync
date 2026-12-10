@@ -1,5 +1,5 @@
 # An agent is turned off and on again from its sheet in Extensions (docs/features/marketplace.md#managing-agents-on-this-computer):
-# off hides it from the Agents list behind Show disabled agents, on brings it back. Uninstall is not exercised here:
+# off hides it from the Agents list behind Show disabled and not installed agents, on brings it back. Uninstall is not exercised here:
 # a sandbox agent's uninstallable part would really come off the computer. Needs a paired phone and a sandbox:
 #   npm run dev -- --cdp
 #   maestro --device "<simulator udid>,<adb serial>" test --include-tags agent-management apps/maestro
@@ -57,7 +57,7 @@ tags:
 - extendedWaitUntil:
     textNotVisible: "Kilo"
     timeout: 10000
-- tapOn: "Show disabled agents"
+- tapOn: "Show disabled and not installed agents"
 - scrollUntilVisible:
     element: "Kilo"
     centerElement: true

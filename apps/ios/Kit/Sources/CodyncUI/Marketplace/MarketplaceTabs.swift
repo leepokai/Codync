@@ -80,7 +80,7 @@ extension MarketplaceView {
 
     /// Every agent here that takes login profiles, each with its default login and its others.
     @ViewBuilder private var loginsTab: some View {
-        let shown = agents.filter { $0.loginProfiles != nil && ($0.installed == true || $0.available) }
+        let shown = allAgents.filter { $0.loginProfiles != nil }
         if shown.isEmpty {
             Text(query.isEmpty ? L10n.tr("No agent here takes login profiles yet.") : L10n.tr("No agents match “{query}”.").replacingOccurrences(of: "{query}", with: query))
                 .foregroundStyle(Palette.secondary)

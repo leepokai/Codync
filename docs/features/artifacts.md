@@ -22,8 +22,8 @@ The built-in `chat` MCP server has two tools (`host/src/chat/artifacts.rs`):
 
 When to make one is part of every bot's instructions (`chat::outbox::INSTRUCTIONS`): an artifact instead of a long
 message, one artifact per subject, updated rather than made again. A session whose frozen instructions predate
-artifacts is told the current Messages paragraph once in the bot's own chat, recorded in `snapshot.told` until its
-instructions are rendered again (`context::Missing`).
+artifacts is told the current Messages paragraph once in the bot's own chat, recorded in `snapshot.told` until a
+compaction may have dropped it or its instructions are rendered anew (`context::Missing`).
 
 A publish in the bot's own chat, or in a routine run (whose lane is that chat, in the chat or in a task), also posts
 an artifact card there, and one from the bot's chat in a group posts it in that room, signed by the bot (`author`): a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,

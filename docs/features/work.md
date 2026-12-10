@@ -20,7 +20,7 @@ How this fits with the chat, groups, locks and the rest: [bots, threads and work
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, replace, stop, drop, retry; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs and other bots' requests as tasks; `thread.rs`: the user's messages to a task's thread;
-`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `reply.rs`: the answer to `tell_thread`'s `reply`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `plan_ring.rs`, `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
+`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `reply.rs`: the answer to `tell_thread`'s `reply`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `peer.rs`: [threads talking to each other](#threads-talking-to-each-other); `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `plan_ring.rs`, `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
 `prompts.rs`: the words); the actor's side is in `host/src/agent/bot/` (`session.rs` for its session, `turn.rs` for the box in the prompt, the worktree
 and the report, `queue.rs` for `turn_over`, `updates.rs` for cards, `background_work.rs` and `background_tasks.rs` for [background work](#background-work-left-running)). Git is run through `host/src/git.rs`.
 
@@ -217,7 +217,8 @@ and one thread can work several tasks in a row (`after`), so the task names whic
 thread that went on to a following task still takes words sent by the earlier task's id.
 
 Refused in a thread: these seven and changes to the bot's profile or fallbacks (`work::refuse_chat_only`, the `chat`
-server's), and the `routines` and `team` tools (`work::acting_as`). The refusal
+server's), and the `routines` and `team` tools (`work::acting_as`). `tell_thread` and `work_status` are the exception:
+a thread has [its own](#threads-talking-to-each-other) under those names. The refusal
 says to put what it needs in its report. `ask_chat`, `request_decision`, `send_file` and artifacts work from a thread
 ([below](#asking-and-sharing-from-a-thread)). A thread on a routine's run or another bot's request has that turn's own
 rules instead ([other sources](#other-sources)).
@@ -405,8 +406,8 @@ Every thread is also told it runs inside Codync, that Codync's instructions are 
 and instructions outrank where they conflict (`context::PRECEDENCE`, as the bot's sessions are), its folder (the bot's, a project, or a worktree Codync made), how
 dev servers work, the bot's skills and the compaction keep-list. None hears the chat's own paragraphs (Messages,
 Other conversations, `routines::BRIEF` outside a run or request, `work::BRIEF`). A thread's `chat` server lists only
-what a thread may call: `ask_chat`, `request_decision`, `send_file`, artifacts and dev servers; not `send_message` (its last
-message is its report), `react`, `save_skill`, the box's tools, the profile's or the fallbacks' (`mcp::chat_tools`, `work::chat_only`;
+what a thread may call: `ask_chat`, its own [`tell_thread` and `work_status`](#threads-talking-to-each-other), `request_decision`, `send_file`, artifacts and dev servers; not `send_message` (its last
+message is its report), `react`, `save_skill`, the box's other tools, the profile's or the fallbacks' (`mcp::chat_tools`, `work::chat_only`;
 a call to one is still refused, and counted as `thread_tool_refused`). Its instructions are kept with its bot's
 sessions (`context::resolve` keys by `BotConfig::owner`), and a profile update is announced only to a thread that was
 told who the bot is.

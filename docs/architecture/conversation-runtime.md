@@ -88,7 +88,7 @@ chat a bot counts as working while its box holds anything unfinished (`bot.outsi
 
 **Phases and background work.** A working task's thread is always in one phase, which says whose move it is: `turn`,
 `background` (work it started runs on: a build, CI; never taken for stuck or idle), `awaiting` (the user, its bot's
-answer, a resend) or `settling` (nothing runs or waits: the host asked it for its report once, with a 15-minute
+answer, [another thread's](../features/work.md#threads-talking-to-each-other), a resend) or `settling` (nothing runs or waits: the host asked it for its report once, with a 15-minute
 deadline) ([phases](../features/work.md#phases-and-whose-move-it-is)). A thread whose turn ends while work it started
 still runs has not finished: its task waits on that work, and once it ends the thread reports. Claude's adapter
 reports such work itself; when it ends, the agent's own turn becomes the thread's turn

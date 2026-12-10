@@ -15,7 +15,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - /side 側問不再限 Claude Code：能以唯讀方式執行的 agent 都能回答，不會改動任何東西；無法保持唯讀的 agent 會直接告訴你。
 
 ### en-US
-- Threads of one bot can now message each other directly, labelled with the sending thread; Limits can cap how many.
+- A bot's threads can now message each other directly.
 - Extensions › Login profiles: Claude Code and Codex get an MCP servers card that lists the connectors the picked login brings and their state (connected, needs auth, failed).
 - A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
 - /side side questions no longer need Claude Code: any agent that can be held read only answers, changing nothing; one that can't says so.

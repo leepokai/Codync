@@ -131,7 +131,26 @@ fn copy_index(theirs: &Path, index: &Path) -> Result<()> {
 fn temporary_index(top: &Path) -> Result<PathBuf> {
     let index = git(top, &["rev-parse", "--git-path", "index"])?;
     let source = top.join(index);
-    let copy = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
+    let folder = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
+    #[cfg(unix)]
+    let folder_builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700);
+        builder
+    };
+    #[cfg(not(unix))]
+    let folder_builder = std::fs::DirBuilder::new();
+    folder_builder.create(&folder).context("making the temporary index folder")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(error) = std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)) {
+            let _ = std::fs::remove_dir_all(&folder);
+            return Err(error).context("protecting the temporary index folder");
+        }
+    }
+    let copy = folder.join("index");
     match std::fs::copy(&source, &copy) {
         Ok(_) => Ok(copy),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(copy),
@@ -145,6 +164,9 @@ fn temporary_index(top: &Path) -> Result<PathBuf> {
 fn clean_temporary_index(index: &Path) {
     let _ = std::fs::remove_file(index);
     let _ = std::fs::remove_file(index.with_extension("lock"));
+    if let Some(folder) = index.parent() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 /// Runs git in `dir`; its trimmed output.
@@ -290,6 +312,28 @@ mod tests {
         assert!(!root().join(format!("{task}.index")).exists(), "the index made for it is thrown away");
         assert!(!repo.join(".git/index").exists(), "their repository gets no index from it");
         remove(&copy);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_temporary_index_copy_sits_in_an_owner_only_folder() {
+        use std::os::unix::fs::PermissionsExt;
+
+        if !crate::git::installed() {
+            return;
+        }
+        let repo = tempfile_dir("protected-index");
+        let run = |args: &[&str]| git(&repo, args).expect("git");
+        run(&["init", "-q"]);
+        std::fs::write(repo.join("f.txt"), "one").expect("written");
+        run(&["add", "f.txt"]);
+        let index = temporary_index(&repo).expect("temporary index");
+        let folder = index.parent().expect("temporary index folder").to_path_buf();
+        assert!(index.exists());
+        assert_eq!(std::fs::metadata(&folder).expect("folder metadata").permissions().mode() & 0o777, 0o700);
+        clean_temporary_index(&index);
+        assert!(!folder.exists());
         let _ = std::fs::remove_dir_all(repo);
     }
 

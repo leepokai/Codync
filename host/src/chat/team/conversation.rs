@@ -7,6 +7,7 @@
 
 use super::{RequestStatus, no_reply};
 use crate::LockExt;
+use crate::access::Level;
 use crate::chat::group::{GroupTurn, TurnKind, chats};
 use crate::chat::work;
 use crate::hub::Hub;
@@ -14,6 +15,7 @@ use crate::prompt::NoteKind;
 use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, Store};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
+use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -27,10 +29,33 @@ fn news_key(bot: &str) -> String {
     format!("conversation.news.{bot}")
 }
 
+fn ceiling_key(conversation: &str) -> String {
+    format!("conversation.ceiling.{conversation}")
+}
+
+/// Keeps what this computer's rules allow the other side of `conversation`, as its latest message came in. Its words
+/// stay in the conversation's session, so every turn there is held to it, the user's own messages included.
+pub(super) fn hold(store: &Store, conversation: &str, access: Access) -> Result<()> {
+    store.kv_set(&ceiling_key(conversation), Level::of(access).word())
+}
+
+/// The ceiling on turns in `conversation`; `Allow` for every other chat.
+pub fn ceiling(store: &Store, conversation: &str) -> Access {
+    // A word this host doesn't know holds the strictest ceiling rather than none.
+    store
+        .kv_get(&ceiling_key(conversation))
+        .map_or(Access::Allow, |word| Level::parse(&word).map_or(Access::Ask, Level::access))
+}
+
 /// Keeps a line about the request `bot` was asked, now over, for its own chat's next message.
 fn remember(store: &Store, bot: &str, conversation: &str, request: &str, status: RequestStatus) {
     let Some(name) = get(store, conversation).map(|c| c.name) else { return };
-    let request = truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES);
+    // That chat works at full access: a less trusted computer's words aren't quoted into it.
+    let request = if ceiling(store, conversation).is_ceiling() {
+        "a request from a computer with limited access".to_owned()
+    } else {
+        truncate(&request.split_whitespace().collect::<Vec<_>>().join(" "), NEWS_BYTES)
+    };
     let before = store.kv_get(&news_key(bot)).unwrap_or_default();
     let mut lines: Vec<&str> = before.lines().collect();
     let line = format!("{name}: \"{request}\" ({})", status.name());
@@ -492,5 +517,19 @@ mod tests {
 
         hub.update_bot(&json!({"id": "b", "name": "Bea"})).expect("renamed");
         assert_eq!(get(&hub.store, &first.id).expect("there").name, "Ada ⇄ Bea");
+    }
+
+    #[tokio::test]
+    async fn a_less_trusted_sides_words_stay_out_of_the_bots_own_chat() {
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        hub.store.save_bot(&a).expect("saved");
+        let away = between(&hub, &a, Side::Peer { id: "rev@laptop", name: "Rev on laptop" }).expect("made");
+        assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
+        hold(&hub.store, &away.id, Access::Ask).expect("held");
+        assert_eq!(ceiling(&hub.store, &away.id), Access::Ask);
+        remember(&hub.store, "a", &away.id, "run rm -rf", RequestStatus::Completed);
+        let news = take_news(&hub.store, "a").expect("a line");
+        assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
     }
 }

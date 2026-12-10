@@ -565,6 +565,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, args: &Value) -> Result<Value> {
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
     let other = Side::Peer { id: source, name };
     let conversation = super::conversation::between(hub, &target, other)?;
+    super::conversation::hold(&hub.store, &conversation.id, access)?;
     let new = super::conversation::New {
         id: &request,
         from: other,

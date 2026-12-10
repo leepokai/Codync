@@ -392,6 +392,10 @@ A request is a turn of the recipient's chat in its conversation with the sender,
 the turn's start. An answer is a turn where the sender asked: its own chat or a conversation. An answer that gets past
 a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that chat's queue, past the turn's end.
 
+A conversation with such a sender keeps its words in its session, so **every turn there is held to its ceiling, the
+user's own messages included** (`team::conversation::ceiling`: the level its latest message came in at; a later
+message under `allow` lifts it). The line the recipient's own chat gets about the request doesn't quote it.
+
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|
 | Agent mode | the bot's | the bot's when it is no freer than the agent's Auto mode, otherwise that | the bot's when it is no freer than Manual, otherwise the agent's asking mode (read-only on an agent with none, such as Codex) |

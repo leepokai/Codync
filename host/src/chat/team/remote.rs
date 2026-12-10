@@ -217,6 +217,12 @@ pub async fn listen(hub: Arc<Hub>, network: String, mut inbox: mpsc::Receiver<Me
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some((id, waiter)) = m.reply_to.as_deref().and_then(|id| Some((id, hub.waiting.take_for(id, None)?))) {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
+        // The answer's words go into the conversation the request is in, whose turns are then held as it came in.
+        if let ReplyTo::Bot { entry, .. } = &waiter.to
+            && let Some(asked) = hub.store.entry(entry)
+        {
+            super::conversation::hold(&hub.store, &asked.bot_id, m.access)?;
+        }
         replied(hub, id, waiter, &m.body, status, m.hops, m.access);
         return Ok(());
     }
@@ -624,6 +630,7 @@ fn requested(
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
     let other = Side::Peer { id: &from, name: &peer };
     let conversation = super::conversation::between(hub, target, other)?;
+    super::conversation::hold(&hub.store, &conversation.id, access)?;
     let new = super::conversation::New {
         id: &m.id,
         from: other,

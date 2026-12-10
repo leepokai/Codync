@@ -491,8 +491,10 @@ impl Actor {
                         matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
                             .then_some(turn.asked.hops);
                     let delivers = turn.asked.delivers.clone();
-                    // Another computer's text holds the turn to what its rules allow.
-                    self.hub.ceilings.set(&self.cfg.id, turn.asked.access);
+                    // Another computer's text holds the turn to what its rules allow: what this one was asked with,
+                    // and what its conversation's other side may do, whoever the turn answers.
+                    let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
+                    self.hub.ceilings.set(&self.cfg.id, crate::access::stricter(turn.asked.access, held));
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
                         // A task such a turn adds carries the chain on, as in the bot's own chat.

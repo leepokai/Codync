@@ -443,6 +443,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                     tokio::task::spawn_blocking(move || work::message(&hub, &bot, &task, &text, &uploads, &nonce));
                 return Ok(ControlFlow::Break(sent.await??));
             }
+            // Read before the nonce check: no await may sit between that check and the save, or a retry racing its
+            // original passes the check too and the message is sent twice.
+            let profiles = crate::chat::senders::load(&crate::chat::senders::file()).await;
             if !nonce.is_empty()
                 && let Some(e) = hub.store.find_by_nonce(bot, nonce)
             {
@@ -474,7 +477,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 data["replyTo"] = reply;
             }
             // Who wrote it, when several people share this computer (`chat::senders`).
-            let profiles = crate::chat::senders::load(&crate::chat::senders::file()).await;
             if let Some(sender) = crate::chat::senders::sender(&profiles, b["sender"].as_str()) {
                 data["sender"] = sender;
             }

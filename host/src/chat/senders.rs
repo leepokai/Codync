@@ -114,6 +114,7 @@ pub fn element(data: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::devices::Caller;
 
     fn profiles(json: &str) -> Profiles {
         parse(json, Path::new("senders.json"))
@@ -164,10 +165,8 @@ mod tests {
         assert_eq!(element(&json!({"text": "hi"})), None);
     }
 
-    /// The whole way: a loopback client's login, the owner's profile for it, and the agent's prompt.
-    #[tokio::test]
-    async fn a_sent_message_reaches_the_agent_with_its_senders_profile() {
-        use crate::api::devices::Caller;
+    /// A started host in a temp folder with one fixture bot, `a`, working in `<folder>/a`.
+    fn fixture_hub() -> (std::sync::Arc<crate::hub::Hub>, PathBuf) {
         let dir = std::env::temp_dir().join(format!("codync-senders-{}", uuid::Uuid::new_v4()));
         let cwd = dir.join("a");
         std::fs::create_dir_all(&cwd).unwrap();
@@ -182,6 +181,31 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = crate::hub::Hub::new(store, "test-host".into(), identity, "test-token".into(), 19222);
         hub.start().unwrap();
+        (hub, dir)
+    }
+
+    /// A retry that overlaps its original (the same `clientNonce`) is saved once: reading the profiles must not open
+    /// a gap between `send`'s nonce check and its save.
+    #[tokio::test]
+    async fn a_retry_racing_its_original_is_sent_once() {
+        let (hub, dir) = fixture_hub();
+        let send = || {
+            let body = json!({"botId": "a", "text": "ship it", "clientNonce": "n1", "sender": "alice"});
+            crate::api::dispatch(&hub, &Caller::Local, "send", body)
+        };
+        let (first, retry) = tokio::join!(send(), send());
+        assert_eq!(first.unwrap()["entry"]["id"], retry.unwrap()["entry"]["id"]);
+        let saved = hub.store.history("a", i64::MAX, 100).unwrap();
+        assert_eq!(saved.iter().filter(|e| e.kind == "user").count(), 1);
+        hub.shutdown().await;
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The whole way: a loopback client's login, the owner's profile for it, and the agent's prompt.
+    #[tokio::test]
+    async fn a_sent_message_reaches_the_agent_with_its_senders_profile() {
+        let (hub, dir) = fixture_hub();
+        let cwd = dir.join("a");
         // The unit tests' own data folder: other tests send no `sender`, so the file changes nothing for them.
         std::fs::create_dir_all(crate::service::data_dir()).unwrap();
         std::fs::write(file(), r#"{"alice": {"name": "Alice Martin", "notes": "Backend lead"}}"#).unwrap();

@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import { codyncUser } from './codync-user.ts'
 
+const saved = process.env.CODYNC_USER
+afterEach(() => {
+  if (saved === undefined) delete process.env.CODYNC_USER
+  else process.env.CODYNC_USER = saved
+})
+
 test('CODYNC_USER names the person before the OS user', () => {
-  assert.equal(codyncUser('alice', 'shared'), 'alice')
-  assert.equal(codyncUser(' ', 'shared'), 'shared')
-  assert.equal(codyncUser(undefined, 'shared'), 'shared')
+  process.env.CODYNC_USER = 'alice'
+  assert.equal(codyncUser('shared'), 'alice')
+  process.env.CODYNC_USER = ' '
+  assert.equal(codyncUser('shared'), 'shared')
+  delete process.env.CODYNC_USER
+  assert.equal(codyncUser('shared'), 'shared')
 })
 
 test('a login the host would refuse names no one', () => {
-  assert.equal(codyncUser('Alice Martin', 'shared'), null)
-  assert.equal(codyncUser(undefined, undefined), null)
-  assert.equal(codyncUser('a'.repeat(65), undefined), null)
+  process.env.CODYNC_USER = 'Alice Martin'
+  assert.equal(codyncUser('shared'), null)
+  process.env.CODYNC_USER = 'a'.repeat(65)
+  assert.equal(codyncUser(undefined), null)
+  delete process.env.CODYNC_USER
+  assert.equal(codyncUser(undefined), null)
 })

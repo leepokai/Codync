@@ -6,8 +6,8 @@ export const CODYNC_USER_HEADER = 'Codync-User'
 
 const LOGIN = /^[A-Za-z0-9._@-]{1,64}$/
 
-/** `CODYNC_USER` when set, else the OS user; `null` when neither is a login the host accepts. */
-export function codyncUser(env: string | undefined, osUser: string | undefined): string | null {
-  const login = (env?.trim() || osUser?.trim()) ?? ''
+/** `CODYNC_USER` when set, else `osUser`; `null` when neither is a login the host accepts. */
+export function codyncUser(osUser: string | undefined): string | null {
+  const login = (process.env.CODYNC_USER?.trim() || osUser?.trim()) ?? ''
   return LOGIN.test(login) ? login : null
 }

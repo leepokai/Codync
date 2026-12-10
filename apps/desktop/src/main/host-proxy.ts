@@ -26,7 +26,7 @@ const login = (() => {
     osUser = os.userInfo().username
   // eslint-disable-next-line no-restricted-syntax -- no OS user (a uid without a passwd entry) declares no login
   } catch {}
-  return codyncUser(process.env.CODYNC_USER, osUser)
+  return codyncUser(osUser)
 })()
 
 async function call(baseURL: string, token: string, method: string, body: unknown, timeoutMs: number): Promise<unknown> {

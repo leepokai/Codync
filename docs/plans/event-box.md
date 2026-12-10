@@ -244,8 +244,8 @@ from the text below:
   and a request's artifact cards refused (a run's artifact card goes into the bot's chat); the `routines` tools
   (and, from a run, `message_bot`) work as the bot. Stage 5's
   asking and sharing is for the bot's own tasks.
-- **A thread's choice card is answered by a press only**: a message the user types is the coordinator's, so it neither
-  answers the card nor ends it; the chat's Stop doesn't end it either (stopping the task does). The cases are
+- **A thread's choice card is answered by a press in the chat**: a message the user types there is the coordinator's,
+  so it neither answers the card nor ends it (a message the user writes in the thread itself does answer it); the chat's Stop doesn't end it either (stopping the task does). The cases are
   listed in [asking and sharing from a thread](../features/work.md#asking-and-sharing-from-a-thread).
 - **A thread's file and artifact are the bot's** (its files, its Library); only the card or message carries the task.
 
@@ -293,7 +293,7 @@ The same on iPhone, Android, desktop and terminal unless said; where it settles 
   as `Planning`; with none it says `No work`), `↵` on a name opens Details, the task keys are the Details page's, `esc`, `q` or `E` closes.
   Screen `all_work`.
 - **5.** The `Work · <title>` line is on a thread's choice card, file message, voice note and artifact
-  card as on its permission card. A thread's choice card has no **Something else** row: only a press answers it.
+  card as on its permission card. A thread's choice card has no **Something else** row: in the chat only a press answers it.
 - **7.** **Worktree per thread** is a switch in Settings > Workspace, shown only when the host says the bot's folder
   is in a git repository and sends the setting, with the caption `Threads that work at once in this repository each
   get their own branch.` The task's branch is in its thread's transcript header (terminal: `⎇ <branch>` after the

@@ -8,10 +8,12 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.61.0
 ### zh-Hant
+- 機器人之間的訊息現在是一個對話：從聊天裡的那一行點進去就能看，也能自己加入發言。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
 
 ### en-US
+- Messages between bots are now a conversation: open it from its line in the chat, and join in yourself. This version is required to keep using Codync.
 - Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A routine that runs again and again now takes one line in the chat, with a count.
 

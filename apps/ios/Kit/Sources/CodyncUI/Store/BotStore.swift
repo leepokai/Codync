@@ -310,7 +310,7 @@ public final class BotStore {
 
         /// Roster order: the lead, pinned bots, then where the user dragged them, then most recent activity.
     public var roster: [Bot] {
-        bots.values.filter { !$0.hidden }.sorted {
+        bots.values.filter { !$0.hidden && !$0.isConversation }.sorted {
             if $0.band != $1.band { return $0.band < $1.band }
             if $0.position != $1.position { return $0.position < $1.position }
             return $0.lastAt > $1.lastAt
@@ -422,9 +422,13 @@ public final class BotStore {
     /// A group's bots that still exist.
     public func members(of group: Bot) -> [Bot] { group.members.compactMap { bots[$0] } }
 
-    /// Display name of an entry's author; `fallback` for one that isn't this computer's (a bot on another computer).
-    public func authorName(_ id: String?, fallback: String? = nil) -> String {
-        id.flatMap { bots[$0]?.name } ?? fallback ?? "A deleted bot"
+    /// The conversations between two bots: in no list, but their waiting cards still count.
+    public var conversations: [Bot] { bots.values.filter(\.isConversation) }
+
+    /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
+    public func authorName(_ id: String?) -> String {
+        id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
+            ?? "A deleted bot"
     }
 
     /// The model list `login` offers as this computer gave it last.

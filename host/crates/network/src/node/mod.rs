@@ -7,7 +7,7 @@ mod hello;
 mod inbound;
 mod outbox;
 
-use crate::guard::{self, Guard};
+use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
@@ -122,6 +122,16 @@ impl Node {
 
     pub fn id(&self) -> EndpointId {
         self.inner.endpoint.id()
+    }
+
+    /// How many handoffs a chain may have before this computer refuses to carry it on: the user's handoff limit,
+    /// enforced on letters this computer sends and on letters it takes. Clamped to the range a setting may hold.
+    pub fn set_max_hops(&self, limit: u8) {
+        locked(&self.inner.guard).set_max_hops(limit);
+    }
+
+    pub fn max_hops(&self) -> u8 {
+        locked(&self.inner.guard).max_hops()
     }
 
     /// This computer's name, once it is in a network.
@@ -341,7 +351,7 @@ impl Node {
         {
             letter.hops = hops.saturating_add(1);
         }
-        guard::check_hops(letter.hops).map_err(anyhow::Error::msg)?;
+        locked(&self.inner.guard).check_hops(letter.hops).map_err(anyhow::Error::msg)?;
         let roster = locked(&self.inner.roster).clone();
         let id = match &roster {
             None => self.id(),

@@ -91,6 +91,13 @@ impl Network {
         self.slots.locked().clone()
     }
 
+    /// Every network's node takes the user's handoff limit: a chain it sends or takes stops there.
+    pub fn set_max_hops(&self, limit: u8) {
+        for slot in self.slots() {
+            slot.node.set_max_hops(limit);
+        }
+    }
+
     /// A network by its id or its name; the only one when `which` is `None`.
     pub fn slot(&self, which: Option<&str>) -> Result<Slot> {
         let slots = self.slots.locked();
@@ -375,6 +382,7 @@ fn take_in(
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
     node.set_default_access(DEFAULT_ACCESS);
+    node.set_max_hops(hub.team.max_hops());
     if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }

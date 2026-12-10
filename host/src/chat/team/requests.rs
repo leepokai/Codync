@@ -4,6 +4,9 @@ use crate::LockExt;
 use anyhow::{Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use super::hops::{DEFAULT_MAX_HOPS, MAX_MAX_HOPS, MIN_MAX_HOPS};
 
 /// A request refused because its sender has as many waiting to start as its `limits.waitingRequests` allows (the
 /// `bot_message_queue_full` event). Only requests that wait to start count: a recipient taking one gives its place
@@ -25,8 +28,13 @@ impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
 /// user pauses near the usage limit (`limit`). Hops are counted, not capped.
-#[derive(Default)]
-pub struct Requests(pub(super) Mutex<RequestState>);
+pub struct Requests(pub(super) Mutex<RequestState>, AtomicU8);
+
+impl Default for Requests {
+    fn default() -> Self {
+        Self(Mutex::default(), AtomicU8::new(DEFAULT_MAX_HOPS))
+    }
+}
 
 /// A running turn, as bot messages see it.
 #[derive(Clone, Copy)]
@@ -50,6 +58,16 @@ pub(super) struct RequestState {
 }
 
 impl Requests {
+    /// The handoff limit in force.
+    pub fn max_hops(&self) -> u8 {
+        self.1.load(Ordering::Relaxed)
+    }
+
+    /// The user's new limit, clamped to the range it may hold.
+    pub fn set_max_hops(&self, limit: u8) {
+        self.1.store(limit.clamp(MIN_MAX_HOPS, MAX_MAX_HOPS), Ordering::Relaxed);
+    }
+
     #[cfg(test)]
     pub(super) fn reserve_message(&self, from: &str, cap: Option<usize>) -> Result<u8> {
         self.reserve_message_in(from, from, cap)

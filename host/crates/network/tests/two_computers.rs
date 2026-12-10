@@ -78,7 +78,10 @@ async fn invite_join_list_and_message() {
     }
     let chatty = laptop.send(Letter::new("coder", to("reviewer@desk"), "one more")).await.unwrap_err().to_string();
     assert!(chatty.contains("slow down"), "{chatty}");
-    let deep = laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(9)).await.unwrap_err();
+    let deep = laptop
+        .send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(codync_network::guard::MAX_MAX_HOPS + 1))
+        .await
+        .unwrap_err();
     assert!(deep.to_string().contains("handoffs"));
     assert!(
         laptop.send(Letter::new("coder", to("nobody@desk"), "hi")).await.unwrap_err().to_string().contains("no agent")
@@ -425,6 +428,52 @@ async fn a_session_the_network_knocks_on_is_offered_as_its_kind() {
     let newer: Agent = serde_json::from_str(r#"{"id": "x", "name": "x", "kind": "someday"}"#).unwrap();
     assert_eq!((old.kind, newer.kind), (AgentKind::Other, AgentKind::Other));
     for dir in [desk_dir, laptop_dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[tokio::test]
+async fn the_receiving_computers_handoff_limit_is_the_one_that_counts() {
+    let (desk_dir, laptop_dir) = (temp_dir("desk-hops"), temp_dir("laptop-hops"));
+    let (desk, mut desk_inbox) = Node::start(&desk_dir, &Connector::Private).await.unwrap();
+    desk.create("desk").unwrap();
+    offer(&desk, "reviewer");
+    let (laptop, _) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
+    offer(&laptop, "coder");
+    laptop.join(&desk.invite().unwrap(), "laptop").await.unwrap();
+
+    // At 8 the 8th handoff is delivered and the 9th is refused with the limit in the error.
+    desk.set_max_hops(8);
+    assert_eq!(desk.max_hops(), 8);
+    let sent = laptop.send(Letter::new("coder", to("reviewer@desk"), "at eight").hops(8)).await.unwrap();
+    assert_eq!(sent, Sent::Delivered);
+    let got = next(&mut desk_inbox).await;
+    assert_eq!(got.hops, 8);
+    let refused = laptop.send(Letter::new("coder", to("reviewer@desk"), "past eight").hops(9)).await.unwrap_err();
+    assert!(refused.to_string().contains('8'), "{refused}");
+
+    // A new limit applies to later letters without a restart.
+    desk.set_max_hops(20);
+    laptop.send(Letter::new("coder", to("reviewer@desk"), "at twenty").hops(20)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!(got.hops, 20);
+    let refused = laptop.send(Letter::new("coder", to("reviewer@desk"), "past twenty").hops(21)).await.unwrap_err();
+    assert!(refused.to_string().contains("20"), "{refused}");
+
+    // The default lets 50 through and refuses 51 on the receiver too.
+    assert_eq!(codync_network::guard::DEFAULT_MAX_HOPS, 50);
+    let (laptop, _) = Node::start(&temp_dir("laptop-default-hops"), &Connector::Private).await.unwrap();
+    laptop.create("laptop").unwrap();
+    offer(&laptop, "sender");
+    let (other, mut other_inbox) = Node::start(&temp_dir("other-default-hops"), &Connector::Private).await.unwrap();
+    offer(&other, "reviewer");
+    other.join(&laptop.invite().unwrap(), "other").await.unwrap();
+    laptop.send(Letter::new("sender", to("reviewer@other"), "at fifty").hops(50)).await.unwrap();
+    assert_eq!(next(&mut other_inbox).await.hops, 50);
+    let refused = laptop.send(Letter::new("sender", to("reviewer@other"), "past fifty").hops(51)).await.unwrap_err();
+    assert!(refused.to_string().contains("50"), "{refused}");
+
+    for dir in [desk_dir, laptop_dir, temp_dir("laptop-default-hops"), temp_dir("other-default-hops")] {
         let _ = std::fs::remove_dir_all(dir);
     }
 }

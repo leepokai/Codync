@@ -81,7 +81,6 @@ function channel() {
 }
 
 const tick = () => new Promise((r) => setImmediate(r))
-
 test('a call waits while the computer sleeps, then goes out once it is back', async () => {
   const { ch, relays } = channel()
   const answer = ch.call('hello', {}, 5000)
@@ -178,7 +177,7 @@ test('a close 4400 with no reject reads as a host too old to say its version', a
   assert.equal(refused(), 1)
 })
 
-test('nobody looking at the window closes the socket; calls wait until someone looks again', async () => {
+test('a short look away keeps the healthy socket and cancels the pending close', async () => {
   const { ch, relays } = channel()
   const first = ch.call('hello', {}, 5000)
   relays[0]!.push({ t: 'presence', online: true })
@@ -186,17 +185,32 @@ test('nobody looking at the window closes the socket; calls wait until someone l
   relays[0]!.answer({ id: 1, ok: {} })
   await first
   ch.setAttended(false)
-  assert.equal(relays[0]!.closedWith, 1000)
-  const waiting = ch.call('routines', {}, 5000)
-  await tick()
-  assert.equal(relays.length, 1)
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  assert.equal(relays[0]!.closedWith, null)
   ch.setAttended(true)
-  assert.equal(relays.length, 2)
-  relays[1]!.push({ t: 'presence', online: true })
-  await tick()
-  relays[1]!.answer({ id: 2, ok: { routines: [] } })
-  assert.deepEqual(await waiting, { routines: [] })
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(relays[0]!.closedWith, null)
+  assert.equal(relays.length, 1)
   ch.close()
+})
+
+test('a long look away closes the socket gracefully and looking again reconnects at once', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.subscribe('events', { since: 4, client: 'desktop' }, () => {}, () => {})
+    ch.setAttended(false)
+    for (let i = 0; i < 6; i++) {
+      mock.timers.tick(15_000)
+      relays[0]!.push({ t: 'pong' })
+    }
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.setAttended(true)
+    assert.equal(relays.length, 2)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
 })
 
 test('an open socket is pinged; one still opening is not, and is closed if it never opens', () => {
@@ -206,14 +220,14 @@ test('an open socket is pinged; one still opening is not, and is closed if it ne
     // eslint-disable-next-line no-restricted-syntax -- the test watches the pings: the call is left pending
     void ch.call('hello', {}, 600_000).catch(() => {})
     const pinged = () => relays[0]!.sent.some((m) => m.t === 'ping')
-    mock.timers.tick(30_000)
+    mock.timers.tick(15_000)
     assert.ok(pinged())
     relays[0]!.sent = []
     relays[0]!.readyState = WebSocket.CONNECTING
-    mock.timers.tick(31_000)
+    mock.timers.tick(16_000)
     assert.ok(!pinged())
     assert.equal(relays[0]!.closedWith, null)
-    mock.timers.tick(30_000)
+    mock.timers.tick(20_000)
     assert.equal(relays[0]!.closedWith, 4000)
     ch.close()
   } finally {
@@ -228,13 +242,232 @@ test('a socket that goes quiet or fails is closed and dialed again', async () =>
     const answer = ch.call('hello', {}, 600_000)
     relays[0]!.emit('error', {})
     assert.equal(relays[0]!.closedWith, 4000)
-    mock.timers.tick(31_000)
+    mock.timers.tick(16_000)
     assert.equal(relays.length, 2)
     relays[1]!.push({ t: 'presence', online: true })
-    mock.timers.tick(120_000)
+    mock.timers.tick(50_000)
     assert.equal(relays[1]!.closedWith, 4000)
     ch.close()
     await assert.rejects(answer)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waking clears the half-open socket and backoff and reconnects at once', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('hello', {}, 600_000)
+    relays[0]!.emit('error', {})
+    assert.equal(relays.length, 1)
+    ch.onWake()
+    assert.equal(relays.length, 2)
+    assert.equal(relays[0]!.closedWith, 4000)
+    relays[1]!.push({ t: 'presence', online: true })
+    relays[1]!.answer({ id: 1, ok: { name: 'Codync Cloud' } })
+    assert.deepEqual(await answer, { name: 'Codync Cloud' })
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waking without an active call or subscription does not dial a socket', () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.onWake()
+    assert.equal(relays.length, 0)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waking from ready drops stale codec and active state cleanly before reconnecting', async () => {
+  const relays: FakeRelay[] = []
+  const ch = new RelayChannel({
+    computerId: b64url(computerIdRaw(hostPub)),
+    signKey: b64url(hostPub),
+    device,
+    dial: () => {
+      const r = new FakeRelay()
+      if (relays.length > 0) r.readyState = WebSocket.CONNECTING
+      relays.push(r)
+      return r
+    },
+    onRefused: () => {},
+    onPresence: () => {},
+  })
+  ch.setAttended(true)
+  let firstEnded: unknown = null
+  const freshEvents: unknown[] = []
+  let reconnected = false
+  ch.subscribe(
+    'events',
+    { since: 1, client: 'desktop' },
+    () => {},
+    (e) => {
+      firstEnded = e
+      if (reconnected) return
+      reconnected = true
+      ch.subscribe('events', { since: 2, client: 'desktop' }, (ev) => freshEvents.push(ev), () => {})
+    },
+  )
+  relays[0]!.push({ t: 'presence', online: true })
+  await tick()
+  assert.equal(ch.state, 'ready')
+  const staleCall = ch.call('stale', {}, 5000)
+
+  ch.onWake()
+  assert.equal(relays[0]!.closedWith, 1000)
+  assert.deepEqual(firstEnded, { status: 0, message: "Can't reach your computer. Is it on and connected to the internet?" })
+  await assert.rejects(staleCall, { status: 0 })
+  assert.equal(relays.length, 2)
+  assert.equal(ch.state, 'connecting')
+
+  // While the replacement socket is still CONNECTING, new calls queue cleanly instead of throwing InvalidStateError.
+  const nextCall = ch.call('hello', {}, 5000)
+  relays[1]!.readyState = WebSocket.OPEN
+  relays[1]!.push({ t: 'presence', online: true })
+  await tick()
+  assert.equal(ch.state, 'ready')
+  const subReq = relays[1]!.sent.find((m) => m.sub === 'events')
+  const callReq = relays[1]!.sent.find((m) => m.m === 'hello')
+  assert.ok(subReq && typeof subReq.id === 'number')
+  assert.ok(callReq && typeof callReq.id === 'number')
+  relays[1]!.answer({ id: subReq.id, ev: { type: 'resumed' } })
+  relays[1]!.answer({ id: callReq.id, ok: { name: 'Codync Cloud' } })
+  assert.deepEqual(freshEvents, [{ type: 'resumed' }])
+  assert.deepEqual(await nextCall, { name: 'Codync Cloud' })
+  ch.close()
+})
+
+test('unattended grace keeps heartbeats running until the socket closes at 90s', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.subscribe('events', { since: 4, client: 'desktop' }, () => {}, () => {})
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    relays[0]!.sent = []
+    ch.setAttended(false)
+    for (let i = 0; i < 5; i++) {
+      mock.timers.tick(15_000)
+      assert.ok(relays[0]!.sent.some((m) => m.t === 'ping'))
+      relays[0]!.sent = []
+      relays[0]!.push({ t: 'pong' })
+      assert.equal(relays[0]!.closedWith, null)
+    }
+    mock.timers.tick(15_000)
+    assert.equal(relays[0]!.closedWith, 1000)
+    relays[0]!.sent = []
+    mock.timers.tick(30_000)
+    assert.equal(relays[0]!.sent.length, 0)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('unattended grace does not abort an in-flight call at 90s and closes once it settles', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('longRpc', {}, 300_000)
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false)
+    for (let i = 0; i < 6; i++) {
+      mock.timers.tick(15_000)
+      relays[0]!.push({ t: 'pong' })
+    }
+    assert.equal(relays[0]!.closedWith, null)
+    mock.timers.tick(15_000)
+    relays[0]!.push({ t: 'pong' })
+    assert.equal(relays[0]!.closedWith, null)
+    relays[0]!.answer({ id: 1, ok: { done: true } })
+    assert.deepEqual(await answer, { done: true })
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('immediate unattended transition bypasses the 90s grace and cancels a pending grace timer', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    ch.subscribe('events', { since: 4, client: 'desktop' }, () => {}, () => {})
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false)
+    assert.equal(relays[0]!.closedWith, null)
+    ch.setAttended(false, true)
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('immediate unattended transition waits for an in-flight call and closes once settled', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('longRpc', {}, 300_000)
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false, true)
+    assert.equal(relays[0]!.closedWith, null)
+    relays[0]!.answer({ id: 1, ok: { done: true } })
+    assert.deepEqual(await answer, { done: true })
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('graceExpired closes once presence drops an in-flight call instead of heartbeating indefinitely', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('longRpc', {}, 300_000)
+    relays[0]!.push({ t: 'presence', online: true })
+    await tick()
+    ch.setAttended(false)
+    for (let i = 0; i < 6; i++) {
+      mock.timers.tick(15_000)
+      relays[0]!.push({ t: 'pong' })
+    }
+    assert.equal(relays[0]!.closedWith, null)
+    relays[0]!.sent = []
+    relays[0]!.push({ t: 'presence', online: true })
+    await assert.rejects(answer, { status: 0 })
+    assert.equal(relays[0]!.closedWith, 1000)
+    assert.equal(relays[0]!.sent.some((m) => m.t === 'hello'), false)
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('graceExpired closes when a queued call times out during the handshake', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays } = channel()
+    const answer = ch.call('shortRpc', {}, 5_000)
+    relays[0]!.answersHello = false
+    relays[0]!.push({ t: 'presence', online: true })
+    ch.setAttended(false, true)
+    assert.equal(relays[0]!.closedWith, null)
+    mock.timers.tick(5_000)
+    await assert.rejects(answer, { status: 0 })
+    assert.equal(relays[0]!.closedWith, 1000)
+    ch.close()
   } finally {
     mock.timers.reset()
   }

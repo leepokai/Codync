@@ -120,14 +120,19 @@ The runner's screen (about 1024 × 768) is smaller than the app's default window
 
 #### Phones in CI
 
-`.github/workflows/mobile-e2e.yml` runs the Maestro flows, each job with a debug host of its own (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads). `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`), then runs the flows that need that computer; a flow that fails runs once more.
+`.github/workflows/mobile-e2e.yml` runs the phones' end-to-end tests. On Android, one job builds the debug app and its instrumented tests and another the Linux debug host, once per run (each emulator job used to build its own, and a plugin repository that didn't answer failed one in three); the emulator jobs download both (artifacts `mobile-e2e-android-apks`, `mobile-e2e-linux-host`, kept 7 days so "Re-run failed jobs" reuses them):
+
+- `android-instrumented`: the instrumented suite (`apps/android/app/src/androidTest`) through `am instrument` (`tools/ci-android-instrumented.sh`) on an emulator with a hardware keyboard; the `Live*` suites skip themselves without a fixture host.
+- `android` (6 shards): every Maestro flow CI can run, `--all --shard i/6`. Each shard starts the downloaded host the way a sandbox does (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads); `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`), then runs the flows that need that computer; a flow that fails runs once more. A runner has its own emulator, so there is no Maestro or emulator lock to take there: `maestro-run.mjs` takes the lock all the same, on a machine where nothing else holds it.
+
+Every emulator is API 36 Google APIs (Pixel 7, 4 cores, 3 GB, `swangle`, no window, camera or audio), made fresh by `reactivecircus/android-emulator-runner`: booting it takes about 1.5 minutes, so no AVD snapshot is cached (the repository's Actions cache is near its 10 GB cap). A failed job uploads what shows why (`mobile-e2e-android-<shard>`, `mobile-e2e-android-instrumented`): Maestro's report per flow with the screen at the failure (`~/.maestro/tests`), the screenshots the flows took, the emulator's logcat and the host log, or the instrumentation output. Like every check, a red one holds the merge ([`tools/pr-gate.py`](../../tools/pr-gate.py) waits for every check on the head commit).
 
 | When | Android emulator (Linux, for KVM) | macOS |
 | --- | --- | --- |
-| PR touching the phone apps, `apps/maestro`, `host/` or the runner | `smoke` plus the tags `tools/code-change/plan.mjs` picks, on 6 emulators | `dev` → `main` only: `smoke` and three `tasks` flows on an iPhone simulator |
-| Every night, on `dev` (once the workflow is on `main`) | every flow CI can run, on 6 emulators | the same iPhone job, and the [reconnect test](#host-tests) (`iphone_reconnect_e2e`) |
+| PR or push to `dev` touching the phone apps, `apps/maestro`, `host/` or the runner | the instrumented suite, and every flow CI can run on 6 emulators | `dev` → `main` only: `smoke` and three `tasks` flows on an iPhone simulator |
+| Every night, on `dev` (once the workflow is on `main`) | the same | the same iPhone job, and the [reconnect test](#host-tests) (`iphone_reconnect_e2e`) |
 
-A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`): it needs a real cloud computer, a provider key, an account with a computer or a person restarting the host, or it failed on the CI emulator when the suite first ran there (2026-12-11, 30 flows, still to be fixed: `grep -l "fails on the CI emulator" apps/maestro/*.yaml`). Fixing one means deleting its line. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR.
+A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`), and `--ci` leaves it out: it needs a real cloud computer, a provider key, an account with a computer, a person restarting the host, or something the CI emulator has no way to give (listed below). Fixing one means deleting its line. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR. Every stand-in agent a flow's scripts start is named in that flow's own header (`-e TASK_AGENT="$PWD/…"`, checked by `tools/maestro-run-test.mjs`): a shard runs flows apart from the ones they were written beside, and a flow that relied on another's header started `python3 'undefined'`.
 
 ### Stand-in agents
 
@@ -199,7 +204,7 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 | --- | --- | --- |
 | Playwright | The specs [the plan](code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app or the host, and nightly on `dev`. |
 | Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `node tools/maestro-run.mjs --tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
-| Maestro, whole suite | CI, every night on `dev`, on Android | Every flow CI can run ([phones in CI](#phones-in-ci)). |
+| Maestro, whole suite | CI, on Android: every pull request and push to `dev` that touches the phones, their flows or the host, and every night | Every flow CI can run, with the instrumented suite ([phones in CI](#phones-in-ci)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
 
 Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/code-change/plan.mjs` picks the area tags from the diff ([how](code-change.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
@@ -215,6 +220,7 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 ## Decisions
 
 - **2026-12-11: the full Maestro suite runs at night, in CI** (replaces 2026-11-03's "no full suite for now"). It costs no one's machine there, and a phone regression outside a change's tags shows up within a day. `code-change` still runs only `smoke` and the changed areas locally.
+- **2026-12-11: every Android e2e test runs on each pull request, in CI** (extends the entry above): the whole Maestro suite and the instrumented suite on every PR and push to `dev` that touches the phones, their flows or the host, so a phone regression holds its own PR instead of showing the next night. Linux runners cost nothing on a public repository, and with the app and host built once the 6 shards take about 15 minutes. Local runs don't change: CLAUDE.md still has each change walked on both phones (`smoke` and its areas) before its PR.
 
 ## Why these tools
 

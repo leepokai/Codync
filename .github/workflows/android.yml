@@ -9,6 +9,7 @@ on:
       - "docs/reference/fixtures/remote-relay-vectors.json"
       - "apps/ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames.json"
       - ".github/workflows/android.yml"
+      - ".github/gradle/**"
   pull_request:
     paths:
       - "apps/android/**"
@@ -16,6 +17,7 @@ on:
       - "docs/reference/fixtures/remote-relay-vectors.json"
       - "apps/ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames.json"
       - ".github/workflows/android.yml"
+      - ".github/gradle/**"
   workflow_dispatch:
 
 permissions:

@@ -84,7 +84,8 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
                     style = Type.caption, color = Palette.secondary)
             }
             if (state.unlimitedThreads) SegmentedChoice(specific, listOf(false to "Unlimited", true to "Specific number"),
-                { change(draft.copy(maxThreads = if (it) DEFAULT_MAX_THREADS.coerceAtMost(state.maxThreadsLimit) else UNLIMITED_THREADS)) })
+                // A tap on the choice it already has keeps the number typed.
+                { if (it != specific) change(draft.copy(maxThreads = if (it) DEFAULT_MAX_THREADS.coerceAtMost(state.maxThreadsLimit) else UNLIMITED_THREADS)) })
             AnimatedVisibility(specific, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
                 ValueRow("At most", Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once")) {

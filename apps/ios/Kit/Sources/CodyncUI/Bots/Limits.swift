@@ -146,7 +146,8 @@ struct ThreadsAtOnce: View {
                                  : "At most this many run at once; the rest wait"))
                         .font(.caption).foregroundStyle(Palette.secondary)
                 }
-                SegmentedChoice(selection: Binding(get: { count != nil }, set: { limit = $0 ? .count(Bot.defaultMaxThreads) : .unlimited }),
+                // A tap on the choice it already has keeps the number typed.
+                SegmentedChoice(selection: Binding(get: { count != nil }, set: { if $0 != (count != nil) { limit = $0 ? .count(Bot.defaultMaxThreads) : .unlimited } }),
                                 options: [(false, "Unlimited"), (true, "Specific number")])
             }
         }

@@ -223,10 +223,10 @@ struct UserBubble: View {
                         let lead = text.count - leading.rest.count
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             CommandCapsule(command: leading.command, agentRegistry: model.agentRegistry)
-                            if !leading.rest.isEmpty { words(leading.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }) }
+                            if !leading.rest.isEmpty { words(leading.rest, marks: marks.dropFirst().map { ($0.lowerBound - lead)..<($0.upperBound - lead) }, commands: commands) }
                         }
                     } else {
-                        words(text, marks: marks)
+                        words(text, marks: marks, commands: commands)
                     }
                 }
             }
@@ -248,18 +248,9 @@ struct UserBubble: View {
     /// The messages `commandBubbleUnresolved` went for this run: a lazy row's task runs again as it scrolls back into view.
     @MainActor private static var unresolvedReported: Set<String> = []
 
-    /// The text, a skill it names later on (`marks`, character offsets) set off on the capsule's fill.
-    private func words(_ text: String, marks: [Range<Int>] = []) -> some View {
-        var styled = AttributedString(text)
-        for mark in marks {
-            let start = styled.characters.index(styled.startIndex, offsetBy: mark.lowerBound)
-            let range = start..<styled.characters.index(start, offsetBy: mark.count)
-            styled[range].backgroundColor = Palette.field
-            styled[range].font = .body.weight(.medium)
-        }
-        return Text(styled)
-            .font(.body)
-            .foregroundStyle(Palette.text)
+    /// The text, each skill it names later on (`marks`, character offsets) drawn as its capsule.
+    private func words(_ text: String, marks: [Range<Int>], commands: [SlashCommand]) -> some View {
+        CapsuleWords(text: text, marks: marks, commands: commands, agentRegistry: model.agentRegistry)
             .textSelection(.enabled)
     }
 

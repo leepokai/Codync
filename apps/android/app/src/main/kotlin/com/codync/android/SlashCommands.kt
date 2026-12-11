@@ -126,6 +126,12 @@ internal object SlashCommands {
         list(bot, "", state.plugins?.skills.orEmpty(), bot.memberBots(state.bots), planThreads = state.planThreads,
             inThread = inThread)
 
+    /** [capsuleWords] of [text], each with the command it stands for. */
+    fun marks(text: String, commands: List<SlashCommand>, later: Boolean): List<CommandMark> = capsuleWords(text, commands, later).mapNotNull { range ->
+        val name = text.substring(range.first + 1, range.last + 1)
+        commands.firstOrNull { it.name == name }?.let { CommandMark(range, it) }
+    }
+
     /**
      * The `/<name>` words of [text] drawn as capsules (the desktop's `draftPieces`, the host's `asked_ids`; iOS `capsuleWords`): each
      * starts the text or follows whitespace and runs to the next whitespace. Leading the text, any of [commands]; later in it only a

@@ -44,6 +44,9 @@ jobs:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - uses: gradle/actions/setup-gradle@v4
+      # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
+      - name: Use Google's Maven Central mirror
+        run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle
       - run: python3 tools/agent_icons_test.py
       # PRs run the tests, compile and lint. The minified release build (R8) and its acceptance build
       # (compiled only: the runner needs an emulator) run once a change lands on dev or main, before a tag ships it.

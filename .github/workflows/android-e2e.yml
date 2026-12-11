@@ -1,13 +1,14 @@
-name: Mobile e2e
+name: Android e2e
 
-# The phone apps' end-to-end tests on GitHub's machines (docs/guides/test-stack.md#phones-in-ci): on Android, the
-# instrumented suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for
-# every pull request and push to dev that touches the phones, their flows or the host; at night and on release pull
-# requests, the iPhone's flows and reconnect test too. A schedule only runs once this file is on `main`.
+# The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack.md#phones-in-ci): the instrumented
+# suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for every pull
+# request and push to dev that touches the phones, their flows or the host, and every night. CI is where Android is
+# checked for a change developed on a Mac (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os); the iPhone's
+# side is ios-e2e.yml. A schedule only runs once this file is on `main`.
 on:
   pull_request:
     paths:
-      - ".github/workflows/mobile-e2e.yml"
+      - ".github/workflows/android-e2e.yml"
       - "apps/android/**"
       - "apps/ios/**"
       - "apps/maestro/**"
@@ -19,7 +20,7 @@ on:
   push:
     branches: [dev]
     paths:
-      - ".github/workflows/mobile-e2e.yml"
+      - ".github/workflows/android-e2e.yml"
       - "apps/android/**"
       - "apps/ios/**"
       - "apps/maestro/**"
@@ -81,7 +82,7 @@ jobs:
           ./gradlew $tasks || { sleep 60; ./gradlew --refresh-dependencies $tasks; } || { sleep 120; ./gradlew --refresh-dependencies $tasks; }
       - uses: actions/upload-artifact@v4
         with:
-          name: mobile-e2e-android-apks
+          name: android-e2e-apks
           path: |
             apps/android/app/build/outputs/apk/debug/app-debug.apk
             apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -113,7 +114,7 @@ jobs:
         run: cargo build --locked
       - uses: actions/upload-artifact@v4
         with:
-          name: mobile-e2e-linux-host
+          name: android-e2e-host
           path: host/target/debug/codync-host
           if-no-files-found: error
           retention-days: 7
@@ -131,7 +132,7 @@ jobs:
           ref: ${{ needs.android-build.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: mobile-e2e-android-apks
+          name: android-e2e-apks
           path: ${{ runner.temp }}/apks
       - name: Let the runner use KVM
         run: |
@@ -159,7 +160,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: mobile-e2e-android-instrumented
+          name: android-e2e-instrumented
           path: |
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/instrumented.txt
@@ -185,12 +186,12 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v4
         with:
-          name: mobile-e2e-android-apks
+          name: android-e2e-apks
           path: ${{ runner.temp }}/apks
       # Where tools/ci-e2e-host.sh and ci-e2e-pair.sh run it from; it then skips its own build.
       - uses: actions/download-artifact@v4
         with:
-          name: mobile-e2e-linux-host
+          name: android-e2e-host
           path: host/target/debug
       - name: Start a host
         run: |
@@ -236,7 +237,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: mobile-e2e-android-${{ matrix.shard }}
+          name: android-e2e-shard-${{ matrix.shard }}
           # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
           # the emulator's log and the host's.
           path: |
@@ -246,99 +247,3 @@ jobs:
             ~/.codync-dev-*/host.log
           include-hidden-files: true
           retention-days: 14
-
-  ios:
-    # macOS only on release pull requests and at night, as every macOS job (docs/guides/test-stack.md#in-ci).
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
-    runs-on: xcode-27
-    # The app builds in about 25 minutes and the host, without a cache, in 20.
-    timeout-minutes: 120
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.app
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Install XcodeGen
-        run: command -v xcodegen >/dev/null || brew install xcodegen
-      - name: Boot a simulator
-        # tools/maestro-run.mjs looks for the booted `Codync <checkout folder>`.
-        run: |
-          DEVICE=$(xcrun simctl create "Codync $(basename "$PWD")" "iPhone 17")
-          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$DEVICE" -b
-      - name: Build and install the app
-        run: |
-          xcodegen generate --spec apps/project.yml
-          xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
-            -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
-          app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
-          xcrun simctl install "$DEVICE" "$app"
-      - name: Install Rust (host/rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: host
-          shared-key: mobile-e2e-macos
-          # Saved at night, on the default branch, where a release pull request can read it.
-          save-if: ${{ github.event_name == 'schedule' }}
-      - name: Start a host
-        run: tools/ci-e2e-host.sh
-      - name: Install Maestro
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      - name: Smoke, pairing and task flows on the simulator
-        run: tools/ci-e2e-flows.sh --tags smoke --flows group-task.yaml,outside-limit.yaml,task-seat.yaml
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: mobile-e2e-ios
-          path: |
-            ~/.maestro/tests
-            ~/.codync-dev-*/host.log
-          include-hidden-files: true
-          retention-days: 14
-
-  iphone-reconnect:
-    # The iPhone catching up through a relay after the host restarts (host/tests/iphone_reconnect_e2e.rs).
-    if: github.event_name != 'pull_request'
-    runs-on: xcode-27
-    timeout-minutes: 90
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.app
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Install the relay
-        working-directory: private-relay
-        run: npm ci
-      - name: Install Rust (host/rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: host
-          shared-key: mobile-e2e-macos
-          save-if: false
-      - name: Restart the host under a connected iPhone
-        working-directory: host
-        run: |
-          CODYNC_IOS_SIMULATOR=$(xcrun simctl create "Codync reconnect" "iPhone 17")
-          export CODYNC_IOS_SIMULATOR
-          xcrun simctl bootstatus "$CODYNC_IOS_SIMULATOR" -b
-          cargo test --locked --test iphone_reconnect_e2e -- --ignored

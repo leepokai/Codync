@@ -1,9 +1,12 @@
 name: iOS Kit
 
-# The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens.
+# The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens. On every release pull request
+# (dev into main) only, whatever it changed, and tools/pr-gate.py requires it there: a change developed on a Mac runs
+# these on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os), so pull requests into dev
+# don't wait for a macOS runner.
 on:
   pull_request:
-    paths: ["apps/ios/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/kit.yml"]
+    branches: [main]
 
 # A newer push to the same PR supersedes the run in progress; tag runs always finish.
 concurrency:

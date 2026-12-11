@@ -157,10 +157,12 @@ changes as the index holds them) and, when the commit changes Rust under `host/`
 Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
 `host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
-`kit.yml` (SwiftLint and the Kit tests), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
+`android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
 `screen-macos.yml`, `desktop-e2e.yml`, `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup); `repo-lint.yml` and
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
-manual) run on every PR. `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
+manual) run on every PR. The iPhone's macOS jobs, `kit.yml` (SwiftLint and the Kit tests) and `ios-e2e.yml` (every
+Maestro flow on a simulator, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
+requires them ([phones in CI](test-stack.md#phones-in-ci)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements
 (`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
 

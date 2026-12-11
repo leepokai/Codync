@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Android instrumented suite (apps/android/app/src/androidTest) on CI's emulator (.github/workflows/mobile-e2e.yml),
+# The Android instrumented suite (apps/android/app/src/androidTest) on CI's emulator (.github/workflows/android-e2e.yml),
 # from the APKs the build job made: `am instrument`, as apps/android/README.md runs it, since Gradle's connected run
 # would build them again. The Live* suites skip themselves without the arguments that point them at a fixture host, and
 # the tests tools/ci-android-instrumented-skip.txt lists are left out (it says why).

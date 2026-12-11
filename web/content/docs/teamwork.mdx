@@ -110,7 +110,18 @@ codync-host network setup
 
 It works with Claude Code, Codex, Copilot CLI, Grok, pi, Antigravity, Cursor and opencode (name some to set up only those, like `codync-host network setup codex`). It adds a `codync` MCP server to each agent's own settings, and for Codex, Copilot CLI and Grok the hooks described below; Codex then asks you to approve its hooks once in `/hooks`. Running it again changes nothing, and `--remove` takes out what it added. If an agent already has a different server named `codync`, setup leaves it alone and tells you. If you added the server by hand with `--name` before, it no longer starts: run `codync-host network setup` once to replace it.
 
-Each session is named once, when it first uses the server: its project folder and agent, like `api-claude` (`api-claude-2` for a second one). The same session keeps that address when you resume it, and the letters waiting for it. A new session gets a new address. The address doesn't change when the session's title does; ask the agent to change it (`set_name`) if you want another one. A session asks `whoami` for its address. `check_inbox` reads its letters, and every tool result says how many are waiting. A session's request opens a conversation with the bot, like another bot's. Bots can take minutes, so their answers come to the session's inbox as letters, and it reads them with `check_inbox` when it's ready, rather than waiting. A session can also write to your cloud assistants, such as `chatgpt@cloud` ([Cloud assistants](/docs/cloud-assistants#letters-to-an-assistant)).
+Each session is named once, when it first uses the server: its project folder and agent, like `api-claude` (`api-claude-2` for a second one). A session with a lasting address (see the table above) keeps it when you resume it, and the letters waiting for it. A new session gets a new address. The address doesn't change when the session's title does; ask the agent to change it (`set_name`) if you want another one. A session asks `whoami` for its address. `check_inbox` reads its letters, and every tool result says how many are waiting. A session's request opens a conversation with the bot, like another bot's. Bots can take minutes, so their answers come to the session's inbox as letters, and it reads them with `check_inbox` when it's ready, rather than waiting. A session can also write to your cloud assistants, such as `chatgpt@cloud` ([Cloud assistants](/docs/cloud-assistants#letters-to-an-assistant)).
+
+Every one of them can send messages and read its letters. What differs is how soon it hears of a new one, and whether it keeps its address:
+
+| Agent | Hears of a new letter (macOS and Linux) | Address |
+| --- | --- | --- |
+| Claude Code | Right away: an idle session starts working on it | Kept when you resume the session |
+| Codex, Copilot CLI, Grok | At its next step | Kept when you resume the session |
+| Antigravity | When it checks | Kept when you resume the session |
+| pi, Cursor, opencode | When it checks | Temporary: lasts while the agent runs |
+
+On Windows, every agent reads its letters when it checks. Setup doesn't cover other agents, such as Gemini CLI or Amp. If yours supports MCP, you can add `codync-host mcp network` to it yourself as a local (stdio) server; it then gets a temporary address and reads its letters when it checks. This hasn't been tested with Gemini CLI or Amp.
 
 Codex, Copilot CLI and Grok sessions (macOS and Linux) also hear of new letters without asking: setup adds a hook that runs after each tool call and when a turn ends, so the session is told, at its next step, how many letters are waiting, and reads them with `check_inbox`.
 

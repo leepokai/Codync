@@ -1,6 +1,6 @@
 // Self-check for the repository lint: node tools/repo-lint-test.mjs. Runs it on a scratch repository.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { lint } from './repo-lint.mjs'
@@ -24,12 +24,24 @@ const write = (path, text) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true })
   writeFileSync(join(repo, path), text)
 }
+// Replaces what is at `path` (writing through a symlink would change its target).
+const replace = (path, text) => {
+  rmSync(join(repo, path), { force: true })
+  write(path, text)
+}
+const link = (path, target) => {
+  rmSync(join(repo, path), { force: true })
+  mkdirSync(dirname(join(repo, path)), { recursive: true })
+  symlinkSync(target, join(repo, path))
+}
 const names = (options) => lint(repo, options).map(([check]) => check.name).sort()
 
 try {
   git('init', '-q')
-  write('CLAUDE.md', 'rule\n'.repeat(100))
-  write('AGENTS.md', 'rule\n')
+  link('CLAUDE.md', 'AGENTS.md')
+  write('AGENTS.md', 'rule\n'.repeat(100))
+  link('web/CLAUDE.md', 'AGENTS.md')
+  write('web/AGENTS.md', 'rule\n')
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
@@ -46,6 +58,11 @@ try {
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
+  // A commit that only removes an AGENTS.md leaves the unchanged CLAUDE.md beside it dangling.
+  git('rm', '-q', 'web/AGENTS.md')
+  check(names({ staged: true }).join() === 'claude-md-link', `a staged AGENTS.md removal checks its CLAUDE.md: ${names({ staged: true })}`)
+  git('reset', '-q', 'HEAD', '--', 'web/AGENTS.md')
+  git('checkout', '-q', '--', 'web/AGENTS.md')
 
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
@@ -73,7 +90,19 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
-  write('CLAUDE.md', 'rule\n'.repeat(111))
+  // A CLAUDE.md is a link to the AGENTS.md beside it: a regular file, an import, a link elsewhere or to a missing file fails.
+  for (const [what, make] of [
+    ['an import', () => replace('CLAUDE.md', '@AGENTS.md\n')],
+    ['a regular file', () => replace('CLAUDE.md', 'AGENTS.md')],
+    ['a link elsewhere', () => link('CLAUDE.md', 'docs/AGENTS.md')],
+    ['a link to a missing file', () => link('app/CLAUDE.md', 'AGENTS.md')],
+  ]) {
+    make()
+    check(names().join() === 'claude-md-link,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
+    rmSync(join(repo, 'app'), { recursive: true, force: true })
+    link('CLAUDE.md', 'AGENTS.md')
+  }
+  write('AGENTS.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
   check(names({ staged: true }).length === 0, `staged reads the index, not the working tree: ${names({ staged: true })}`)
 
@@ -88,9 +117,14 @@ try {
   git('add', 'docs.md')
   check(names({ staged: true }).length === 0, `staged checks only the commit's files: ${names({ staged: true })}`)
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the whole tree still fails: ${names()}`)
-  write('AGENTS.md', 'rule\n'.repeat(111))
+  write('AGENTS.md', 'rule\n'.repeat(112))
   git('add', 'AGENTS.md')
   check(names({ staged: true }).join() === 'agent-file-length', `a staged agent file is measured: ${names({ staged: true })}`)
+  replace('web/CLAUDE.md', '@AGENTS.md\n')
+  git('add', 'web/CLAUDE.md')
+  check(names({ staged: true }).join() === 'agent-file-length,claude-md-link', `a staged CLAUDE.md is checked: ${names({ staged: true })}`)
+  link('web/CLAUDE.md', 'AGENTS.md')
+  git('add', 'web/CLAUDE.md')
 
   // A merge brings in files checked when they landed: only one that differs from both sides counts.
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'long')

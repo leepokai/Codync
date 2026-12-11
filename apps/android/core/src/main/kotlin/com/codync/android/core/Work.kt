@@ -237,21 +237,18 @@ fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkSta
 fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
     WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
-/** The most threads a bot may run at once. */
-const val MAX_THREADS = 6
+/** The most threads a bot may be set to run at once (the host's `MAX_THREADS`); a host before `hello.maxThreadsLimit` takes [OLD_MAX_THREADS]. */
+const val MAX_THREADS = 99
+const val OLD_MAX_THREADS = 6
 /** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
 val BRAKE_PERCENTS = 50..95
 const val BRAKE_STEP = 5
 
-/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
+/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as; also what Specific number starts at. */
 const val DEFAULT_MAX_THREADS = 3
 
 /** [Bot.maxThreads] for a bot with no ceiling: `null` on the wire (`hello.unlimitedThreads`), Unlimited in its settings. */
 const val UNLIMITED_THREADS = 0
-
-/** The settings' stepper: 1 to [MAX_THREADS], then Unlimited one step past on a host that has it. */
-fun threadsStep(maxThreads: Int): Int = if (maxThreads == UNLIMITED_THREADS) MAX_THREADS + 1 else maxThreads
-fun threadsOfStep(step: Int): Int = if (step > MAX_THREADS) UNLIMITED_THREADS else step
 
 /**
  * A bot's `work`, read leniently: a list this app can't read is no tasks, a null field is a missing one, a reason to

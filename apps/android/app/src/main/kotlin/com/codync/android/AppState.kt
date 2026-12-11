@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -200,6 +201,8 @@ data class AppState(
     internal val planThreads: Boolean get() = hello?.get("planThreads")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's threads at once may be Unlimited (`hello.unlimitedThreads`, `maxThreads` null). */
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
+    /** The most threads a bot may be set to (`hello.maxThreadsLimit`; 6 from a host before it). */
+    internal val maxThreadsLimit: Int get() = hello?.get("maxThreadsLimit")?.jsonPrimitive?.intOrNull?.coerceIn(1, MAX_THREADS) ?: OLD_MAX_THREADS
     /** The computer's name, as its hello gives it. */
     internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */

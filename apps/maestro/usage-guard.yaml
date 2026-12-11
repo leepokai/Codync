@@ -69,7 +69,7 @@ onFlowComplete:
 - assertVisible: "Starts at"
 - assertVisible: "75%"
 - takeScreenshot: usage-guard-setting
-# One step up, on this brake's own stepper (Threads at once has one too): iOS's system Stepper says Increment,
+# One step up, on this brake's own stepper: iOS's system Stepper says Increment,
 # Android's shared one Increase.
 - runFlow:
     when:

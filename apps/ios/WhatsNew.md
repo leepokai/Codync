@@ -6,6 +6,13 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.2
+### zh-Hant
+- 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
+
+### en-US
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
+
 ## 2.61.1
 ### zh-Hant
 - 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再像跳一下。

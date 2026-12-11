@@ -741,9 +741,10 @@ public extension [WorkTask] {
 }
 
 public extension Bot {
-    /// How many threads a bot runs at once unless the user changed it.
+    /// The count Specific number starts at; a host that doesn't say its limit takes up to `olderMaxThreads`.
     static let defaultMaxThreads = 3
-    static let maxThreadsRange = 1...6
+    static let olderMaxThreads = 6
+    static let maxThreadsRange = 1...99
     /// The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of `brakeStep`.
     static let brakePercents = 50...95
     static let brakeStep = 5
@@ -913,26 +914,15 @@ public extension Array where Element == Entry {
     }
 }
 
-/// How many threads a bot runs at once (`maxThreads`): 1 to 6, or no ceiling, `null` on the wire
-/// (`hello.unlimitedThreads`).
+/// How many threads a bot runs at once (`maxThreads`): 1 to 99, or no ceiling, `null` on the wire
+/// (`hello.unlimitedThreads`, the default).
 public enum ThreadLimit: Codable, Hashable, Sendable, ExpressibleByIntegerLiteral {
     case count(Int)
     case unlimited
 
     public init(integerLiteral count: Int) { self = .count(count) }
 
-    /// What a step of the settings' stepper stands for: 1 to 6, then Unlimited one step past on a host that has it.
-    public init(step: Int) { self = step > Bot.maxThreadsRange.upperBound ? .unlimited : .count(step) }
-
-    /// Where it sits on the settings' stepper.
-    public var step: Int {
-        switch self {
-        case .count(let count): count
-        case .unlimited: Bot.maxThreadsRange.upperBound + 1
-        }
-    }
-
-    /// How many may run at once (a host that doesn't say: three); nil with no ceiling.
+    /// How many may run at once (a host that doesn't say: three, as before the box); nil with no ceiling.
     public static func atOnce(_ limit: ThreadLimit?) -> Int? {
         switch limit ?? .count(Bot.defaultMaxThreads) {
         case .count(let count): count

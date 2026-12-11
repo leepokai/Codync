@@ -2,7 +2,7 @@ import { AUTO_MODE } from '@shared/agent-mode'
 import { defaultLimits } from '@shared/limits'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
-import { DEFAULT_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
+import { MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 import * as catalog from './catalog'
 import { DemoMcpClients } from './mcp-clients'
@@ -45,7 +45,7 @@ export class FakeHost {
     this.network = new DemoNetwork(computer, (network) => this.emit({ type: 'network', network }))
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: DEFAULT_THREADS, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
+      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: 'unlimited' as const, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
@@ -222,7 +222,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
@@ -470,7 +470,7 @@ export class FakeHost {
     // A draft without the field keeps the stored one; a new bot starts at the host's default.
     const maxThreads = 'members' in draft ? undefined
       : draft.maxThreads !== undefined ? draft.maxThreads
-      : existing ? wireMaxThreads(existing.maxThreads) : DEFAULT_THREADS
+      : existing ? wireMaxThreads(existing.maxThreads) : null
     const brakes = 'members' in draft ? {} : {
       slowNearLimit: draft.slowNearLimit ?? existing?.slowNearLimit ?? false,
       slowNearLimitPercent: draft.slowNearLimitPercent ?? existing?.slowNearLimitPercent ?? 75,

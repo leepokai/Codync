@@ -30,6 +30,14 @@ assert [x["where"] for x in new] == ["a:12", "b:1"], new
 assert mod.config_args("--config", pathlib.Path("/nonexistent")) == []
 assert mod.config_args("--config", pathlib.Path("/nonexistent"), "--no-config") == ["--no-config"]
 
+# A tool that exits non-zero and prints nothing broke (a config it can't read): that is never a clean result.
+assert mod.run([sys.executable, "-c", "print('[1]'); raise SystemExit(1)"]).strip() == "[1]"
+try:
+    mod.run([sys.executable, "-c", "import sys; sys.exit('config error')"])
+    raise AssertionError("a tool that failed without output read as clean")
+except RuntimeError as error:
+    assert "config error" in str(error), error
+
 with tempfile.TemporaryDirectory() as repo:
     repo = pathlib.Path(repo)
 

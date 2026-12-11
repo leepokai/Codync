@@ -55,12 +55,13 @@ def git(*args, cwd=None):
 
 
 def run(args, cwd=None, empty=None):
-    """A tool's stdout; a tool exits non-zero when it finds something, so only a crash with no output raises (or
-    prints `empty` when its error says there was nothing to read)."""
+    """A tool's stdout; a tool exits non-zero when it finds something, so only a failure with no output raises (or
+    prints `empty` when its error says there was nothing to read): gitleaks and zizmor exit 1 on a config they
+    can't read, which must not read as a clean result."""
     done = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     if empty is not None and empty[0] in done.stderr:
         return empty[1]
-    if done.returncode not in (0, 1) and not done.stdout.strip():
+    if done.returncode != 0 and not done.stdout.strip():
         raise RuntimeError(f"{args[0]} exited {done.returncode}: {done.stderr.strip()[:300]}")
     return done.stdout
 

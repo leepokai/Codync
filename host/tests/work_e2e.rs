@@ -326,12 +326,12 @@ async fn a_thread_waiting_on_background_work_keeps_its_full_session() {
     let prompts = host.log(&bot, "prompts.jsonl");
     let task_session = prompts
         .iter()
-        .find(|p| p["text"].as_str().unwrap_or_default().contains("[Task]"))
+        .find(|p| p["text"].as_str().unwrap_or_default().contains("<task_brief"))
         .and_then(|p| p["session"].as_str())
         .expect("the task's first prompt is logged");
     let report_session = prompts
         .iter()
-        .find(|p| p["text"].as_str().unwrap_or_default().contains("[Codync: What you left running has ended"))
+        .find(|p| p["text"].as_str().unwrap_or_default().contains("What you left running has ended"))
         .and_then(|p| p["session"].as_str())
         .expect("the continuation prompt is logged");
     assert_eq!(

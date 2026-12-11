@@ -5,13 +5,17 @@
 //! [`Nonce`]. A message that starts with `/` (a slash command) is never wrapped: the agent reads the command only
 //! from its first character.
 
+mod attrs;
 mod element;
 mod escape;
 mod note;
+mod read;
 mod tag;
 #[cfg(test)]
 mod tests;
 
+pub use attrs::{Outcome, Turn, When};
 pub use element::{Element, Nonce};
 pub use note::{NoteKind, note};
+pub use read::first_words;
 pub use tag::Tag;

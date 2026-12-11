@@ -127,9 +127,8 @@ private struct OutsideLimitInfo: View {
         IconButton("Outside the thread limit", systemImage: "info.circle") { explaining = true }
             // Its target in a row of the card's height.
             .padding(.vertical, -6)
-            .codyncDialog("Outside the limit", isPresented: $explaining,
-                          message: L10n.tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."),
-                          cancel: "OK") { [] }
+            .notice("Outside the limit", isPresented: $explaining,
+                          message: L10n.tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."))
     }
 }
 

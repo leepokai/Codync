@@ -96,7 +96,7 @@ mod tests {
             1,
             &json!([
                 {"id": "w", "title": "Write docs", "status": "working", "activity": "Reading files", "thread": "thread-w"},
-                {"id": "n", "title": "Review the PR", "status": "needsYou", "source": {"kind": "request", "id": "mika"}},
+                {"id": "n", "title": "Review the PR", "status": "needsYou"},
                 {"id": "q1", "title": "Refactor", "status": "waiting", "wait": {"kind": "next"}},
                 {"id": "q2", "title": "Summary", "status": "waiting", "wait": {"kind": "behind", "ahead": 1},
                     "source": {"kind": "routine", "id": "r"}},
@@ -109,7 +109,7 @@ mod tests {
         let at = |text: &str| lines.iter().position(|line| line.contains(text)).unwrap_or_else(|| panic!("{text}"));
         assert!(lines[0].contains("─ Work ─"), "{lines:?}");
         let ada = at("ADA  1 working · 2 waiting");
-        assert_eq!(at("◆ MIKA › Review the PR · Needs you"), ada + 1, "what needs you first, with who asked");
+        assert_eq!(at("◆ Review the PR · Needs you"), ada + 1, "what needs you first");
         assert_eq!(at("⠋ Write docs · Reading files"), ada + 2);
         assert_eq!(at("1 Refactor · Next up"), ada + 3);
         assert_eq!(at("2 ↻ Summary · 1 ahead"), ada + 4, "a routine's run");

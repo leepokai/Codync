@@ -248,7 +248,9 @@ onFlowComplete:
 - tapOn: "Stop"
 - assertVisible: "Stop this task\\?"
 - assertVisible: "What it already changed stays."
-- tapOn: "Cancel"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
 - assertVisible: "Work · .*"
 - tapOn: "Stop"
 - tapOn:
@@ -339,6 +341,7 @@ onFlowComplete:
 - assertNotVisible: "Stop"
 # A task's choice card is in the chat too, saying where it comes from, without the row for the user's own words
 # (typing doesn't answer a task): an option answers it.
+# The choice reaches the thread as the user's own message, so what it reports is its answer to that.
 - runScript:
     file: tasks.js
     env:
@@ -352,7 +355,7 @@ onFlowComplete:
 - tapOn:
     id: decision-option-0
 - extendedWaitUntil:
-    visible: "Relayed: Report Pick a branch.*"
+    visible: "Relayed: Thread A: same session.*"
     timeout: 20000
 # A routine's run is read only: its thread has no composer, says why, and Stop (asking first) ends the run.
 - runScript:

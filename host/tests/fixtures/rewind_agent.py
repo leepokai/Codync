@@ -6,6 +6,8 @@ import re
 import sys
 import threading
 
+from prompt_tags import check, unwrap
+
 sessions = 0
 held = {}
 
@@ -15,7 +17,7 @@ def send(value):
 
 
 def reply(rid, session, text):
-    line = text.strip().splitlines()[-1]
+    line = unwrap(check(text)).strip().splitlines()[-1]
     chunk = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Got: {line}"}}
     send({"method": "session/update", "params": {"sessionId": session, "update": chunk}})
     send({"id": rid, "result": {"stopReason": "end_turn"}})

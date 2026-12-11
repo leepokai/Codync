@@ -9,8 +9,8 @@ networks of 8, 9 and 10. 2.28.0 shipped the network (`host/crates/network`, crat
 (how it behaves today), [cloud assistants](../features/cloud-assistants.md), [relay §7.9](../reference/remote-relay.md).
 
 Today every network and assistant setting is a command on the computer (`codync-host network …`,
-`codync-host cloud --assistants on|off`). The apps only show the result: an exchange with a bot on another
-computer reads "Messaged Reviewer on laptop". And there are no access rules: any agent on any member computer can
+`codync-host cloud --assistants on|off`). The apps only show the result: a conversation with a bot on another
+computer reads "Talking with Reviewer on laptop". And there are no access rules: any agent on any member computer can
 message any visible bot on any other.
 
 The work is split into packages, in the order to build them. Each one ships on its own.
@@ -37,7 +37,7 @@ The work is split into packages, in the order to build them. Each one ships on i
   app changes.
 - **Docs** in the same change: the feature doc, the design doc's "Next" list, the user manual (`teamwork.mdx`
   "Bots on your other computers", `cloud-assistants.mdx`), and privacy if what the cloud or relay sees changes.
-- **Process**: one worktree per package (`feat/network-ui`, …), the `after-change` workflow, minimal e2e on the Mac
+- **Process**: one worktree per package (`feat/network-ui`, …), the `code-change` workflow, minimal e2e on the Mac
   (the desktop app through `npm run dev`, the iPhone simulator, the Android emulator, the terminal in tmux). Two hosts
   on one Mac work for the network ([the earlier e2e](../features/codync-network.md#code-and-verification)).
 - Never name another product a feature copies, in code, docs or commits.

@@ -12,6 +12,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 機器人之間的訊息現在是一個可以打開、你也能加入的對話。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- 設定新增「顯示例行任務執行」，可隱藏聊天裡例行任務的執行行。
 - thread 的模型面板可以直接改這個 thread 的權限模式、Fast 模式與摘要時機；Thread settings 也有自己的這三項設定。
 - 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改成和 iPhone 一樣的樣式；點對話框外面或按返回即可取消。
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
@@ -21,6 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Messages between bots are now a conversation you can open and join. Updating to this version is required.
 - A bot's threads can now message each other directly.
 - A routine that runs again and again now takes one line in the chat, with a count.
+- Settings › Chat › Show routine runs can hide routine run lines from chats.
 - A thread's permissions, Fast mode and summarizing can now be changed in its model panel, and Thread settings get their own.
 - Confirmations (delete, stop, sign out, start over and the like) and error notices now look like the iPhone's; tap outside one or press Back to cancel.
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.

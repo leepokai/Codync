@@ -133,6 +133,8 @@ private fun noteMenu(file: MemoryFile, ask: (NoteAction) -> Unit) = listOf(
         }
         CardForm {
             memory.error?.let { error -> CardSection { row { Text(tr(error), color = Palette.danger) } } }
+            // A rename or delete from this page that was refused: the card's notice is under the sheet.
+            memory.notice?.let { notice -> CardSection { row { Text(tr(notice), color = Palette.attention) } } }
             CardSection(folder) {
                 row {
                     val shown = detail

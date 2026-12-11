@@ -117,10 +117,11 @@ fn untidied(store: &Store, layer: Option<&str>, content: &str) -> bool {
         && store.kv_get(&tidied_key(layer)) != Some(mf::hash(content))
 }
 
-/// A run read a layer's MEMORY.md (`seen`) and left it as `left`: it isn't tidied again until it changes. A nearly
-/// full one that the run changed counts as changed, so the next run goes on until there is room.
+/// A run read a layer's MEMORY.md (`seen`) and left it as `left`: it isn't tidied again until it changes. One the run
+/// changed that still needs more ([`dream::unsettled`]: nearly full, or lines under no heading) counts as changed, so
+/// the next run goes on; a run that changes nothing ends it.
 fn mark_tidied(store: &Store, layer: Option<&str>, seen: &str, left: &str) -> Result<()> {
-    let done = if dream::full(seen, layer) { seen } else { left };
+    let done = if left != seen && dream::unsettled(left, layer) { seen } else { left };
     store.kv_set(&tidied_key(layer), &mf::hash(done))
 }
 
@@ -140,7 +141,7 @@ fn bookmark(store: &Store, bot: &str) -> i64 {
 
 /// Starts the bot's dreamer. It runs once the bot has been quiet for its [`Pace`]'s idle time after the user's
 /// turns, or right away when a batch of them is waiting, once a day for the time review, and when a MEMORY.md it
-/// sees changed since the last run put it in order (a nearly full one until it has room or a run moves nothing). A run that failed for want of a sign-in
+/// sees changed since the last run put it in order (one a run changed but left nearly full or with lines under no heading, until a run changes nothing). A run that failed for want of a sign-in
 /// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. It also
 /// names an unnamed bot. It stops when the bot actor drops the sender; what it hasn't read waits for the next one.
 pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<DreamEvent> {
@@ -765,6 +766,12 @@ mod tests {
         mark_tidied(&store, Some("b"), flat, filed).expect("marked");
         assert!(!due(filed), "what the run left doesn't start another");
         assert!(due("## General\n- Likes tea\n- Has three cats\n"), "a change does");
+        // A merge that left a line under no heading goes on, so the next run files it.
+        let merged = "- Likes tea and coffee\n## General\n- Has two cats\n";
+        mark_tidied(&store, Some("b"), filed, merged).expect("marked");
+        assert!(due(merged));
+        mark_tidied(&store, Some("b"), merged, merged).expect("marked");
+        assert!(!due(merged), "a run that files nothing ends it");
         // A nearly full one goes on after a run that changed it, and stops after one that didn't.
         let full = format!("- {}\n- b\n", "字".repeat(1_200));
         let moved = format!("- {}\n", "字".repeat(1_200));

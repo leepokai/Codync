@@ -100,7 +100,7 @@ export function FileText({ edit, content, editable, empty, hasNote, openNote }: 
     {edit.draft
       // `data-captures-keys`: Escape cancels the editing, not the sheet around it.
       ? <div ref={box} className="memory-editor fade-in" data-captures-keys onKeyDown={keys}>
-        <Field value={edit.draft.content} onChange={edit.type} label={edit.name} lines={[12, 30]} mono />
+        <Field value={edit.draft.content} onChange={edit.type} label={edit.name} lines={[12, 30]} mono readOnly={edit.busy} />
         <Text size="caption" tone="secondary">{tr('Lines you delete are forgotten: neither the bot nor dreaming writes them back.')}</Text>
       </div>
       : <div className={`memory-file-text fade-in${editable ? ' editable' : ''}`} onClick={tap} tabIndex={editable ? 0 : undefined}

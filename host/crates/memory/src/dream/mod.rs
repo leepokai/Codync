@@ -124,6 +124,12 @@ pub fn full(content: &str, layer: Option<&str>) -> bool {
     crate::tokens::estimate(content) * 10 >= files::cap(layer) * 9
 }
 
+/// Whether a run that changed a layer's `MEMORY.md` should go over what it `left` once more: the file is nearly full,
+/// or a bot's own still holds lines under no heading (a line a merge just wrote is filed by the next run).
+pub fn unsettled(left: &str, layer: Option<&str>) -> bool {
+    full(left, layer) || (layer.is_some() && !organize::unfiled(left).is_empty())
+}
+
 /// How every run keeps MEMORY.md in order, the way a project's CLAUDE.md stays short and points into its docs.
 const ORGANIZE: &str = "\n- Keep MEMORY.md in order as you go, so the user never has to. This bot's MEMORY.md keeps \
 its lines under \"## <topic>\" headings, one per topic of work, its \"topic\" being that topic's folder name \

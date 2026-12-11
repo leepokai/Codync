@@ -163,3 +163,9 @@ permissions, `secrets.*` or triggers (`pull_request_target`) they don't need, or
 [untrusted-data framing](../architecture/prompt-format.md); a dependency with a known vulnerability or from an
 unexpected source; and defaults that open something up (a listener beyond loopback, a permission on by default, TLS
 checks off).
+
+Much of this is already enforced, so you meet it as a failing check rather than by reading: the pre-commit hook and
+CI's *Security scan* run the [security tools](#tools) (gitleaks, actionlint, zizmor, Semgrep, osv-scanner, the
+lockfile source check, and repo-lint's `hidden-unicode` and `secret-files`). A finding from one of them is a risk
+found while working: fix it or block it as above, and when one of them could have caught a risk that got through,
+tighten its config or rule ([tools](#tools)) in the same change.

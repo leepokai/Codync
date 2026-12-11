@@ -256,6 +256,11 @@ impl BotRequest {
 
     /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it.
     pub fn complete(mut self, text: &str, shown: bool) {
+        // #725: from here the reply can't carry what this turn's background work finds, so a `message_bot` that is
+        // one is counted (`bot_message_after_turn`).
+        if !self.hop_notice() {
+            self.lifetime.reply_went_back(&self.conversation, &self.member);
+        }
         self.lifetime.end(&End::Replied { text, shown }, "reply");
     }
 
@@ -503,6 +508,13 @@ impl MessageLifetime {
         hub.team.push(request, false);
         crate::chat::group::speak::request(&hub, conversation, target, id);
         Ok(())
+    }
+
+    /// #725: the request's turn answered, so the reply is on its way back: a `message_bot` from that turn afterwards
+    /// is background work the reply could have carried. Its key is the turn's actor id, the bot's chat in the
+    /// conversation (`chat::group::chats::id`).
+    fn reply_went_back(&self, conversation: &str, member: &str) {
+        self.hub.team.reply_went_back(&crate::chat::group::chats::id(conversation, member));
     }
 
     /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
@@ -1097,6 +1109,11 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
                     ("agent".into(), json!(source.backend)),
                 ]);
                 analytics::capture(hub, Event::BotMessageQueueFull, properties);
+            } else if hub.team.replied(turn) {
+                // A result sent after the request reply that could have carried it (#725: OpenCode's background
+                // subagent).
+                let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageAfterTurn, properties);
             }
         })?
         // The chain's hops so far, also when they came through work (`limit::hops`).

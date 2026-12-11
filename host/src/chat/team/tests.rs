@@ -281,6 +281,31 @@ async fn an_answer_sent_with_message_bot_is_the_reply() {
     f.shutdown().await;
 }
 
+/// #725: what a turn's background work finds after that turn sent the request its reply can't follow it, so
+/// `message_bot` refuses it, and the turn is marked so the host counts it (`bot_message_after_turn`).
+#[tokio::test]
+async fn a_reply_marks_the_turn_that_answered_the_request() {
+    let f = Fixture::new();
+    let receipt = f.message("BLOCK review").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let turn = crate::chat::group::chats::id(&f.conversation(&receipt), "b");
+    f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
+    assert!(!f.hub.team.replied(&turn), "nothing answered it yet");
+    let answer = json!({"botId": "a", "message": "two findings"});
+    assert_eq!(call_async(&f.hub, "b", &turn, "message_bot", &answer).await.unwrap()["status"], "completed");
+    // The reply is gone back and the turn that sent it has ended.
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.hub.team.chain_hops(&turn).is_none()).await;
+    assert!(f.hub.team.replied(&turn), "the turn that answered it sent the reply back");
+    let late = json!({"botId": "c", "message": "one more finding"});
+    let refusal = call_async(&f.hub, "b", &turn, "message_bot", &late).await.unwrap_err().to_string();
+    assert!(refusal.contains("works only while your turn runs"), "{refusal}");
+    // Its next turn there may send again.
+    f.hub.team.start_turn(&turn, 0);
+    assert!(!f.hub.team.replied(&turn), "a new turn clears it");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn message_returns_before_approval_and_survives_sender_stop() {
     let f = Fixture::new();
@@ -1472,6 +1497,23 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     assert_eq!(full[0]["properties"]["queue"], "sender");
     assert_eq!(full[0]["properties"]["limit"], 16);
     assert_eq!(full[0]["properties"]["agent"], "opencode");
+}
+
+/// #725: a result sent after the request reply that could have carried it (OpenCode's background subagent) is a
+/// `message_bot` no turn of the bot's is running, and is counted rather than lost: `bot_message_after_turn`.
+#[test]
+fn a_message_after_the_request_reply_is_counted() {
+    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let turn = crate::chat::group::chats::id("conversation", "b");
+    let sent = analytics::tests::queued(|hub| {
+        // The turn answered another bot's request and sent it the reply; its own turn is over.
+        hub.team.reply_went_back(&turn);
+        let refusal = reserve(hub, &source, &turn, None).unwrap_err().to_string();
+        assert!(refusal.contains("works only while your turn runs"), "{refusal}");
+    });
+    let after: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_after_turn").collect();
+    assert_eq!(after.len(), 1, "{sent:?}");
+    assert_eq!(after[0]["properties"]["agent"], "opencode");
 }
 
 /// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages

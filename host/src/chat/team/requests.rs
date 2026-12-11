@@ -109,6 +109,9 @@ pub(super) struct RequestState {
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
     paused: HashSet<String>,
+    /// Turns that answered another bot's request and sent its reply back: a `message_bot` from one now is background
+    /// work that reply could have carried (#725).
+    replied: HashSet<String>,
     /// Per actor: a user message increments it, and a permit from an older generation is stale.
     generations: HashMap<String, u64>,
     /// Bots on a hop-review turn: `message_bot` is unavailable and the hop-review tools are the way on.
@@ -239,6 +242,19 @@ impl Requests {
         let mut state = self.0.locked();
         state.active.insert(bot.to_owned(), hops);
         state.paused.remove(bot);
+        state.replied.remove(bot);
+    }
+
+    /// The turn that answered a request sent its reply back: a `message_bot` from it afterwards is background work
+    /// that reply could have carried, and is counted (`bot_message_after_turn`). The user's next message starts a
+    /// new turn there ([`Self::start_turn`]), which clears it.
+    pub(super) fn reply_went_back(&self, turn: &str) {
+        self.0.locked().replied.insert(turn.to_owned());
+    }
+
+    /// Whether `turn`, once its request turn ended, had already sent the request its reply (#725).
+    pub(super) fn replied(&self, turn: &str) -> bool {
+        self.0.locked().replied.contains(turn)
     }
 
     /// The handoffs `turn`'s running turn is into its chain (0: the user's own turn).
@@ -274,6 +290,7 @@ impl Requests {
         let mut state = self.0.locked();
         state.active.remove(bot);
         state.paused.remove(bot);
+        state.replied.remove(bot);
         state.control.remove(bot);
         state.drop_review(bot);
     }

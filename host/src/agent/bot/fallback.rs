@@ -644,7 +644,9 @@ impl Actor {
             {
                 Ok(()) => return true,
                 Err(e) if e.to_string() == super::PAUSED_BEFORE_PROMPT => {
-                    self.start_paused();
+                    // This attempt reached no agent, but an earlier one of the same turn did (`relay.failed`): the
+                    // request it carries may already have been worked on.
+                    self.start_paused(true);
                     return true;
                 }
                 Err(e) => {
@@ -779,9 +781,9 @@ impl Actor {
     pub(super) async fn start_error(&mut self, error: anyhow::Error, done_tx: &mpsc::UnboundedSender<Done>) {
         // A pause is not a failing agent: no fallback may take the turn, since that would spend during the pause.
         // The admission error stays authoritative even when a quick resume has already changed the current flag.
-        if error.to_string() == super::PAUSED_BEFORE_PROMPT || self.paused() || self.hub.pause.blocked(self.cfg.owner())
-        {
-            self.start_paused();
+        let refused = error.to_string() == super::PAUSED_BEFORE_PROMPT;
+        if refused || self.paused() || self.hub.pause.blocked(self.cfg.owner()) {
+            self.start_paused(refused);
             return;
         }
         if !self.fall_back(&error, done_tx).await {
@@ -791,13 +793,19 @@ impl Actor {
 
     /// A turn whose setup outlived the start of a pause ended before any prompt: what it carried is refused as a
     /// paused turn, not reported as an agent failure.
-    fn start_paused(&mut self) {
+    ///
+    /// `refused_before_prompt`: this attempt was refused at admission, the last gate before the prompt
+    /// (`Pause::admit_prompt`), so this attempt reached no agent. The request it carried hears that it never started
+    /// only when the whole turn is that: a turn with a failed earlier attempt (a fallback retry, `relay.failed`) may
+    /// have run there, and a turn whose start failed after its prompt was admitted may have reached the agent. Both
+    /// keep `complete_group`'s settlement: the request did not finish, and partial work may have happened.
+    fn start_paused(&mut self, refused_before_prompt: bool) {
         if self.turn.is_some() {
             self.report_turn(true, None, "paused");
         }
-        // No prompt went out, so the request this turn took up never started: its sender hears that, not "partial work
-        // may have happened" (`conversation::turn_ended` would settle it as a turn that began).
-        if let Some(id) = self.active_group.as_ref().and_then(|turn| turn.asked.request.clone())
+        if refused_before_prompt
+            && self.relay.failed.is_empty()
+            && let Some(id) = self.active_group.as_ref().and_then(|turn| turn.asked.request.clone())
             && let Some(request) = self.hub.team.take(&id)
         {
             request.fail(&crate::chat::team::no_reply::not_started("this bot is paused"));

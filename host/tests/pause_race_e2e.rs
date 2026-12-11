@@ -945,6 +945,77 @@ async fn a_request_admitted_before_a_pause_never_starts_after_the_resume() {
     .await;
 }
 
+/// A request's turn that pauses on a later attempt than the one that ran is not settled as "not started": the first
+/// agent already took the request's prompt, so the sender must read that it did not finish, with partial work
+/// possible. Only a turn with no attempt at all may say it never started.
+#[tokio::test]
+async fn a_request_paused_after_an_attempt_ran_is_not_settled_as_not_started() {
+    if common::python_missing() {
+        return;
+    }
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let asker = host.fixture_bot("Ada", "team_agent.py", "").await;
+    let recipient = host.fixture_bot("Bo", "relay_agent.py", "primary").await;
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    host.call("updateBot", json!({"id": recipient, "fallbacks": [{"backend": "codex", "command": standin}]})).await;
+    // The first agent takes the request's prompt, does work on it, and then runs out of usage: the turn moves on to
+    // the fallback.
+    std::fs::write(host.workspace(&recipient).join("primary.limit"), "").unwrap();
+
+    // Ask, holding the request after its admission and before its room command: the asker's own turn ends while
+    // nothing of the recipient's has started.
+    gates.arm("after_request_begun");
+    host.call("send", json!({"botId": asker, "text": format!("DELEGATE {recipient} ANSWER before the pause")})).await;
+    gates.entered("after_request_begun").await;
+    wait_for("the asker's request turn to end", async || {
+        let history = host.call("history", json!({"botId": asker})).await;
+        history["entries"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true))
+    })
+    .await;
+    // Only the recipient's own failure can reach this gate now: it waits before `fall_back`, with the first attempt
+    // run and the retry not started.
+    gates.arm("before_fallback");
+    gates.release("after_request_begun");
+    gates.entered("before_fallback").await;
+    // The premise: the first agent took the request's prompt before it failed.
+    let primary = std::fs::read_to_string(host.workspace(&recipient).join("primary.jsonl")).unwrap_or_default();
+    assert!(primary.contains("sent you this request"), "the first attempt never took the request: {primary}");
+
+    // Both commit while the turn waits to go on with its fallback: its retry carries the generation from before the
+    // pause and is refused at admission, after the request already reached the first agent.
+    host.call("updateBot", json!({"id": recipient, "paused": true})).await;
+    host.call("updateBot", json!({"id": recipient, "paused": false})).await;
+    gates.release("before_fallback");
+
+    // The sender reads what the turn came to: it did not finish, because its first attempt ran.
+    wait_for("the sender's turn reading the settlement", async || {
+        let prompts = prompt_blob(&host);
+        prompts.contains("recipient did not finish") || prompts.contains("couldn't start recipient")
+    })
+    .await;
+    let prompts = prompt_blob(&host);
+    assert!(
+        prompts.contains("recipient did not finish"),
+        "a request whose first attempt ran was not settled as one that did not finish: {}",
+        around(&prompts, "sent you this request")
+    );
+    assert!(
+        !prompts.contains("couldn't start recipient"),
+        "a request whose first attempt ran was told it never started: {}",
+        around(&prompts, "couldn't start recipient")
+    );
+    // The retry itself never reached its agent: the pause refused it at admission, as it should.
+    let retried = std::fs::read_to_string(host.workspace(&recipient).join("standin.jsonl")).unwrap_or_default();
+    assert!(
+        !retried.contains("session/prompt"),
+        "the paused fallback retry reached the agent: {}",
+        around(&retried, "session/prompt")
+    );
+}
+
 /// Resume, a second pause and another resume all commit while the actor is still finishing the
 /// previous turn. The turn those resumes start must not be cancelled by the older pause notice,
 /// and the message must still be answered.

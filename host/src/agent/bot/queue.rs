@@ -41,7 +41,11 @@ impl Actor {
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Hold { entry_id, text, not_before, expected_rev, pasted, reply } => {
-                let _ = reply.send(self.hold(&entry_id, text.as_deref(), not_before, expected_rev, &pasted));
+                // The API gave up waiting: applying the edit now would change a message its caller was told
+                // had not changed. An open request keeps the ordinary acknowledgement.
+                if !reply.is_closed() {
+                    let _ = reply.send(self.hold(&entry_id, text.as_deref(), not_before, expected_rev, &pasted));
+                }
             }
             Cmd::Recall { entry_id, ask, reply } => {
                 let _ = reply.send(self.recall(&entry_id, ask));
@@ -695,5 +699,70 @@ impl Actor {
             Inflight { started: now_ms(), follow_up }
         });
         Inflight::row(&self.cfg.id, turn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::{BotConfig, EntryKind, Store};
+    use serde_json::json;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    fn fixture() -> (Arc<Hub>, BotConfig, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("codync-stale-hold-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "fixture", "cwd": dir, "notify": false,
+        }))
+        .unwrap();
+        store.save_bot(&cfg).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        (hub, cfg, dir)
+    }
+
+    #[tokio::test]
+    async fn a_hold_whose_reply_was_abandoned_changes_neither_the_store_nor_the_queue() {
+        let (hub, cfg, dir) = fixture();
+        let mut actor = Actor::new(hub.clone(), cfg.clone(), cfg, None);
+        // The message waits behind a running turn, so the actor handles its Hold while it is still queued.
+        actor.turn = Some(1);
+        let lane = Lane::main("b");
+        let entry = hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "original", "status": "queued"})).unwrap();
+        actor.queue.push_back(Queued::User { lane, entry_id: entry.id.clone(), text: "original".into() });
+        let (reply, answered) = tokio::sync::oneshot::channel();
+        drop(answered);
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+
+        assert!(
+            actor
+                .on_cmd(
+                    Cmd::Hold {
+                        entry_id: entry.id.clone(),
+                        text: Some("stale edit".into()),
+                        not_before: None,
+                        expected_rev: None,
+                        pasted: Vec::new(),
+                        reply,
+                    },
+                    &done_tx,
+                )
+                .await
+        );
+
+        let stored = hub.store.entry(&entry.id).unwrap();
+        assert_eq!(stored.data["text"], "original", "a timed-out caller must not write the store");
+        assert_eq!(stored.data["status"], "queued");
+        match actor.queue.front() {
+            Some(Queued::User { text, .. }) => {
+                assert_eq!(text, "original", "a timed-out caller must not rewrite the queued prompt");
+            }
+            _ => panic!("the message stays in the live queue"),
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

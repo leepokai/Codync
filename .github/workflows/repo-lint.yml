@@ -32,3 +32,4 @@ jobs:
           node tools/hooks/bash-guard-test.mjs
           node tools/hooks/edit-guard-test.mjs
           node tools/issue-triage-clean-test.mjs
+          python3 tools/security-scan-test.py

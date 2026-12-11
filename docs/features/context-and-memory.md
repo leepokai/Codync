@@ -26,7 +26,9 @@ its own context and compacts it itself.
   message instead, in its own chat, groups and threads alike: `context::precedence_reminder`), other conversations, workspace, skills, plus the memory section. The bot's chat in a group gets the same instructions (`context::render_bot`) with the `GROUP` paragraph in place of "Other conversations" (`OWN_CHAT`): what that chat is, what it sees, and what to keep in memory there (**From a group chat** below). How to use each tool
   lives with the tool (MCP server instructions, tool descriptions), not here. They're stored as a snapshot in `kv` under `context.<bot>`, one per **session**,
   and don't change for as long as it lasts, compactions included. This keeps the prompt byte-identical so the prompt
-  cache stays warm.
+  cache stays warm. They're written as XML tags around Markdown: `<agent_profile>`, `<codync_instructions>` (one
+  `# Heading` section per paragraph), `<bot_skills>`, `<bot_memory>`, with names, descriptions, skills and memory
+  escaped so they can't close a tag ([prompt format](../architecture/prompt-format.md)).
 - How the snapshot reaches the agent (`Instructions` in `agent/bot`):
   - **Claude** (`agentCapabilities._meta.claudeCode` present) receives it as a real system prompt:
     `_meta.systemPrompt.append` on `session/new` and `session/load`. It survives compaction.

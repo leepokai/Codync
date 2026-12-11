@@ -37,6 +37,10 @@ provision:
     script: |
       #!/bin/bash
       set -euxo pipefail
+      # Electron's own sandbox needs user namespaces, which Ubuntu 24.04 keeps from unprivileged users by default;
+      # without them the Linux app quits at start ("The SUID sandbox helper binary ... is not configured correctly").
+      echo 'kernel.apparmor_restrict_unprivileged_userns = 0' > /etc/sysctl.d/60-codync-untrusted.conf
+      sysctl --system > /dev/null
       [ -f /var/lib/codync-untrusted/ready ] && exit 0
       export DEBIAN_FRONTEND=noninteractive
       apt-get update

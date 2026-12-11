@@ -31,7 +31,7 @@ export function LoginProfilesPanel({ agents, query, focus, focusLogin, onAgent }
   const store = useStore()
   const tr = useTr()
   const list = useRef<HTMLDivElement>(null)
-  const shown = agents.filter((b) => b.loginProfiles !== undefined && (b.installed === true || b.available))
+  const shown = agents.filter((b) => b.loginProfiles !== undefined && (!query || b.name.toLowerCase().includes(query.toLowerCase())))
   useEffect(() => {
     if (focus) list.current?.querySelector(`[data-agent="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' })
   }, [focus])

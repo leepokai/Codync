@@ -341,18 +341,30 @@ pub async fn remove_download(agent: &Value) -> Result<bool> {
 }
 
 /// npm's cache directory without asking npm (asking would run a process on whatever thread builds the agent
-/// list): the `NPM_CONFIG_CACHE` override, else npm's default (`~/.npm`, `%APPDATA%\npm-cache` on Windows).
-/// A cache set only in `.npmrc` is missed here; [`npm_cache`] still finds it when a run actually needs it.
+/// list): the `NPM_CONFIG_CACHE` override, then a `cache=` in the user `.npmrc`, else npm's default
+/// (`~/.npm`, `%APPDATA%\npm-cache` on Windows). A project-local `.npmrc` cache is missed here;
+/// [`npm_cache`] still finds the real one when a run actually needs it.
 fn npm_cache_sync() -> Option<&'static Path> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
         if let Some(cache) = std::env::var_os("NPM_CONFIG_CACHE").filter(|v| !v.is_empty()) {
             return Some(PathBuf::from(cache));
         }
+        let home = std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
+        if let Some(home) = &home
+            && let Ok(rc) = std::fs::read_to_string(home.join(".npmrc"))
+            && let Some(cache) = rc.lines().filter_map(|line| line.trim().strip_prefix("cache=")).next_back()
+        {
+            let cache = cache.trim().trim_matches('"');
+            let path = if let Some(rest) = cache.strip_prefix("~/") { home.join(rest) } else { PathBuf::from(cache) };
+            if !cache.is_empty() {
+                return Some(path);
+            }
+        }
         if cfg!(windows) {
             return std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join("npm-cache"));
         }
-        std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join(".npm"))
+        home.map(|h| h.join(".npm"))
     })
     .as_deref()
 }

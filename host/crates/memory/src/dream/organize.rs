@@ -154,6 +154,10 @@ fn mergeable(snapshot: &Snapshot, merge: &Merge) -> Result<(), &'static str> {
         size += tokens::estimate(&fact.text);
     }
     check::text(&merge.text).map_err(check::Refusal::message)?;
+    // Written a second time, the line already there (the user's, maybe) would become dreaming's.
+    if snapshot.fact(merge.shared, &merge.text).is_some() && !seen.contains(&fingerprint(&merge.text)) {
+        return Err("MEMORY.md already has that line");
+    }
     let to = points_to(&merge.text);
     if merge.lines.iter().filter_map(|l| points_to(l)).any(|note| to != Some(note)) {
         // A single line may have its path corrected: the note it named has to be gone.

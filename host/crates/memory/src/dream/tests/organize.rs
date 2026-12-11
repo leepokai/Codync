@@ -147,6 +147,24 @@ fn repeats_merge_into_one_line_but_never_the_users() {
 }
 
 #[test]
+fn a_merge_never_writes_a_line_memory_already_has() {
+    let filler = lines((0..6).map(|i| format!("Filler {i}")));
+    let conn = db();
+    let bots = format!("- Installs with pnpm\n- pnpm for deps\n{filler}");
+    seed(&conn, Author::Bot, &bots);
+    seed(&conn, Author::User, &format!("{bots}- Uses pnpm for installs\n"));
+    let twice = merge(&["Installs with pnpm", "pnpm for deps"], "uses pnpm for installs.");
+    let (edits, rejected) = run(&conn, &[], Plan { merge: vec![twice], ..Plan::default() });
+    assert!(edits.files.is_empty() && rejected[0].contains("already has"), "{edits:?} {rejected:?}");
+
+    // Taking one of its own lines' words is fine: the other goes.
+    let overtaken = merge(&["Installs with pnpm", "pnpm for deps"], "Installs with pnpm");
+    let (edits, rejected) = run(&conn, &[], Plan { merge: vec![overtaken], ..Plan::default() });
+    assert!(rejected.is_empty(), "{rejected:?}");
+    assert!(main_after(&edits).starts_with("- Installs with pnpm\n- Filler 0\n"), "{edits:?}");
+}
+
+#[test]
 fn a_merge_keeps_pointers_and_one_line_only_gains_one() {
     let conn = db();
     let filler = lines((0..10).map(|i| format!("Filler {i}")));

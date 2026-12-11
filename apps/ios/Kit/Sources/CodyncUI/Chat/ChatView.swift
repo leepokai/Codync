@@ -32,6 +32,8 @@ public struct ChatView: View {
     /// The chat stays on the newest message until the reader scrolls away.
     @State var following = true
     @State var loadingEarlier = false
+    /// The earlier-messages row is on screen.
+    @State var earlierInSight = false
     /// Find in the conversation; nil while its bar is closed.
     @State var find: ConversationFind?
     /// Bumped to bring the shown match's message into view (a new text, a step).
@@ -573,8 +575,10 @@ extension ChatView {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .accessibilityLabel("Loading earlier messages")
-                    // A chat shorter than the screen never scrolls, so showing the row is the trigger.
-                    .onAppear { showEarlier() }
+                    // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
+                    // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                    .onAppear { earlierInSight = true; showEarlier() }
+                    .onDisappear { earlierInSight = false }
             })
         }
         if items.isEmpty, let bot, !bot.isConversation {
@@ -615,8 +619,10 @@ extension ChatView {
         guard moreOnComputer, !loadingEarlier else { return }
         loadingEarlier = true
         Task {
-            await model.loadOlder(botId)
+            let brought = await model.loadOlder(botId)
             loadingEarlier = false
+            // Still in sight: the page didn't fill the screen. One that brought nothing (failed) waits for the row to show anew.
+            if brought, earlierInSight { showEarlier() }
         }
     }
 

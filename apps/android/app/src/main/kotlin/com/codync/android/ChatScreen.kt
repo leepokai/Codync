@@ -317,8 +317,9 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
     val routineRuns by RoutineRuns.enabled.collectAsStateWithLifecycle()
     val items = state.chatItems(bot, routineRuns)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
-    // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it.
-    val shown = entries.size
+    // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it,
+    // and neither do routines' run lines while Show routine runs is off: a page of them keeps the earlier row paging.
+    val shown = entries.count { routineRuns || !it.isRoutineStatus }
     val floor = state.entries.filter { it.botId == bot.id }.minOfOrNull { it.seq } ?: Long.MAX_VALUE
     val more = Residency.needsEarlier(shown, bot.id in state.historyEnd)
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()

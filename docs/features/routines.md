@@ -145,7 +145,11 @@ time separator, so an hourly routine's runs stay together). A run's notice is to
 `runId` that aren't `error` style (`isRoutineStatus` on each client), i.e. "Routine · <name>" and the automatic "Trying
 again" failure lines. A workflow's lines (a `runId`, no `routineId`), a run's reply, an `error` failure (with or without its retry button: it alerts and may wait on the user),
 "Created/Updated routine" and everything in Threads and the needs-you rows still show; the host still writes every
-notice, so turning it back on brings them back. `routine_runs_shown` (`on`) reports each switch.
+notice, so turning it back on brings them back. A loaded page that is all hidden lines leaves the chat short, so a
+chat that doesn't fill the view keeps paging earlier messages on its own until it does or the history ends: the
+desktop's `ChatLog` while it can't scroll (stopping at a page that brought nothing until the reader asks), the iPhone
+while the earlier row stays in sight, Android's earlier row counting only the rows the chat shows, and the terminal
+while the chat sits at its top. `routine_runs_shown` (`on`) reports each switch.
 
 Every bot's runs are tasks: one with computer use or Manage the team on too, whose threads have both (under the
 computer and team locks). A successful run alerts with its

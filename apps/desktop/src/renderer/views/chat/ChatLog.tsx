@@ -36,7 +36,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   fresh: () => ChatItem[]
   /** The computer has rows before the loaded ones. */
   canLoadOlder: boolean
-  loadOlder: () => Promise<unknown>
+  /** Whether the page brought any rows (the chat's might all be ones it hides, such as routines' run lines). */
+  loadOlder: () => Promise<boolean>
   /** A loaded entry to bring into the middle, a new object for each asking. One that can't be found leaves the rows
    *  where they were. */
   revealed?: { entryId: string } | null
@@ -97,8 +98,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (el.scrollHeight - el.scrollTop - el.clientHeight >= 8) setFollowing(false)
   }, [revealing])
 
-  const showEarlier = async () => {
+  // A chat too short to scroll pages on its own until it fills the view, as long as each page brings something: one
+  // that brought nothing (failed, or a host that has no more) stops it until the reader asks again.
+  const filling = useRef(true)
+  const showEarlier = async (asked = true) => {
     if (loadingEarlier) return
+    if (asked) filling.current = true
     setLoadingEarlier(true)
     const el = scroller.current
     keepPlace.current = el ? el.scrollHeight - el.scrollTop : null
@@ -106,13 +111,17 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     let at = start
     if (at === 0) {
       const anchor = list[0]?.id
-      await loadOlder()
+      if (!(await loadOlder())) filling.current = false
       list = fresh()
       at = anchor ? Math.max(0, list.findIndex((i) => i.id === anchor)) : 0
     }
     if (at > 0) setFirstShown(list[Math.max(0, at - PAGE)]!.id)
     setLoadingEarlier(false)
   }
+  useEffect(() => {
+    const el = scroller.current
+    if (el && more && !loadingEarlier && filling.current && el.scrollHeight - el.clientHeight < 200) void showEarlier(false)
+  })
 
   // Earlier messages going in above keep the reader's place; a follower stays at the bottom.
   useLayoutEffect(() => {

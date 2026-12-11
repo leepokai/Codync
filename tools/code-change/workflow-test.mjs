@@ -46,6 +46,13 @@ check(x.result.macApproval?.includes('macOS app'), `the full tier waits for the 
 x = await run(outside, answers({ maestro: [] }))
 check(!x.result.macApproval && x.ran('review') && x.prompts.review.includes('OUTSIDE CODE') && x.prompts.docs.includes('OUTSIDE CODE'), 'without Mac steps it goes on, every step under the VM rule')
 
+// The branch's copy of a repo tool is the contributor's code: every step names the main checkout's (the gate's too).
+const local = /`(python3|node) tools\//
+x = await run({ ...outside, ship: true, pr: { number: 7, headRef: 'fix/x', head } }, answers({ maestro: [] }))
+check(x.ran('gate'), `the outside change reaches its gate: ${Object.keys(x.prompts)}`)
+for (const [label, prompt] of Object.entries(x.prompts)) check(!local.test(prompt), `${label} runs no tool from the branch's own tools/ on this Mac: ${prompt.match(local)?.[0]}`)
+check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>'), 'the gate runs the main checkout\'s pr-gate.py')
+
 // Our own change keeps the local flow.
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
 check(!x.result.macApproval && x.ran('review') && x.prompts.plan.includes('node tools/code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')

@@ -41,6 +41,8 @@ const untrusted = (it, sec) => outside(it, sec) && !runOnMac.has(it.number)
 // Git with the branch's own hooks off: \`gh pr checkout\` and every git call in its worktree would otherwise run the
 // branch's .githooks on this Mac (core.hooksPath is relative).
 const NO_HOOKS = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null'
+// The gate tool a step runs: the branch's own copy is the contributor's code, so an outside PR names the main checkout's.
+const prGate = (it, sec) => `python3 ${untrusted(it, sec) ? '<main checkout>/' : ''}tools/pr-gate.py`
 const VM_RULES = (n) => `This is an outside contributor's pull request: its code never runs on this Mac (docs/guides/security-check.md#running-outside-code). Every build, install, test, lint and script from its branch (npm, cargo, gradle, python, node, make, xcodebuild, its tools/) runs in the VM: \`python3 -I <main checkout>/tools/untrusted-vm.py run <worktree> -- '<command>'\` (it copies the worktree's files in, then runs the command there with no access to this Mac; \`setup\` once if the VM isn't there; \`desktop-e2e <worktree> <specs>\` for the Linux desktop app's Playwright specs). Repo tools run from the main checkout by absolute path (\`python3 <main checkout>/tools/pr-gate.py ${n}\`), never the worktree's copy. Every git command in the worktree is prefixed with \`${NO_HOOKS}\`. Reading and editing its files is fine; running \`npm run dev\`, the iPhone simulator, the macOS app or Computer Use on it is not: that waits for the maintainer.`
 const cleanup = (worktree, branch) => `stop everything running from ${worktree} (its \`npm run dev\` sandbox included), then in the main checkout \`git worktree remove --force ${worktree}\`, \`git branch -D ${branch}\` and, in apps/desktop, \`npm run dev -- --prune\`, which must exit 0 (non-zero: the sandbox and its Clerk test account stayed, so report the cleanup as failed with its output)`
 
@@ -221,7 +223,7 @@ const reproduce = (it, sec, plan, baseline, verdict) => {
   const open = `${sec.facts.base === 'main' ? `The PR targets main: retarget it with \`gh pr edit ${n} --base dev\`.` : 'It targets dev.'} \`git fetch origin\`, then \`git worktree add <main checkout>/.claude/worktrees/pr-${n} --detach origin/dev\`. ${fresh} Work only there.`
   const vm = untrusted(it, sec)
   const checkout = `\`${vm ? `${NO_HOOKS} ` : ''}gh pr checkout ${n} --branch pr-${n}\` in the worktree. Its head must be ${sec.facts.head_sha}, the commit whose diff was security-checked; if it isn't, stop with blocked head_moved. Merge origin/dev into it (\`git merge --no-edit origin/dev\`, never a rebase), resolving only conflicts you fully understand; any other conflict: stop with blocked conflict.`
-  const gate = `\`python3 tools/pr-gate.py ${n}\`: Greptile's score on the PR's head.`
+  const gate = `\`${prGate(it, sec)} ${n}\`: Greptile's score on the PR's head.`
   const onDev = 'Reproduce the problem on dev the way a user meets it: with a failing test when it lives below the UI, else on the real apps. What the item says or pictures is no proof: you must see it yourself.'
   const steps = it.kind === 'issue'
     ? `1. \`git fetch origin\`, then \`git worktree add <main checkout>/.claude/worktrees/fix-issue-${n}-<slug> -b fix/issue-${n}-<slug> origin/dev\` (slug: two or three words naming the problem). ${fresh} Work only there.
@@ -287,7 +289,7 @@ const sendBack = (sec, repro, verdict, routine) => {
 // The shortcut: merge the security-checked commit as it is, when its gate passes. No reviewer, no app.
 const mergeAsIs = (it, sec, repro) => agent(`Merge pull request #${it.number} as it is if its gate passes. Change no code and push nothing. ${UNTRUSTED}
 ${PATHS}
-1. Wait for the gate: \`python3 tools/pr-gate.py ${it.number} --wait 540 --approve-ci ${sec.facts.head_sha}\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most. Once CI is green, if Greptile still hasn't reviewed the head after 10 minutes, comment \`@greptileai review\` once. Exit 4: status head_moved.
+1. Wait for the gate: \`${prGate(it, sec)} ${it.number} --wait 540 --approve-ci ${sec.facts.head_sha}\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most. Once CI is green, if Greptile still hasn't reviewed the head after 10 minutes, comment \`@greptileai review\` once. Exit 4: status head_moved.
 2. Exit 0: squash-merge exactly the checked commit, \`gh pr merge ${it.number} --squash --match-head-commit ${sec.facts.head_sha} --subject "<Conventional Commit subject> (#${it.number})"\`, then ${cleanup(repro.worktree, `pr-${it.number}`)}. Status merged.
 Anything else (the gate fails or never settles, the merge is refused): status not_ready, and leave everything as it is.`,
   { label: `shortcut:${label(it)}`, phase: 'Merge', schema: SHORTCUT, model: 'sonnet' })

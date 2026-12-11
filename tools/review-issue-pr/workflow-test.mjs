@@ -228,6 +228,7 @@ for (const [what, judged] of [['farming', { ...feature, contribution: 'farming' 
 x = await run('pr 60', pr)
 check(x.passed['code-change'].untrusted === true && x.results[0].ranOn.includes('VM'), `an outside PR runs in the VM: ${JSON.stringify(x.passed['code-change'].untrusted)}`)
 check(x.prompts['confirm:pr#60'].includes('untrusted-vm.py run') && x.prompts['confirm:pr#60'].includes('GIT_CONFIG_VALUE_0=/dev/null gh pr checkout'), 'confirm runs its code in the VM and checks it out with its hooks off')
+check(!/`python3 tools\//.test(x.prompts['confirm:pr#60']) && x.prompts['confirm:pr#60'].includes('python3 <main checkout>/tools/pr-gate.py 60'), 'confirm runs the main checkout\'s pr-gate.py, never the branch\'s copy')
 x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
 check(x.passed['code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
 x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
@@ -238,6 +239,7 @@ x = await run('pr 64', { ...pr, codeChange: { blocked: 'waits', macApproval: 'th
 check(x.outcome === 'approve_mac' && x.results[0].why.includes('iPhone') && x.results[0].next.includes('runOnMac'), `a walk that needs this Mac asks the maintainer: ${x.outcome}`)
 x = await run('pr 65', { ...short, ...planOf(tier(65, 'lite', { files: [{ path: 'host/src/chat/a.rs', additions: 10 }, { path: 'host/src/chat/a_tests.rs', additions: 20 }] })) })
 check(x.ran('shortcut:') && x.prompts['confirm:pr#65'].includes('untrusted-vm.py run'), 'the shortcut proves an outside PR\'s tests in the VM too')
+check(!/`python3 tools\//.test(x.prompts['shortcut:pr#65']), 'the shortcut runs the main checkout\'s pr-gate.py')
 
 if (failures) process.exit(1)
 console.log('ok')

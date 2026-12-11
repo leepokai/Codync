@@ -23,12 +23,12 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Commands show their source's icon.
 - Bot-to-bot messages are a conversation you can join; update required.
 - A bot's threads can message each other.
-- Repeated routine runs take one line, and can be hidden.
+- Repeated routine runs take one line.
 - A thread's model panel sets its permissions, Fast mode and summaries.
 - Confirmations look like the iPhone's; Back cancels.
 - A thread's folder is in the ⋯ menu.
 - Lists keep their search on Back; one Back closes the model panel.
-- Better TalkBack in sheets, dialogs and color picker; sent messages glide in.
+- TalkBack reads sheet and dialog items one by one; sent messages glide in.
 
 ## 2.60.0
 ### zh-Hant

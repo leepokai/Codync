@@ -252,8 +252,12 @@ export class IslandModel extends Observable {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
       for (const id of this.deferred) if (!summary.permissions.some((p) => p.entryId === id)) this.deferred.delete(id)
-      this.pendingNotices = [...changes.reverse(), ...this.pendingNotices].filter((notice) => this.available(notice))
-      if (changes.length || !this.notice || !this.available(this.notice)) this.showNotice(this.pendingNotices.shift() ?? null)
+      const incoming = changes.reverse().filter((notice) => this.available(notice))
+      const active = this.notice && this.available(this.notice) ? this.notice : null
+      const pending = this.pendingNotices.filter((notice) => this.available(notice))
+      if (incoming.length && active?.roomRef) pending.unshift(active)
+      this.pendingNotices = [...incoming, ...pending]
+      if (incoming.length || !active) this.showNotice(this.pendingNotices.shift() ?? null)
     })
   }
 

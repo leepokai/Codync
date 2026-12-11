@@ -239,27 +239,44 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
   return next
 }
 
-/** Fresh outcomes per bot, oldest first: the Island shows the newest and queues the rest. */
+type TurnNotice = { notice: IslandNotice; rev?: number }
+
+/** Fresh outcomes in each computer's timeline, oldest first within that timeline. */
 export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: IslandBot[]): IslandNotice[] {
-  return bots.flatMap((b): IslandNotice[] => {
-    const prev = before.get(b.ref)
-    const replies = b.completions?.filter((reply) => !prev?.completionIds?.has(reply.id)) ?? []
-    const ownTurn = prev && inTurn(prev.chat) && !prev.away
-    const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
-    const room = prev ? b.roomFailures?.filter(({ id }) => !prev.roomFailureIds?.has(id)) ?? [] : []
-    const failed = ({ roomRef, text }: IslandRoomFailure): IslandNotice => ({ kind: 'failed', ref: b.ref, roomRef, text })
-    if (b.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
-      return [...room.sort((a, b) => a.rev - b.rev).map(failed), { kind: 'failed', ref: b.ref, text: freshError ? b.error : null }]
-    }
-    if (b.completions === undefined && ownTurn && b.chat === 'idle' && b.legacyStreamRev === prev.legacyStreamRev
-      && b.reply && b.reply.id !== prev.baselineReplyId) replies.push(b.reply)
-    const finished = (reply: IslandReply): IslandNotice => ({ kind: 'finished', ref: b.ref, text: reply.text || null })
-    if (!room.length) return replies.map(finished)
-    return [
-      ...room.map((failure) => ({ rev: failure.rev, notice: failed(failure) })),
-      ...replies.map((reply) => ({ rev: reply.rev ?? 0, notice: finished(reply) })),
-    ].sort((a, b) => a.rev - b.rev).map(({ notice }) => notice)
-  })
+  const byComputer = new Map<string, TurnNotice[]>()
+  for (const bot of bots) {
+    const [computerId] = bot.ref.split('/', 1)
+    const notices = byComputer.get(computerId) ?? []
+    notices.push(...noticesForBot(before.get(bot.ref), bot))
+    byComputer.set(computerId, notices)
+  }
+  return [...byComputer.values()].flatMap(noticesByRevision)
+}
+
+function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNotice[] {
+  const replies = bot.completions?.filter((reply) => !prev?.completionIds?.has(reply.id)) ?? []
+  const ownTurn = prev && inTurn(prev.chat) && !prev.away
+  const freshError = bot.errorId != null && bot.errorId !== prev?.baselineErrorId
+  const room = prev ? bot.roomFailures?.filter(({ id }) => !prev.roomFailureIds?.has(id)) ?? [] : []
+  const notices: TurnNotice[] = room.map(({ rev, roomRef, text }) => ({
+    rev, notice: { kind: 'failed', ref: bot.ref, roomRef, text },
+  }))
+  if (bot.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
+    notices.push({ notice: { kind: 'failed', ref: bot.ref, text: freshError ? bot.error : null } })
+    return notices
+  }
+  if (bot.completions === undefined && ownTurn && bot.chat === 'idle' && bot.legacyStreamRev === prev.legacyStreamRev
+    && bot.reply && bot.reply.id !== prev.baselineReplyId) replies.push(bot.reply)
+  for (const reply of replies) notices.push({ rev: reply.rev ?? 0, notice: { kind: 'finished', ref: bot.ref, text: reply.text || null } })
+  return notices
+}
+
+function noticesByRevision(notices: TurnNotice[]): IslandNotice[] {
+  // Direct failures have no revision; sort only the notices that carry one.
+  const ordered = notices.flatMap(({ rev, notice }) => rev === undefined ? [] : [{ rev, notice }])
+    .sort((a, b) => a.rev - b.rev)
+  let index = 0
+  return notices.map(({ rev, notice }) => rev === undefined ? notice : ordered[index++]!.notice)
 }
 
 /** The bot in the big slot: one that needs you, else one working, else the first. */

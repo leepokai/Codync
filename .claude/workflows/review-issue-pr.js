@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-issue-pr',
   description: 'Decide whether to take an issue or pull request someone else opened, and draft the reply: security and prompt-injection check, judge it, prove the problem on dev, then merge a proven small bug fix or hand it to code-change (docs/guides/issue-pr-review.md)',
-  whenToUse: 'Before acting on an issue or pull request someone else opened (our own changes use code-change; release pull requests into main go through release-pr). args: {items: "pr 280, issue 283" | [{kind: "issue" | "pr", number}], approved?: [numbers the maintainer approved after an ask], approveSmallFeatures?: true (the maintainer pre-approved small features: they go on past the judge like bug fixes), runOnMac?: [numbers of outside PRs the maintainer read and approved to run on this Mac, after an approve_mac outcome], e2e?: "minimal" | "full"}',
+  whenToUse: 'Before acting on an issue or pull request someone else opened (our own changes use code-change; release pull requests into main go through release-pr). args: {items: "pr 280, issue 283" | [{kind: "issue" | "pr", number}], approved?: [numbers the maintainer approved after an ask], approveSmallFeatures?: true (the maintainer pre-approved small features: they go on past the judge like bug fixes), runOnMac?: [{number, head: the full sha the maintainer read}] (outside PRs approved to run on this Mac, after an approve_mac outcome; a head pushed since is not covered), e2e?: "minimal" | "full"}',
   phases: [
     { title: 'Plan', detail: 'tools/review-issue-pr/plan.mjs picks each item\'s tier from GitHub\'s metadata; dev\'s known CI failures, once for the batch' },
     { title: 'Security', detail: 'read-only, before anything from an item runs: code security and prompt injection (lite: one lens for both)' },
@@ -22,7 +22,11 @@ if (!items.length || items.some((i) => !['issue', 'pr'].includes(i.kind) || !i.n
 const approved = new Set((input.approved ?? []).map(Number))
 const approveSmallFeatures = input.approveSmallFeatures === true
 // Outside PRs whose diff the maintainer read and approved to run on this Mac (docs/guides/security-check.md#running-outside-code).
-const runOnMac = new Set((input.runOnMac ?? []).map(Number))
+// The approval is for the head they read: a commit the contributor pushes afterwards is not covered.
+const runOnMac = new Map((input.runOnMac ?? []).map((a) => [Number(a?.number), String(a?.head ?? '')]))
+if ([...runOnMac].some(([number, head]) => !number || !/^[0-9a-f]{40}$/.test(head))) {
+  throw new Error('args.runOnMac names each approved pull request with the head the maintainer read: [{number: 812, head: "<full sha>"}]')
+}
 const e2e = input.e2e === 'full' ? 'full' : 'minimal'
 // Security, confirmation and judgment run on Opus or above, whatever model started the session; the mechanical steps
 // (running the planner, reading dev's CI, waiting for the gate) on cheaper ones.
@@ -37,7 +41,8 @@ const PATHS = 'The repository is leepokai/Codync. The main checkout is the paren
 // the maintainer approves it for this Mac. Our own PRs (the maintainer's, and our bots' and agents', which open them as
 // the maintainer) keep running here.
 const outside = (it, sec) => it.kind === 'pr' && sec.facts?.external !== false
-const untrusted = (it, sec) => outside(it, sec) && !runOnMac.has(it.number)
+const approvedForMac = (it, sec) => runOnMac.get(it.number) === sec.facts?.head_sha
+const untrusted = (it, sec) => outside(it, sec) && !approvedForMac(it, sec)
 // Git with the branch's own hooks off: \`gh pr checkout\` and every git call in its worktree would otherwise run the
 // branch's .githooks on this Mac (core.hooksPath is relative).
 const NO_HOOKS = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null'
@@ -303,7 +308,7 @@ const NEXT = {
   reply: SHOW,
   changes: `Add why it goes back (why) to the review draft where it lacks it. ${SHOW} It is posted as a review requesting changes. Remove its worktree if it has one (confirm.worktree).`,
   merged: `${SHOW} Then close the linked issues with "fixed on dev by #N, ships in the next release" (gh issue close N --reason completed): a fix merged into dev closes its issue. \`git -C <main checkout> pull --ff-only origin dev\`.`,
-  approve_mac: 'Everything that could run in the codync-untrusted VM ran there (codeChange.e2e). What is left needs this Mac (why). Show the maintainer the PR\'s whole diff (`gh pr diff N`, at security.facts.head_sha) and the VM results, then ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with runOnMac: [N] (a fresh run if the head moved); its report says the maintainer approved. The worktree is kept.',
+  approve_mac: 'Everything that could run in the codync-untrusted VM ran there (codeChange.e2e). What is left needs this Mac (why). Show the maintainer the PR\'s whole diff (`gh pr diff N`, at security.facts.head_sha) and the VM results, then ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with runOnMac: [{number: N, head: security.facts.head_sha}], the head they read (a head pushed since isn\'t covered: it runs in the VM again and asks again); its report says the maintainer approved. The worktree is kept.',
   unfinished: 'Report to the maintainer what stopped it (why). Its worktree is kept: stop its `npm run dev` sandbox, keeping the files. A head that moved needs a fresh run (never resumeFromRunId, which replays the old security check) before anything else. Any drafts (replies to Greptile threads): ' + SHOW,
 }
 
@@ -420,8 +425,8 @@ for (const [i, it] of items.entries()) {
   const { sec, verdict } = triaged[i] ?? { sec: NO_SECURITY, verdict: null }
   const result = await reviewItem(it, plan, sec, verdict, baseline)
   const ran = !outside(it, sec) ? 'our own: on this Mac'
-    : runOnMac.has(it.number) ? 'outside: on this Mac, approved by the maintainer after reading the diff'
-      : 'outside: only in the codync-untrusted VM'
+    : approvedForMac(it, sec) ? 'outside: on this Mac, approved by the maintainer after reading the diff'
+      : `outside: only in the codync-untrusted VM${runOnMac.has(it.number) ? ' (the approval was for another head)' : ''}`
   results.push({ item: label(it), plan, security: sec, ranOn: ran, next: NEXT[result.outcome], ...result })
   log(`${label(it)}: ${result.outcome}`)
 }

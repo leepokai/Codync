@@ -233,8 +233,12 @@ x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, exte
 check(x.passed['code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
 x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
 check(x.passed['code-change'].untrusted === true, 'an author nobody named counts as outside')
-x = await run({ items: 'pr 63', runOnMac: [63] }, pr)
+x = await run({ items: 'pr 63', runOnMac: [{ number: 63, head }] }, pr)
 check(x.passed['code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
+// The approval is for the head the maintainer read: a commit pushed after it runs in the VM again.
+x = await run({ items: 'pr 66', runOnMac: [{ number: 66, head: 'b'.repeat(40) }] }, pr)
+check(x.passed['code-change'].untrusted === true && x.prompts['confirm:pr#66'].includes('untrusted-vm.py run') && x.results[0].ranOn.includes('VM'), `an approval of another head doesn't cover this one: ${x.results[0].ranOn}`)
+check(await run({ items: 'pr 67', runOnMac: [67] }, pr).then(() => false, (e) => /runOnMac/.test(e.message)), 'an approval that names no head is refused')
 x = await run('pr 64', { ...pr, codeChange: { blocked: 'waits', macApproval: 'the walk needs this Mac: the iPhone simulator flows (chat)', next: 'n', e2e: { checks: [] } } })
 check(x.outcome === 'approve_mac' && x.results[0].why.includes('iPhone') && x.results[0].next.includes('runOnMac'), `a walk that needs this Mac asks the maintainer: ${x.outcome}`)
 x = await run('pr 65', { ...short, ...planOf(tier(65, 'lite', { files: [{ path: 'host/src/chat/a.rs', additions: 10 }, { path: 'host/src/chat/a_tests.rs', additions: 20 }] })) })

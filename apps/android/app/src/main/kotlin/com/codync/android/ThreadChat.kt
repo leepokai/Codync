@@ -218,7 +218,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
             androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
             val rows = remember(items) { items.arriving() }
-            ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live,
+            // The working line as shown below: its coming back with the link is a new last row to glide to.
+            ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live && online,
                 padding = PaddingValues(start = 16.dp, end = 16.dp, top = headerBottom + 26.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
                 val failure = error
                 when {

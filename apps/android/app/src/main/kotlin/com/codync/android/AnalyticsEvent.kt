@@ -298,6 +298,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
         override val properties get() = mapOf("count" to JsonPrimitive(count))
     }
+    /** Settings › Chat › Show routine runs was switched on this device (iOS `routineRunsShown`). */
+    data class RoutineRunsShown(val on: Boolean) : AnalyticsEvent("routine_runs_shown") {
+        override val properties get() = mapOf("on" to JsonPrimitive(on))
+    }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
     data class NeedsYouOpened(val target: NeedsYouTarget) : AnalyticsEvent("needs_you_opened") {

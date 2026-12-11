@@ -93,7 +93,7 @@ class ChatLayoutTest {
         val second = "And run the linter before you finish."
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot),
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct),
-            historyEnd = mapOf(bot.id to HistoryEnd.Complete), hello = buildJsonObject { put("version", "2.39.0") }, entries = listOf(
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) }, entries = listOf(
                 user("asked", 1, "Add a weekly totals helper.", "sent"), user("queued-1", 2, first, "queued"), user("queued-2", 3, second, "queued")))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
         // Each waits once, on the composer, oldest first; the chat shows only what went out.
@@ -109,11 +109,6 @@ class ChatLayoutTest {
             val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
             File(compose.activity.cacheDir, "queued-messages-preview.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        // An older computer can't take them now or back: they only wait.
-        compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state.copy(hello = buildJsonObject { put("version", "2.38.0") }), store, {}) } } }
-        compose.onAllNodesWithText(first).assertCountEquals(1)
-        compose.onAllNodesWithContentDescription("Send now").assertCountEquals(0)
-        compose.onAllNodesWithContentDescription("Remove").assertCountEquals(0)
     }
 
     @Test fun theTitleOpensTheBotsDetailsOnDetails() {

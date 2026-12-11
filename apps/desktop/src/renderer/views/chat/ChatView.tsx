@@ -13,7 +13,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics, useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
-import { buildChat, type ChatItem } from './chat-items'
+import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { ConversationLinkRow } from './ConversationLinkRow'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
@@ -349,7 +349,9 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const entries = store.allEntries(botId)
   // What voice calls carried shows in each call's conversation, not in the chat; what waits for the bot, in the queue.
   const working = !!bot && isWorking(bot)
-  const chatOf = useCallback((list: Entry[]) => buildChat(outsideQueue(hidingCalls(list), working)), [working])
+  // Routines' run lines unless Show routine runs is off.
+  const [routineRuns] = usePref(prefs.routineRuns)
+  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
   const steps = useMemo(() => workingSteps(entries), [entries])
   // `reveal`: a task's card loads older pages until the chat has it.

@@ -8,6 +8,11 @@ import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// Files that decide what runs with a Cloudflare token or ships to production (tools/deployment-files.json, also read by
+// tools/pr-validation.py): a change to one waits for the maintainer's approval, which its PR body states.
+const DEPLOYMENT = JSON.parse(readFileSync(new URL('../deployment-files.json', import.meta.url), 'utf8')).map((r) => new RegExp(r))
+export const deploymentFiles = (paths) => paths.filter((p) => DEPLOYMENT.some((r) => r.test(p)))
+
 export const TIERS = ['light', 'standard', 'full']
 // How many subagents the reviewer may start, at most.
 const SUBAGENTS = { light: 0, standard: 2, full: 4 }
@@ -210,6 +215,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
     areas,
     lines,
     files: changed.map((f) => f.path),
+    deploymentFiles: deploymentFiles(changed.map((f) => f.path)),
     // Whether anything but docs (and a version bump) changed: if not, the workflow has nothing to walk or review.
     code: kinds.some((k) => k.area !== 'docs'),
     subagents: SUBAGENTS[tier],

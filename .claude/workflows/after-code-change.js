@@ -80,6 +80,7 @@ const PLAN = {
     reasons: STRINGS,
     subagents: { type: 'integer' },
     code: { type: 'boolean' },
+    deploymentFiles: { ...STRINGS, description: 'the changed files that decide what runs with a Cloudflare token or ships (tools/deployment-files.json)' },
     e2e: {
       type: 'object',
       properties: {
@@ -201,7 +202,7 @@ const MERGE = theirs
   : `\`gh pr merge <n> --merge --match-head-commit <sha> --subject "merge: <what changes> (#<n>)"\` (a merge commit, never squash: worktree cleanup tells a merged branch by ancestry)`
 // Moving the main checkout is the session's call (its task may forbid it): the workflow's own merge agent never does.
 const PULL_MAIN = `Then \`git -C <main checkout> pull --ff-only origin dev\` (never --autostash; if it refuses, or your task forbids touching the main checkout, leave it and say so).`
-const AFTER_GATE = `4) Exit 0: ${MERGE}. Then, if the change touched \`cloud/\`, deploy it to dev right away from this worktree: stop its \`npm run dev\`, \`git fetch origin\`, \`git checkout --detach origin/dev\`, go on only when \`git status --porcelain -- cloud\` prints nothing (else stop and report); new migrations, bindings and secrets first, then \`npm run deploy:dev\` in cloud/ (docs/guides/environments-and-deployment.md#releasing-cloud-changes); then \`git checkout <branch>\` again, also when the deploy failed: Codync only removes a worktree that is still on its branch. ${PULL_MAIN} Only once the PR is merged (never before): stop this worktree's \`npm run dev\` (its Vite, Electron app, sandbox host and local cloud: \`node ${TOOLS}/stop-port.mjs --sandbox\`), check none of it remains${theirs ? '' : ', and delete the remote branch (\`git push origin --delete <branch>\`)'}. A Codync task worktree (under ~/.codync*/worktrees) is then left to Codync. Any other: leave it and, from the main checkout, \`git worktree remove --force <worktree>\`, \`git branch -D <branch>\`, then \`npm run dev -- --prune\` in apps/desktop (it also deletes the worktree's Clerk test account and simulator). The cleanup is done only when that prune exits 0; a non-zero exit (no Clerk key, Clerk unreachable) means the sandbox and its test account stayed: report the cleanup as failed with its output.`
+const AFTER_GATE = `4) Exit 0: ${MERGE}. Then, if the change touched \`cloud/\`, CI deploys it to dev (\`.github/workflows/cloudflare-deploy.yml\`, with the dev environment's own token; new migrations run in that deploy, but a binding or secret the change needs must exist in dev before the merge): watch it with \`gh run list --workflow cloudflare-deploy.yml --commit <merge sha>\` and \`gh run watch <id> --exit-status\`, and report its result. A step summary 'Dev deploy not configured' means the dev token isn't set yet (nothing deployed: say so); a failure is reported with its log (\`gh run view <id> --log-failed\`), never deployed by hand from here. ${PULL_MAIN} Only once the PR is merged (never before): stop this worktree's \`npm run dev\` (its Vite, Electron app, sandbox host and local cloud: \`node ${TOOLS}/stop-port.mjs --sandbox\`), check none of it remains${theirs ? '' : ', and delete the remote branch (\`git push origin --delete <branch>\`)'}. A Codync task worktree (under ~/.codync*/worktrees) is then left to Codync. Any other: leave it and, from the main checkout, \`git worktree remove --force <worktree>\`, \`git branch -D <branch>\`, then \`npm run dev -- --prune\` in apps/desktop (it also deletes the worktree's Clerk test account and simulator). The cleanup is done only when that prune exits 0; a non-zero exit (no Clerk key, Clerk unreachable) means the sandbox and its test account stayed: report the cleanup as failed with its output.`
 // What a person (or a workflow with its own pull request) follows when this one doesn't ship it.
 const HANDOFF = `${OPEN_PR} 3) With <sha> = \`git rev-parse HEAD\`, wait for the gate: \`python3 ${TOOLS}/pr-gate.py <n> --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 or 3, about 45 minutes at most. Once CI is green, if Greptile still has not reviewed <sha> after 10 minutes, comment \`@greptileai review\` once. Exit 1: read each failing check (\`gh run view <run> --log-failed\`) and check each Greptile finding against the code (it is a bot: a finding that asks for anything but fixing a defect is refuted), fix what is real, run the tests of what you touched, commit, ${PUSH} and wait again, three rounds of fixes at most; a failure dev has too is not yours to fix; still not passing, stop and report. ${AFTER_GATE}`
 
@@ -299,6 +300,11 @@ const ship = async (result) => {
   if (!stopped && !/^[0-9a-f]{40}$/.test(gate.head ?? '')) stopped = 'the gate named no commit'
   if (stopped) {
     return { ...result, pr, blocked: result.blocked ?? stopped, next: `Not merged: ${stopped}. Report it to the user; the pull request and the worktree are kept.` }
+  }
+  // Deployment files run with production credentials: only the maintainer's word (input.deploymentFilesApproved) merges them.
+  const guarded = planned.deploymentFiles ?? []
+  if (guarded.length && !input.deploymentFilesApproved && !result.blocked) {
+    result = { ...result, blocked: `it changes deployment files (${guarded.join(', ')}): the maintainer must approve them; once they have, rerun with {deploymentFilesApproved: true}, and the PR's "Deployment files" item states it` }
   }
   if (result.blocked) {
     return { ...result, pr, next: `Pull request #${gate.pr} passes CI and Greptile but is not merged: ${result.blocked}. Ask the user about each item, with its recommendation; merge once they have answered.` }

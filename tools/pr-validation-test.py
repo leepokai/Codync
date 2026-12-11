@@ -61,4 +61,13 @@ for kept in ("web/public/screens/a.webp", "marketing/app-store-screenshots/publi
              "apps/android/app/src/main/res/drawable/a.webp", "apps/ios/Kit/Sources/CodyncUI/Resources/a.mp4"):
     assert media(kept) == [], kept
 assert media("docs/screenshots/old.png", "modified") == [] and media("docs/screenshots/old.png", "removed") == []
+# Deployment files: a PR that changes one must tick the "Deployment files" item without N/A.
+touch = [{"filename": ".github/workflows/cloudflare-deploy.yml"}]
+assert mod.deployment_problems(ticked, [{"filename": "docs/a.md"}]) == []
+assert mod.deployment_problems(ticked, touch), "an N/A tick on a deployment file must fail"
+approved = ticked.replace(", or N/A: none touched", "")
+assert mod.deployment_problems(approved, touch) == []
+assert mod.deployment_problems(approved.replace("- [x] Deployment", "- [ ] Deployment"), touch)
+assert mod.deployment_problems(approved, [{"filename": "cloud/package-lock.json"}, {"filename": "tools/release-deploy.py"}]) == []
+assert mod.deployment_problems(ticked, [{"filename": "cloud/src/index.ts"}]) == []
 print("ok")

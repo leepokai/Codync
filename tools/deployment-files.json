@@ -1,0 +1,6 @@
+[
+  "^\\.github/",
+  "^tools/(release-deploy|pr-validation)",
+  "^tools/deployment-files\\.json$",
+  "^(cloud|relay|discord)/(package(-lock)?\\.json|wrangler\\.(toml|jsonc?))$"
+]

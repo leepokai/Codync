@@ -1,10 +1,12 @@
 name: Auto Tag
 
+# Starts when main's Cloudflare deploy ends and only goes on when it succeeded: a failed deploy tags nothing, so no
+# host ships ahead of its cloud (#741). The version is whatever main's project file says: no change to it, no tag.
 on:
-  push:
+  workflow_run:
+    workflows: ["Cloudflare deploy"]
+    types: [completed]
     branches: [main]
-    paths:
-      - "apps/Codync.xcodeproj/project.pbxproj"
 
 permissions:
   contents: write
@@ -12,10 +14,12 @@ permissions:
 
 jobs:
   tag:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           token: ${{ secrets.TAP_TOKEN }}
 

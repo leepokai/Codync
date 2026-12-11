@@ -20,6 +20,7 @@ For a feature, reaching that score is part of the PR.
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
 - [ ] Made with Claude Code: ran the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) from the change's worktree and pasted its final report below
+- [ ] Deployment files (`.github/`, deploy scripts, Worker packages and wrangler configs: `tools/deployment-files.json`): the maintainer approved this change, or N/A: none touched
 - [ ] Targets `dev`, not `main`
 
 ### Notes

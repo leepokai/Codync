@@ -371,6 +371,7 @@ const compaction = {
     const entries = await t.history(bot.id);
     completed(answer, entries);
     if (!entries.some((e) => e.kind === "notice" && e.data.compaction)) throw new Error(`no compaction notice (${entries.map((e) => e.kind).join(", ")})`);
+    if (!entries.some((e) => e.kind === "notice" && e.data.compaction?.summary)) throw new Error("the compaction notice has no summary");
     await t.nextTurn(bot.id);
     return "compacted, and the next turn answered";
   },

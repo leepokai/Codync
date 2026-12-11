@@ -230,6 +230,27 @@ fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
     assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
 }
 
+/// A `/compact` on Claude Code 2.1.345 completes with its summary, never sent as the user's words.
+#[test]
+fn a_compaction_on_claude_2_1_345_carries_its_summary() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture("crates/agent/src/native/fixtures/claude-2.1.345-compact.jsonl"), &[]);
+    let turn = adapter.prompt();
+    let updates: Vec<&Value> = turn.iter().map(|l| &l["params"]["update"]).collect();
+    let summary = updates
+        .iter()
+        .filter(|u| u["sessionUpdate"] == "compaction_update" && u["status"] == "completed")
+        .find_map(|u| u["summary"]["text"].as_str());
+    assert!(summary.is_some_and(|s| s.contains("Summary:")), "{updates:#?}");
+    assert!(
+        !updates.iter().any(|u| u["content"]["text"].as_str().is_some_and(|t| t.starts_with("This session"))
+            && u["sessionUpdate"] != "compaction_update"),
+        "{updates:#?}"
+    );
+}
+
 /// A Stop during the `UserPromptSubmit` hooks (Claude Code 2.1.339): the message is dropped without its echo, and the
 /// prompt answers `cancelled` at the interrupt's `result` instead of waiting for an echo until the host kills Claude.
 #[test]

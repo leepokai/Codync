@@ -126,8 +126,8 @@ struct LimitControl: View {
     }
 }
 
-/// A bot's Threads at once: Unlimited or a Specific number typed in, applied when the field is left or submitted.
-/// Anything but a whole number from 1 to `most` puts the old number back.
+/// A bot's Threads at once: Unlimited or a Specific number typed in, which counts as soon as it is a whole number from
+/// 1 to `most`. Anything else puts the last such number back when the field is left or submitted.
 struct ThreadsAtOnce: View {
     @Binding var limit: ThreadLimit
     let unlimitedAllowed: Bool
@@ -159,16 +159,21 @@ struct ThreadsAtOnce: View {
                     .focused($typing)
                     .onSubmit { apply(count) }
                     .onChange(of: typing) { if !typing { apply(count) } }
+                    // The number pad has no Return and Save doesn't end the typing: a number that fits counts as typed.
+                    .onChange(of: text) { if let typed { limit = .count(typed) } }
                     .accessibilityIdentifier("threads-at-once")
             }
             .onAppear { text = String(count) }
-            .onChange(of: count) { text = String(count) }
+            .onChange(of: count) { if typed != count { text = String(count) } }
             .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 
+    /// The number in the field, when it is one the host takes.
+    private var typed: Int? { Int(text.trimmingCharacters(in: .whitespaces)).flatMap { (1...most).contains($0) ? $0 : nil } }
+
     private func apply(_ old: Int) {
-        let n = Int(text.trimmingCharacters(in: .whitespaces)).flatMap { (1...most).contains($0) ? $0 : nil } ?? old
+        let n = typed ?? old
         text = String(n)
         limit = .count(n)
     }

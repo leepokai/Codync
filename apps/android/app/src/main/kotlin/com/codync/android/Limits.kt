@@ -70,8 +70,8 @@ import com.codync.android.design.*
 
 /**
  * Threads at once: Unlimited (the default) or Specific number, typed straight in (1 to the host's limit). Where the host has
- * no Unlimited (`hello.unlimitedThreads`) only the number shows. A number applies on Done or when the field loses focus;
- * empty, 0 or too big goes back to the one it had. Choosing Specific starts at [DEFAULT_MAX_THREADS].
+ * no Unlimited (`hello.unlimitedThreads`) only the number shows. A number applies as it is typed; on Done or when the
+ * field loses focus, empty, 0 or too big goes back to the one it had. Choosing Specific starts at [DEFAULT_MAX_THREADS].
  */
 private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val count = draft.maxThreads ?: return
@@ -99,8 +99,10 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
 /** The number field of Specific number: [count] is what it holds now; [set] gets a whole number within 1 to [limit]. */
 @Composable private fun ThreadsNumber(count: Int, limit: Int, set: (Int) -> Unit) {
     var text by remember(count) { mutableStateOf(count.toString()) }
-    val apply = { text.toIntOrNull()?.takeIf { it in 1..limit }?.let(set) ?: run { text = count.toString() } }
-    PlainTextField(text, { text = it.filter(Char::isDigit).take(2) },
+    val typed = { text.toIntOrNull()?.takeIf { it in 1..limit } }
+    val apply = { if (typed() == null) text = count.toString() }
+    // Save doesn't end the typing, so a number that fits counts as it is typed.
+    PlainTextField(text, { text = it.filter(Char::isDigit).take(2); typed()?.let(set) },
         Modifier.width(64.dp).pill(Palette.background).onFocusChanged { if (!it.isFocused) apply() },
         "$count", singleLine = true, style = Type.body.copy(textAlign = TextAlign.Center),
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),

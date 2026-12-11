@@ -509,6 +509,10 @@ mod tests {
         assert!(prompt.contains("Don't end your turn while something you started in the background still runs"));
         assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
         assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
+        // Only a task the bot's chat handed out can reach the other threads.
+        assert!(prompt.contains("tell each working thread it concerns once with tell_thread"), "{prompt}");
+        let users = Task { source: Source::User, ..task.clone() };
+        assert!(!task_prompt(&users, true).contains("tell_thread"));
         task.cut_in = true;
         assert!(task_prompt(&task, true).contains("set aside"));
         let next = task_prompt(&task, false);

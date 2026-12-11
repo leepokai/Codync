@@ -321,6 +321,11 @@ mod tests {
         }
         assert!(notices(&hub, "thread-a").is_empty(), "the earlier one isn't told");
         assert!(involved(&hub, "b", "a"));
+        // It waits for the running turn to end, and the task isn't over before it is read.
+        let history = hub.store.history("thread-b", i64::MAX, 20).expect("read");
+        let notice = history.iter().find(|e| e.data[FIELD] == true).expect("posted");
+        assert!(crate::chat::work::never_interrupts(&notice.data));
+        assert_eq!(hub.store.queued_messages("thread-b").expect("read").len(), 1);
         std::fs::remove_dir_all(&root).expect("removed");
     }
 }

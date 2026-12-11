@@ -724,6 +724,23 @@ mod tests {
     }
 
     #[test]
+    fn only_a_bots_thread_refuses_claude_codes_own_session_messaging() {
+        let settings = |more: Value| {
+            let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
+            cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            claude_options(&serde_json::from_value(cfg).unwrap())["settings"].clone()
+        };
+        let thread = settings(json!({"threadOf": "b"}));
+        assert_eq!(thread["crossSessionInbound"], "refuse");
+        assert_eq!(thread["permissions"]["deny"], json!(["ListAgents"]));
+        for kept in [json!({}), json!({"threadOf": "b", "plain": true})] {
+            let kept = settings(kept);
+            assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
+            assert!(kept["permissions"].get("deny").is_none(), "{kept}");
+        }
+    }
+
+    #[test]
     fn claude_streams_thinking_summaries() {
         let cfg: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"})).unwrap();

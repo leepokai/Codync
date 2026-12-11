@@ -2967,12 +2967,12 @@
   "Settings picked for this thread": "这个 thread 用你选的设置",
   "U uses the bot's settings": "U 使用 bot 的设置",
   "m permissions · v Fast · c summarize": "m 权限 · v 快速 · c 摘要",
-  "Talking with {name}": "正在与 {name} 对话",
-  "Conversation with {name}": "与 {name} 的对话",
   "Waiting for you": "等你确认",
-  "Replied": "已回复",
   "Didn't complete": "未完成",
   "Limit bot-to-bot rounds": "限制 bot 之间的往返次数",
   "How many times bots can pass a request back and forth before it stops.": "bot 之间来回传递一个请求的次数上限，超过就停止。",
-  "From conversation {name}": "来自对话 {name}"
+  "From conversation {name}": "来自对话 {name}",
+  "Messaged": "已发消息",
+  "Message from": "消息来自",
+  "{count} messages with": "{count} 条消息往来："
 }

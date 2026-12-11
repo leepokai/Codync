@@ -31,8 +31,6 @@ struct ChatRow: View {
     var openPlanVersion: ((Int) -> Void)?
     /// A group member's line about a task it started there: that member's thread.
     var openGroupTask: ((GroupTask) -> Void)?
-    /// A bot-to-bot request's row: the conversation it opens, by id.
-    var openConversation: ((String) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -82,8 +80,6 @@ struct ChatRow: View {
                 SessionDivider(text: entry.data.text ?? "New session").padding(.top, 10)
             } else if let card = entry.data.handoff {
                 HandoffCardRow(entry: entry, card: card).padding(.top, 10)
-            } else if let link = entry.data.conversation {
-                ConversationLinkRow(entry: entry, link: link, open: openConversation).padding(.top, 6)
             } else if let change = entry.data.agentSwitch {
                 AgentSwitchRow(entry: entry, change: change).padding(.top, 10)
             } else if let resend = entry.data.resend, let line = resend.line() {

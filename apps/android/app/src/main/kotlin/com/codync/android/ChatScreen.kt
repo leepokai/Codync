@@ -377,6 +377,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                         }, openGroupTask = { link -> openGroupTask(state, link) })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
+                is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
             }
             } }
         }

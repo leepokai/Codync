@@ -337,6 +337,11 @@ struct ThreadChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, 12)
+        case .conversation(let entries):
+            ConversationLinkRow(entries: entries) { id in
+                Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
+                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
+            }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.
             EmptyView()
@@ -359,11 +364,7 @@ struct ThreadChatView: View {
                     ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
-                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) },
-                            openConversation: { id in
-                                Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
-                                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
-                            })
+                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
                 }
             }
         }

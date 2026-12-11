@@ -366,7 +366,7 @@ fn braille2(app: &App, b: &Bot) -> [Line<'static>; 2] {
 }
 
 /// One cell for a bot id (its initial on its color) or `"user"` (Y), as in a group's avatar stack.
-fn person(app: &App, id: &str) -> Span<'static> {
+pub(super) fn person(app: &App, id: &str) -> Span<'static> {
     let t = theme();
     if id == "user" {
         return Span::styled("Y", t.text.patch(t.btn).add_modifier(Modifier::BOLD));

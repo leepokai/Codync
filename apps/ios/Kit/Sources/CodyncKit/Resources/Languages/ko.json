@@ -2967,12 +2967,12 @@
   "Settings picked for this thread": "이 thread에 선택한 설정",
   "U uses the bot's settings": "U 봇 설정 사용",
   "m permissions · v Fast · c summarize": "m 권한 · v 빠르게 · c 요약",
-  "Talking with {name}": "{name}와(과) 대화 중",
-  "Conversation with {name}": "{name}와(과)의 대화",
   "Waiting for you": "응답을 기다리는 중",
-  "Replied": "답장함",
   "Didn't complete": "완료되지 않음",
   "Limit bot-to-bot rounds": "봇 간 왕복 횟수 제한",
   "How many times bots can pass a request back and forth before it stops.": "봇끼리 요청을 주고받을 수 있는 횟수입니다. 넘으면 멈춥니다.",
-  "From conversation {name}": "{name} 대화에서"
+  "From conversation {name}": "{name} 대화에서",
+  "Messaged": "메시지 보냄",
+  "Message from": "보낸 사람",
+  "{count} messages with": "메시지 {count}개:"
 }

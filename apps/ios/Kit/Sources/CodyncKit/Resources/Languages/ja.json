@@ -2968,12 +2968,12 @@
   "Settings picked for this thread": "この thread 用に選んだ設定",
   "U uses the bot's settings": "U でボットの設定を使う",
   "m permissions · v Fast · c summarize": "m 権限 · v 高速 · c 要約",
-  "Talking with {name}": "{name} と会話中",
-  "Conversation with {name}": "{name} との会話",
   "Waiting for you": "あなたの対応待ち",
-  "Replied": "返信済み",
   "Didn't complete": "完了しませんでした",
   "Limit bot-to-bot rounds": "bot 間の往復回数を制限",
   "How many times bots can pass a request back and forth before it stops.": "bot がリクエストをやり取りできる回数の上限です。超えると停止します。",
-  "From conversation {name}": "会話「{name}」から"
+  "From conversation {name}": "会話「{name}」から",
+  "Messaged": "メッセージ送信済み",
+  "Message from": "メッセージの送信元",
+  "{count} messages with": "{count} 件のメッセージ："
 }

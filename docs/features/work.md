@@ -946,7 +946,7 @@ mode). A host before it doesn't know the call, and the app keeps its default. Th
 setup, as before. `work_added` says `lastChoice` for the user's thread without a bot.
 
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
-`<bot-profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `<user_message>` or `<codync_note>` tags on
+`<bot_profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `<user_message>` or `<codync_note>` tags on
 the user's messages; the user's words reach the agent as written. Its approval and choice cards and sign-in go to
 the box's chat, which the Threads page shows in the thread, as for any thread. Everything else is a thread the user
 started: it takes messages, can be stopped, steered and tried again, and reports to no chat.

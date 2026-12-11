@@ -144,5 +144,4 @@ jobs:
         if: always() && env.ACCOUNT == 'true'
         env:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
-        run: |
-          node -e "import('./tools/dev-account.mjs').then((m) => m.deleteTestAccount(process.env.CHECKOUT)).then((had) => console.log(had ? 'Deleted.' : 'No account.'))"
+        run: node tools/ci-account-cleanup.mjs "$CHECKOUT"

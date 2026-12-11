@@ -502,13 +502,17 @@
   opacity: 0.7;
 }
 
-/* A request between bots in a bot's chat: opens their conversation. */
+/* Requests between bots in a bot's chat, as one centered line: opens their conversation. */
 .conversation-link {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   max-width: 100%;
   margin: 0 auto;
-  padding: 8px 0;
-  text-align: left;
+  padding: 10px 0;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+.conversation-link.failed {
+  color: var(--danger);
 }

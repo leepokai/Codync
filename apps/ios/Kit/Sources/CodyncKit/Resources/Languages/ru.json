@@ -2968,12 +2968,12 @@
   "Settings picked for this thread": "Настройки, выбранные для этого thread",
   "U uses the bot's settings": "U — настройки бота",
   "m permissions · v Fast · c summarize": "m разрешения · v Быстро · c сводка",
-  "Talking with {name}": "Разговор с {name}",
-  "Conversation with {name}": "Беседа с {name}",
   "Waiting for you": "Ждёт вас",
-  "Replied": "Получен ответ",
   "Didn't complete": "Не завершено",
   "Limit bot-to-bot rounds": "Ограничить обмен между ботами",
   "How many times bots can pass a request back and forth before it stops.": "Сколько раз боты могут передавать запрос друг другу, прежде чем он остановится.",
-  "From conversation {name}": "Из беседы {name}"
+  "From conversation {name}": "Из беседы {name}",
+  "Messaged": "Написано",
+  "Message from": "Сообщение от",
+  "{count} messages with": "Сообщений: {count} —"
 }

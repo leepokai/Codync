@@ -65,8 +65,8 @@ export function MemoryFileSheet({ memory, target, items, hasNote, openNote }: {
   openNote: (name: string) => void
 }) {
   const tr = useTr()
-  const detail = useMemoryFile(memory, target.shared, target.name)
-  const edit = useFileEdit(memory, target.shared, target.name, detail)
+  const [detail, setDetail] = useMemoryFile(memory, target.shared, target.name)
+  const edit = useFileEdit(memory, target.shared, target.name, detail, setDetail)
   const folder = target.name.slice(0, -baseName(target.name).length)
   const file = detail?.hash ? { name: target.name, hash: detail.hash } : null
 

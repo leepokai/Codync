@@ -26,8 +26,8 @@ export function MemoryLayerView({ memory, shared, layer, notes, editable, openNo
   importNotes: () => void
 }) {
   const tr = useTr()
-  const detail = useMemoryFile(memory, shared, MAIN)
-  const edit = useFileEdit(memory, shared, MAIN, detail)
+  const [detail, setDetail] = useMemoryFile(memory, shared, MAIN)
+  const edit = useFileEdit(memory, shared, MAIN, detail, setDetail)
   return <>
     <CardSection
       title={<HStack gap={6} align="baseline">

@@ -8,7 +8,7 @@ import { ErrorText, Field, useBusyAction } from '../marketplace/pieces'
 import { ConflictBox, SaveButton } from './MemoryEditors'
 import { fileLines, warningTexts } from './memory-edits'
 
-/** A memory file as it is now, read again whenever the memory is. */
+/** A memory file as it is now, read again whenever the memory is; and how to say what a save just wrote. */
 export function useMemoryFile(memory: MemoryStore, shared: boolean, name: string) {
   const [detail, setDetail] = useState<MemoryFileDetail | null>(null)
   const { view } = memory
@@ -17,12 +17,14 @@ export function useMemoryFile(memory: MemoryStore, shared: boolean, name: string
     void memory.file(name, shared).then((next) => { if (next && !stale) setDetail(next) })
     return () => { stale = true }
   }, [memory, name, shared, view])
-  return detail
+  return [detail, setDetail] as const
 }
+
+type SetDetail = ReturnType<typeof useMemoryFile>[1]
 
 /** Editing a file whole. A save is made over what the editing started from; when the file changed meanwhile the draft
  * stays, beside the file as it is now. */
-export function useFileEdit(memory: MemoryStore, shared: boolean, name: string, detail: MemoryFileDetail | null) {
+export function useFileEdit(memory: MemoryStore, shared: boolean, name: string, detail: MemoryFileDetail | null, setDetail: SetDetail) {
   const [draft, setDraft] = useState<{ content: string; base: string | null } | null>(null)
   const [conflict, setConflict] = useState<{ content: string | null; hash: string | null } | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
@@ -41,6 +43,9 @@ export function useFileEdit(memory: MemoryStore, shared: boolean, name: string, 
     const result = await run('save', () => memory.edit('saveMemoryFile', shared, { file: name, base, content: draft.content }))
     if (!result) return
     if (result.conflict) return setConflict(result.conflict)
+    // What was saved shows at once, and the next edit is over it: the file is only read again after the memory is.
+    const { content } = draft
+    setDetail((d) => d && { ...d, content, hash: result.hash })
     cancel()
     setWarnings(warningTexts(result.warnings))
   }

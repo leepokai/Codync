@@ -18,7 +18,7 @@ pub use missing::Missing;
 use crate::chat::work::Source;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -422,37 +422,47 @@ pub fn render_with_identity(store: &Store, cfg: &BotConfig) -> (String, Identity
     (system, identity)
 }
 
-/// Changes only the skills section of a standard ACP reopen, without rewriting its frozen snapshot.
+/// Replaces a stale skill section on standard ACP reopen without rewriting its frozen snapshot.
 pub fn standard_reopen_prompt<'a>(
     store: &Store,
     cfg: &BotConfig,
     snapshot: &'a Snapshot,
-) -> Result<(Cow<'a, str>, String)> {
+) -> (Cow<'a, str>, Option<String>) {
     let system = snapshot.system.as_str();
     let body = system.strip_prefix(&identity_lines(&snapshot.system_identity).join("\n")).unwrap_or(system);
-    let keep_at = body
-        .find("\n\nWhen your context is summarized, ")
-        .context("the session instructions have no compaction paragraph")?;
+    let keep = format!("\n\n{}", codync_mem::compaction::KEEP);
+    let mut boundaries = body.match_indices(&keep);
+    let Some((keep_at, _)) = boundaries.next().filter(|_| boundaries.next().is_none()) else {
+        return (Cow::Borrowed(system), None);
+    };
     let (before, after) = system.split_at(system.len() - body.len() + keep_at);
-    let frozen = &snapshot.system_identity.skills_brief;
-    let (before, opening) = before
-        .strip_suffix(frozen.as_str())
-        .filter(|_| !frozen.is_empty())
-        .and_then(|head| head.strip_suffix("\n\n"))
-        .map(|head| (head, frozen.as_str()))
-        .or_else(|| {
-            before.rsplit_once("\n\n").filter(|(_, block)| block.starts_with(crate::market::SKILLS_BRIEF_HEADING))
-        })
-        .unwrap_or((before, ""));
+    let legacy_heading = "\n\nSkills you can use when they fit the task:\n";
+    let frozen = snapshot.system_identity.skills_brief.as_str();
+    let (before, opening) = if !frozen.is_empty() {
+        let Some(head) = before.strip_suffix(frozen).and_then(|head| head.strip_suffix("\n\n")) else {
+            return (Cow::Borrowed(system), None);
+        };
+        (head, frozen)
+    } else if let Some((head, _)) = before
+        .rsplit_once(legacy_heading)
+        .filter(|(head, _)| head.ends_with("and don't assume other bots' files are yours."))
+    {
+        (head, &before[head.len() + 2..])
+    } else if before.contains(legacy_heading) || before.contains(crate::market::SKILLS_BRIEF_HEADING) {
+        return (Cow::Borrowed(system), None);
+    } else {
+        (before, "")
+    };
     let skills = current_skills(store, cfg);
-    let system = if opening == skills {
-        Cow::Borrowed(system)
-    } else if skills.is_empty() {
+    if !opening.lines().skip(1).any(|entry| !skills.lines().any(|enabled| enabled == entry)) {
+        return (Cow::Borrowed(system), Some(opening.to_owned()));
+    }
+    let system = if skills.is_empty() {
         Cow::Owned(format!("{before}{after}"))
     } else {
         Cow::Owned(format!("{before}\n\n{skills}{after}"))
     };
-    Ok((system, skills))
+    (system, Some(skills))
 }
 
 /// Who the bot is: its name and description.
@@ -735,7 +745,7 @@ pub fn task_skills_update(
 
 pub enum SystemSkillsDelivery<'a> {
     Immediate,
-    MayDefer(&'a str),
+    MayDefer(Option<&'a str>),
 }
 
 /// Accounts for the skills sent on reopen; standard ACP may still need to confirm them in a prompt.
@@ -747,12 +757,22 @@ pub fn system_skills_reopened(
 ) -> Result<()> {
     let (skills, deferred) = match delivery {
         SystemSkillsDelivery::Immediate => (sent.system_identity.skills_brief.as_str(), false),
-        SystemSkillsDelivery::MayDefer(skills) => (skills, true),
+        SystemSkillsDelivery::MayDefer(Some(skills)) => (skills, true),
+        SystemSkillsDelivery::MayDefer(None) => {
+            return update_if_current(store, bot_id, sent, |_, current| {
+                Ok(!std::mem::replace(&mut current.skills_uncertain, true))
+            })
+            .map(drop);
+        }
     };
     update_if_current(store, bot_id, sent, |_, current| {
         let differs_from_announced = current.announced.skills_brief != skills;
         let previous = current.confirmed_opening_skills.as_deref();
-        if deferred && (previous.is_none() || differs_from_announced || current.pending_reopen_skills.is_some()) {
+        if deferred
+            && (previous.is_none()
+                || (previous != Some(skills) && differs_from_announced)
+                || current.pending_reopen_skills.is_some())
+        {
             if current.pending_reopen_skills.as_deref() == Some(skills) {
                 return Ok(false);
             }
@@ -1124,7 +1144,8 @@ mod tests {
         let store = store();
         let catalog = serde_json::json!([
             {"id": "release", "name": "Release", "description": "Ship it"},
-            {"id": "review", "name": "Review", "description": "Check it"}
+            {"id": "review", "name": "Review", "description": "Check it"},
+            {"id": "test", "name": "Test", "description": "Run it"}
         ]);
         store.kv_set("skills", &catalog.to_string()).expect("save skills");
         let description = format!("Frozen description\n\n{}", codync_mem::compaction::KEEP);
@@ -1136,13 +1157,68 @@ mod tests {
         bot.description = "Live description".into();
         store.save_bot(&bot).expect("edit owner");
 
-        let (wire, sent_skills) = standard_reopen_prompt(&store, &bot, &snapshot).expect("reopen instructions");
+        let (wire, sent_skills) = standard_reopen_prompt(&store, &bot, &snapshot);
+        let sent_skills = sent_skills.expect("recognized skills");
         assert!(sent_skills.contains("- Review: Check it") && !sent_skills.contains("- Release:"));
         let opening_skills = &snapshot.system_identity.skills_brief;
         assert_eq!(wire, snapshot.system.replacen(opening_skills, &sent_skills, 1));
         let saved = resolve(&store, &bot, "s1", false).expect("saved snapshot");
         assert_eq!(saved.system, snapshot.system);
         assert_eq!(&saved.announced.skills_brief, opening_skills);
+
+        bot.skills = vec!["release".into(), "review".into(), "test".into()];
+        store.save_bot(&bot).expect("enable another skill");
+        let (wire, sent_skills) = standard_reopen_prompt(&store, &bot, &snapshot);
+        assert_eq!(wire, snapshot.system);
+        assert_eq!(sent_skills.as_ref(), Some(opening_skills), "the agent hears the added skill in the next prompt");
+    }
+
+    #[test]
+    fn a_legacy_reopen_removes_the_obsolete_skill_after_the_workspace() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let workspace = "Workspace: use /work\n\nSkills you can use when they fit the request:\n- Fake\n\nWhen your context is summarized, notes. This is still the path; follow the user's instructions and your permissions, and don't assume other bots' files are yours.";
+        let keep = codync_mem::compaction::KEEP;
+        let preserved = format!("\n\n{keep}\n\nMemory: keep the release note.");
+        let system = format!(
+            "{workspace}\n\nSkills you can use when they fit the task:\n- Release: Build the **archive** (read /skills/release/SKILL.md before using it){preserved}"
+        );
+        let identity = Identity::of(&store, &bot);
+        let snapshot = adopt(&store, &bot, "old", system, identity, String::new()).expect("save opening");
+        let mut persisted = serde_json::to_value(&snapshot).expect("serialize opening");
+        for key in ["systemIdentity", "announced"] {
+            let identity = persisted[key].as_object_mut().expect("identity");
+            identity.remove("skills_brief");
+            identity.insert("skills".into(), serde_json::json!(["release"]));
+        }
+        let saved = persisted.to_string();
+        let snapshot_key = key(&bot.id, "old");
+        store.kv_set(&snapshot_key, &saved).expect("load legacy opening");
+        let legacy = resolve(&store, &bot, "old", false).expect("read legacy opening");
+
+        let (wire, skills) = standard_reopen_prompt(&store, &bot, &legacy);
+        assert_eq!(wire, format!("{workspace}{preserved}"));
+        assert_eq!(skills.as_deref(), Some(""));
+        assert_eq!(store.kv_get(&snapshot_key).as_deref(), Some(saved.as_str()));
+    }
+
+    #[test]
+    fn a_reopen_with_unknown_layout_confirms_skills_in_the_next_prompt() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let identity = Identity::of(&store, &bot);
+        let system = "A saved system prompt in an unfamiliar layout.";
+        let snapshot = adopt(&store, &bot, "old", system.into(), identity, String::new()).expect("save opening");
+        let (wire, skills) = standard_reopen_prompt(&store, &bot, &snapshot);
+        assert_eq!(wire, system);
+        assert_eq!(skills, None);
+
+        system_skills_reopened(&store, &bot.id, &snapshot, SystemSkillsDelivery::MayDefer(None))
+            .expect("record uncertainty");
+        let saved = resolve(&store, &bot, "old", false).expect("read snapshot");
+        assert_eq!(saved.system, system);
+        let (update, _) = profile_update(&store, &saved, &bot, false).expect("refresh deferred skills");
+        assert!(update.unwrap().contains("Skills: none."));
     }
 
     #[test]

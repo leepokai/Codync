@@ -4421,9 +4421,11 @@ async fn compacted_task_skills_on_reopen(mode: &str, skill: CompactedSkill) {
         let loads = loads();
         assert_eq!(loads.len(), load_count);
         let expected = if mode.starts_with("standard") && !enabled && load_count > 1 {
-            opening["system"].as_str().unwrap()
+            let (head, skills) = applied.split_once("\n\nSkills you can use when they fit the request:\n").unwrap();
+            let (_, tail) = skills.split_once("\n\n").unwrap();
+            format!("{head}\n\n{tail}")
         } else {
-            applied
+            applied.to_owned()
         };
         assert_eq!(loads.last().unwrap()["system"], expected);
         ended(&loads.last().unwrap()["pid"]).await;

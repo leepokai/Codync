@@ -32,8 +32,9 @@ its own context and compacts it itself.
     `_meta.systemPrompt.append` on `session/new` and `session/load`. It survives compaction.
   - **An agent advertising ACP `sessionCapabilities.systemPrompt`** receives it as `systemPrompt`
     (`append`) when opening or resuming a session, and keeps it across compaction. A reopen
-    supplies the owner's current skills without changing the rest of the snapshot. Since the agent may keep its old
-    system prompt, the next message still confirms any skill change it hasn't acknowledged, including an empty list.
+    replaces an obsolete list of skills without changing the rest of the snapshot. Skills added while the opening
+    list stays valid are introduced in the next message. That message also confirms any skill change the agent
+    hasn't acknowledged, including an empty list.
   - **Every other harness** receives it in the first message of each session (`<bot-profile>…</bot-profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh

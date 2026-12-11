@@ -349,7 +349,7 @@ impl Actor {
             let mut params = self.session_params(&servers, Some(&sid));
             let reopen_skills = if let Some(s) = &snapshot {
                 if instructions == Instructions::SystemPrompt {
-                    let (system, skills) = context::standard_reopen_prompt(&self.hub.store, &self.cfg, s)?;
+                    let (system, skills) = context::standard_reopen_prompt(&self.hub.store, &self.cfg, s);
                     self.instruct(&mut params, instructions, &system);
                     Some(skills)
                 } else {
@@ -372,8 +372,8 @@ impl Actor {
                     conn.unprepared_reopen = Some(UnpreparedReopen::Close(sid.clone()));
                     let as_bot = context::as_bot(&self.cfg, &self.task_source);
                     let delivery = reopen_skills
-                        .as_deref()
-                        .map(context::SystemSkillsDelivery::MayDefer)
+                        .as_ref()
+                        .map(|skills| context::SystemSkillsDelivery::MayDefer(skills.as_deref()))
                         .or_else(|| (!as_bot).then_some(context::SystemSkillsDelivery::Immediate));
                     if let (Some(s), Some(delivery)) = (&snapshot, delivery) {
                         context::system_skills_reopened(&self.hub.store, self.cfg.owner(), s, delivery)?;

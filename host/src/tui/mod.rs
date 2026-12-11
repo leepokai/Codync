@@ -11,6 +11,7 @@ mod l10n;
 mod manage;
 mod md;
 pub(crate) mod net;
+mod routine_runs;
 mod sheets;
 mod view;
 

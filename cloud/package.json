@@ -30,5 +30,15 @@
     "typescript": "^5.9.3",
     "vitest": "~4.1.11",
     "wrangler": "^4.140.0"
+  },
+  "overrides": {
+    "@cloudflare/vitest-pool-workers": {
+      "zod": "^4.6.6",
+      "miniflare": {
+        "undici": "^7.30.5",
+        "ws": "^8.23.2",
+        "sharp": "^0.35.6"
+      }
+    }
   }
 }

@@ -109,14 +109,16 @@ class AccountScreenTest {
         compose.onNodeWithText("Sign out").performClick()
         compose.onNodeWithText("Sign out of ${first.email}?").assertIsDisplayed()
         compose.onNodeWithText("This phone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.cancelDialog()
         compose.onNodeWithText("Sign out of ${first.email}?").assertDoesNotExist()
         compose.onNodeWithText(first.email).assertIsDisplayed()
     }
 
     @Test fun computerManagementHoldsTheComputersSettingsAndKeepsRemovalBehindAConfirmation() = compose.withPreviewAccounts(computer) { accounts ->
         val state = fixture().copy(computers = listOf(computer))
+        // In an account, so it has a relay and a route to choose; a computer in none is reached on Wi-Fi or Tailscale only.
         val online = paired(LinkState.Ready(HostRoute.Direct), listOf(Bot("hidden", "Hidden scout", hidden = true)))
+            .copy(computer = computer.copy(cloud = "https://api.codync.dev"))
         var paired = 0; var extensions = 0
         compose.setContent { Hosted { ComputersView(state, listOf(online), accounts, { paired++ }, {}, { extensions++ }, {}) } }
         compose.onNodeWithText("Computer management").assertIsDisplayed()
@@ -137,7 +139,7 @@ class AccountScreenTest {
         compose.onNode(hasText(computer.name) and hasClickAction()).performTouchInput { longClick() }
         compose.onNodeWithText("Remove").performClick()
         compose.onNodeWithText("Remove ${computer.name}?").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.cancelDialog()
         compose.onNodeWithText("Auto").assertIsDisplayed()
         compose.onNodeWithContentDescription("Connection").performClick()
         compose.onNodeWithText("Wi-Fi or Tailscale only, never Cloudflare").assertIsDisplayed()
@@ -153,7 +155,7 @@ class AccountScreenTest {
         compose.onNodeWithText("App version").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Start over").performScrollTo().performClick()
         compose.onNodeWithText("Start over?").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.cancelDialog()
         compose.onNodeWithText("Start over?").assertDoesNotExist()
     }
 

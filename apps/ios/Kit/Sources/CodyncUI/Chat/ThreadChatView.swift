@@ -293,7 +293,7 @@ struct ThreadChatView: View {
 
     /// One of the user's own messages in a thread they can write to, on a computer that rewinds.
     private func rewindable(_ e: Entry) -> Bool {
-        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds && model.mismatch == nil
+        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds
     }
 
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.

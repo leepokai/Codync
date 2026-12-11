@@ -29,10 +29,12 @@ const rows = (count: number) => Array.from({ length: count }, (_, i) => entry(`e
 
 export type LoadMode = 'none' | 'one-visible' | 'hold'
 
-export function mount({ count = 80, canLoadOlder = false, loadMode = 'none' }: {
+export function mount({ count = 80, canLoadOlder = false, loadMode = 'none', autoFill = true }: {
   count?: number
   canLoadOlder?: boolean
   loadMode?: LoadMode
+  /** Off for a test of the manual Load earlier path: dev's short-chat fill would otherwise ask on mount. */
+  autoFill?: boolean
 } = {}) {
   let current = rows(count)
   let setList: ((next: ChatItem[]) => void) | null = null
@@ -48,7 +50,7 @@ export function mount({ count = 80, canLoadOlder = false, loadMode = 'none' }: {
     }
     setReveal = updateReveal
     return (
-      <div style={{ position: 'relative', width: '900px', height: '600px' }}>
+      <div style={{ position: 'relative', width: '900px', height: autoFill ? '600px' : '0px' }}>
         <ChatLog
           items={items}
           fresh={() => current}

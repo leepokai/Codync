@@ -15,7 +15,7 @@ type Handle = {
   reveal: (entryId: string) => void
 }
 type FixtureWindow = Window & { __scrollAnchorHandle?: Handle }
-type MountOptions = { count?: number; canLoadOlder?: boolean; loadMode?: 'none' | 'one-visible' | 'hold' }
+type MountOptions = { count?: number; canLoadOlder?: boolean; loadMode?: 'none' | 'one-visible' | 'hold'; autoFill?: boolean }
 
 async function mount(page: Page, options: MountOptions) {
   await page.evaluate(async ([path, options]) => {
@@ -55,7 +55,8 @@ const offsetOf = (page: Page, id: string) => page.evaluate((id) => {
 test('a trace-only cache asks once and exposes the older visible message', async () => {
   const { page } = await attach()
   try {
-    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'one-visible' })
+    // Auto-fill off: a short chat would otherwise ask on mount, before the manual press this test is about.
+    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'one-visible', autoFill: false })
     await expect(rows(page)).toHaveCount(0)
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect(rows(page)).toHaveCount(1)
@@ -63,7 +64,7 @@ test('a trace-only cache asks once and exposes the older visible message', async
     expect(await calls(page)).toEqual(['loadOlder'])
 
     // A host that has no visible older row is asked once per press, not looped by the same press.
-    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'none' })
+    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'none', autoFill: false })
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect.poll(() => calls(page)).toEqual(['loadOlder'])
     // eslint-disable-next-line no-restricted-syntax -- a check that the same press does not ask the host again

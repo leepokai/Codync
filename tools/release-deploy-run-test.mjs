@@ -81,6 +81,11 @@ for (const [opts, state, exit, status, live, why] of [
   const dev = await deploy(f, 'cloud --env dev')
   const st = f.read()
   check(dev.out.status === 'deployed' && did(st, 'npm run deploy:dev') && did(st, 'time-travel info codync-dev') && did(st, 'd1 migrations apply codync-dev'), 'the dev environment deploys deploy:dev against the dev database: ' + st.calls.join(' | '))
+  const wr = (st) => st.calls.filter((c) => c.startsWith('npx'))
+  check(wr(st).length > 5 && wr(st).every((c) => c.endsWith(' --env dev')), 'every wrangler call of a dev run names --env dev (else it reads production): ' + wr(st).join(' | '))
+  const prod = fixture()
+  await deploy(prod)
+  check(wr(prod.read()).length > 5 && wr(prod.read()).every((c) => !c.includes('--env')), 'a main run passes no --env')
   for (const args of ['cloud --sha abc', 'relay --env dev', 'cloud --env prod']) {
     const p = await deploy(f, args)
     check(p.code === 64 && !p.out, `bad arguments (${args}) exit 64 before anything: ${p.code}`)

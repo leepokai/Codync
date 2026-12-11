@@ -96,7 +96,7 @@ const PLAN = {
       required: ['walk', 'platforms', 'wholeSuite', 'specs', 'maestro'],
     },
   },
-  required: ['tier', 'reasons', 'code', 'subagents', 'e2e'],
+  required: ['tier', 'reasons', 'code', 'subagents', 'e2e', 'deploymentFiles'],
 }
 
 const CHECKS = {
@@ -302,7 +302,8 @@ const ship = async (result) => {
     return { ...result, pr, blocked: result.blocked ?? stopped, next: `Not merged: ${stopped}. Report it to the user; the pull request and the worktree are kept.` }
   }
   // Deployment files run with production credentials: only the maintainer's word (input.deploymentFilesApproved) merges them.
-  const guarded = planned.deploymentFiles ?? []
+  // A plan that didn't answer (FALLBACK) doesn't know either, and counts as changing them.
+  const guarded = planned.deploymentFiles ?? ['unknown: the plan did not say']
   if (guarded.length && !input.deploymentFilesApproved && !result.blocked) {
     result = { ...result, blocked: `it changes deployment files (${guarded.join(', ')}): the maintainer must approve them; once they have, rerun with {deploymentFilesApproved: true}, and the PR's "Deployment files" item states it` }
   }

@@ -121,9 +121,14 @@ def git(root, *args, ok=(0,)):
     return run(["git", *args], root, ok=ok)
 
 
+# --env <name> for every wrangler call of a dev run: the dev Worker and its database are `[env.dev]` in wrangler.toml
+# (set once, by main()).
+WRANGLER_ENV: list[str] = []
+
+
 def wrangler(cwd, *args):
     # CI=1: wrangler skips its confirmation prompts (migrations apply), as it does in any non-interactive run.
-    return run(["npx", "--no-install", "wrangler", *args], cwd, env={"CI": "1"}).stdout
+    return run(["npx", "--no-install", "wrangler", *args, *WRANGLER_ENV], cwd, env={"CI": "1"}).stdout
 
 
 def tail(e):
@@ -484,6 +489,7 @@ def main(argv=None):
     a = parse(argv)
     t = TARGETS[(a.target, a.env)]
     origin = (a.origin or t.origin).rstrip("/")
+    WRANGLER_ENV[:] = ["--env", "dev"] if a.env == "dev" else []
     root = run(["git", "rev-parse", "--show-toplevel"], a.dir).stdout.strip()
 
     result = {"target": a.target, "env": a.env, "mode": "dry_run" if a.dry_run else "deploy", "stage": "untouched",

@@ -198,20 +198,21 @@ jobs:
             dist/codync-host-*.update.json.sig
       # The dev channel has no latest mark to hold: the version's own folder first, then `latest/`, each with the
       # update manifests last, as on GitHub. A rebuilt version replaces its files (versions are bumped by hand).
-      # A dev host never meets an older dev cloud (#741): when this push also deployed cloud/ (cloudflare-deploy.yml),
-      # the channel waits for that deploy and publishes only if it succeeded.
-      - name: Wait for this commit's dev cloud deploy
+      # A dev host never meets an older dev cloud (#741): the channel waits for the newest dev cloud deploy
+      # (cloudflare-deploy.yml, which a push without cloud/ changes skips) and publishes only if it succeeded, so a
+      # failed cloud deploy holds every host upload after it until it is fixed and rerun.
+      - name: Wait for the newest dev cloud deploy
         if: github.ref_type == 'branch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for _ in $(seq 60); do
-            run=$(gh run list --workflow cloudflare-deploy.yml --commit "$GITHUB_SHA" --json status,conclusion --jq '.[0] // empty')
+            run=$(gh run list --workflow cloudflare-deploy.yml --branch dev --limit 1 --json status,conclusion --jq '.[0] // empty')
             [ -z "$run" ] && exit 0
             [ "$(jq -r .status <<<"$run")" = completed ] && break
             sleep 30
           done
-          [ "$(jq -r .conclusion <<<"$run")" = success ] || { echo "::error::the dev cloud deploy of $GITHUB_SHA did not succeed: the dev channel stays as it was"; exit 1; }
+          [ "$(jq -r .conclusion <<<"$run")" = success ] || { echo "::error::the newest dev cloud deploy did not succeed: the dev channel stays as it was"; exit 1; }
       - name: Publish to the dev channel
         if: github.ref_type == 'branch'
         working-directory: dist

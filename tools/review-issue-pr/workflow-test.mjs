@@ -77,7 +77,7 @@ for (const [what, args, change] of [
   check(!x.ran('shortcut:') && x.ran('workflow:'), `${what}: no shortcut, after-code-change: ${x.calls}`)
 }
 // The security scan: a high finding the lens judged real holds even a bug fix for the maintainer; a false positive or a
-// warning doesn't. Once approved, the finding goes on code-change's must-check list.
+// warning doesn't. Once approved, the finding goes on after-code-change's must-check list.
 const scanned = (level, real) => ({ ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level, real, why: 'an AWS key' }] })
 x = await run('pr 1', { ...short, 'security:': scanned('high', true) })
 check(x.outcome === 'ask' && !x.ran('confirm:') && x.results[0].why.includes('gitleaks a.ts:3'), `a real high scan finding asks: ${x.outcome}`)
@@ -86,7 +86,7 @@ for (const [level, real] of [['high', false], ['warn', true]]) {
   check(x.outcome === 'merged', `a ${level} finding judged ${real ? 'real' : 'false'} goes on: ${x.outcome}`)
 }
 x = await run({ items: 'pr 1', approved: [1] }, { ...pr, 'security:': scanned('high', true) })
-check(x.outcome === 'merged' && x.passed['code-change'].check.some((c) => c.startsWith('security scan: gitleaks')), `approved: the reviewer must settle it: ${x.passed['code-change']?.check}`)
+check(x.outcome === 'merged' && x.passed['after-code-change'].check.some((c) => c.startsWith('security scan: gitleaks')), `approved: the reviewer must settle it: ${x.passed['after-code-change']?.check}`)
 check(x.prompts['security:code:pr#1'].includes('tools/security-scan.py 1 --head'), 'the code lens runs the scanners first')
 const { scan: _, ...unscanned } = clean
 x = await run('pr 1', { ...short, 'security:': unscanned })

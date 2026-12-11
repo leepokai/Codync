@@ -59,6 +59,8 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
             // And keeps a plan thread's throwaway copies with `home`, out of the computer's cache folder.
             .env("CODYNC_PLAN_COPIES", home.join("plan-copies"))
+            // A test host doesn't share the machine's graphical session (`codync-screen`) unless a test opts in.
+            .env("CODYNC_DISABLE_SCREEN", "1")
             .envs(env.iter().copied())
             .stdout(output(&log))
             .stderr(output(&log))

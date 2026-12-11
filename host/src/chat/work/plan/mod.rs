@@ -18,6 +18,8 @@ mod script;
 pub mod start;
 pub mod tools;
 
+pub(super) use copy::stash_commit;
+
 use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch};
@@ -309,7 +311,7 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
             );
         }
     }
-    if task.start_card.is_some() {
+    if open_start_card(store, task).is_some() {
         row.insert("startCard".into(), true.into());
     } else if is_open(task) && status != Status::NeedsYou {
         // A plan that waits on the user (its start card, a question's card) reads needsYou: `planOpen` only marks a done one.
@@ -424,9 +426,15 @@ pub(super) fn is_open(task: &Task) -> bool {
     task.kind == Kind::Plan && task.status == Status::Done && task.started.is_empty()
 }
 
-/// Whether `status` asks the user for something: a plan whose start card is open needs them.
-pub(super) fn needs_you(task: &Task, status: Status) -> Status {
-    if task.kind == Kind::Plan && task.start_card.is_some() && !status.live() { Status::NeedsYou } else { status }
+/// Plan `task`'s start card while it waits for the user. The card itself says so: `start_card` still names one that
+/// expired without the plan hearing of it (a host restart).
+pub(super) fn open_start_card(store: &Store, task: &Task) -> Option<Entry> {
+    task.start_card.as_deref().and_then(|card| store.entry(card)).filter(Entry::waits_on_user)
+}
+
+/// Whether plan `task`, between turns, waits on the user to answer its start card.
+pub(super) fn awaits_start(store: &Store, task: &Task) -> bool {
+    task.kind == Kind::Plan && !task.status.live() && open_start_card(store, task).is_some()
 }
 
 #[cfg(test)]

@@ -110,9 +110,6 @@ struct Composer: View {
         return SlashCommands.all(for: botId, in: model, inThread: thread != nil)
     }
 
-    /// Whether the computer's host reads a skill later in a message: else only a leading command is a capsule.
-    private var readsMidText: Bool { SlashCommands.readsMidText(model.hostVersion?.version) }
-
     /// The `/partial` at the caret, in a bot's or group's own box or a thread's.
     private var slash: SlashTrigger? { start == nil ? input.slashTrigger : nil }
 
@@ -120,7 +117,7 @@ struct Composer: View {
     private var commands: [SlashCommand] {
         guard let slash else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
-                                   hostVersion: model.hostVersion?.version, plans: model.startsPlans, inThread: thread != nil)
+                                   plans: model.startsPlans, inThread: thread != nil)
     }
 
     var body: some View {
@@ -293,8 +290,8 @@ struct Composer: View {
                 .focused($focused)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere, on a host that reads one there).
-                .commandCapsules(capsuleCommands, later: readsMidText, text: input.text, agentRegistry: model.agentRegistry)
+                // Each command it names stands on a capsule where it acts (a skill anywhere).
+                .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)
                 .padding(.horizontal, 10)
@@ -322,7 +319,7 @@ struct Composer: View {
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, _ in
-            if let place = input.edited(from: old, commands: capsuleCommands, later: readsMidText) { Analytics.shared.capture(.skillChipRemoved(place)) }
+            if let place = input.edited(from: old, commands: capsuleCommands) { Analytics.shared.capture(.skillChipRemoved(place)) }
         }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
@@ -492,8 +489,7 @@ struct Composer: View {
         if dictation.busy { return dictation.finish(then: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
-        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, hostVersion: model.hostVersion?.version,
-                                                                                                   plans: model.startsPlans) { return run(command) }
+        if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, plans: model.startsPlans) { return run(command) }
         guard canSend else { return }
         if let start { return send(start) }
         // The store's copy follows the box a view update late: a transcript just put in is not in it yet.

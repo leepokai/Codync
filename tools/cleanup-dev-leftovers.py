@@ -15,12 +15,13 @@ Each step is safe to run again, and daily as a routine:
    and so is what a Codync host left in its worktrees-trash.
 2. Processes still running out of a worktree folder that is gone, or working there (a sandbox's `npm run dev`, host
    and app, a watch build). Never an agent, what an agent runs itself, a shell, or a device every session shares.
-3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account
-   and iPhone simulator.
-4. iPhone simulators named `Codync <task id>` with no sandbox folder (a sandbox that still has one is step 3's).
-5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the shared Android emulator
-   `codync_worktree` and the Lima VM `codync-linux` stop once their lock is free or stale (the lock is taken while
-   stopping them); a `Codync <name>` simulator that is booted while its sandbox's host isn't running shuts down.
+3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account,
+   iPhone simulator and Android emulator.
+4. iPhone simulators named `Codync <task id>` and Android emulators (AVDs) named `codync-<task id>` with no sandbox
+   folder (a sandbox that still has one is step 3's).
+5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the Lima VMs `codync-linux` and
+   `codync-untrusted` stop once their lock is free or stale (the lock is taken while stopping them); a `Codync <name>`
+   simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
    runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
@@ -50,6 +51,8 @@ HERE = Path(__file__).resolve().parent.parent
 HOST_HOMES = (HOME / ".codync", HOME / ".codync-dev")
 SANDBOX_PREFIX = ".codync-dev-"
 SIMULATOR_PREFIX = "Codync "
+# A worktree's own Android emulator is `codync-<sandbox name>` (tools/android-emulator.mjs); `codync_api36` is yours.
+AVD_PREFIX = "codync-"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # Task statuses whose thread may still work in its worktree (host/src/chat/work/tasks.rs `Status`).
 LIVE = {"waiting", "working", "needsYou"}
@@ -65,8 +68,8 @@ SHELLS = {"sh", "bash", "zsh", "fish", "dash"}
 SHARED = ("emulator", "qemu-system", "adb", "limactl", "sccache", "ssh")
 # Test devices sessions take turns on, each with its lock folder (docs/guides/dev-app.md#worktree-sandboxes).
 LOCKS = Path(f"/private/tmp/claude-{os.getuid()}") if sys.platform == "darwin" else Path(f"/tmp/claude-{os.getuid()}")
-EMULATOR_AVD = "codync_worktree"
-LIMA_VM = "codync-linux"
+# The Linux e2e VM, and the one outside pull requests run in (tools/untrusted-vm.py), with their lock folders.
+LIMA_VMS = (("codync-linux", "lima-codync-linux.lock"), ("codync-untrusted", "lima-codync-untrusted.lock"))
 LOCK_STALE_HOURS = 1
 TEMP_PATTERNS = ("playwright-artifacts-", "playwright-tracing-", "playwright_chromiumdev_profile-", "codync-e2e-")
 
@@ -300,7 +303,7 @@ def borrowed(proc, roots, exists=os.path.exists):
 def stray_processes(procs, roots, exists=os.path.exists):
     """Processes left by a worktree folder that is gone: its program is there (a sandbox's host and app, its esbuild,
     a watch build) and it isn't [`borrowed`], or it works there (`npm run dev`, Electron run from the main checkout's
-    node_modules). Never one [`spared`] keeps: the shared Android emulator, adb or an agent's shell, started in a
+    node_modules). Never one [`spared`] keeps: a worktree's Android emulator, adb or an agent's shell, started in a
     folder that went since."""
     keep = spared(procs)
     return [
@@ -322,6 +325,15 @@ def orphan_simulators(devices, has_sandbox):
         if device["name"].startswith(SIMULATOR_PREFIX)
         and UUID.match(sandbox := device["name"][len(SIMULATOR_PREFIX):])
         and not has_sandbox(sandbox)
+    ]
+
+
+def orphan_avds(avds, has_sandbox):
+    """`codync-<task id>` AVDs whose sandbox has no folder (`has_sandbox(name)`): one that has is `--prune`'s."""
+    return [
+        avd
+        for avd in avds
+        if avd.startswith(AVD_PREFIX) and UUID.match(sandbox := avd[len(AVD_PREFIX):]) and not has_sandbox(sandbox)
     ]
 
 
@@ -543,6 +555,33 @@ def clean_simulators(r):
         r.do(f"delete simulator {device['name']} ({device['udid']}, {device['state']})", delete)
 
 
+def avd_names():
+    home = Path(os.environ.get("ANDROID_AVD_HOME") or HOME / ".android/avd")
+    return sorted(p.name.removesuffix(".ini") for p in home.glob(f"{AVD_PREFIX}*.ini")) if home.is_dir() else []
+
+
+def clean_avds(r):
+    """Deletes `codync-<task id>` AVDs with no sandbox folder, stopping the one that runs."""
+    tool = adb()
+    for avd in orphan_avds(avd_names(), lambda name: (HOME / (SANDBOX_PREFIX + name)).exists()):
+
+        def delete(avd=avd):
+            for serial, name in (running_emulators(tool) if tool else {}).items():
+                if name == avd:
+                    run([tool, "-s", serial, "emu", "kill"])
+                    for _ in range(30):
+                        if serial not in running_emulators(tool):
+                            break
+                        time.sleep(1)
+                    else:
+                        raise RuntimeError(f"{avd} ({serial}) is still running after emu kill")
+            home = Path(os.environ.get("ANDROID_AVD_HOME") or HOME / ".android/avd")
+            shutil.rmtree(home / f"{avd}.avd", ignore_errors=True)
+            (home / f"{avd}.ini").unlink(missing_ok=True)
+
+        r.do(f"delete Android emulator {avd}", delete)
+
+
 def lock_free(name, now=None, busy=lambda owner: False):
     """Whether the lock folder `name` in [`LOCKS`] is free: missing, or stale (its owner worktree gone, or older than
     an hour while nothing runs in its owner, `busy(owner)`: a long e2e run holds it longer). The reason it isn't,
@@ -585,29 +624,36 @@ def adb():
     return str(found) if found.exists() else shutil.which("adb")
 
 
-def shared_emulators(avds):
-    """The serials of `avds` (serial: AVD name) running the shared worktree AVD: your own (codync_api36) or another
-    isn't this step's."""
-    return [serial for serial, avd in avds.items() if avd == EMULATOR_AVD]
-
-
-def clean_emulator(r, busy):
-    tool = adb()
-    if not tool:
-        return
+def running_emulators(tool):
+    """serial: AVD name of every emulator adb lists."""
     listed = run([tool, "devices"], check=False).stdout.splitlines()[1:]
-    avds = {
+    return {
         serial: run([tool, "-s", serial, "emu", "avd", "name"], check=False).stdout.split("\n")[0].strip()
         for serial in [line.split()[0] for line in listed if line.startswith("emulator-")]
     }
-    for serial in shared_emulators(avds):
-        avd = avds[serial]
-        free, why = lock_free("android-emulator.lock", busy=busy)
-        if not free:
-            print(f"keep the emulator {avd} ({serial}): its lock is {why}")
-            continue
-        r.do(f"stop the emulator {avd} ({serial}): no session holds its lock",
-             lambda s=serial: with_lock("android-emulator.lock", lambda: run([tool, "-s", s, "emu", "kill"]), busy))
+
+
+def idle_emulators(avds, sandbox_port, answers):
+    """The serials of `avds` (serial: AVD name) running a worktree's `codync-<name>` AVD whose sandbox (`sandbox_port(name)`:
+    its port, None without a record) isn't running (`answers(port)`): its test is over. Your own (codync_api36) or
+    another AVD isn't this step's."""
+    found = []
+    for serial, avd in avds.items():
+        port = sandbox_port(avd[len(AVD_PREFIX):]) if avd.startswith(AVD_PREFIX) else None
+        if port is not None and not answers(port):
+            found.append(serial)
+    return found
+
+
+def clean_idle_emulators(r, _busy):
+    """Stops a running `codync-<name>` emulator whose sandbox's host isn't running: its test is over."""
+    tool = adb()
+    if not tool:
+        return
+    avds = running_emulators(tool)
+    for serial in idle_emulators(avds, sandbox_port, answers):
+        r.do(f"stop the emulator {avds[serial]} ({serial}): its sandbox isn't running",
+             lambda s=serial: run([tool, "-s", s, "emu", "kill"]))
 
 
 def clean_lima(r, busy):
@@ -615,15 +661,16 @@ def clean_lima(r, busy):
         return
     listed = run(["limactl", "list", "--json"], check=False).stdout.splitlines()
     vms = [json.loads(line) for line in listed if line.startswith("{")]
-    if not any(vm.get("name") == LIMA_VM and vm.get("status") == "Running" for vm in vms):
-        return
-    free, why = lock_free("lima-codync-linux.lock", busy=busy)
-    if not free:
-        print(f"keep the Lima VM {LIMA_VM}: its lock is {why}")
-        return
-    # Its CPU and memory stay as they were set.
-    r.do(f"stop the Lima VM {LIMA_VM}: no session holds its lock",
-         lambda: with_lock("lima-codync-linux.lock", lambda: run(["limactl", "stop", LIMA_VM]), busy))
+    for name, lock in LIMA_VMS:
+        if not any(vm.get("name") == name and vm.get("status") == "Running" for vm in vms):
+            continue
+        free, why = lock_free(lock, busy=busy)
+        if not free:
+            print(f"keep the Lima VM {name}: its lock is {why}")
+            continue
+        # Its CPU and memory stay as they were set.
+        r.do(f"stop the Lima VM {name}: no session holds its lock",
+             lambda n=name, k=lock: with_lock(k, lambda: run(["limactl", "stop", n]), busy))
 
 
 def answers(port):
@@ -677,7 +724,7 @@ def clean_devices(r):
     def busy(owner):
         return any(works_in(p, owner) or runs_from(p, owner) for p in procs)
 
-    for step in (clean_emulator, clean_lima, clean_booted_simulators):
+    for step in (clean_idle_emulators, clean_lima, clean_booted_simulators):
         try:
             step(r, busy)
         except Exception as error:  # noqa: BLE001 — one device's failure doesn't stop the others
@@ -741,7 +788,7 @@ def main():
         ("worktrees", lambda: clean_worktrees(r, main_dir, args, processes())),
         ("processes", lambda: clean_processes(r, main_dir)),
         ("sandboxes", lambda: prune_sandboxes(r, main_dir)),
-        ("simulators", lambda: clean_simulators(r)),
+        ("simulators", lambda: (clean_simulators(r), clean_avds(r))),
         ("devices", lambda: clean_devices(r)),
         ("temporary files", lambda: clean_temp(r, args.stale_hours)),
     ]

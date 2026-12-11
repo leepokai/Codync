@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -58,18 +60,22 @@ import kotlinx.coroutines.launch
  */
 @Composable internal fun MarketplaceView(state: AppState, store: AppStore) {
     var showInstalled by remember { mutableStateOf(false) }
+    // Out here, as on iOS: the page leaves composition while Installed shows, and comes back on the same section and search.
+    val search = remember { mutableStateOf("") }
+    val section = remember { mutableStateOf(ExtensionSection.Agents) }
     AnimatedContent(showInstalled, transitionSpec = {
         (slideInHorizontally(Motion.layoutOffset) { if (targetState) it else -it } + fadeIn(Motion.fade())) togetherWith
             (slideOutHorizontally(Motion.layoutOffset) { if (targetState) -it else it } + fadeOut(Motion.fade()))
     }, label = "Extensions") { installed ->
-        if (installed) InstalledView(state, store) { showInstalled = false } else MarketplacePage(state, store) { showInstalled = true }
+        if (installed) InstalledView(state, store) { showInstalled = false } else MarketplacePage(state, store, search, section) { showInstalled = true }
     }
 }
 
-@Composable private fun MarketplacePage(state: AppState, store: AppStore, showInstalled: () -> Unit) {
+@Composable private fun MarketplacePage(state: AppState, store: AppStore, searchState: MutableState<String>, sectionState: MutableState<ExtensionSection>,
+    showInstalled: () -> Unit) {
     val dismiss = LocalDismissModal.current
     val scope = rememberCoroutineScope()
-    var search by remember { mutableStateOf("") }
+    var search by searchState
     val connectors = remember(store) {
         ConnectorCatalog<MarketConnector>({ it.name }) { search, cursor -> store.marketConnectors(search, cursor).let { it.items to it.nextCursor } }
     }
@@ -84,7 +90,7 @@ import kotlinx.coroutines.launch
     var agent by remember { mutableStateOf<AgentTarget?>(null) }
     var addingNode by remember { mutableStateOf(false) }
     var showCredentials by remember { mutableStateOf(false) }
-    var section by remember { mutableStateOf(ExtensionSection.Agents) }
+    var section by sectionState
     val query = search.trim()
     fun submit() { scope.launch { connectors.load(query) } }
     LaunchedEffect(Unit) { store.refreshPlugins(); store.refreshBackends() }
@@ -258,11 +264,13 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
 
 @Composable private fun SearchBox(text: String, onChange: (String) -> Unit, modifier: Modifier, submit: () -> Unit, clear: () -> Unit) {
     val clearSearch = tr("Clear search")
+    // Search closes the keyboard, as Return does on iOS, so the results aren't left under it.
+    val keyboard = LocalSoftwareKeyboardController.current
     Row(modifier.fillMaxWidth().height(38.dp).clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Symbol("magnifyingglass", size = 18.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f), "Search agents, connectors and skills", singleLine = true,
-            imeAction = ImeAction.Search, actions = KeyboardActions(onSearch = { submit() }))
+            imeAction = ImeAction.Search, actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
         if (text.isNotEmpty()) Box(Modifier.plainButton(action = clear).semantics { contentDescription = clearSearch }) {
             Symbol("xmark.circle.fill", size = 18.dp, tint = Palette.tertiary)
         }

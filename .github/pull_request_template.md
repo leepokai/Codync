@@ -9,8 +9,9 @@ Required, and checked by CI (the "PR validation" check fails until this is fille
 Keep every item and tick its box. When one doesn't apply, tick it anyway and add "N/A: <why>" after it.
 Screenshots and logs: mask every token, key, recovery code, OAuth code and email (at most a prefix like cdy_mcp_••••).
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
-A PR merges once CI passes and Greptile's confidence score on its latest commit is 4/5 or more.
-For a feature, reaching that score is part of the PR.
+A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
+a sensitive path listed in tools/pr-gate.py), and every Greptile comment is fixed or answered with why not, then resolved.
+For a feature, reaching that is part of the PR.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
@@ -19,12 +20,12 @@ For a feature, reaching that score is part of the PR.
 - [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
-- [ ] Made with Claude Code: ran the `code-change` workflow (`.claude/workflows/code-change.js`) from the change's worktree and pasted its final report below
+- [ ] Made with Claude Code: ran the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) from the change's worktree and pasted its final report below
 - [ ] Targets `dev`, not `main`
 
 ### Notes
 
-<!-- Optional: the code-change report, or anything else the reviewer should know. -->
+<!-- Optional: the after-code-change report, or anything else the reviewer should know. -->
 
 ## What's New: iPhone
 

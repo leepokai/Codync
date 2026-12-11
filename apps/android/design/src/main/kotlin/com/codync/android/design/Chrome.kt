@@ -176,16 +176,19 @@ private val TAB_DOT = 8.dp
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = with(LocalDensity.current) { maxWidth.toPx() }
-        val below = shown.getOrNull(shown.size - 2)
-        if (below != null && away.value > 0f) Box(Modifier.fillMaxSize()
-            .offset { IntOffset((-0.3f * width * (1f - away.value)).roundToInt(), 0) }) {
-            holder.SaveableStateProvider(key(below)) { content(below) }
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f * (1f - away.value))))
-        }
         val top = shown.lastOrNull() ?: return@BoxWithConstraints
-        Box(Modifier.fillMaxSize().offset { IntOffset((width * away.value).roundToInt(), 0) }
-            .graphicsLayer { shadowElevation = if (away.value > 0f) 16f else 0f }) {
-            holder.SaveableStateProvider(key(top)) { content(top) }
+        val below = shown.getOrNull(shown.size - 2)?.takeIf { away.value > 0f }
+        // One keyed slot per page: once the top page has slid away, the page under it becomes the top in the same
+        // composition, its state kept (in two separate slots it was composed anew before the old one saved its state,
+        // and a list lost its open search on Back).
+        for (page in listOfNotNull(below, top)) androidx.compose.runtime.key(key(page)) {
+            val under = page != top
+            Box(Modifier.fillMaxSize()
+                .offset { IntOffset(if (under) (-0.3f * width * (1f - away.value)).roundToInt() else (width * away.value).roundToInt(), 0) }
+                .graphicsLayer { shadowElevation = if (!under && away.value > 0f) 16f else 0f }) {
+                holder.SaveableStateProvider(key(page)) { content(page) }
+                if (under) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f * (1f - away.value))))
+            }
         }
     }
 }

@@ -92,7 +92,8 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
-- Each bot request (`message_bot`) leaves one notice row in both bots' chats (`data.conversation`), which opens
+- Each bot request (`message_bot`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
+  in a row in one conversation as one line, which opens
   [their conversation](bot-collaboration.md#what-the-host-stores).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
   permission cards and notices (`isChat`). Nothing pops in and out while a turn runs.

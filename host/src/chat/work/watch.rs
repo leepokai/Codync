@@ -5,11 +5,12 @@
 //! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
 //! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
 //! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
-//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug.
+//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug. On the same
+//! beat, apart from the look, `overlap` finds threads whose changes would conflict.
 
 use super::phase::{self, Phase};
 use super::tasks::{self, Task};
-use super::{Status, prompts};
+use super::{Status, overlap, prompts};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback;
@@ -167,6 +168,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
                 awake = now;
             }
             last = now;
+            overlap::start(&hub);
             if let Err(error) = tokio::task::spawn_blocking(move || look(&hub, awake)).await {
                 tracing::warn!(error = format!("{error:#}"), "the watchdog's look failed");
             }

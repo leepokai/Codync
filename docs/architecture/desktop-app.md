@@ -50,8 +50,8 @@ does not discard its position. One selected computer gets no heading. Inside eac
 the lead bot comes first, then pinned rows, then foldable section headers in device-local order, initially sorted by name (name,
 bot count, and while folded the highest [notification dot](../design/notification-dots.md) of what's inside, no count; folded state saved on this device), then rows in no
 section (under a "Bots" label when there are sections). A row's right-click menu has Move to
-section (not the lead's), a section header's has Rename section and Remove section (both only for
-a host at 2.32.0 or newer); a move or rename the host refuses is put back. Bots stay among their
+section (not the lead's), a section header's has Rename section and Remove section (all of them once
+the host answered); a move or rename the host refuses is put back. Bots stay among their
 computer's bots (the lead stays on top, pinned bots move among all pinned bots, an unpinned bot
 also stays inside its section); drag a bot row or press Alt+Up/Down on the selected bot to reorder
 it ([bot order](../features/computer-order.md#bot-order), synced through the host), and
@@ -101,7 +101,7 @@ The TUI connects to one host at a time, so it keeps its single roster.
   say from the Run key and the app at once, exits). App updates stop the host first, as on macOS.
   Agents start through `cmd /c` (`host/crates/agent/src/shell.rs`), setup terminals use ConPTY
   (`portable-pty`), and the vault key lives in Credential Manager. Not on Windows yet: Remote
-  screen and the `computer` MCP (no screen helper), on-device speech, the Claude Code status
+  screen (no screen helper; bots' [computer use](../features/computer-use.md) works), on-device speech, the Claude Code status
   line hook (usage still comes from `claude -p /usage`, ACP and each agent's own report), and `curl | bash` installers (npm installs and Claude Code's PowerShell installer
   work). The tray icon is the app icon; left-click opens the chat, right-click the menu.
 - **Remote screen** on macOS registers `CodyncScreen.app` (built from the Xcode `Screen` target)
@@ -175,7 +175,7 @@ it builds in seconds). Packaging stops if the bundled host or the speech helper 
 `dev-app` profile, and signatures without Apple's timestamp server (only notarized builds need it;
 asking it for every file adds about 5 minutes). `CODYNC_HOST_PROFILE` (`dev-app` or `release`)
 overrides the host's profile: the release workflow's Windows dry runs on PRs into `dev` build
-`dev-app`, since nothing they make ships (its macOS job keeps `release`, the profile its cache holds).
+`dev-app`, since nothing they make ships (its macOS job runs only on tags, manual runs and release PRs into `main`, all on `release`).
 Extra electron-builder flags go after `--`.
 `dist:mac:dev` signs with the team 7FUM8A8H72 development certificate (`CSC_NAME` in
 `package.json`): the Screen launch agent only runs code from that team, and the keychain holds

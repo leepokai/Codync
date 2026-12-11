@@ -25,6 +25,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 mod leftovers;
+mod overlap;
 pub mod peer;
 mod phase;
 pub mod plain;
@@ -39,6 +40,7 @@ mod seen;
 mod sources;
 mod steer;
 mod sweep;
+mod task_card;
 mod tasks;
 mod tell;
 mod thread;
@@ -84,7 +86,8 @@ pub use phase::SettleWhy;
 use phase::Settling;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tasks::Task;
 
@@ -210,6 +213,12 @@ pub struct Work {
     sweeps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// What the watchdog remembers of the threads it looks at (`watch`).
     watch: Mutex<watch::Memory>,
+    /// The conflicts threads were told of (`overlap`).
+    overlaps: Mutex<overlap::Told>,
+    /// Whether a look for conflicting threads is running (`overlap::start`).
+    overlap_busy: AtomicBool,
+    /// (task, stage) whose failure to look for a conflict was reported (`overlap`).
+    overlap_failures: Mutex<HashSet<(String, overlap::Stage)>>,
     /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
     /// comes after a restart is the thread's report's.
     replies: Mutex<HashMap<String, reply::Pending>>,
@@ -234,6 +243,11 @@ impl Work {
     pub(crate) fn hops(&self, bot: &str) -> u8 {
         self.chain.locked().get(bot).copied().unwrap_or(0)
     }
+}
+
+/// Whether the host message `data` waits for the running turn to end rather than stop it.
+pub fn never_interrupts(data: &Value) -> bool {
+    peer::from_thread(data) || data[overlap::FIELD] == true
 }
 
 /// The hop that work `bot`'s running turn adds, or has go on, takes in its chain (work that goes on in a row with no

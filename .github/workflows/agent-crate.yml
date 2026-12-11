@@ -16,6 +16,9 @@ concurrency:
   group: agent-crate-${{ github.event_name }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   version:
     if: github.event_name == 'pull_request'
@@ -23,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: A changed crate has a new version
         env:
@@ -46,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Split the crate's history
         run: git subtree split --prefix=host/crates/agent -b mirror
@@ -76,6 +81,8 @@ jobs:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Is this version on crates.io yet?
         id: version
         run: |
@@ -90,7 +97,7 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         if: steps.version.outputs.new == 'true'
         run: rustup toolchain install
-      - uses: rust-lang/crates-io-auth-action@v1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         if: steps.version.outputs.new == 'true'
         id: auth
       - name: Publish

@@ -1,6 +1,6 @@
 // Makes the chat `voice-note.yaml` plays, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with
 // `-e`). Its agent is host/tests/fixtures/steer_agent.py (STEER_AGENT, its full path) in `voice-wav` mode, which sends
-// four seconds of real WAV with text as a voice note. `CLEANUP`, when the flow completes, deletes the bot again.
+// three minutes of real WAV with text as a voice note. `CLEANUP`, when the flow completes, deletes the bot again.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },

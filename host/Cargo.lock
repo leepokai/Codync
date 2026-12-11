@@ -968,6 +968,7 @@ dependencies = [
  "unicode-width",
  "url",
  "uuid",
+ "windows",
  "windows-registry",
  "windows-sys 0.61.2",
  "x-wing",
@@ -977,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "codync-mem"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rusqlite",
  "serde",

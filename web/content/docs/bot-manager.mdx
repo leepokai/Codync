@@ -18,9 +18,9 @@ A bot you checked and then hid with a filter stays checked and is not changed: t
 
 **Apply** gives each checked bot the chosen agent, model and settings, one bot at a time, in list order. Before it saves anything, Codync reads each computer's model list for the login that bot uses:
 
-- A bot whose agent doesn't offer the chosen model is skipped, and its row says **Not available on {computer}**.
-- A bot whose computer lists other values for the chosen settings is skipped, and its row says **Those settings aren't available on {computer}**.
-- A bot whose model list can't be read is not saved either: its row says **Couldn't check {computer}'s models**. Nothing unverified is written.
+- A bot whose agent doesn't offer the chosen model is skipped, and its row says **Not available on `{computer}`**.
+- A bot whose computer lists other values for the chosen settings is skipped, and its row says **Those settings aren't available on `{computer}`**.
+- A bot whose model list can't be read is not saved either: its row says **Couldn't check `{computer}`'s models**. Nothing unverified is written.
 - A computer running an older Codync that can't apply models safely is asked to update, and its bot is skipped.
 
 Each row then says ✓ **Applied**, the reason it was skipped, or the error the save returned, until you close the sheet. Bots that were applied leave the selection; the rest stay checked, so a retry picks up exactly what still needs work and nothing is saved twice. Closing the sheet or changing the pick stops the run at once — bots already saved keep their new model, and the ones not reached are left as they were.

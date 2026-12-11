@@ -6,7 +6,8 @@
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
-//   --shard 2/6 (every sixth flow, from the second) and --retries 1 (run the flows that failed once more).
+//   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more) and
+//   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs).
 //
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
@@ -24,7 +25,7 @@
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -77,24 +78,39 @@ export function failedFlows(report) {
     .map((testcase) => testcase.match(/\bname="([^"]*)"/)?.[1]).filter(Boolean)
 }
 
-/**
- * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
- * all of them). Returns whether everything passed in the end.
- */
 /** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
 export function retryCount(value = '0') {
   if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
   return Number(value)
 }
 
-function maestro(args, files, retries) {
+/**
+ * Each of `files`' outcome in one attempt, from its Maestro JUnit report (null when Maestro wrote none) and whether
+ * the attempt `passed`.
+ */
+export function outcomes(files, report, passed) {
+  const failed = report === null ? [] : failedFlows(report)
+  const named = files.map((file) => ({ flow: basename(file), ok: !failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')) }))
+  // A failed attempt whose report names none of them (no report, or Maestro died first) failed them all.
+  if (passed || named.some((o) => !o.ok)) return named
+  return named.map(({ flow }) => ({ flow, ok: false, unreported: true }))
+}
+
+/**
+ * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
+ * all of them). Appends each attempt's outcomes to `results` when given. Returns whether everything passed in the end.
+ */
+function maestro(args, files, retries, results) {
   const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
-  for (let left = retries; ; left -= 1) {
+  for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
     rmSync(report, { force: true })
-    const reporting = retries ? ['--format', 'junit', '--output', report] : []
-    if (spawnSync('maestro', [...args, ...reporting, ...files], { stdio: 'inherit' }).status === 0) return true
+    const reporting = retries || results ? ['--format', 'junit', '--output', report] : []
+    const passed = spawnSync('maestro', [...args, ...reporting, ...files], { stdio: 'inherit' }).status === 0
+    const text = existsSync(report) ? readFileSync(report, 'utf8') : null
+    if (results) appendFileSync(results, outcomes(files, text, passed).map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
+    if (passed) return true
     if (!left) return false
-    const failed = existsSync(report) ? failedFlows(readFileSync(report, 'utf8')) : []
+    const failed = text ? failedFlows(text) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
     if (again.length) files = again
     console.log(`\n== Retrying ${files.map((f) => basename(f)).join(', ')}`)
@@ -243,7 +259,7 @@ function lock() {
 async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, all: flag, ci: flag, 'dry-run': flag } })
+  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, results: text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
@@ -283,7 +299,7 @@ async function main() {
         for (const args of commands) {
           console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
           if (values['dry-run']) continue
-          if (!maestro(args, files, retries)) failed += 1
+          if (!maestro(args, files, retries, values.results)) failed += 1
         }
       } finally {
         await setup?.stop()

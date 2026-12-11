@@ -1,7 +1,8 @@
 """ACP agent for the connector page's end-to-end checks (apps/desktop/e2e/connector-detail.spec.ts,
 apps/maestro/connector-request.yaml): a prompt whose last line is `REQUEST <registryName>` asks for that connector with
-the built-in connectors server's `request_connection`, so a connection request card shows in the chat; anything else
-is answered with "ok". The last line is read from the user's words, without the tags around them."""
+the built-in connectors server's `request_connection`, so a connection request card shows in the chat; `LOGIN <site>`
+asks for a login with `request_login` (apps/desktop/e2e/waiting-cards.spec.ts); anything else is answered with "ok".
+The last line is read from the user's words, without the tags around them."""
 
 import json
 import subprocess
@@ -22,8 +23,8 @@ def say(text):
     send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
 
 
-def request(name):
-    """Calls `request_connection` for `name` on the connectors server the host listed: its answer, as JSON text."""
+def request(tool, arguments):
+    """Calls connectors tool `tool` with `arguments` on the connectors server the host listed: its answer, as JSON text."""
     server = next(s for s in servers if s["name"] == "connectors")
     with subprocess.Popen(
         [server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8"
@@ -35,8 +36,7 @@ def request(name):
             return json.loads(p.stdout.readline())
 
         rpc(0, "initialize", {"protocolVersion": "2025-06-18"})
-        arguments = {"registryName": name, "reason": "to test the card"}
-        out = rpc(1, "tools/call", {"name": "request_connection", "arguments": arguments})
+        out = rpc(1, "tools/call", {"name": tool, "arguments": arguments})
         p.stdin.close()
         return json.dumps(out)
 
@@ -52,5 +52,11 @@ for line in sys.stdin:
         send({"id": message["id"], "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
         last = unwrap(check(message["params"]["prompt"][0]["text"])).splitlines()[-1]
-        say("Requested: " + request(last.split(" ", 1)[1]) if last.startswith("REQUEST ") else "ok")
+        command, _, name = last.partition(" ")
+        if command == "REQUEST":
+            say("Requested: " + request("request_connection", {"registryName": name, "reason": "to test the card"}))
+        elif command == "LOGIN":
+            say("Requested: " + request("request_login", {"site": name, "reason": "to test the card"}))
+        else:
+            say("ok")
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})

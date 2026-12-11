@@ -587,6 +587,8 @@ extension BotStore {
     /// The card in the bot's chat that `task` waits on, read from the computer when this device doesn't hold it
     /// yet: up to five pages of earlier messages. Nil when it isn't there.
     public func card(for task: WorkTask, in botId: String) async -> Entry? {
+        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
+        guard task.card != nil else { return nil }
         for _ in 0..<5 {
             if let card = chat(botId).card(for: task) { return card }
             guard canLoadOlder(botId) else { return nil }

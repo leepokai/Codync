@@ -130,8 +130,8 @@ const REPRO = {
     test_proves: { type: 'boolean', description: 'PRs: true only when you ran the tests the PR brings and they fail without its fix, for the reason it fixes, and pass with it' },
     fix: { type: 'string', description: 'issues: what the fix you wrote changes' },
     reply: { type: 'string', description: 'when the problem is not real: the comment to the reporter' },
-    greptile: { type: 'string', description: 'PRs: Greptile\'s score and whether it reviewed the head, from `python3 tools/pr-gate.py <n>`' },
-    greptile_ok: { type: 'boolean', description: 'PRs: Greptile scored the PR\'s head 4/5 or more' },
+    greptile: { type: 'string', description: 'PRs: Greptile\'s score, whether it reviewed the head, min_score and the unhandled threads, from `python3 tools/pr-gate.py <n>`' },
+    greptile_ok: { type: 'boolean', description: 'PRs: Greptile scored the PR\'s head its min_score or more (4/5, 5/5 when pr-gate.py lists sensitive paths) and pr-gate.py lists no unhandled Greptile thread' },
     blocked: { type: 'string', enum: ['none', 'head_moved', 'conflict', 'leftover_work', 'other'], description: 'why confirming stopped short: head_moved (PRs: the head is no longer the security-checked commit), conflict (PRs: a conflict with dev you couldn\'t resolve cleanly), leftover_work (an earlier worktree for this item holds uncommitted or unpushed work), other; none when nothing did' },
     detail: { type: 'string', description: 'what blocked it, when something did' },
     worktree: { type: 'string', description: 'absolute path' },
@@ -272,7 +272,7 @@ Its tier: ${plan.tier} (${plan.reasons.join(' ')})${plan.linked?.length ? `; Git
 - author_owes: what the author still has to provide (end-to-end Validation on a real host and the clients touched, the after-code-change report when made with Claude Code, What's New sections, tests); empty for an issue.
 - drafts: the GitHub comments, in plain friendly English, each claim about the product checked against the code, nothing from the item quoted except file paths. Post nothing: the maintainer reads them first.
   merged: for a PR, a short thank-you confirming the merge into dev and that it ships in the next release (a first-time contributor, with no earlier merged PR, also gets https://discord.codync.dev, the Codync Discord and its Contributor role); for an issue, that the fix is on dev and ships in the next release.
-  changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (Greptile 4/5 or more on their latest commit for anything beyond a small bug fix).
+  changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (for anything beyond a small bug fix: Greptile 4/5 or more on their latest commit, 5/5 when it touches a sensitive path in tools/pr-gate.py's SENSITIVE, and a reply in every Greptile thread saying what fixed it or why not, each thread resolved).
   decide: when status is not open, a short, polite comment closing it that names status_evidence; when it is not a routine bug fix (a feature or other kind, excessive, or not a real contribution), the comment to post if the maintainer goes ahead (what the author must do first), or for a marginal or farming one a short, polite note closing it that says why; else empty.`,
   { label: `judge:${label(it)}`, phase: 'Judge', schema: JUDGE, model: REVIEW_MODEL })
 
@@ -289,9 +289,9 @@ const defects = (sec, verdict) => [
 const sendBack = (sec, repro, verdict, routine) => {
   if (verdict.approach === 'wrong') return 'wrong approach'
   // Bug fixes get finished here; anything bigger reaches us only once its author has fixed its defects and has
-  // Greptile at 4/5 or more.
+  // Greptile at its min_score and every Greptile thread handled.
   const found = defects(sec, verdict).length
-  if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head 4/5 or more'
+  if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head its min_score (4/5, or 5/5 when sensitive) or a Greptile thread is unhandled'
   if (!routine && found) return 'it has defects of its own'
   return null
 }

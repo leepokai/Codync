@@ -300,12 +300,8 @@ impl Actor {
         } else {
             self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions)
         };
-        let mut current = self.session_for(slot);
-        // A fork of the bot's own chat isn't kept once its conversation is held to a ceiling.
-        if current.is_some() && self.fork_now_out_of_bounds() {
-            self.set_session(slot, None);
-            current = None;
-        }
+        self.leave_fork_past_ceiling();
+        let current = self.session_for(slot);
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };

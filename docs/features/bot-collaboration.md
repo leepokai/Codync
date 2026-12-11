@@ -68,7 +68,7 @@ It starts new instead (with the chat's latest lines, as a [group](groups-and-rep
 
 | Why (`conversation_session_started.start`) | |
 | --- | --- |
-| `limited_access` | The other side is held to a [ceiling](codync-network.md#ceilings-auto-and-ask), or is elsewhere and nothing has come in from it yet: it gets neither a copy of the chat nor its latest lines. A fork made before the ceiling came, or any session that followed it (a fallback agent's, told its summary), is left at the next turn for a new session |
+| `limited_access` | The other side is held to a [ceiling](codync-network.md#ceilings-auto-and-ask), or is elsewhere and nothing has come in from it yet: it gets neither a copy of the chat nor its latest lines. When the ceiling comes after a fork, the next turn starts a new session and drops every other one the chat had (those parked for a fallback agent, and any recap of them) |
 | `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
 | `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
 | `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |

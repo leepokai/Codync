@@ -486,9 +486,7 @@ impl Actor {
         // The open plan and the ledger, as far back as the messages read (or since fresh on the first turn).
         let oldest = entries.first().map_or(fresh, |e| e.seq).max(fresh);
         let from = fallback::name(from);
-        // A summary of a forked session retells the bot's own chat: not for a conversation since held to a ceiling.
         let summary = from_session
-            .filter(|_| !self.in_limited_conversation())
             .and_then(|s| self.hub.store.kv_get(&crate::chat::handoff::summary_key(bot, s)))
             .filter(|s| !s.trim().is_empty());
         let plan = self

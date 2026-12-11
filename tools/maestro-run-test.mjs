@@ -1,6 +1,6 @@
 // Checks tools/maestro-run.mjs: what it reads from a flow's header, and how it splits flows into runs.
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { failedFlows, narrow, planRuns, readFlow, retryCount } from './maestro-run.mjs'
 
@@ -61,5 +61,11 @@ const dir = resolve(import.meta.dirname, '../apps/maestro')
 for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
   const f = readFlow(readFileSync(join(dir, file), 'utf8'))
   if (f.tags.includes('smoke')) assert.equal(f.clearsState, true, `${file}: a smoke flow that keeps the app's state would run beside the area flows`)
+  // A stand-in agent its scripts start is named in its own header: run without the flow that names it (another shard,
+  // --flows), the script would start `python3 'undefined'` (outside-limit.yaml and thinking-orb.yaml on CI, 2026-12-11).
+  const text = readFileSync(join(dir, file), 'utf8')
+  const scripts = [...new Set(text.match(/[\w-]+\.js\b/g) ?? [])].filter((s) => existsSync(join(dir, s)))
+  const used = new Set([text, ...scripts.map((s) => readFileSync(join(dir, s), 'utf8'))].flatMap((t) => t.match(/\b[A-Z][A-Z0-9]*_AGENT\b/g) ?? []))
+  for (const name of used) assert.ok(f.env[name], `${file}: its scripts start ${name}; name it in the header as -e ${name}="$PWD/host/tests/…"`)
 }
 console.log('maestro-run: ok')

@@ -147,6 +147,14 @@ try {
 const src = readFileSync(new URL('../../.claude/workflows/code-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
+// The phone and desktop walked here follow the computer's OS; CI covers the other phone.
+p = run(['apps/maestro/welcome.yaml'], { os: 'darwin' })
+check(p.e2e.phone === 'ios' && p.e2e.desktop === 'macos', `a Mac walks the iPhone and the macOS app: ${p.e2e.phone} ${p.e2e.desktop}`)
+p = run(['apps/maestro/welcome.yaml'], { os: 'linux' })
+check(p.e2e.phone === 'android' && p.e2e.desktop === 'linux', `Linux walks Android and the Linux app: ${p.e2e.phone} ${p.e2e.desktop}`)
+p = run(['apps/maestro/welcome.yaml'], { os: 'win32' })
+check(p.e2e.phone === 'android' && p.e2e.desktop === 'windows', `Windows walks Android and the Windows app: ${p.e2e.phone} ${p.e2e.desktop}`)
+
 const head = 'a'.repeat(40)
 const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [], head }
 const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [], head }
@@ -188,6 +196,8 @@ check(w.opts.review.model === 'fable' && w.opts['e2e:1'].model === 'opus' && w.o
 check(w.prompts.review.includes(head) && /none for a change this small/.test(w.prompts.review), 'a light reviewer starts at the walked commit, with no subagents')
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
+w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
+check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
 w = await flow({ change: 'fix' }, small, { review: fixedOne })
 check(w.calls.join() === 'plan,e2e:1,review,e2e:2,docs', `a reviewer's fix is walked again, once, with no second review: ${w.calls}`)
 check(w.prompts['e2e:2'].includes('lost a file'), 'the second walk knows what changed')

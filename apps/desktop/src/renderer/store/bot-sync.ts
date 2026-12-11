@@ -149,6 +149,11 @@ export class BotSync extends BotMirror {
     this.pendingCompletionReplies.delete(botId)
   }
 
+  private clearCompletions() {
+    this.streamedCompletions.clear()
+    this.pendingCompletionReplies.clear()
+  }
+
   protected override putHostBot(bot: Bot): Bot {
     if (bot.hidden) {
       this.discardCompletion(bot.id)
@@ -267,6 +272,7 @@ export class BotSync extends BotMirror {
 
   retire() {
     this.retired = true
+    this.clearCompletions()
     this.artifacts.reset()
     this.retireDrafts()
     this.stopTransport()
@@ -343,7 +349,6 @@ export class BotSync extends BotMirror {
 
   private clearEventStream() {
     this.streamGeneration++
-    this.pendingCompletionReplies.clear()
     if (this.eventStream) {
       this.eventStream = null
       this.changed()
@@ -559,9 +564,7 @@ export class BotSync extends BotMirror {
         this.replaySendReceipts.clear()
         this.deletedBotRevisions.clear()
         this.completionsBeforeLive.clear()
-        this.streamedCompletions.clear()
         this.liveLegacyBots.clear()
-        this.pendingCompletionReplies.clear()
         if (this.hostId && this.hostId !== event.hostId) this.resetMirror(event.hostId)
         else if (this.hostId === event.hostId && event.rev < knownRevAtSubscribe) {
           this.restoring = true
@@ -574,8 +577,11 @@ export class BotSync extends BotMirror {
         for (const { id, rev, completionReplyId } of this.bots.values()) {
           // A settings reply can be ahead of the event cursor.
           if (completionReplyId === undefined || rev > this.rev) continue
-          this.streamedCompletions.set(id, { rev, replyId: completionReplyId ?? undefined })
-          if (completionReplyId) this.completionsBeforeLive.add(completionReplyId)
+          const previous = this.streamedCompletions.get(id)
+          if (previous && previous.rev > rev) continue
+          const replyId = completionReplyId ?? previous?.replyId
+          this.streamedCompletions.set(id, { rev, replyId })
+          if (replyId) this.completionsBeforeLive.add(replyId)
         }
         this.hostId = event.hostId
         if (event.icons) this.applyIcons(event.icons)
@@ -623,9 +629,9 @@ export class BotSync extends BotMirror {
         this.deletedBotRevisions.set(id, rev)
         this.bots.delete(id)
         this.streamedCompletions.delete(id)
-        this.discardCompletion(id)
         this.floors.delete(id)
         if (recoveringReplay) {
+          this.discardCompletion(id)
           this.discardRoomFailures(id)
           const local = this.entries.get(id)?.filter((e) => e.id.startsWith('local-'))
           if (local?.length) this.entries.set(id, local)
@@ -752,6 +758,7 @@ export class BotSync extends BotMirror {
   }
 
   protected clearDeletedBot(id: string) {
+    this.discardCompletion(id)
     this.discardRoomFailures(id)
     this.streamedIslandBots.delete(id)
     this.discardDirectFailure(id)
@@ -779,6 +786,7 @@ export class BotSync extends BotMirror {
 
   protected clearSyncedChats(_restoredThrough?: number) {
     this.mirrorEpoch++
+    this.clearCompletions()
     this.pendingRoomFailures.clear()
     this.streamedIslandBots.clear()
     this.directFailures.clear()
@@ -798,6 +806,7 @@ export class BotSync extends BotMirror {
   /** Fetches everything again from rev 0, underneath what's shown: the chats keep their entries until the catch-up has all arrived (`finishRefetch`). */
   private refetchAll() {
     this.rev = 0
+    this.clearCompletions()
     this.streamedIslandBots.clear()
     this.directFailures.clear()
     this.replaySendReceipts.clear()

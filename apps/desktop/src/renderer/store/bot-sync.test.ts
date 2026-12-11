@@ -392,7 +392,8 @@ test('only a changed completion received live can reach the island', () => {
   assert.equal(update(21, 'before-reconnect'), 'before-reconnect')
 
   connect(25)
-  assert.equal(update(25, 'while-offline'), null)
+  assert.equal(update(25, 'while-offline'), 'before-reconnect', 'only the prior live completion stays pending')
+  store.consumeCompletion('a', 'before-reconnect')
   assert.equal(update(26, 'while-offline'), null)
   assert.equal(update(27), undefined, 'an older host still uses the transcript fallback for live updates')
   store.retire()
@@ -2749,6 +2750,7 @@ test('older buffered bot states and duplicate replies stay quiet after catch-up'
   const { store, send, connect, update } = storeWithStream(t)
   await connect(110, 0)
   assert.equal(update('kept', 111, 'idle', 'already-held'), 'already-held')
+  store.consumeCompletion('kept', 'already-held')
   await connect(120, 4)
   assert.equal(update('replayed', 116, 'idle', 'in-snapshot'), null)
   send({ type: 'bot', rev: 117, bot: { id: 'deleted', rev: 117, deleted: true } })
@@ -2859,6 +2861,87 @@ function sendIslandError({ send }: IslandTestStream, author: string, botId: stri
 function completeForIsland({ send }: IslandTestStream, botId: string, id: string, rev: number, position = 0) {
   send({ type: 'entry', entry: { ...restoredEntry(id, rev, id), botId, data: { final: true, text: id } } })
   send({ type: 'bot', bot: { id: botId, rev: rev + 1, status: 'idle', position, completionReplyId: id } })
+}
+
+test('a live Island completion behind the cursor reaches the first summary after catch-up', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
+  let answer!: (result: { entries: Entry[] }) => void
+  const stream = storeWithStream(t, async (method) => {
+    if (method !== 'history') return hostHello
+    return new Promise((resolve) => { answer = resolve })
+  })
+  const { store, connect, update, drop, nextStream, requests } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  await connect(100, 1)
+  update('a', 100, 'working', null)
+  publish()
+  const ids = () => store.completionIdsFor(store.bots.get('a')!)
+  assert.equal(update('a', 101, 'idle', reply.id), reply.id)
+  drop()
+  const onDrop = ids()
+  await nextTurn()
+  const opened = nextStream()
+  t.mock.timers.tick(1000)
+  const resume = await opened
+  resume({ type: 'hello', hostId: 'host', rev: 102, catchUp: 1 })
+  update('a', 102, 'working', null)
+  const afterReplay = ids()
+  answer({ entries: [reply] })
+  await nextTurn()
+  publish()
+
+  assert.deepEqual({ requests, onDrop, afterReplay, text: notice()?.text }, {
+    requests: [0, 101], onDrop: [reply.id], afterReplay: [reply.id], text: 'The report',
+  })
+  assert.deepEqual(store.allEntries('a'), [])
+  assert.deepEqual(ids(), [], 'only a summary that contains the reply consumes it')
+  island.dismissNotice()
+  await connect(102, 0)
+  update('a', 103, 'idle', reply.id)
+  publish()
+  assert.equal(notice(), null, 'metadata after another reconnect does not reopen the banner')
+})
+
+for (const reason of ['expiry', 'rollback', 'full refetch', 'host swap', 'hide', 'delete'] as const) {
+  test(`an undelivered Island completion is retired by ${reason}`, { timeout: 5000 }, async (t) => {
+    const { FINISHED_MS } = await import('@shared/island')
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    let schema = 1
+    let answer!: (result: { entries: Entry[] }) => void
+    const { store, connect, update, send, requests } = storeWithStream(t, async (method) => {
+      if (method !== 'history') return { ...hostHello, schema }
+      return new Promise((resolve) => { answer = resolve })
+    }, `island-${reason}`)
+    const reply = { ...restoredEntry('reply', 9, 'Earlier reply'), data: { final: true, text: 'Earlier reply' } }
+    await connect(10, 1)
+    update('a', 10, 'working', null)
+    assert.equal(update('a', 11, 'idle', reply.id), reply.id)
+
+    if (reason === 'expiry') t.mock.timers.tick(FINISHED_MS)
+    if (reason === 'full refetch') schema++
+    if (reason === 'rollback') {
+      await connect(10, 0)
+      await nextTurn()
+      assert.deepEqual(requests, [0, 11, 0])
+      send({ type: 'hello', hostId: 'host', rev: 10, catchUp: 1 })
+    } else {
+      await connect(12, 1, reason === 'host swap' ? 'replacement' : 'host')
+    }
+    if (reason === 'delete') {
+      send({ type: 'bot', bot: { id: 'a', rev: 12, deleted: true } })
+      assert.equal(update('a', 13, 'idle', null), null)
+    } else if (reason === 'hide') {
+      send({ type: 'bot', bot: { id: 'a', rev: 12, hidden: true, completionReplyId: reply.id } })
+      assert.equal(update('a', 13, 'idle', reply.id), null)
+    } else {
+      assert.equal(update('a', reason === 'rollback' ? 10 : 12, 'idle', reply.id), null)
+    }
+    answer({ entries: [reply] })
+    await nextTurn()
+    assert.equal(store.completionEntry('a', reply.id), undefined, 'a late history answer cannot revive the reply')
+    if (reason !== 'delete') assert.equal(update('a', 14, 'idle', reply.id), null)
+  })
 }
 
 test('two live failures in different rooms reach the same member’s Island update', async (t) => {

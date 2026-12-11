@@ -148,8 +148,8 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 | **Recent** | Tasks ended in the last day: done (a ring, time taken; opens its thread), stopped and failed (the danger mark, why; **Try again**). |
 
 **Settings** (the inspector's Settings tab; the phones' bot settings) gains what Details held: **Instructions** and
-**Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace (with **Threads at once**, a
-Unlimited / Specific number, 1 to 99, where `hello.unlimitedThreads`), Activity, Connectors, Skills.
+**Agent** (the agent, model, fast mode, fallbacks) go first, then Profile, Workspace, Limits (**Threads at once** first: Unlimited /
+Specific number, 1 to 99, where `hello.unlimitedThreads`), Activity, Connectors, Skills.
 
 **Cut in** asks with the client's dialog: `Let "<title>" cut in`, `Every thread is busy. Pick the task that gives
 way: its thread closes and the task starts again later.`, one row per working task (title, what it does, how long), `Cancel`.

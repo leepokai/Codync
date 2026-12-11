@@ -133,9 +133,11 @@ export class FakeHost {
       : chat
   }
 
-  /** The permission cards in a chat still waiting on the user: its badge counts them until they're answered. */
+  /** The cards in a chat still waiting on the user (the host's `WAITING_CARD`): its badge counts them until they're
+   *  answered. */
   private waitingCards(chat: string) {
-    return this.entries.filter((e) => e.kind === 'permission' && e.botId === chat && e.data.status === 'pending').length
+    const waits = (e: Entry) => ((e.kind === 'permission' || !!e.data.decision) && e.data.status === 'pending') || e.data.connectionRequest?.status === 'pending'
+    return this.entries.filter((e) => e.botId === chat && waits(e)).length
   }
 
   // MARK: entries

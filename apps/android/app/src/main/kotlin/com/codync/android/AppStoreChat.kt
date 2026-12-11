@@ -237,7 +237,8 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
     val request = cardRequestEpoch.get()
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
     try {
-        pageUntil(found, more = { ownsHistory(botId, owner) && state.value.selectedBot == botId && botId !in state.value.historyEnd }) {
+        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
+        pageUntil(found, more = { task.card != null && ownsHistory(botId, owner) && state.value.selectedBot == botId && botId !in state.value.historyEnd }) {
             pageHistory(botId, owner)
         }
     } finally {
@@ -255,7 +256,7 @@ internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyK
     val owner = historyEpoch(botId)
     residents.touch(botId)
     refresh()
-    if (task == null) return@action
+    if (task?.card == null) return@action
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
     pageUntil(found, more = { ownsHistory(botId, owner) && botId !in state.value.historyEnd }) {
         pageHistory(botId, owner)

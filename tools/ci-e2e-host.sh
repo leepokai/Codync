@@ -5,11 +5,19 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 home="$HOME/.codync-dev-$(basename "$root")"
 port=19300
-(cd "$root/host" && cargo build --locked)
+# The workflow's host job may have built it already (Linux); else it is built here (the iPhone job).
+[ -x "$root/host/target/debug/codync-host" ] || (cd "$root/host" && cargo build --locked)
 mkdir -p "$home"
 # As `npm run dev -- --cdp` starts a sandbox's host (apps/desktop/tools/dev.mjs): the credential key in the data folder
 # (a Linux runner has no keyring), stand-in agent CLIs, always online, no usage read from real logins. And no cloud, so
 # a run never registers a computer there.
+# What a Mac a person uses has and a runner lacks: a skill the agents bring from the home folder
+# (extensions-login-profiles.yaml).
+mkdir -p "$HOME/.agents/skills/ci-brought"
+printf -- '---\nname: ci-brought\ndescription: A skill the agents bring by default\n---\n' > "$HOME/.agents/skills/ci-brought/SKILL.md"
+# An agent's install (`npm install -g`) fails at once, with no global folder to write to, so agent-install.yaml sees it
+# fail and nothing is installed; npx (connectors) still fetches.
+npm_config_prefix=/nonexistent/codync-ci \
 CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD=off CODYNC_PATH_FIRST="$root/host/tests/fixtures/bin" \
     CODYNC_NET_PROBE="127.0.0.1:$port" CODYNC_DEFAULT_LOGIN_USAGE=off \
     nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &

@@ -19,7 +19,9 @@ secrets.
 - **Each environment has its own keys.** Development and production never share one; `relay/` and `discord/` have
   a single deployment and so a single set.
 - **Never** in a commit, a log, a command-line argument, an app bundle or a screenshot. Pipe a value into
-  `wrangler secret put` or `gh secret set` instead of typing it on the command line.
+  `wrangler secret put` or `gh secret set` instead of typing it on the command line. The pre-commit hook stops a
+  commit that stages a secret file (`.env`, keys, keystores, token files) or a secret-shaped line (gitleaks), and CI's
+  *Security scan* checks every pull request's commits the same way ([security tools](../guides/security-check.md#tools)).
 - This page changes in the same change that adds, renames or removes a key.
 
 ## Cloud: Cloudflare Worker (`cloud/`)
@@ -79,8 +81,8 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 | `DISCORD_RELEASES_WEBHOOK` | `auto-tag` | Posts release notes to Discord | Delete the webhook, make a new one |
 | `DISCORD_MENTIONS_SECRET` | `auto-tag` | Signs the release notes it sends to the Discord Cloudflare Worker's `/mentions`; the same key as its `MENTIONS_SECRET` | Change it on both ends |
 | `CODYNC_MEM_DEPLOY_KEY`, `CODYNC_NETWORK_DEPLOY_KEY`, `CODYNC_AGENT_DEPLOY_KEY` | `memory-crate`, `network-crate`, `agent-crate` | Deploy keys that mirror the crates to their own repositories | Make a new deploy key on that repository |
-| `CODYNC_CLERK_SECRET_KEY` | `desktop-e2e`, `mobile-e2e` | The Clerk **development** key (the same as in `.env.development`): signs each CI sandbox, and the Android emulator for `computer-choice-empty.yaml`, into a test account and deletes it afterwards. Fork runs don't get it | Roll it in Clerk, set it here and in `.env.development` |
-| `OPENAI_API_KEY` | `issue-triage` | Labels new issues and pull requests with Codex; anyone opening one spends a little of it, so give its OpenAI project a budget | Revoke it on OpenAI's API keys page, make a new one, set it again |
+| `CODYNC_CLERK_SECRET_KEY` | `desktop-e2e`, `android-e2e` | The Clerk **development** key (the same as in `.env.development`): signs each CI sandbox, and the Android emulator for `computer-choice-empty.yaml`, into a test account and deletes it afterwards. Fork runs don't get it | Roll it in Clerk, set it here and in `.env.development` |
+| `OPENAI_API_KEY` | `issue-triage` | Labels new issues and pull requests with Codex; anyone opening one spends a little of it, so it's a key of an OpenAI project used by nothing else, with a low monthly budget (Projects → the project → Limits) | Revoke it on OpenAI's API keys page, make a new one, set it again |
 
 ## Sign-in providers (in Clerk)
 

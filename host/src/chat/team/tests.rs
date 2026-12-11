@@ -222,6 +222,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
         assert_eq!(link.data["text"], "BLOCK review these changes");
         assert_eq!(link.data["conversation"]["id"], f.conversation(&receipt).as_str());
         assert_eq!(link.data["conversation"]["name"], other);
+        assert_eq!(link.data["conversation"]["incoming"], other == "a", "only the asked bot's");
     }
     // The conversation holds the request, then b's answer: its last words there, shown once.
     let conversation = f.conversation(&receipt);
@@ -694,6 +695,9 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
     let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
     f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    // A turn of the sender's in the conversation runs long: the reply has to wait behind it.
+    f.send_to(&conversation.id, "@a BLOCK in the room").await;
+    f.until(|| f.prompts_of("a").len() == 2).await;
     let reply = BotReply {
         request_id: "r".into(),
         quote: "ping".into(),

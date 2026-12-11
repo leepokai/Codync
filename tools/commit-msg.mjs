@@ -29,7 +29,7 @@ export const problems = (message) => {
 const main = () => {
   const found = problems(readFileSync(process.argv[2], 'utf8'))
   if (!found.length) return
-  process.stderr.write(`Commit message (AGENTS.md#commit--pull-request-guidelines):\n${found.map((p) => `  - ${p}`).join('\n')}\n`)
+  process.stderr.write(`Commit message (AGENTS.md#issues-commits-and-pull-requests):\n${found.map((p) => `  - ${p}`).join('\n')}\n`)
   process.exit(1)
 }
 

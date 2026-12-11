@@ -6,7 +6,7 @@
 
 The places: apps/project.yml (Android reads it too) and the Xcode project generated from it, host/Cargo.toml and its
 Cargo.lock entry, apps/desktop/package.json and package-lock.json. Commit them alone as
-`build: bump version to X.Y.Z` (when to bump: CLAUDE.md, "Versioning"). Never a major bump.
+`build: bump version to X.Y.Z` (when to bump: AGENTS.md, "Versioning & releases"). Never a major bump.
 """
 import re
 import sys

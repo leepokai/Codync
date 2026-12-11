@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
-use super::avatar::{Mood, large};
+use super::avatar::{Mood, large, person};
 use super::buffer::u;
 use super::chat::with_bg;
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
@@ -82,11 +82,12 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
     }
     // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace.
-    for item in group(&entries) {
+    for item in group(&entries, super::super::routine_runs::shown()) {
         match item {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, &info, width);
             }
+            Item::Conversation(run) => conversation_line(&mut out, app, b, &run, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -315,8 +316,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         Kind::Notice => {
             let from = out.lines.len();
-            if let Some(link) = e.conversation_link() {
-                conversation_lines(out, app, e, link, width);
+            if e.conversation_link().is_some() {
+                conversation_line(out, app, b, &[e], width);
                 return;
             }
             let text = if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
@@ -479,41 +480,46 @@ pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
-/// A request between two bots, in a chat it came from: who this bot is talking with, then what was asked and how it
-/// stands. A click or `↵` opens their conversation.
-fn conversation_lines(out: &mut Built, app: &App, e: &Entry, (id, name, status): (&str, &str, &str), width: usize) {
+/// Requests between this chat's bot and another (`run`, never empty, all in one conversation) as one compact line
+/// ("· Messaged O Owen ›", "· 3 messages with O Owen ›"): who, never what. A click or `↵` opens their conversation.
+fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width: usize) {
+    let links: Vec<_> = run.iter().filter_map(|e| e.conversation_link()).collect();
+    let (Some(first), Some(&(id, name, _))) = (run.first(), links.last()) else { return };
     let t = theme();
     gap(out);
     let from = out.lines.len();
-    let open = matches!(status, "queued" | "sent");
-    let waiting = open && app.bots.get(id).is_some_and(|b| b.waiting > 0);
-    let state = tr(match status {
-        _ if waiting => "Waiting for you",
-        _ if open => "Working",
-        "completed" => "Replied",
-        "cancelled" => "Cancelled",
-        _ => "Didn't complete",
-    });
-    let title = tr(if open { "Talking with {name}" } else { "Conversation with {name}" });
-    let title = truncate(&fill(&title, &[("name", name)]), width.saturating_sub(5));
-    let (mark, tone) = match status {
-        _ if waiting => (" ◆ ", t.amber),
-        "failed" => (" × ", t.red),
-        _ => (" · ", t.secondary),
+    let open = links.iter().any(|(.., status)| matches!(*status, "queued" | "sent"));
+    let waiting = open && app.bots.get(id).is_some_and(|c| c.waiting > 0);
+    let failed = links.iter().any(|(.., status)| matches!(*status, "failed" | "cancelled"));
+    let lead = match links.len() {
+        1 if first.data["conversation"]["incoming"] == true => tr("Message from").into_owned(),
+        1 => tr("Messaged").into_owned(),
+        count => fill(&tr("{count} messages with"), &[("count", &count.to_string())]),
     };
-    // The state is never cut off: what was asked gives way to it.
-    let room = width.saturating_sub(w(&state) + 7);
-    let asked = truncate(e.text().lines().next().unwrap_or_default(), room);
-    let detail = if asked.is_empty() { state.into_owned() } else { format!("{asked} · {state}") };
-    for line in [
-        vec![Span::styled(mark, tone), Span::styled(format!("{title} ›"), t.text)],
-        vec![Span::raw("   "), Span::styled(detail, tone)],
-    ] {
-        let wide = u(line.iter().skip(1).map(|s| w(&s.content)).sum());
-        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
-        out.lines.push(Line::from(line));
+    let (mark, tone) = match () {
+        () if waiting => (" ◆ ", t.amber),
+        () if failed => (" × ", t.red),
+        () => (" · ", t.secondary),
+    };
+    let peer = app.bots.get(id).and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
+    let state = open.then(|| format!(" · {}", tr(if waiting { "Waiting for you" } else { "Working" })));
+    // The state is never cut off: the name gives way to it.
+    let room = width.saturating_sub(w(&lead) + state.as_deref().map_or(0, w) + 8);
+    let mut line = vec![Span::styled(format!("{lead} "), if failed { t.red } else { t.secondary })];
+    if let Some(peer) = peer {
+        line.extend([person(app, &peer.id), Span::raw(" ")]);
     }
-    out.messages.push((e.id.clone(), from, out.lines.len()));
+    let color = peer.map_or("gray", |p| p.color.as_str());
+    line.push(Span::styled(truncate(name, room), if failed { t.red } else { name_style(color) }));
+    if let Some(state) = state {
+        line.push(Span::styled(state, tone));
+    }
+    line.push(Span::styled(" ›", t.dim));
+    let wide = u(line.iter().map(|s| w(&s.content)).sum());
+    out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
+    line.insert(0, Span::styled(mark, tone));
+    out.lines.push(Line::from(line));
+    out.messages.push((first.id.clone(), from, out.lines.len()));
 }
 
 /// A message's reactions, under it: the user's, then the bots', each emoji with who chose it.

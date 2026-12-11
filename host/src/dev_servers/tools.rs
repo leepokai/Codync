@@ -23,7 +23,7 @@ const WAIT_POLL: Duration = Duration::from_millis(200);
 const ANSWER_LINES: usize = 20;
 
 /// What a bot's instructions say about them.
-pub const BRIEF: &str = "Long-running programs: start a dev server, a watch build or anything else that keeps running with start_dev_server, not in the background of your shell. It keeps running when your session or agent stops, and the user sees its port and can stop it. Short commands stay in your shell.";
+pub const BRIEF: &str = "Start a dev server, a watch build or anything else that keeps running with start_dev_server, not in the background of your shell. It keeps running when your session or agent stops, and the user sees its port and can stop it. Short commands stay in your shell.";
 
 pub fn tools() -> Vec<Value> {
     vec![

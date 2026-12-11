@@ -6,6 +6,7 @@
 # on and the list scrolled to the top. The tap is aimed by point, because the heading reads as a single accessibility
 # element: 71% across is the chevron's right half on iPhones from 402 to 440 points wide.
 # iPhone only, so an Android shard skips it: Android's heading has no Workflows button (the whole row folds).
+# maestro-run: not in CI: needs a second paired computer, which a CI job's one host can't give.
 #   maestro --device "<simulator udid>" test --include-tags computer-heading apps/maestro
 appId: com.pokai.Codync.ios.dev
 tags:

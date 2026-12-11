@@ -113,7 +113,7 @@ import kotlinx.coroutines.delay
     // The message a rewind waits to be confirmed for; a bot's own chat on a computer that rewinds offers it.
     var rewinding by remember(bot.id) { mutableStateOf<RewindTarget?>(null) }
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
-        bot.kind != "group" && state.rewinds && state.mismatch == null
+        bot.kind != "group" && state.rewinds
     }
     // The chat ignores Full conversation over it: it stays put underneath.
     val chatState = state.copy(trace = false)
@@ -128,7 +128,8 @@ import kotlinx.coroutines.delay
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
     LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
     LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }
-    val matches = find?.let { ConversationFind.matches(findable(chatState.chatItems(bot)), it.query) }.orEmpty()
+    val routineRuns by RoutineRuns.enabled.collectAsStateWithLifecycle()
+    val matches = find?.let { ConversationFind.matches(findable(chatState.chatItems(bot, routineRuns)), it.query) }.orEmpty()
     // A card or quote brought into view since find's last step is what the chat shows, without find's match.
     val shown = find?.index(matches)?.let(matches::get)?.takeIf { revealed?.second != findStep }
     // The first match found is held, so earlier messages with matches loading above don't move it.
@@ -368,9 +369,9 @@ internal fun AppState.chatEntries(bot: Bot) = entries.filter {
 }.hidingCalls()
 
 /** [bot]'s rows. A call's message that failed to send stays here, to be sent again; messages waiting behind the bot's
- *  work show above the composer instead. */
-private fun AppState.chatItems(bot: Bot) =
-    chatItems(chatEntries(bot), pending.filter { it.botId == bot.id && (it.call == null || it.status == SendStatus.Failed) }, busy = bot.isWorking)
+ *  work show above the composer instead; routines' run lines only while [routineRuns] (Show routine runs). */
+private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
+    chatItems(chatEntries(bot).filter { routineRuns || !it.isRoutineStatus }, pending.filter { it.botId == bot.id && (it.call == null || it.status == SendStatus.Failed) }, busy = bot.isWorking)
 
 /** The messages: all this phone has, earlier ones from the computer near the top, following the newest. */
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
@@ -390,10 +391,12 @@ private fun AppState.chatItems(bot: Bot) =
         }
     }
     val entries = state.chatEntries(bot)
-    val items = state.chatItems(bot)
+    val routineRuns by RoutineRuns.enabled.collectAsStateWithLifecycle()
+    val items = state.chatItems(bot, routineRuns)
     val working = bot.isWorking(bot.id) && state.connection is LinkState.Ready
-    // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it.
-    val shown = entries.size
+    // The ceiling counts rows the chat shows. Tool and thought rows stay in memory for Trace, but they do not fill it,
+    // and neither do routines' run lines while Show routine runs is off: a page of them keeps the earlier row paging.
+    val shown = entries.count { routineRuns || !it.isRoutineStatus }
     // The store's floor, which is windowFloor of the raw snapshot: a reserved card past the window's edge does not
     // pin it. Removal-filtered entries can be only that card, so a floor taken from them never moves and paging stops
     // while the store's floor keeps moving back. publishSnapshot writes floors before it publishes state.
@@ -454,6 +457,7 @@ private fun AppState.chatItems(bot: Bot) =
                         }, openGroupTask = { link -> openGroupTask(state, link) })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
+                is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
             }
             } }
         }

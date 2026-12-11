@@ -186,36 +186,25 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(store.sections == ["Hidden", "Pinned", "Work"]) // Hidden and pinned bots keep theirs.
 }
 
-@MainActor @Test func sectionMenusNeedAHostThatKnowsSections() throws {
+@MainActor @Test func hostActionsWaitForTheHostsAnswer() throws {
     let (store, done) = rosterStore([])
     defer { done() }
-    #expect(!store.supportsSections) // The host hasn't answered yet.
-    store.hostVersion = HostVersion(version: "2.31.2")
-    #expect(!store.supportsSections)
-    store.hostVersion = HostVersion(version: "2.32.0")
-    #expect(store.supportsSections)
-    store.hostVersion = HostVersion(version: "2.32.1-dev")
-    #expect(store.supportsSections)
+    // The host hasn't answered yet.
+    #expect(!store.supportsSections && !store.supportsLeadChoice && !store.supportsQueueActions && !store.supportsReplyPart)
+    #expect(!store.rewinds && !store.hasLibrary)
+    store.hostVersion = HostVersion(version: VersionMismatch.minHost)
+    #expect(store.supportsSections && store.supportsLeadChoice && store.supportsQueueActions && store.supportsReplyPart)
+    #expect(store.rewinds && store.hasLibrary)
 }
 
-@MainActor @Test func queueActionsNeedAHostThatTakesThem() throws {
+@MainActor @Test func aHostBelowMinHostOffersNoControlThatWouldFail() throws {
     let (store, done) = rosterStore([])
     defer { done() }
-    #expect(!store.supportsQueueActions) // The host hasn't answered yet.
-    store.hostVersion = HostVersion(version: "2.38.0")
-    #expect(!store.supportsQueueActions)
-    store.hostVersion = HostVersion(version: "2.39.0")
-    #expect(store.supportsQueueActions)
-}
-
-@MainActor @Test func aPartReplyNeedsAHostThatTakesIt() throws {
-    let (store, done) = rosterStore([])
-    defer { done() }
-    #expect(!store.supportsReplyPart) // The host hasn't answered yet.
-    store.hostVersion = HostVersion(version: "2.48.0")
-    #expect(!store.supportsReplyPart, "it would quote the whole message")
-    store.hostVersion = HostVersion(version: "2.48.1")
-    #expect(store.supportsReplyPart)
+    store.hostVersion = HostVersion(version: "2.31.0")
+    #expect(store.mismatch != nil)
+    #expect(!store.hostSupported)
+    #expect(!store.supportsSections && !store.supportsLeadChoice && !store.supportsQueueActions && !store.supportsReplyPart)
+    #expect(!store.rewinds && !store.hasLibrary && !store.canRename)
 }
 
 @MainActor @Test func aQueuedMessageTakenBackGoesAtOnceAndComesBackWhenRefused() async throws {

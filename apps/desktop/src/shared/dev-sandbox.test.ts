@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { devClerkSecretKey, orphanTestAccounts, sandboxCloudMode, sandboxLabel, sandboxName, sandboxPorts } from './dev-sandbox.ts'
+import { devClerkSecretKey, orphanTestAccounts, sandboxCloudMode, sandboxLabel, sandboxName, sandboxPorts, staleCiAccounts } from './dev-sandbox.ts'
 
 test('sandbox ports skip the ones other sandboxes hold and never reach Codync or Codync Dev', () => {
   const ports = sandboxPorts([19300, 19302])
@@ -52,4 +52,16 @@ test('a CI run keeps its test account until it is surely over', () => {
   const now = 10 * 60 * 60 * 1000
   const users = [account('ci-1-1', now - 60_000), account('ci-2-1', now - 3 * 60 * 60 * 1000), account('feat-x', now - 60_000)]
   assert.deepEqual(orphanTestAccounts(users, [], now).map((u) => u.id), ['ci-2-1', 'feat-x'])
+})
+
+test('a CI cleanup sweeps only the CI test accounts older than any CI job', () => {
+  const now = 10 * 60 * 60 * 1000
+  const users = [
+    { id: 'running', emails: ['sandbox-ci-1-1-android+clerk_test@example.com'], createdAt: now - 60_000 },
+    { id: 'left', emails: ['sandbox-ci-2-1-1+clerk_test@example.com'], createdAt: now - 3 * 60 * 60 * 1000 },
+    { id: 'worktree', emails: ['sandbox-feat-x+clerk_test@example.com'], createdAt: 0 },
+    { id: 'mixed', emails: ['sandbox-ci-3-1-1+clerk_test@example.com', 'someone@example.com'], createdAt: 0 },
+    { id: 'fixed', emails: ['cloud-e2e+clerk_test@example.com'], createdAt: 0 },
+  ]
+  assert.deepEqual(staleCiAccounts(users, now).map((u) => u.id), ['left'])
 })

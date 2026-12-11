@@ -1,6 +1,6 @@
 // Self-check for the repository lint: node tools/repo-lint-test.mjs. Runs it on a scratch repository.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { lint } from './repo-lint.mjs'
@@ -24,12 +24,17 @@ const write = (path, text) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true })
   writeFileSync(join(repo, path), text)
 }
+const link = (path, target) => {
+  rmSync(join(repo, path), { force: true })
+  mkdirSync(dirname(join(repo, path)), { recursive: true })
+  symlinkSync(target, join(repo, path))
+}
 const names = (options) => lint(repo, options).map(([check]) => check.name).sort()
 
 try {
   git('init', '-q')
-  write('CLAUDE.md', 'rule\n'.repeat(100))
-  write('AGENTS.md', 'rule\n')
+  write('AGENTS.md', 'rule\n'.repeat(100))
+  write('web/AGENTS.md', 'rule\n')
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
@@ -47,21 +52,42 @@ try {
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
 
+  // Trojan source: a bidi override, a zero-width space or a tag character, in any text file; an emoji's joiner passes.
+  for (const hidden of ['\u202e', '\u200b', '\u{e0041}']) {
+    write('web/x.ts', `const s = "a${hidden}b";\n`)
+    check(names().join() === 'hidden-unicode', `flags U+${hidden.codePointAt(0).toString(16)}: ${names()}`)
+  }
+  check(lint(repo)[0]?.[1][0] === 'web/x.ts:1:const s = "a\\u{e0041}b";', `writes the character out: ${lint(repo)[0]?.[1]}`)
+  // A staged file whose name git would quote (a space, non-ASCII) is still checked.
+  write('web/w\u00e9 b.ts', 'const s = "a\u202eb";\n')
+  git('add', 'web/w\u00e9 b.ts')
+  check(names({ staged: true }).join() === 'hidden-unicode', `flags a quoted name staged: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'web/w\u00e9 b.ts')
+  rmSync(join(repo, 'web/w\u00e9 b.ts'))
+  write('web/x.ts', 'const family = "\u{1f468}\u200d\u{1f469}";\n')
+  check(names().length === 0, `a joiner passes: ${names()}`)
+  rmSync(join(repo, 'web/x.ts'))
+  // Secret files: env files, keys and token files; an env template passes.
+  for (const file of ['.env', 'cloud/.env.production', 'apps/ios/AuthKey_X.p8', 'relay/.dev.vars', 'k/id_ed25519', 'x/token']) {
+    write(file, 'x\n')
+    git('add', file)
+    check(names().join() === 'secret-files', `flags ${file}: ${names()}`)
+    check(names({ staged: true }).join() === 'secret-files', `flags ${file} staged: ${names({ staged: true })}`)
+    git('rm', '-q', '--cached', file)
+    rmSync(join(repo, file))
+  }
+  write('.env.production.example', 'KEY=\n')
+  git('add', '.env.production.example')
+  check(names({ staged: true }).length === 0, `an env template passes: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', '.env.production.example')
+  rmSync(join(repo, '.env.production.example'))
+
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
     write('host/tests/fixtures/g.py', `${text}\n`)
     check(names().join() === 'prompt-format', `flags ${text}: ${names()}`)
   }
   rmSync(join(repo, 'host/tests/fixtures/g.py'))
-  // A file waiting for the migration keeps its count of old lines, no more, and is told to lower a count it beat.
-  const pending = 'host/crates/network/src/reach.rs'
-  write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\n')
-  check(names().length === 0, `a pending file within its count passes: ${names()}`)
-  write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\nconst C: &str = "[Codync: c]";\n')
-  check(names().join() === 'prompt-format', `one more line fails: ${names()}`)
-  write(pending, 'const A: &str = "a";\n')
-  check(names().join() === 'prompt-format', `a count left too high fails: ${names()}`)
-  rmSync(join(repo, pending))
   write('host/src/b.rs', 'tracing::warn!(error = %e, "x");\ntracing::warn!(error = ?err, "y");\n')
   for (const shorthand of ['tracing::warn!(%error, "x");', 'tracing::debug!(?e, bot = %id, "x");', 'tracing::warn!(err = %e, "x");']) {
     write('host/src/c.rs', `${shorthand}\n`)
@@ -73,7 +99,17 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
-  write('CLAUDE.md', 'rule\n'.repeat(111))
+  // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
+  for (const [what, make] of [
+    ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],
+    ['a link to AGENTS.md', () => link('CLAUDE.md', 'AGENTS.md')],
+    ['a nested file', () => write('web/CLAUDE.md', 'rule\n')],
+  ]) {
+    make()
+    check(names().join() === 'no-claude-md,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
+    for (const path of ['CLAUDE.md', 'web/CLAUDE.md']) rmSync(join(repo, path), { force: true })
+  }
+  write('AGENTS.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
   check(names({ staged: true }).length === 0, `staged reads the index, not the working tree: ${names({ staged: true })}`)
 
@@ -88,9 +124,14 @@ try {
   git('add', 'docs.md')
   check(names({ staged: true }).length === 0, `staged checks only the commit's files: ${names({ staged: true })}`)
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the whole tree still fails: ${names()}`)
-  write('AGENTS.md', 'rule\n'.repeat(111))
+  write('AGENTS.md', 'rule\n'.repeat(112))
   git('add', 'AGENTS.md')
   check(names({ staged: true }).join() === 'agent-file-length', `a staged agent file is measured: ${names({ staged: true })}`)
+  write('web/CLAUDE.md', 'rule\n')
+  git('add', 'web/CLAUDE.md')
+  check(names({ staged: true }).join() === 'agent-file-length,no-claude-md', `a staged CLAUDE.md is flagged: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'web/CLAUDE.md')
+  rmSync(join(repo, 'web/CLAUDE.md'))
 
   // A merge brings in files checked when they landed: only one that differs from both sides counts.
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'long')

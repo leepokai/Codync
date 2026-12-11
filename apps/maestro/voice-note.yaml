@@ -5,7 +5,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags attachments \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e STEER_AGENT="$PWD/host/tests/fixtures/steer_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the emulator has no audio (-noaudio) (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - attachments
@@ -44,8 +43,10 @@ onFlowComplete:
     text: "Voice note, .*"
     point: "4%,50%"
     waitToSettleTimeoutMs: 300
+# Three minutes long, so the pause below lands mid-play: on the CI emulator each step that reads the screen of a playing
+# note takes 10-30 s, and a shorter note had ended by then, so the tap played it again and the clock ran on.
 - extendedWaitUntil:
-    visible: "Voice note, 0:0[1-3] / 0:04.*"
+    visible: "Voice note, 0:(0[1-9]|[1-5][0-9]) / 3:00.*"
     timeout: 10000
 - tapOn:
     text: "Voice note, .*"

@@ -38,7 +38,7 @@ import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './trace-turns'
 import { StopWorkDialog } from './WorkDialogs'
 import { useDoubleEsc } from './double-esc'
-import { canRewind, rewindable } from '@shared/rewind'
+import { rewindable } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
 import { WORK_MARK, WorkDot } from './WorkMark'
 import { Timer } from './WorkingIndicator'
@@ -121,7 +121,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const threadDraftKey = `${bot.id}/thread/${task.id}`
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
-  const rewinds = task.talk && !store.mismatch && canRewind(store.hostVersion?.version)
+  const rewinds = task.talk && store.hostSupported
   // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
   useDoubleEsc(live, () => store.stopWork(bot.id, task.id, 'doubleEsc'))
   const bar = useContext(WindowBarSlots)
@@ -252,7 +252,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           items={all}
           fresh={chatOf}
           canLoadOlder={false}
-          loadOlder={async () => {}}
+          loadOlder={async () => false}
           intro={failed ? null : fetched ? <Text as="div" size="footnote" tone="tertiary" className="work-thread-note">{tr('Nothing yet.')}</Text> : <div className="work-thread-note" aria-label={tr('Loading')}><Spinner /></div>}
           row={row}
           working={<>

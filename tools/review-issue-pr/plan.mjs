@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { classify } from '../code-change/plan.mjs'
+import { classify } from '../after-code-change/plan.mjs'
 
 // Lite: a small change in one area. Counted without tests and docs, which add no behavior.
 export const LITE_CODE_LINES = 150
@@ -18,11 +18,11 @@ export const FULL_TOTAL_LINES = 1000
 
 // Paths that steer agents, or run on CI, on commit, or while building: the same patterns as tools/pr-security-scan.py's
 // STEERS_AGENTS and RUNS_CODE, which plan-test.mjs checks they stay.
-export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^\.github/triage\.md$`)
+export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^\.github/triagers\.json$`)
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +
-  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$`)
+  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$|^\.gitleaks\.toml$|^\.semgrepignore$`)
 // Trust boundaries (docs/guides/security-check.md): device permissions, approvals, pairing, the vault, keys and
 // tokens, accounts and logins, crypto, signing, the relay, the cloud and the network between computers; a word in
 // any folder or file name counts.
@@ -31,7 +31,7 @@ const TRUST = /^(cloud|relay|private-relay|discord)\/|^host\/src\/(remote|vault)
 // (hasTest) proves a problem without an app run.
 const isUnitTest = (path) => classify(path).area === 'unit-tests'
 const isTest = (path) => isUnitTest(path) || classify(path).area === 'desktop-e2e' || /^apps\/maestro\//.test(path)
-// code-change counts the website as inert (it ships on its own), but its code is code someone else wrote.
+// after-code-change counts the website as inert (it ships on its own), but its code is code someone else wrote.
 const isCode = (path) => !isTest(path) && (!classify(path).inert || (/^web\//.test(path) && !/\.mdx?$/.test(path)))
 // Item paths are named in the reasons only when they are plain, so no text from the item reaches an agent.
 const plain = (path) => /^[A-Za-z0-9._/-]{1,120}$/.test(path)
@@ -50,15 +50,15 @@ const fullBy = (paths) => {
   add((p) => STEERS_AGENTS.test(p), 'agent instructions')
   add((p) => RUNS_CODE.test(p), 'CI, hooks, dependencies or build tooling')
   add((p) => TRUST.test(p), 'a trust boundary')
-  add((p) => Boolean(classify(p).full), 'packaging, platform code or the wire (the code-change full tier)')
+  add((p) => Boolean(classify(p).full), 'packaging, platform code or the wire (the after-code-change full tier)')
   return why
 }
 
-// What each tier runs: one security reader or two, and the lowest code-change tier (none: its own plan picks it).
+// What each tier runs: one security reader or two, and the lowest after-code-change tier (none: its own plan picks it).
 const SHAPE = {
-  lite: { security: 'single', codeChangeAtLeast: 'none' },
-  standard: { security: 'two', codeChangeAtLeast: 'standard' },
-  full: { security: 'two', codeChangeAtLeast: 'standard' },
+  lite: { security: 'single', afterCodeChangeAtLeast: 'none' },
+  standard: { security: 'two', afterCodeChangeAtLeast: 'standard' },
+  full: { security: 'two', afterCodeChangeAtLeast: 'standard' },
 }
 const shaped = (base, tier, reasons) => ({ ...base, tier, ...SHAPE[tier], reasons })
 
@@ -72,7 +72,7 @@ export const planItem = (kind, number, meta) => {
   if (kind === 'issue') {
     const linked = (meta.closedByPullRequestsReferences ?? []).map((p) => `#${Number(p.number)} (${String(p.state).toLowerCase()})`)
     return shaped({ ...item, linked }, 'lite',
-      ['issue: its text is checked by one lens, and its fix is our own code, so code-change runs at the tier its diff picks'])
+      ['issue: its text is checked by one lens, and its fix is our own code, so after-code-change runs at the tier its diff picks'])
   }
   if (meta.isDraft) return { ...item, skip: 'pr is a draft: not ready for review', reasons: [] }
   const files = meta.files ?? []

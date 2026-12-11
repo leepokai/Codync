@@ -162,10 +162,12 @@ const FALLBACK = {
   subagents: 4,
   e2e: { walk: true, platforms: 'this', wholeSuite: true, specs: [], maestro: ['smoke'] },
 }
-// The phone this computer walks, when the plan didn't say (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os).
+// The phone this computer walks (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os). Without the plan's answer
+// (FALLBACK), the walker reads its own OS: the script has no way to.
 const PHONE = {
   ios: { name: 'the iPhone simulator', other: 'Android, which CI\'s Android e2e runs on every pull request' },
   android: { name: 'the Android emulator', other: 'the iPhone, which CI runs on the release pull request into main' },
+  unknown: { name: 'the iPhone simulator on a Mac, the Android emulator on Linux or Windows (check `uname`)', other: 'the other phone, which CI runs' },
 }
 
 phase('Plan')
@@ -330,7 +332,7 @@ const desktopText = e2e.wholeSuite
 const remoteScreenText = e2e.maestro.includes('remote-screen')
   ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
   : ''
-const phone = PHONE[e2e.phone] ?? PHONE.ios
+const phone = PHONE[e2e.phone] ?? PHONE.unknown
 const phonesText = e2e.maestro.length
   ? `Phones: only ${phone.name}, the phone this computer covers; not ${phone.other} (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os). Sign it in and pair it with the sandbox first (below), then \`timeout ${Math.min(commandSeconds, 1800)} node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phone out (the runner picks this computer's phone by itself); never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'

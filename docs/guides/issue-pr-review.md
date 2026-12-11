@@ -36,6 +36,21 @@ ends in `startup_failure`, with the reason only on the run's web page. The repos
 `pr-validation.yml`, `issue-triage.yml` and `contributor.yml`. A new or renamed workflow that needs the event has to be
 added to the policy's paths, and a new trigger of those three to its events.
 
+## Triagers
+
+The community triagers the maintainer recognizes are listed in [`.github/triagers.json`](../../.github/triagers.json),
+one object each: `login` (GitHub handle), `id` (the permanent numeric GitHub user ID, so a later username change
+can't impersonate a listed triager) and `added` (month). The list on `origin/dev` is the one that counts, and **only
+`@leepokai` may edit it**: an external pull request that touches it is flagged as sensitive by
+`tools/pr-security-scan.py` and held for the maintainer. It is a file because `leepokai/Codync` is a personal
+repository, which has no GitHub Triage role, and listing people beats granting them Write access or moving the
+repository to an organization.
+
+Triagers review issues and pull requests and comment with concrete evidence (commit hashes, version numbers, merged
+PRs or reproduction notes) and a recommendation (close as fixed or duplicate, ask for details, …). The maintainer, or
+an agent acting for them, periodically reads the listed accounts' activity, verifies the cited evidence against the
+codebase, then labels, closes or follows up.
+
 ## Steps
 
 1. **Security** (read-only, every item at once). Follow the [security check](security-check.md). A PR gets two
@@ -97,7 +112,7 @@ the plan; the workflow runs it first through a small agent.
 | skip | A closed or merged item, or a draft PR | none | none |
 | **lite** | A PR of at most 150 changed lines outside tests and docs (the website's code counts), 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | The tier its own diff picks (light for a small one) |
 | **standard** | Any other PR not in full | Two lenses | At least standard |
-| **full** | A PR touching agent instructions (`.github/triage.md` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
+| **full** | A PR touching agent instructions (`.github/triagers.json` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
 
 Why the lite savings are safe: every item still gets its security check on the exact head commit before anything
 runs, and a lite diff is small enough for one reader to read whole; it can't hold a path where the second lens
@@ -124,7 +139,7 @@ after-code-change (step 4). This section is what the workflow's judge reads.
 
 Anything else is **excessive** and waits for the maintainer: any feature; more than about 400 changed lines
 outside tests and lockfiles, or many subsystems at once; new dependencies; changes to CI, release jobs, signing,
-agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triage.md`, `.claude/`, `.agents/`), trust boundaries (device permissions,
+agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triagers.json`, `.claude/`, `.agents/`), trust boundaries (device permissions,
 approvals, pairing, relay, vault, crypto), `cloud/` or `relay/`; a protocol change or `minApp` bump; multi-computer
 work nobody asked for; or a design the maintainer wouldn't write. A feature PR from outside is the author's to
 finish: they bring Greptile to 4/5 or more and validate it end to end themselves. The maintainer reviews it after

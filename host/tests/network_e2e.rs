@@ -506,6 +506,11 @@ async fn a_computer_trusted_less_never_reaches_a_copy_of_the_bots_chat() {
     let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
     assert!(!told.contains("the user's own business"), "{told}");
+
+    // That session never held the chat, so it goes on.
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk third"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: third")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork", "session/new"]);
 }
 
 #[tokio::test]

@@ -9,7 +9,8 @@ use crate::chat::team::conversation;
 use crate::prompt::NoteKind;
 use crate::store::BotConfig;
 
-/// The session a conversation chat forked, as against one it started new.
+/// Kept while a conversation chat's sessions may hold a copy of the bot's own chat, naming the fork: whatever follows
+/// it (a fallback agent's session told its summary) may hold it too, until one starts under a ceiling.
 fn key(chat: &str) -> String {
     format!("conversation.fork.{chat}")
 }
@@ -48,26 +49,33 @@ impl Actor {
 
     /// The conversation chat's session `sid` opened as `start`.
     pub(super) fn conversation_started(&self, sid: &str, start: ConversationStart) {
-        if start == ConversationStart::Fork
-            && let Err(error) = self.hub.store.kv_set(&key(&self.cfg.id), sid)
-        {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a forked session");
+        let noted = match start {
+            ConversationStart::Fork => self.hub.store.kv_set(&key(&self.cfg.id), sid),
+            ConversationStart::LimitedAccess => self.hub.store.kv_delete(&key(&self.cfg.id)),
+            _ => Ok(()),
+        };
+        if let Err(error) = noted {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't note a conversation's fork");
         }
         analytics::conversation_session_started(&self.hub, &self.cfg.backend, start);
     }
 
     /// What the first message of a forked session says about where it is.
     pub(super) fn fork_note(&self, sid: &str) -> Option<String> {
-        self.is_fork(sid).then(|| NoteKind::ForkedChat.element().ours(FORKED).to_string())
+        let forked = self.cfg.is_group_chat() && self.hub.store.kv_get(&key(&self.cfg.id)).as_deref() == Some(sid);
+        forked.then(|| NoteKind::ForkedChat.element().ours(FORKED).to_string())
     }
 
-    /// Whether `sid` holds a copy of the bot's own chat while its conversation has since been held to a ceiling
-    /// (a less trusted computer's reply landed in it): it may no longer be used.
-    pub(super) fn fork_now_out_of_bounds(&self, sid: &str) -> bool {
-        self.is_fork(sid) && self.two_bot_conversation().is_some_and(|c| conversation::limited(&self.hub.store, &c))
+    /// Whether this chat's session may hold a copy of the bot's own chat while its conversation has since been held
+    /// to a ceiling (a less trusted computer's reply landed in it): it may no longer be used.
+    pub(super) fn fork_now_out_of_bounds(&self) -> bool {
+        self.cfg.is_group_chat()
+            && self.hub.store.kv_get(&key(&self.cfg.id)).is_some()
+            && self.in_limited_conversation()
     }
 
-    fn is_fork(&self, sid: &str) -> bool {
-        self.cfg.is_group_chat() && self.hub.store.kv_get(&key(&self.cfg.id)).as_deref() == Some(sid)
+    /// Whether this is the bot's chat in a conversation that is kept from its own chat.
+    pub(super) fn in_limited_conversation(&self) -> bool {
+        self.two_bot_conversation().is_some_and(|c| conversation::limited(&self.hub.store, &c))
     }
 }

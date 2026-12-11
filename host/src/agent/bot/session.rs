@@ -302,7 +302,7 @@ impl Actor {
         };
         let mut current = self.session_for(slot);
         // A fork of the bot's own chat isn't kept once its conversation is held to a ceiling.
-        if current.as_deref().is_some_and(|sid| self.fork_now_out_of_bounds(sid)) {
+        if current.is_some() && self.fork_now_out_of_bounds() {
             self.set_session(slot, None);
             current = None;
         }

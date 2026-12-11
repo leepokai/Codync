@@ -43,8 +43,9 @@ visible. A restore from backup or replacement clears notices from that computer,
 room and bot reappear. Replies and errors arriving together from the same computer are shown
 newest first when their entries are available, even across different bots. A failure in a bot's
 own chat uses the failed turn's error, not a later side question or another error in that chat.
-If the island can't match the failure to its entry, it only says that the bot stopped. Press OK
-to advance to the next queued notice.
+If the connection briefly drops, the app can still show an error it already received for that
+turn. If the island can't match the failure to its entry, it only says that the bot stopped.
+Press OK to advance to the next queued notice.
 
 Opened by hover, the island folds 0.8 s after the pointer leaves; opened by a click or a tab,
 10 s after (a 2 pt line counts down). The message field stays until it sends, Esc or a click in
@@ -86,9 +87,13 @@ slide to their new places.
   through `window.codync.island.track` to the main process, which sends them on with the host
   `track` method (`island_composition_reset`, see
   [analytics events](../reference/analytics-events.md)). For a live completion, the host identifies
-  the exact reply to show. For a direct failure, the store keeps the live terminal notice
-  (`stopReason: error` or `start_failed`) from the bot's current own-chat turn and sends its text
-  and revision together. The island takes the keyboard when
+  the exact reply to show. For a direct failure, the store follows the streamed chat status, not
+  settings replies that can arrive ahead of the stream. It captures the live terminal notice
+  (`stopReason: error` or `start_failed`) during the own-chat turn, then sends its text and entry
+  revision after a later bot event reports failure. A same-host resume retains that evidence even
+  though catch-up omits entries at or before its cursor. Catch-up sends the latest bot row, not
+  every missed turn transition, and a failed row does not identify a failure entry. The store does
+  not infer live error text from replay alone. The island takes the keyboard when
   the message field opens (`setFocusable`) and gives it back once the island has folded
   (giving it back takes the window off screen for a moment on macOS); ⌥Y / ⌥N are global
   shortcuts only while an approval shows.

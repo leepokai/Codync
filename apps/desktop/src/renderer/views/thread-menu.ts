@@ -1,5 +1,5 @@
 import type { Bot } from '../../shared/models.ts'
-import { canCutIn, asksInChat, canRename, canRetry, isLive, waitsForUsage, wherePath, workSections, type WorkTask } from '../../shared/work.ts'
+import { canCutIn, asksInChat, canRename, canRetry, isLive, waitsForUsage, whereLine, wherePath, workSections, type WorkTask } from '../../shared/work.ts'
 import type { MenuItem } from '../components/Menu'
 
 /** What a thread's menu does: the page and the bot's box do the work, the menu only offers it. */
@@ -35,13 +35,15 @@ export interface ThreadMenuActions {
  * `threadMenuItems`): where it goes (the thread, its pull request in the browser, its bot's chat, another thread with
  * the bot) and renaming it, what its bot's box does with it (the actions its bot's Details offers on the row: Stop
  * while it runs, and Switch back while it runs on a fallback; First, Cut in and Drop while it waits, and first Start anyway and the usage guard's setting for one it
- * holds; Try again and Drop once it ended), then what can be copied.
+ * holds; Try again and Drop once it ended), then what can be copied: its title, and where it works (its worktree's
+ * branch, else its folder, `home` as `~`) over Copy path, which copies the full path.
  * `canStart`: the bot can start another thread now. Only what applies is listed.
  */
-export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act: ThreadMenuActions): MenuItem[] {
+export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, home: string, act: ThreadMenuActions): MenuItem[] {
   const { box } = workSections(bot.work, bot.maxThreads)
   const at = box.findIndex((t) => t.id === task.id)
   const path = wherePath(task)
+  const where = whereLine(task, home)
   const go: MenuItem[] = [
     ...(task.thread ? [{ title: 'Open thread', icon: 'arrow.triangle.branch', action: act.open }] : []),
     ...(act.rename && canRename(task) ? [{ title: 'Rename', icon: 'pencil', action: act.rename }] : []),
@@ -62,7 +64,16 @@ export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, act
   ]
   const copy: MenuItem[] = [
     { title: 'Copy title', icon: 'doc.on.doc', action: () => act.copy(task.title) },
-    ...(path ? [{ title: 'Copy folder path', icon: 'folder', action: () => act.copy(path) }] : []),
+    ...(path && where
+      ? [{
+        title: where.text,
+        // "Own folder" is a phrase to translate; a branch or a folder is shown as it is.
+        verbatim: where.kind !== 'own',
+        detail: 'Copy path',
+        icon: where.kind === 'branch' ? 'arrow.triangle.branch' : 'folder',
+        action: () => act.copy(path),
+      }]
+      : []),
   ]
   // Drop takes it out of the box for good: last, apart, in red.
   const drop: MenuItem[] = isLive(task) ? [] : [{ title: 'Drop', icon: 'xmark', destructive: true, action: act.drop }]

@@ -74,7 +74,7 @@ struct InstalledView: View {
                 }
             }
         }
-        .codyncDialog(
+        .confirmation(
             L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: removing?.name ?? ""),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             message: removing.map { $0.isSkill ? "Bots stop using this skill." : "Bots lose this connector, and the keys saved for it are deleted." }

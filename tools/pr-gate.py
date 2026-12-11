@@ -10,6 +10,8 @@ commit yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --appr
 --wait polls every 30 s until settled or SECONDS pass. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
+A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run
+(RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled.
 """
 
 import argparse
@@ -23,6 +25,9 @@ REPO = "leepokai/Codync"
 GREPTILE = "greptile-apps[bot]"
 MIN_SCORE = 4
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+# (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main
+# (docs/guides/test-stack.md#phones-in-ci).
+RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "ios"), ("iOS e2e", "iphone-reconnect"))
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
 
@@ -67,6 +72,15 @@ def ci(rollup):
     return ("fail" if failing else "pending" if pending or not seen else "pass"), failing
 
 
+def missing(rollup, base):
+    """The RELEASE_CHECKS a pull request into `base` needs that haven't passed yet ("workflow / job")."""
+    if base != "main":
+        return []
+    passed = {(c.get("workflowName"), c.get("name")) for c in rollup
+              if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"}
+    return [f"{w} / {j}" for w, j in RELEASE_CHECKS if (w, j) not in passed]
+
+
 def decide(s):
     """(ready, settled) from a gathered state."""
     if s["head_moved"] or s["mergeable"] == "CONFLICTING":
@@ -74,7 +88,8 @@ def decide(s):
     # Runs approved by this call haven't started yet, whatever the rollup says.
     if s["approved"]:
         return False, False
-    ci_done = s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and s["mergeable"] == "MERGEABLE"
+    ci_done = (s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and not s["missing"]
+               and s["mergeable"] == "MERGEABLE")
     reviewed = s["greptile"]["current"]
     ready = ci_done and reviewed and s["greptile"]["score"] >= MIN_SCORE
     return ready, s["ci"] == "fail" or (ci_done and reviewed)
@@ -89,7 +104,7 @@ def exit_code(s):
 
 
 def state(pr, expected):
-    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,mergeable,statusCheckRollup")
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
               "--jq", "[.workflow_runs[] | {id, status, conclusion}]") or []
@@ -104,7 +119,8 @@ def state(pr, expected):
     checks, failing = ci(view["statusCheckRollup"])
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
-         "ci": checks, "failing": failing, "running": running, "awaiting_approval": waiting, "approved": approved,
+         "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"]),
+         "running": running, "awaiting_approval": waiting, "approved": approved,
          "greptile": greptile([c for page in pages for c in page], head)}
     s["ready"], s["settled"] = decide(s)
     return s

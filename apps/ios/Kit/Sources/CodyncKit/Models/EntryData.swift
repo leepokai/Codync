@@ -74,12 +74,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var entries: [PlanItem]?
     /// notice: info | error
     public var style: String?
-    /// Structured conversation data added to the existing team-tool notice.
-    public var botMessage: BotMessage?
+    /// notice: a request between two bots, opening their conversation.
+    public var conversation: ConversationLink?
     public var heading: String?
-    public var delegationId: String?
-    public var sourceBotId: String?
-    public var targetBotId: String?
     /// The bot that wrote it (a group shows who spoke).
     public var author: String?
     /// user: the message it replies to, as the computer quoted it.
@@ -103,6 +100,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var pasted: [String]?
     /// user: `voice` when a call's voice model wrote it for the user (`send_to_bot`).
     public var from: String?
+    /// user, in a thread: the thread that sent it.
+    public var fromThread: ThreadSender?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
@@ -309,4 +308,10 @@ public extension EntryData {
 
     /// A choice card's status; nil for a value this app doesn't know.
     var decisionStatus: DecisionStatus? { status.flatMap(DecisionStatus.init(rawValue:)) }
+}
+
+/// The thread that sent a message to another thread of its bot: its task's id and title.
+public struct ThreadSender: Codable, Hashable, Sendable {
+    public var taskId: String
+    public var title: String
 }

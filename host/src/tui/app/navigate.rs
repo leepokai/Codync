@@ -16,6 +16,26 @@ impl App {
         self.pick = pick;
     }
 
+    /// The conversation of two bots a line in this chat links to; `esc` comes back.
+    pub(in crate::tui) fn open_conversation(&mut self, id: &str) {
+        if !self.bots.contains_key(id) {
+            return;
+        }
+        let from = self.selected.clone();
+        self.show_chat(id, None);
+        self.came_from = from;
+    }
+
+    /// Back to the chat the conversation on screen was opened from, if it was.
+    pub(in crate::tui) fn leave_conversation(&mut self) -> bool {
+        if !self.bot().is_some_and(|b| b.conversation) {
+            return false;
+        }
+        let Some(from) = self.came_from.take() else { return false };
+        self.show_chat(&from, None);
+        true
+    }
+
     /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when one
     /// answers but refuses this user's token (another user's host on the port, which a new install can't take).
     pub(in crate::tui) fn offers_install(&self) -> bool {
@@ -163,14 +183,13 @@ impl App {
     /// `r`: moves the pick through the chat's messages (none picked: the newest).
     pub(super) fn step_pick(&mut self, d: isize) {
         let Some(id) = self.selected.clone() else { return };
-        // A run of exchanges with one peer is one pick: its first entry.
         let lane = self.chat(&id);
-        let picks: Vec<(String, bool)> = group(&id, &lane)
+        let picks: Vec<(String, bool)> = group(&lane)
             .into_iter()
             .filter_map(|item| match item {
                 Item::Entry(e)
                     if e.is_message()
-                        || e.is_bot_message()
+                        || e.conversation_link().is_some()
                         || e.unfolds()
                         || e.retries()
                         || e.continues()
@@ -179,8 +198,7 @@ impl App {
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
-                Item::Group(g) => Some((g.first.id.clone(), false)),
-                Item::Entry(_) => None,
+                Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();
         if picks.is_empty() {
@@ -213,25 +231,10 @@ impl App {
                     self.add_fallback(&id, &e);
                 }
             }
-            KeyCode::Enter if picked.as_ref().is_some_and(Entry::is_bot_message) => {
-                if let Some(e) = picked {
-                    self.open_bot_chat(&e.id);
+            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation_link).is_some() => {
+                if let Some((conversation, ..)) = picked.as_ref().and_then(Entry::conversation_link) {
+                    self.open_conversation(conversation);
                 }
-            }
-            KeyCode::Char('c') if picked.as_ref().is_some_and(Entry::is_bot_message) => {
-                if let Some(e) = picked {
-                    let lane = self.lane(&id);
-                    let grouped = group(&id, &lane).iter().any(|i| matches!(i, Item::Group(g) if g.first.id == e.id));
-                    if grouped {
-                        self.flash("Bot conversations are read-only");
-                    } else {
-                        copy(&super::Exchange::of(&id, &e).map(|x| x.text).unwrap_or_default());
-                        self.flash("Copied");
-                    }
-                }
-            }
-            KeyCode::Char('r' | 'f' | '1'..='6') if picked.as_ref().is_some_and(Entry::is_bot_message) => {
-                self.flash("Bot conversations are read-only");
             }
             KeyCode::Enter if picked.as_ref().and_then(Entry::plan_thread).is_some() => {
                 if let Some(plan) = picked.as_ref().and_then(Entry::plan_thread) {

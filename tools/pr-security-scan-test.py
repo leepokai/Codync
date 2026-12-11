@@ -36,4 +36,12 @@ assert kinds(body, False) == ["text aimed at an AI", "HTML comment (hidden when 
 
 clean = "Fixes the sidebar.\n\nThe agent should ask before deleting.\nReviewers: the TUI is unchanged."
 assert kinds(clean, False) == [], kinds(clean, False)
+
+triage_diff = """diff --git a/.github/triage.md b/.github/triage.md
++++ b/.github/triage.md
++| `@someone` | `12345` | 2026-12 |
+"""
+assert kinds(triage_diff, True) == ["changes agent instructions"], kinds(triage_diff, True)
+for elsewhere in ("triage.md", "docs/triage.md"):
+    assert kinds(f"+++ b/{elsewhere}\n+note\n", True) == [], (elsewhere, kinds(f"+++ b/{elsewhere}\n+note\n", True))
 print("ok")

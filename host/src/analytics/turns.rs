@@ -154,15 +154,18 @@ pub fn stop_forced(
 
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
 /// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
-/// the next step is another model on the same login or another login.
+/// the next step is another model on the same login or another login. `done_bytes`: the size of what the agent taking
+/// over hears the failed attempt did (`carry::so_far`, 0 when nothing), so a summary that grows unbounded again shows.
 pub fn agent_fell_back(
     hub: &Hub,
     agent: &str,
     login_profile: bool,
     reason: crate::agent::fallback::Reason,
     step: StepKind,
+    done_bytes: usize,
 ) {
-    let p = on_login_profile(json!({"agent": agent, "reason": reason, "step": step}), login_profile);
+    let p = json!({"agent": agent, "reason": reason, "step": step, "done_bytes": done_bytes});
+    let p = on_login_profile(p, login_profile);
     capture(hub, Event::AgentFellBack, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -359,6 +362,27 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
         p["idle_minutes"] = json!(stop.after.as_secs() / 60);
     }
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
+}
+
+/// How a bot's session in a two-bot conversation started: a fork of its own chat, or new and why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationStart {
+    Fork,
+    /// The other side is a computer this one doesn't fully trust.
+    LimitedAccess,
+    /// The agent can't fork, or the chat is on a fallback agent.
+    Unsupported,
+    /// The bot's own chat has no session yet.
+    NoSource,
+    /// The agent refused the fork.
+    Failed,
+}
+
+/// `conversation_session_started`.
+pub fn conversation_session_started(hub: &Hub, agent: &str, start: ConversationStart) {
+    let p = json!({"agent": agent, "start": start});
+    capture(hub, Event::ConversationSessionStarted, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `opencode_logins_imported`: the registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s
@@ -634,14 +658,17 @@ mod tests {
         use crate::agent::fallback::Reason;
         use crate::chat::calls::context::tests::hub;
         let hub = hub();
-        agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model);
-        agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login);
+        agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model, 0);
+        agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login, 120);
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut steps = Vec::new();
+        let mut done = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
             steps.push(event["properties"]["step"].clone());
+            done.push(event["properties"]["done_bytes"].clone());
         }
         assert_eq!(steps, [json!("model"), json!("login")]);
+        assert_eq!(done, [json!(0), json!(120)]);
     }
 
     #[test]

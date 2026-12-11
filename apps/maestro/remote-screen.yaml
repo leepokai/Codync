@@ -7,6 +7,7 @@
 #   (cd apps/desktop && node e2e/screen-helper-stand-in.mjs ~/.codync-dev-<sandbox name>/screen.sock) &
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags remote-screen \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+# maestro-run: not in CI: fails on the CI emulator, "Keyboard" never shows (no screen helper) (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - remote-screen

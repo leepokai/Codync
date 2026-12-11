@@ -54,7 +54,7 @@ impl ClaudeAgent {
         &self,
         client: Arc<Client>,
         id: &str,
-        start: Start,
+        start: Start<'_>,
         params: &Value,
     ) -> Result<Arc<Session>, RpcError> {
         if let Some(old) = self.sessions.lock().await.remove(id) {
@@ -80,6 +80,14 @@ impl ClaudeAgent {
             "session/new" => {
                 let id = uuid::Uuid::new_v4().to_string();
                 let session = self.open(client, &id, Start::New, &params).await?;
+                let mut answer = session.fields().await;
+                answer["sessionId"] = id.into();
+                Ok(answer)
+            }
+            "session/fork" => {
+                let source = session_id(&params)?;
+                let id = uuid::Uuid::new_v4().to_string();
+                let session = self.open(client, &id, Start::Fork(source), &params).await?;
                 let mut answer = session.fields().await;
                 answer["sessionId"] = id.into();
                 Ok(answer)
@@ -135,10 +143,11 @@ impl Agent for ClaudeAgent {
     }
 
     async fn answered(self: Arc<Self>, _client: Arc<Client>, method: String, session: Option<String>, result: Value) {
-        if !matches!(method.as_str(), "session/new" | "session/load" | "session/resume") {
+        if !matches!(method.as_str(), "session/new" | "session/load" | "session/resume" | "session/fork") {
             return;
         }
-        let Some(id) = session.or_else(|| result["sessionId"].as_str().map(str::to_owned)) else { return };
+        // A fork's answer names the new session; its request named the one it copied.
+        let Some(id) = result["sessionId"].as_str().map(str::to_owned).or(session) else { return };
         let session = self.sessions.lock().await.get(&id).cloned();
         if let Some(session) = session {
             session.announce().await;
@@ -157,7 +166,7 @@ fn session_id(params: &Value) -> Result<&str, RpcError> {
     params["sessionId"].as_str().ok_or_else(|| RpcError::new(INVALID_PARAMS, "no sessionId"))
 }
 
-/// What the adapter offers: sessions that load (with their history), resume and close; images; `_session/steering`;
+/// What the adapter offers: sessions that load (with their history), resume, fork and close; images; `_session/steering`;
 /// Claude's own `_meta` (`systemPrompt`, `claudeCode.options`); the background work it reports (`async_task_*`, under
 /// `JetBrains` AIR's extension), when the client asked for it (`tasks`); and its login, on `_auth/status_update`.
 fn initialize(tasks: bool) -> Value {
@@ -167,7 +176,7 @@ fn initialize(tasks: bool) -> Value {
             "loadSession": true,
             "promptCapabilities": {"image": true, "embeddedContext": true},
             "mcpCapabilities": {"http": true, "sse": true},
-            "sessionCapabilities": {"resume": {}, "close": {}, "additionalDirectories": {}},
+            "sessionCapabilities": {"resume": {}, "close": {}, "fork": {}, "additionalDirectories": {}},
             "_meta": {"claudeCode": {}, "authStatus": {}},
         },
         "agentInfo": {"name": NAME, "title": "Claude Code", "version": env!("CARGO_PKG_VERSION")},
@@ -221,7 +230,7 @@ mod tests {
     fn codync_reads_it_as_claude_with_steering_tasks_and_reloads() {
         let caps = crate::acp::Capabilities::from_initialize(&initialize(true));
         assert_eq!(caps.adapter, crate::acp::Adapter::Claude);
-        assert!(caps.steering && caps.tasks && caps.load && caps.resume && caps.close);
+        assert!(caps.steering && caps.tasks && caps.load && caps.resume && caps.close && caps.fork);
         assert!(!crate::acp::Capabilities::from_initialize(&initialize(false)).tasks);
     }
 }

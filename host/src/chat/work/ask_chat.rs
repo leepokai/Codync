@@ -27,9 +27,19 @@ pub const TOOL: &str = "ask_chat";
 /// The bot's tool that answers it.
 pub const ANSWER: &str = "answer_thread";
 
-/// A thread's question its bot hasn't answered yet (`Work::questions`, by thread): the task it asked in.
+/// What a thread's task waits on between turns (`Work::questions`, by thread): the task it asked in, and who it
+/// asked.
 pub(super) struct Waiting {
-    task: String,
+    pub task: String,
+    pub on: On,
+}
+
+/// Who a waiting thread asked.
+pub(super) enum On {
+    /// Its bot's chat (`ask_chat`).
+    Chat,
+    /// Another thread (`tell_thread`'s `reply`, `super::peer`): that thread, its task and the task's title.
+    Thread { thread: String, task: String, title: String },
 }
 
 /// How an `ask_chat` call came out: `chat_asked`'s `outcome`.
@@ -51,7 +61,7 @@ enum Closed {
     Unanswered,
 }
 
-fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
+pub(super) fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
     let properties = json!({"outcome": outcome});
     analytics::capture(hub, event, properties.as_object().cloned().unwrap_or_default());
 }
@@ -115,15 +125,22 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
             let why = "a question of yours waits for its answer already: it comes to you as a message";
             return Err(Refused::error("busy", why.to_owned()));
         }
-        questions.insert(thread.to_owned(), Waiting { task: task.id.clone() });
+        questions.insert(thread.to_owned(), Waiting { task: task.id.clone(), on: On::Chat });
     }
     let prompt = prompts::question(&task.title, &task.id, question);
+    // A task from a conversation asks there: that is where the bot knows what it was for.
+    let conversation = task.chat.group().filter(|g| crate::chat::team::conversation::get(&hub.store, &g.id).is_some());
+    if let Some(group) = conversation {
+        crate::chat::group::speak::question(hub, &group.id, cfg.owner(), prompt, task.hops);
+        return Ok(());
+    }
     hub.send_cmd(cfg.owner(), Cmd::TaskAnswer { prompt, hops: task.hops })
         .inspect_err(|_| drop(hub.work.questions.locked().remove(thread)))?;
     Ok(())
 }
 
-/// Whether `thread` has a question its chat hasn't answered yet: its task waits for the answer.
+/// Whether `thread` has a question no one answered yet, to its chat or another thread: its task waits for the
+/// answer.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
     hub.work.questions.locked().contains_key(thread)
 }
@@ -206,7 +223,8 @@ fn route(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Route> {
     // Closed before the answer goes out: the turn it starts in the thread must not find it still open.
     let open = thread.as_ref().is_some_and(|thread| {
         let mut questions = hub.work.questions.locked();
-        questions.get(thread).is_some_and(|w| w.task == id) && questions.remove(thread).is_some()
+        questions.get(thread).is_some_and(|w| w.task == id && matches!(w.on, On::Chat))
+            && questions.remove(thread).is_some()
     });
     if !open && thread.is_some_and(|thread| super::tools::awaits_card(hub, bot, &thread)) {
         let why = "that thread waits on the user (its card in your chat), not on you: words passed on don't answer \
@@ -239,8 +257,11 @@ async fn for_user(hub: &Arc<Hub>, thread: &str, answer: String, message: String)
 
 /// `thread`'s task ended or was set aside: its open question goes unanswered.
 pub(super) fn forget(hub: &Hub, thread: &str) {
-    if hub.work.questions.locked().remove(thread).is_some() {
-        counted(hub, Event::ChatAnswered, Closed::Unanswered);
+    let open = hub.work.questions.locked().remove(thread);
+    match open.map(|w| w.on) {
+        Some(On::Chat) => counted(hub, Event::ChatAnswered, Closed::Unanswered),
+        Some(On::Thread { .. }) => counted(hub, Event::ThreadWaitEnded, super::peer::WaitEnded::Abandoned),
+        None => {}
     }
 }
 
@@ -265,7 +286,7 @@ mod tests {
     }
 
     fn waiting(hub: &Hub) {
-        hub.work.questions.locked().insert("thread-1".into(), Waiting { task: "i1".into() });
+        hub.work.questions.locked().insert("thread-1".into(), Waiting { task: "i1".into(), on: On::Chat });
     }
 
     #[test]

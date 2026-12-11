@@ -10,7 +10,7 @@ import type { WorkStatus } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings'>>
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
@@ -29,6 +29,8 @@ const bots: SeedBot[] = [
   },
   { id: 'relay', name: 'Relay', description: 'Writes the release notes', avatarColor: 'blue', avatarShape: 'tablet', backend: 'codex', model: null, unread: 1 },
   { id: 'ship', kind: 'group', members: ['pacer', 'scout', 'reviewer'], name: 'Ship room', description: 'Getting weeklyTotals out', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  // Scout's question to Pacer: their conversation, reached from the row in Scout's chat.
+  { id: 'scout-pacer', kind: 'group', members: ['scout', 'pacer'], conversation: { peer: null }, name: 'Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
 ]
 
 export const cwd = CWD
@@ -97,6 +99,9 @@ const entries: SeedEntry[] = [
   { id: 's4', botId: 'scout', kind: 'tool', at: 57, data: { title: 'Edit src/pace.js', toolKind: 'edit', status: 'completed', author: 'scout', diffs: [{ path: 'src/pace.js', added: 10, removed: 0, isNew: false, startLine: 18, patch: weeklyPatch }] } },
   run('s5', 'scout', 56, 'npm test', '✓ isoWeek: mid year\n✓ isoWeek: first week\n✓ weeklyTotals: sums one week\n✓ weeklyTotals: week that crosses into 2027\n\n4 passing (12ms)'),
   { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__team__message_bot', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'team', name: 'message_bot', title: 'Ask Pacer for help', icon: 'bot' }, input: { botId: 'pacer', message: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
+  { id: 's5c', botId: 'scout', kind: 'notice', at: 56, data: { style: 'info', text: 'Check the pace math in weeklyTotals', conversation: { id: 'scout-pacer', name: 'Pacer', status: 'completed' } } },
+  reply('c1', 'scout-pacer', 'scout', 56, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),
+  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.'),
   reply('s6', 'scout', 'scout', 55, 'I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `"2026-W53"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.'),
 
   // Reviewer looks it over.
@@ -293,6 +298,41 @@ export function agentInstall(backend: string) {
       return { cli: { path: '/opt/homebrew/bin/codex', version: '0.98.0', addedBy: 'computer' }, build: null, runs: 'cli' }
     default:
       return { cli: null, build: null, runs: null }
+  }
+}
+
+/** The demo Mac's MCP servers per agent (`agentMcp`): made-up names, one login only. */
+export function agentMcp(backend: string, now: number) {
+  const account = (name: string, detail: string, state: string) => ({ name, group: 'account', state, detail })
+  const shared = (name: string, detail: string, state: string, reason?: string) => ({ name, group: 'shared', state, detail, ...(reason ? { reason } : {}) })
+  switch (backend) {
+    case 'claude':
+      return {
+        supported: true,
+        checkedAt: now - 120_000,
+        servers: [
+          account('claude.ai Gmail', 'mail.example.com', 'connected'),
+          account('claude.ai Google Calendar', 'calendar.example.com', 'connected'),
+          account('claude.ai Slack', 'chat.example.com', 'needsAuth'),
+          account('claude.ai Notion', 'notes.example.com', 'needsAuth'),
+          account('claude.ai Linear', 'issues.example.com', 'connected'),
+          shared('postgres', 'psql', 'connected'),
+          shared('plugin:deploy:deploy', 'deploy.example.com', 'failed', 'Demo data: this server was not reachable.'),
+        ],
+      }
+    case 'codex':
+      return {
+        supported: true,
+        checkedAt: now - 60_000,
+        servers: [
+          account('GitHub', 'chatgpt.com', 'connected'),
+          account('Gmail', 'chatgpt.com', 'connected'),
+          account('Google Drive', 'chatgpt.com', 'disabled'),
+          shared('memory', 'npx', 'connected'),
+        ],
+      }
+    default:
+      return { supported: false, checkedAt: now, servers: [] }
   }
 }
 

@@ -50,7 +50,7 @@ test("a routine's folder is picked in its editor, its run works there, and clear
     // Run now: it works in that folder, in a thread of its own.
     await api(page, 'runRoutine', { botId, id: routine.id })
     const prompts = join(dir, 'prompts.jsonl')
-    await expect.poll(() => existsSync(prompts) && readFileSync(prompts, 'utf8').includes('Scheduled routine: Elsewhere'), { timeout: 30_000 }).toBe(true)
+    await expect.poll(() => existsSync(prompts) && readFileSync(prompts, 'utf8').includes('<routine name=\\"Elsewhere\\">'), { timeout: 30_000 }).toBe(true)
     // Its result reaches the bot's chat.
     await expect(page.locator('.bubble', { hasText: /^Routine done:/ })).toBeVisible({ timeout: 20_000 })
 

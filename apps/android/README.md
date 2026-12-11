@@ -111,7 +111,9 @@ uses a temporary copy rather than exposing the private cache.
   Liquid Glass), sheets, menus, dialogs, controls and avatars. `Symbol("sf.name")`
   draws the Material Symbols Rounded stand-in for each SF Symbol the iOS app names
   (`python3 tools/symbols.py` regenerates them; SF Symbols may not ship on Android).
-  Screens use these components, never Material widgets beyond `Text`.
+  Screens use these components, never Material widgets beyond `Text`, and each
+  component looks as much like its iOS counterpart as it can, iOS's system ones
+  included ([Android looks like iOS](../../docs/design/ui-conventions.md#android-looks-like-ios)).
 
 The device's Ed25519 and X-Wing push seeds (`IdentityRecord`) use Android Keystore
 AES-GCM wrapping; no global crypto provider is replaced. Local data is excluded from backup and device transfer.
@@ -132,6 +134,12 @@ work.
 ./gradlew :app:assembleDebugAndroidTest
 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+CI runs both on every pull request and push to `dev` that touches the app or the
+host (`.github/workflows/android-e2e.yml`): the instrumented suite through
+`am instrument` (`tools/ci-android-instrumented.sh`), with the `Live*` suites
+and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
+([phones in CI](../../docs/guides/test-stack.md#phones-in-ci)).
 
 Use the [shared test emulator](../../docs/guides/dev-app.md#worktree-sandboxes),
 under its lock, for ordinary instrumentation: it includes local reset and

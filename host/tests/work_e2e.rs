@@ -3653,6 +3653,74 @@ async fn plan_feedback_waiting_at_restart_reaches_the_plan_agent_once() {
     assert!(after["started"].as_array().is_none_or(Vec::is_empty));
 }
 
+#[cfg(unix)]
+async fn plan_feedback_after_failed_write(fallback_starts: bool) {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "no-load close-stdin").await;
+    host.call("updateBot", json!({"id": bot, "fallbacks": [{"backend": "codex", "command": relay_agent("standin")}]}))
+        .await;
+    let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:oldplan";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let task = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let copy = host.home.join("plan-copies").join(id(&task));
+    let hold = copy.join("standin.hold-init");
+    std::fs::write(&hold, "").expect("hold the fallback's initialization");
+    let words = "Keep the sign-in form on one page";
+    let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
+        "text": words, "clientNonce": "feedback"});
+    let first = host.call("send", send.clone()).await;
+    assert_eq!(first["queued"], true, "the old agent is blocked after posting its card");
+    std::fs::write(copy.join("release-oldplan"), "").expect("finish the opening plan turn");
+
+    let requests = || logged(&copy, "standin.jsonl");
+    wait("the fallback's blocked initialize request", async || {
+        requests().iter().any(|r| r["method"] == "initialize").then_some(())
+    })
+    .await;
+    let retry = host.call("send", send.clone()).await;
+    assert_eq!(retry["entry"]["id"], first["entry"]["id"]);
+    assert_eq!(retry["entry"]["data"]["status"], "failed", "the fallback hasn't written a prompt yet");
+    assert!(retry["queued"].is_null() && retry["reopened"].is_null());
+    assert!(!requests().iter().any(|r| r["method"] == "session/prompt"));
+    if !fallback_starts {
+        std::fs::write(copy.join("standin.fail-init"), "").expect("make the fallback fail during initialization");
+    }
+    std::fs::remove_file(hold).expect("release the fallback's initialization");
+
+    if fallback_starts {
+        result(&host, &bot, title, "standin answered").await;
+    } else {
+        wait_for_row(&host, &bot, title, |row| row["status"] == "failed").await;
+    }
+    let prompts: Vec<Value> = requests().into_iter().filter(|r| r["method"] == "session/prompt").collect();
+    assert_eq!(prompts.len(), usize::from(fallback_starts), "{prompts:?}");
+    if let Some(prompt) = prompts.first() {
+        let text = prompt["params"]["prompt"][0]["text"].as_str().expect("the fallback received a text prompt");
+        assert_eq!(text.matches(words).count(), 1, "{text}");
+    }
+    let entries = transcript(&host, &bot, &task).await;
+    let feedback: Vec<_> = entries.iter().filter(|e| e["data"]["clientNonce"] == "feedback").collect();
+    assert_eq!(feedback.len(), 1);
+    let status = if fallback_starts { "sent" } else { "failed" };
+    assert_eq!(feedback[0]["data"]["status"], status);
+    assert_eq!(feedback[0]["data"]["planFeedbackSending"], false);
+    let cards: Vec<_> = entries.iter().filter(|e| e["data"]["planStart"].is_object()).collect();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["data"]["status"], "expired");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn plan_feedback_fallback_marks_sent_only_after_its_prompt_write() {
+    plan_feedback_after_failed_write(true).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn plan_feedback_fallback_start_failure_never_marks_sent() {
+    plan_feedback_after_failed_write(false).await;
+}
+
 #[tokio::test]
 async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
     let host = Host::start().await;

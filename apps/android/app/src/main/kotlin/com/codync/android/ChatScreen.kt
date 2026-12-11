@@ -322,7 +322,7 @@ private fun AppState.chatItems(bot: Bot) =
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var settled by remember { mutableStateOf(false) }
-    val paging = remember { EarlierPaging() }
+    val paging = remember(state.threadHistoryEpoch) { EarlierPaging() }
     // Pull to refresh reconnects, like Reconnect in the roster's computer menu, until the link is back.
     // Find's shown match, else the card or quoted message brought into view: its row, after the earlier-messages row when
     // there is one. `revealed` is an entry id, and a user row is keyed by its nonce.

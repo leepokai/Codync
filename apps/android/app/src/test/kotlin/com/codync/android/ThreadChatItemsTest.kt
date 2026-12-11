@@ -42,10 +42,11 @@ class ThreadChatItemsTest {
         val bot = "b"
         val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = bot,
             historyEnd = mapOf(bot to HistoryEnd.Complete, "other" to HistoryEnd.MemoryFull))
-        assertEquals(state.historyEnd, state.resetConversationHistory(500).historyEnd)
+        assertEquals(state, state.resetConversationHistory(500))
 
         val backup = (1L..250L).map { entry("backup-$it", it, "user", bot) }
         val restored = state.resetConversationHistory().copy(entries = backup.takeLast(200))
+        assertEquals(state.threadHistoryEpoch + 1, restored.threadHistoryEpoch)
         var entries = restored.entries
         val requests = mutableListOf<Long>()
         pageUntil(found = { entries.first().seq == 1L },

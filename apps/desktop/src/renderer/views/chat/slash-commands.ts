@@ -6,7 +6,6 @@
 // agent's own the host hands over by file (`skill`): the others work only at the start of a message. Each command's
 // symbol says where it comes from, the same in the list, the box and a sent bubble (docs/design/visual-language.md,
 // "Slash commands"). docs/features/marketplace.md, "Commands".
-import { isBelow } from '../../../shared/compat.ts'
 import { runningAgent } from '../../../shared/fallbacks.ts'
 import type { AgentCommand, AgentCommandSource, Bot } from '../../../shared/models.ts'
 import type { Capsule, SlashPlace } from './command-capsules.ts'
@@ -26,20 +25,6 @@ export interface SlashCommand {
 /** The command name being typed after a leading `/`, before any space; otherwise null. */
 function slashQuery(draft: string): string | null {
   return /^\/\S*$/.test(draft) ? draft.slice(1) : null
-}
-
-/** The first host that answers `/side` off to the side; an older one would run it as a turn of the bot's. */
-const SIDE_HOST = '2.55.0'
-
-/** The first host that reads a `/<skill id>` later in a message too; an older one reads only one starting it. */
-const MID_TEXT_SKILL_HOST = '2.57.1'
-
-/** The first host that draws `/new`'s New session divider; with an older one only the bot menu's confirmed New session shows. */
-const NEW_SESSION_HOST = '2.57.3'
-
-/** Whether the computer's host reads a skill named later in a message (an unknown version is taken as current). */
-function readsMidText(hostVersion: string | undefined): boolean {
-  return !hostVersion || !isBelow(hostVersion, MID_TEXT_SKILL_HOST)
 }
 
 /** The symbol of each source of the agent's commands; the agent's own commands and skills show its logo (`agentMark`). */
@@ -72,12 +57,12 @@ function sourceOf(command: AgentCommand): AgentCommandSource {
 
 /** The bot's built-in commands; a group has none. `planThreads`: the host's `hello.planThreads`. Fast mode isn't one:
  * it is set in the chat's run options and the bot's settings. */
-function builtIn(bot: Bot, hostVersion: string | undefined, planThreads: boolean): SlashCommand[] {
+function builtIn(bot: Bot, planThreads: boolean): SlashCommand[] {
   // `/side` is a host command: one read-only question from the chat so far. Only a bot's own chat, never a group.
-  const side = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, SIDE_HOST))
+  const side = bot.kind !== 'group'
   const sideCommand = side ? [{ name: 'side', icon: 'questionmark.circle', title: 'Side question', detail: 'Ask one question about the chat so far, without tools or a new turn', action: { kind: 'side' as const } }] : []
   // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
-  const newSession = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, NEW_SESSION_HOST))
+  const newSession = bot.kind !== 'group'
   const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', action: { kind: 'new' as const } }] : []
   // `/plan` is one too: a plan thread on the topic, opened from the chat. A bot's own chat, on a host with plan threads.
   const planCommand = bot.kind !== 'group' && planThreads ? [{ name: 'plan', icon: 'list.bullet.clipboard', title: 'Plan', detail: 'Plan it in a read-only thread before any work starts', action: { kind: 'plan' as const } }] : []
@@ -97,15 +82,15 @@ export function isSkill(command: SlashCommand): boolean {
 
 /**
  * Built-in commands, then the bot's skills (ids in `bot.skills`; a group's `members` have them), then a bot's
- * agent's own commands, whose name (or, for Codync's, title) holds `query`. `hostVersion` is the computer's host's.
+ * agent's own commands, whose name (or, for Codync's, title) holds `query`.
  */
-export function slashCommands(bot: Bot | null, query: string, installedSkills: { id: string; name: string; description: string }[], members: Bot[] = [], hostVersion?: string, planThreads = false): SlashCommand[] {
+export function slashCommands(bot: Bot | null, query: string, installedSkills: { id: string; name: string; description: string }[], members: Bot[] = [], planThreads = false): SlashCommand[] {
   if (!bot) return []
   const enabled = bot.kind === 'group' ? members.flatMap((m) => m.skills) : bot.skills
   const skills = installedSkills
     .filter((s) => enabled.includes(s.id))
     .map((s): SlashCommand => ({ name: s.id, icon: 'book.pages', title: s.name, detail: s.description, action: { kind: 'skill', id: s.id } }))
-  const all = [...builtIn(bot, hostVersion, planThreads), ...skills, ...(bot.kind === 'group' ? [] : agentCommands(bot))]
+  const all = [...builtIn(bot, planThreads), ...skills, ...(bot.kind === 'group' ? [] : agentCommands(bot))]
   return matching(all, query)
 }
 
@@ -124,29 +109,26 @@ export function matching(commands: SlashCommand[], query: string): SlashCommand[
 }
 
 /** A draft that is just a built-in command (`/new`): sending it runs the command. */
-export function builtInCommand(bot: Bot | null, draft: string, hostVersion?: string, planThreads = false): SlashCommand | null {
+export function builtInCommand(bot: Bot | null, draft: string, planThreads = false): SlashCommand | null {
   const name = slashQuery(draft.trim())
-  return bot && name !== null ? (builtIn(bot, hostVersion, planThreads).find((c) => c.name === name) ?? null) : null
+  return bot && name !== null ? (builtIn(bot, planThreads).find((c) => c.name === name) ?? null) : null
 }
 
 /**
- * What a `/` offers: every command for a whole-draft `/partial`; later in the text only skills (`isSkill`), and none on a host that
- * reads a skill only at a message's start.
+ * What a `/` offers: every command for a whole-draft `/partial`; later in the text only skills (`isSkill`).
  */
-export function offeredAt(commands: SlashCommand[], place: SlashPlace, hostVersion?: string): SlashCommand[] {
+export function offeredAt(commands: SlashCommand[], place: SlashPlace): SlashCommand[] {
   switch (place) {
     case 'wholeDraft': return commands
-    case 'midText': return readsMidText(hostVersion) ? commands.filter(isSkill) : []
+    case 'midText': return commands.filter(isSkill)
   }
 }
 
 /**
- * The capsule each of `commands` draws as, by name: its symbol and title, and where it acts (`CapsuleReach`). On a host
- * that reads a skill only at a message's start, every one acts only there.
+ * The capsule each of `commands` draws as, by name: its symbol and title, and where it acts (`CapsuleReach`).
  */
-export function capsules(commands: SlashCommand[], hostVersion?: string): Map<string, Capsule> {
-  const midText = readsMidText(hostVersion)
-  const reach = (c: SlashCommand): Capsule['reach'] => !midText || !isSkill(c) ? 'start' : c.action.kind === 'skill' ? 'codync' : 'agentSkill'
+export function capsules(commands: SlashCommand[]): Map<string, Capsule> {
+  const reach = (c: SlashCommand): Capsule['reach'] => !isSkill(c) ? 'start' : c.action.kind === 'skill' ? 'codync' : 'agentSkill'
   return new Map(commands.map((c) => [c.name, { icon: c.icon, title: c.title, detail: c.detail, reach: reach(c) }]))
 }
 

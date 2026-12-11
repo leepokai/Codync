@@ -57,7 +57,7 @@ class LivePluginsTest {
             compose.onNodeWithText("Connectors & skills").performScrollTo().performClick()
             compose.onNodeWithContentDescription("Remove " + skill.name).performScrollTo().performClick()
             compose.onNodeWithText("Remove ${skill.name}?").assertIsDisplayed()
-            compose.onNodeWithText("Cancel").performClick()
+            compose.cancelDialog()
             assertTrue(store.state.value.plugins!!.skills.any { it.id == skill.id })
             compose.onNodeWithContentDescription("Remove " + skill.name).performScrollTo().performClick()
             compose.onNodeWithText("Remove").performClick()

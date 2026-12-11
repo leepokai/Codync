@@ -1,6 +1,6 @@
 # Codync
 
-Bot-based remote for coding agents: persistent named bots on your computer, messaged from the iPhone (UI patterns from Grok Bot). This file is the repository's one set of agent instructions: Codex reads it directly, Claude Code through `CLAUDE.md`, a symlink to it.
+Bot-based remote for coding agents: persistent named bots on your computer, messaged from the iPhone (UI patterns from Grok Bot). This file is the repository's one set of agent instructions: Codex and Claude Code both read it (Claude Code reads `AGENTS.md` wherever a folder has no `CLAUDE.md`), so the repository has no `CLAUDE.md`.
 
 ## Project structure
 
@@ -48,7 +48,7 @@ Bot-based remote for coding agents: persistent named bots on your computer, mess
 
 ## Cross-platform UI changes
 
-- Any UI change in any client must include the corresponding updates to the other clients in the same change: iOS (`apps/ios/`, `apps/ios/Kit/Sources/CodyncUI/`), Android (`apps/android/app/`), desktop (`apps/desktop/src/renderer/`, macOS, Linux and Windows), and terminal UI (`host/src/tui/`). This applies in every direction. The iPhone and Android apps go further: every change to either one, not only UI (behavior, flows, copy, tests, docs), lands in the other in the same change and is checked on both (iOS Simulator and Android emulator) before it merges, contributor PRs included; only Apple-only or Android-only capabilities stay on one side.
+- Any UI change in any client must include the corresponding updates to the other clients in the same change: iOS (`apps/ios/`, `apps/ios/Kit/Sources/CodyncUI/`), Android (`apps/android/app/`), desktop (`apps/desktop/src/renderer/`, macOS, Linux and Windows), and terminal UI (`host/src/tui/`). This applies in every direction. The iPhone and Android apps go further: every change to either one, not only UI (behavior, flows, copy, tests, docs), lands in the other in the same change and is checked on both before it reaches `main`, contributor PRs included (the phone this computer covers locally, the other in CI: [minimal e2e](docs/guides/test-stack.md#minimal-e2e-by-the-computers-os)); only Apple-only or Android-only capabilities stay on one side.
 - Keep shared features, actions, terminology, displayed information, and loading, empty, error, and permission states consistent. Adapt layout, controls, and input to each platform, including terminal keyboard interaction, while preserving the same user-facing behavior.
 - Inspect every client's corresponding implementation before finishing a UI task. Implement applicable changes together; do not silently defer another client. For a platform-only change or an unsupported capability, document which clients are unaffected and the concrete reason in the change summary.
 - Validate each affected client with its relevant build/tests and UI checks. Report any checks that could not run and why.
@@ -66,9 +66,9 @@ Bot-based remote for coding agents: persistent named bots on your computer, mess
 
 ## End-to-end test every change
 
-After every change, test it end to end on the real apps, not just builds and unit tests: install the new build (old one stopped first) and walk through the changed flow. Drive the desktop app with Playwright (`npm run e2e` against the sandbox) and the iPhone app (iOS Simulator) and Android app (the one shared emulator, never a second: [test devices](docs/guides/dev-app.md#worktree-sandboxes)) with one Maestro run (`apps/maestro`); Computer Use (cua-driver, in the background) only for the native steps they can't reach: [test stack](docs/guides/test-stack.md). Report any check that could not run and why.
+After every change, test it end to end on the real apps, not just builds and unit tests: install the new build (old one stopped first) and walk through the changed flow. Drive the desktop app with Playwright (`npm run e2e` against the sandbox) and the phone with Maestro (`apps/maestro`: the iOS Simulator, or the one shared Android emulator, never a second: [test devices](docs/guides/dev-app.md#worktree-sandboxes)); Computer Use (cua-driver, in the background) only for the native steps they can't reach: [test stack](docs/guides/test-stack.md). Report any check that could not run and why.
 - **Headless**: every e2e tool runs without a window (`npm run dev -- --cdp`, simulators, the emulator with `-no-window`); headed only when the user asks to watch, in that message: [headless by default](docs/guides/test-stack.md#headless-by-default).
-- **Minimal e2e** (default): only the platform of the computer you test on (on the Mac: macOS), and only the Playwright specs and Maestro tags the change's [tier](docs/guides/code-change.md#tiers) picks (CI runs the full suites).
+- **Minimal e2e** (default), by the computer's OS: macOS → iOS Simulator + macOS desktop; Linux → Android emulator + Linux desktop; Windows → Android emulator + Windows desktop; only the Playwright specs and Maestro tags the change's [tier](docs/guides/code-change.md#tiers) picks. CI covers the rest: Android and the full suites on every PR, the iPhone on the release PR into `main` ([phones in CI](docs/guides/test-stack.md#phones-in-ci)).
 - **Full e2e** (the full tier's platform code, packaging, the desktop main process; or when asked): the whole Playwright suite on macOS, Linux (Lima `codync-linux`) and Windows (UTM, [Windows testing](docs/guides/windows-testing.md)). A platform whose VM isn't installed is skipped and reported, not set up.
 
 ## Versioning & releases
@@ -98,6 +98,6 @@ After every change, test it end to end on the real apps, not just builds and uni
 
 ## Keeping this file short
 
-- This file holds only rules an agent needs on every task; every `CLAUDE.md` (here or in a folder) is a symlink to the `AGENTS.md` beside it, so there is one copy (`tools/repo-lint.mjs` checks both; not an `@AGENTS.md` import, which Claude Code skips in a Codync bot folder that links the project's files). Reference material (file structure, naming tables, API details, audits, how-tos) goes in `docs/` as its own file, with a one-line pointer here.
+- This file holds only rules an agent needs on every task; a `CLAUDE.md` in any folder would make Claude Code ignore the `AGENTS.md` beside it, so `tools/repo-lint.mjs` rejects one; a folder's own rules go in its own `AGENTS.md`. Reference material (file structure, naming tables, API details, audits, how-tos) goes in `docs/` as its own file, with a one-line pointer here.
 - Whenever you edit this file, check its length: past ~100 lines (`tools/repo-lint.mjs` fails past 110), or a section past a few lines of reference detail, refactor that detail into `docs/` and leave the pointer, without being asked.
 - Keep `docs/` in step with the codebase: update the doc in the same change that makes it stale, plans included (mark a part Built and drop "next"/"proposed" once it lands); a doc you read that disagrees with the code gets fixed in that change, not left for later. A change users can see also updates its page of the user manual (`web/content/docs/`): [user docs](docs/guides/user-docs.md).

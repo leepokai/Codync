@@ -1,0 +1,3 @@
+# Instrumented tests CI leaves out (tools/ci-android-instrumented.sh passes them as `notClass`): one per line,
+# `Class#method  # why it can't run on the CI emulator`. Only for a test that truly can't run there; a test that fails
+# is fixed instead. None at the moment.

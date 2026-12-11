@@ -328,6 +328,10 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
+    RoutineRunsShown {
+        on: bool,
+    },
 }
 
 // Value lists. A value a newer client adds arrives as `other` instead of being refused.
@@ -1164,6 +1168,7 @@ mod tests {
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
             ),
+            (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
                 Event::JoinOfferAnswered,

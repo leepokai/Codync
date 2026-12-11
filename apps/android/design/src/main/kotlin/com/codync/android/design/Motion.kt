@@ -13,6 +13,7 @@ object Motion {
     private val ease = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
     private val morphEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     private val arrivalEase = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    private val sendEase = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
 
     /** Hover and selection fills, tabs, chips, switch knob: `.12s ease`. */
     fun <T> hover(): FiniteAnimationSpec<T> = tween(120, easing = ease)
@@ -28,6 +29,8 @@ object Motion {
     fun <T> conversation(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, stiffness = 224f)
     /** A message going in at the end of a conversation pops in: `.24s cubic-bezier(.23,1,.32,1)` (Grok Bot's). */
     fun <T> arrival(): FiniteAnimationSpec<T> = tween(240, easing = arrivalEase)
+    /** The reader's own message going in: slower and less front-loaded than [arrival], so the rows are seen moving up. */
+    fun <T> send(): FiniteAnimationSpec<T> = tween(400, easing = sendEase)
     /** A one-time outline flash fading out (a queued message back in the message box): `.7s cubic-bezier(.23,1,.32,1)`. */
     fun <T> flash(): FiniteAnimationSpec<T> = tween(700, easing = arrivalEase)
     /** UIKit's push and sheet presentation: a 0.5 s critically damped spring. */

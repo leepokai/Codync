@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppearancePreferences.initialize(applicationContext)
         ThinkingDetails.initialize(applicationContext)
+        RoutineRuns.initialize(applicationContext)
         NativeAccounts.initialize(this)
         Analytics.start(applicationContext)
         PostQuantumTls.reportOnce { Analytics.capture(AnalyticsEvent.PostQuantumTlsUnavailable(it)) }

@@ -62,6 +62,8 @@ The diff is the worktree's change since its fork point (`git merge-base <base> H
 | **standard** | Everything else that isn't full | up to 2 | The picked specs and Maestro tags, plus `smoke` when a phone or host path changed |
 | **full** | Packaging (`packaging/`, `apps/project.yml`, the desktop's `package.json`, `electron-builder*`, `native/`, `resources/`), the desktop main process and preload, platform code (`host/src/service/`, `host/src/screen/`, `crates/agent/src/shell.rs`, `apps/screen-*`), or the wire every client speaks (`RULES` in the script lists its files) | up to 4 | The whole Playwright suite, `smoke` and the picked Maestro tags; Linux and Windows too for packaging, the main process and platform code, or when full was asked for; what CI can't run (the packaged app, system permissions, computer use) |
 
+"This computer" decides the devices too ([minimal e2e](test-stack.md#minimal-e2e-by-the-computers-os)): a Mac walks the picked Maestro tags on the iPhone simulator and the specs in the macOS app, Linux and Windows on the Android emulator and their own app (the plan's `e2e.phone` and `e2e.desktop`). The other phone is CI's: Android on the pull request itself (`android-e2e.yml`), the iPhone on the release pull request into `main` (`ios-e2e.yml`, `kit.yml`, which `tools/pr-gate.py` requires there).
+
 The tier is the most subagents the reviewer may start; it decides how many, and none is fine. They only read and report (`claude -p --tools "Read,Grep,Glob"`, since a workflow's agent can't start one any other way), and never run on Fable.
 
 A file of `tools/bump-version.py`'s whose changed lines are all its version line doesn't count: a version bump never makes a change full.

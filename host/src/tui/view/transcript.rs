@@ -82,7 +82,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
     }
     // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace.
-    for item in group(&entries) {
+    for item in group(&entries, super::super::routine_runs::shown()) {
         match item {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, &info, width);

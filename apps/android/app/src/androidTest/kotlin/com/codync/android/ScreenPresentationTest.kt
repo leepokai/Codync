@@ -78,7 +78,7 @@ class ScreenPresentationTest {
         compose.setContent { Hosted { CodyncApp(fixture(), withGroup, accounts) } }
         compose.rosterAction(bot.name, "New session")
         compose.onNodeWithText("Start a new session?").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
+        compose.cancelDialog()
         compose.onNodeWithText("Start a new session?").assertDoesNotExist()
         // Confirmed, it asks this bot's computer for a new session (and waits for the link, as nothing links a preview).
         val store = requireNotNull(accounts.store(computer.id))
@@ -106,9 +106,8 @@ class ScreenPresentationTest {
         val close = compose.onNodeWithContentDescription("Close").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(title.right < save.left && save.right <= close.left)
         val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        // The agent row reads "<agent> · <model>"; the pickers say their name and value.
-        listOf(hasText("Default", substring = true) and hasClickAction(), hasContentDescription("Workspace", substring = true),
-            hasContentDescription("Permissions", substring = true)).forEach { matcher ->
+        // The agent row reads "<agent> · <model> · <permissions>"; the Workspace picker says its name and value.
+        listOf(hasText("Default", substring = true) and hasClickAction(), hasContentDescription("Workspace", substring = true)).forEach { matcher ->
             val row = compose.onNode(matcher).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(row.left >= screen.left && row.right <= screen.right)
         }

@@ -144,7 +144,9 @@ internal class Follow {
     }
     LaunchedEffect(Unit) {
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
-        list.scrollToEnd(animated = false)
+        // Asked of the next layout, not scrolled now: the first rows can arrive while a layout is still running, and
+        // a scroll then would measure the list again inside it.
+        list.requestScrollToEnd()
         onOpened()
     }
     // The working steps can grow without a new chat entry. Follow their measured size,

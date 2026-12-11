@@ -13,9 +13,11 @@ type Handle = {
   regroup: (first: string, second: string) => void
   append: (id: string) => void
   reveal: (entryId: string) => void
+  clearCalls: () => void
+  resetHost: () => void
 }
 type FixtureWindow = Window & { __scrollAnchorHandle?: Handle }
-type MountOptions = { count?: number; canLoadOlder?: boolean; loadMode?: 'none' | 'one-visible' | 'hold'; autoFill?: boolean }
+type MountOptions = { count?: number; canLoadOlder?: boolean; loadMode?: 'none' | 'one-visible' | 'hold' }
 
 async function mount(page: Page, options: MountOptions) {
   await page.evaluate(async ([path, options]) => {
@@ -38,6 +40,15 @@ async function scrollTo(page: Page, top: number) {
   await page.waitForTimeout(100)
 }
 
+/** Waits for the rows' arrival animations, which animate height, so their rects are their laid-out positions. */
+async function settleRows(page: Page) {
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll('.e2e-scroll-anchor [data-row-id]')].every((row) =>
+      row.getAnimations().every((animation) => animation.playState === 'finished')
+    )
+  )).toBe(true)
+}
+
 /** The row at the view's top edge, and how far its top is below that edge. */
 const topRow = (page: Page) => page.evaluate(() => {
   const el = document.querySelector<HTMLElement>('.e2e-scroll-anchor .transcript')!
@@ -55,16 +66,28 @@ const offsetOf = (page: Page, id: string) => page.evaluate((id) => {
 test('a trace-only cache asks once and exposes the older visible message', async () => {
   const { page } = await attach()
   try {
-    // Auto-fill off: a short chat would otherwise ask on mount, before the manual press this test is about.
-    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'one-visible', autoFill: false })
+    // Dev's short-chat fill asks on mount; let that finish, then put the cache back to trace-only for the press
+    // this test is about.
+    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'one-visible' })
+    await expect.poll(() => calls(page)).toEqual(['loadOlder', 'loadOlder'])
+    await page.evaluate(() => {
+      const handle = (window as FixtureWindow).__scrollAnchorHandle!
+      handle.remove('older')
+      handle.clearCalls()
+      handle.resetHost()
+    })
     await expect(rows(page)).toHaveCount(0)
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect(rows(page)).toHaveCount(1)
     await expect(rows(page).first()).toHaveAttribute('data-row-id', 'older')
-    expect(await calls(page)).toEqual(['loadOlder'])
+    // The press's own request, then the short chat's fill asking once more and finding nothing.
+    await expect.poll(() => calls(page)).toEqual(['loadOlder', 'loadOlder'])
 
-    // A host that has no visible older row is asked once per press, not looped by the same press.
-    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'none', autoFill: false })
+    // A host that has no visible older row is asked once per press, not looped by the same press. Auto-fill's own
+    // request is cleared first, so the count below is the manual press's alone.
+    await mount(page, { count: 0, canLoadOlder: true, loadMode: 'none' })
+    await expect.poll(() => calls(page)).toEqual(['loadOlder'])
+    await page.evaluate(() => (window as FixtureWindow).__scrollAnchorHandle!.clearCalls())
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect.poll(() => calls(page)).toEqual(['loadOlder'])
     // eslint-disable-next-line no-restricted-syntax -- a check that the same press does not ask the host again
@@ -145,6 +168,7 @@ test('deleting the active paging row falls back to the next row crossing the vie
     await expect(rows(page)).toHaveCount(40)
     await page.locator('.e2e-scroll-anchor .load-earlier').dispatchEvent('click')
     await expect(rows(page)).toHaveCount(80)
+    await settleRows(page)
     expect(await calls(page)).toEqual([])
     const atE14 = await page.evaluate(() => {
       const el = document.querySelector<HTMLElement>('.e2e-scroll-anchor .transcript')!

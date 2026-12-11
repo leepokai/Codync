@@ -29,17 +29,17 @@ const rows = (count: number) => Array.from({ length: count }, (_, i) => entry(`e
 
 export type LoadMode = 'none' | 'one-visible' | 'hold'
 
-export function mount({ count = 80, canLoadOlder = false, loadMode = 'none', autoFill = true }: {
+export function mount({ count = 80, canLoadOlder = false, loadMode = 'none' }: {
   count?: number
   canLoadOlder?: boolean
   loadMode?: LoadMode
-  /** Off for a test of the manual Load earlier path: dev's short-chat fill would otherwise ask on mount. */
-  autoFill?: boolean
 } = {}) {
   let current = rows(count)
   let setList: ((next: ChatItem[]) => void) | null = null
   let setReveal: ((next: { entryId: string } | null) => void) | null = null
   const calls: string[] = []
+  // `one-visible` is one host page: a second ask finds nothing, so auto-fill stops instead of paging for ever.
+  let served = false
 
   function Fixture() {
     const [items, update] = useState<ChatItem[]>(current)
@@ -50,7 +50,7 @@ export function mount({ count = 80, canLoadOlder = false, loadMode = 'none', aut
     }
     setReveal = updateReveal
     return (
-      <div style={{ position: 'relative', width: '900px', height: autoFill ? '600px' : '0px' }}>
+      <div style={{ position: 'relative', width: '900px', height: '600px' }}>
         <ChatLog
           items={items}
           fresh={() => current}
@@ -58,7 +58,8 @@ export function mount({ count = 80, canLoadOlder = false, loadMode = 'none', aut
           loadOlder={async () => {
             calls.push('loadOlder')
             if (loadMode === 'hold') return new Promise(() => {})
-            if (loadMode === 'one-visible') {
+            if (loadMode === 'one-visible' && !served) {
+              served = true
               setList!([entry('older', -1), ...current])
               return true
             }
@@ -94,5 +95,7 @@ export function mount({ count = 80, canLoadOlder = false, loadMode = 'none', aut
     },
     append: (id: string) => setList?.([...current, entry(id, current.length)]),
     reveal: (entryId: string) => setReveal?.({ entryId }),
+    clearCalls: () => { calls.length = 0 },
+    resetHost: () => { served = false },
   }
 }

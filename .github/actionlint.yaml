@@ -1,0 +1,4 @@
+# actionlint (docs/guides/security-check.md#tools).
+self-hosted-runner:
+  # A GitHub-hosted larger runner with Xcode 27 (mobile-e2e.yml), not a label actionlint knows.
+  labels: [xcode-27]

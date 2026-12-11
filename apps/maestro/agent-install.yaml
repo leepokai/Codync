@@ -1,10 +1,10 @@
 # An agent's install runs on the computer on its own (docs/features/marketplace.md#background-installs): its sheet shows
 # the agent, where it installs and how it stands, the installer's log folded under Details, and Try again once it
 # failed; going back leaves the step row saying how it went. Needs a paired, signed-in phone and a worktree sandbox whose
-# npm can't reach a registry, so the install fails at once and nothing is installed:
-#   npm_config_registry=http://127.0.0.1:9/ npm_config_fetch_retries=0 npm run dev -- --cdp
+# npm can't install globally (no global folder to write to; CI's host, tools/ci-e2e-host.sh, runs so), so the install
+# fails at once and nothing is installed:
+#   npm_config_prefix=/nonexistent/codync-e2e npm run dev -- --cdp
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags agent-install apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "Couldn't install" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - agent-install

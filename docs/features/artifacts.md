@@ -59,8 +59,7 @@ is <path>; …`) instead of the quoted text (`artifacts::note`).
   like every other change, so the catch-up (`/events?since=`) replays the artifacts changed after the client's cursor.
   Apps upsert what the events bring and fetch the `library` when they show it; one they can't read is skipped
   (no rewind), and older apps ignore it.
-- Additive: no `minApp` change. The apps show the Library only when the host's `hello` version is 2.25.0 or later
-  (an older host has no `library`); cards need no check, since only those hosts post them.
+- Additive: no `minApp` change. Every app, whose `minHost` (2.58.1) is past 2.25.0, shows the Library without a version check (the desktop once the host's `hello` came); cards need no check, since only those hosts post them.
 - Analytics: `artifact_published {change, card, quiet, source}` (and on a failure `outcome: failed` with `error`) and the `library` and `artifact` screens
   ([analytics events](../reference/analytics-events.md)).
 

@@ -489,6 +489,8 @@ export interface ConversationLink {
   name: string
   /** queued | sent | completed | failed | cancelled */
   status: string
+  /** The other bot asked; this chat's bot got the request. */
+  incoming?: boolean
 }
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */

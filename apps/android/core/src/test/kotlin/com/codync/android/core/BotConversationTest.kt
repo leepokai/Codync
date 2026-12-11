@@ -6,19 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BotConversationTest {
-    private fun notice(status: String) = Entry("n", 1, "miles", rev = 1, kind = "notice", data = buildJsonObject {
+    private fun link(status: String, incoming: Boolean = false) = Entry("n", 1, "miles", rev = 1, kind = "notice", data = buildJsonObject {
         put("text", "Review the fix.")
-        put("conversation", buildJsonObject { put("id", "c"); put("name", "Dex"); put("status", status) })
-    })
+        put("conversation", buildJsonObject { put("id", "c"); put("name", "Dex"); put("status", status); put("incoming", incoming) })
+    }).conversationLink!!
 
-    @Test fun `a link row says how its request stands`() {
-        val open = notice("sent").conversationLink!!
-        assertEquals("Talking with {name}", open.title)
-        assertEquals("Working", open.state(waiting = false)); assertEquals("Waiting for you", open.state(waiting = true))
-        val done = notice("completed").conversationLink!!
-        assertEquals("Conversation with {name}", done.title); assertEquals("Replied", done.state(waiting = true))
-        assertEquals("Didn't complete", notice("failed").conversationLink!!.state(false))
-        assertEquals("Cancelled", notice("cancelled").conversationLink!!.state(false))
+    @Test fun `a line says which way it went and what is still open`() {
+        assertEquals("Message from", listOf(link("sent", incoming = true)).lead)
+        assertEquals("Messaged", listOf(link("completed")).lead)
+        assertEquals("{count} messages with", listOf(link("completed"), link("sent", incoming = true)).lead)
+        assertEquals("Working", listOf(link("completed"), link("sent")).state(waiting = false))
+        assertEquals("Waiting for you", listOf(link("sent")).state(waiting = true))
+        assertNull(listOf(link("completed")).state(waiting = true))
+        assertFalse(listOf(link("completed")).failed)
+        assertTrue(listOf(link("failed"), link("completed")).failed)
+        assertTrue(listOf(link("cancelled")).failed)
         // An old bot-to-bot record is a plain notice.
         assertNull(Entry("o", 2, "miles", rev = 1, kind = "notice", data = buildJsonObject { put("text", "Messaged Dex") }).conversationLink)
     }

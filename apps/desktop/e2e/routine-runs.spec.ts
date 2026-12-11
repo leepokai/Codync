@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setPref, workAgent } from './sandbox.ts'
+import { api, attach, openGeneralSettings, openPage, setPref, workAgent } from './sandbox.ts'
 
 type Listing = { runs: { routineId: string; status: string }[] }
 
@@ -40,7 +40,21 @@ test("a routine's quiet runs in a row are one counted line that opens it; a repl
 
     await lines.first().click()
     await expect(page.locator('.routine-editor')).toBeVisible()
+
+    // Show routine runs off (Settings → Chat): the runs' lines leave the chat; the reply and "Created routine" stay.
+    await page.keyboard.press('Escape')
+    await openGeneralSettings(page)
+    const toggle = page.getByRole('switch').filter({ hasText: 'Show routine runs' })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: name }).click()
+    await expect(page.locator('.bubble', { hasText: /^Routine done:/ })).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.chat-routine-notice', { hasText: 'Created routine: Scout' })).toBeVisible()
+    await expect(lines).toHaveCount(0)
   } finally {
+    await page.evaluate(() => localStorage.removeItem('showRoutineRuns')).catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await page.evaluate(() => localStorage.removeItem('appLanguage'))
     await page.reload()

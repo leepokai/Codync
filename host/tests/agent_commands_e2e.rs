@@ -27,7 +27,7 @@ async fn an_agents_commands_are_listed_and_a_message_with_one_goes_as_typed() {
     // The profile the command went without comes with the next message.
     host.reply(&bot, "thanks").await;
     let prompts = host.prompts(&bot);
-    assert!(prompts[1].starts_with("<bot-profile>") && prompts[1].ends_with("thanks\n</user_message>"), "{prompts:?}");
+    assert!(prompts[1].starts_with("<bot_profile>") && prompts[1].ends_with("thanks\n</user_message>"), "{prompts:?}");
 
     host.reply(&bot, "/compact").await;
     assert_eq!(host.prompts(&bot)[2], "/compact");

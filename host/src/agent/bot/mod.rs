@@ -115,7 +115,7 @@ pub(crate) enum Instructions {
     ClaudeMeta,
     /// ACP `systemPrompt` (append), which the agent keeps across compaction.
     SystemPrompt,
-    /// A `<bot-profile>` block before the first message, sent again after a compaction.
+    /// A `<bot_profile>` block before the first message, sent again after a compaction.
     FirstMessage,
 }
 
@@ -260,7 +260,7 @@ struct Actor {
     fork_failed: bool,
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     unfiled: codex_section::Unfiled,
-    /// Sessions that compacted away the `<bot-profile>` their first message carried; their next prompt carries
+    /// Sessions that compacted away the `<bot_profile>` their first message carried; their next prompt carries
     /// a fresh one.
     profile_resend: HashSet<String>,
     /// The running turn is a compaction the host started (`Some(true)` while the user is away).

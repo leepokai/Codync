@@ -12,7 +12,8 @@ test('Gemini realtime offers a Google Search switch, off by default, kept, and o
     expect(status.googleSearch).toBe(true)
 
     await page.evaluate((keys) => {
-      localStorage.setItem('callEngine', JSON.stringify('device'))
+      // From OpenAI: the on-device engine exists only on macOS.
+      localStorage.setItem('callEngine', JSON.stringify('openai'))
       localStorage.setItem('callMode.gemini', JSON.stringify('realtime'))
       localStorage.removeItem(keys[2])
     }, prefs)
@@ -21,7 +22,7 @@ test('Gemini realtime offers a Google Search switch, off by default, kept, and o
     const search = page.getByRole('switch', { name: 'Google Search' })
     await expect(search).toHaveCount(0)
 
-    await pick(page, 'On device', 'Gemini')
+    await pick(page, 'OpenAI', 'Gemini')
     await expect(search).toHaveAttribute('aria-checked', 'false')
     await search.click()
     await expect(search).toHaveAttribute('aria-checked', 'true')

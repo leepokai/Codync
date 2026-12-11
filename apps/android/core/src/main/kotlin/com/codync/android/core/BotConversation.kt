@@ -13,26 +13,26 @@ data class BotConversation(val peer: ConversationPeer? = null)
 @Serializable
 data class ConversationPeer(val id: String = "", val name: String = "")
 
-/** The line a bot's chat keeps for a request in a conversation (`data.conversation` of a notice). */
-data class ConversationLink(val id: String, val name: String, val status: String) {
+/** The line a bot's chat keeps for a request in a conversation (`data.conversation` of a notice). [incoming]: the other
+ *  bot asked. */
+data class ConversationLink(val id: String, val name: String, val status: String, val incoming: Boolean = false) {
     val open: Boolean get() = status == "queued" || status == "sent"
-    val failed: Boolean get() = status == "failed"
-
-    /** The row's title, `{name}` to be filled in once translated. */
-    val title: String get() = if (open) "Talking with {name}" else "Conversation with {name}"
-
-    /** How the request stands; [waiting]: a card in the conversation waits on the user. */
-    fun state(waiting: Boolean): String = when {
-        open -> if (waiting) "Waiting for you" else "Working"
-        status == "completed" -> "Replied"
-        status == "cancelled" -> "Cancelled"
-        else -> "Didn't complete"
-    }
+    val failed: Boolean get() = status == "failed" || status == "cancelled"
 }
+
+/** What the one line for a run of requests says before the other bot's name; `{count}` is filled in once translated. */
+val List<ConversationLink>.lead: String get() =
+    if (size > 1) "{count} messages with" else if (firstOrNull()?.incoming == true) "Message from" else "Messaged"
+
+/** What the line still has to show, null once nothing is open; [waiting]: a card in the conversation waits on the user. */
+fun List<ConversationLink>.state(waiting: Boolean): String? =
+    if (any { it.open }) { if (waiting) "Waiting for you" else "Working" } else null
+
+val List<ConversationLink>.failed: Boolean get() = any { it.failed }
 
 val Entry.conversationLink: ConversationLink? get() {
     val link = data["conversation"] as? JsonObject ?: return null
     if (kind != "notice") return null
     fun field(name: String) = link[name]?.jsonPrimitive?.contentOrNull
-    return ConversationLink(field("id") ?: return null, field("name").orEmpty(), field("status").orEmpty())
+    return ConversationLink(field("id") ?: return null, field("name").orEmpty(), field("status").orEmpty(), field("incoming") == "true")
 }

@@ -12,7 +12,7 @@ import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { canSchedule, canSteer, heldOutside, scheduleSheetMount, waitingMessages } from './queued-messages'
+import { canSchedule, heldOutside, scheduleSheetMount, waitingMessages } from './queued-messages'
 import { sheetStaysMounted } from './schedule-sheet'
 import { ScheduleSheet } from './ScheduleSheet'
 import './queued-messages.css'
@@ -39,7 +39,7 @@ export function QueuedMessages({ botId, restoreReply }: { botId: string; restore
   const rows = useLeaving(waiting)
   const list = useRevealSent(waiting.at(-1), store.lastSentNonce)
   const tray = usePresence(waiting.length > 0, EXIT_MS)
-  const actions = canSteer(store.hostVersion?.version)
+  const actions = store.hostSupported
   const edits = canRecall(store.hostVersion?.version)
   const scheduling = canSchedule(store.hello)
   const [editing, setEditing] = useState<Entry | null>(null)

@@ -9,11 +9,11 @@ const src = readFileSync(new URL('../.claude/workflows/release-pr.js', import.me
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
 
-// A gate fix's code-change run that walked and reviewed it: one e2e check, nothing holding it.
-const codeChange = { e2e: { checks: [{ result: 'pass' }] }, review: { needsUser: [] }, blocked: null }
+// A gate fix's after-code-change run that walked and reviewed it: one e2e check, nothing holding it.
+const afterCodeChange = { e2e: { checks: [{ result: 'pass' }] }, review: { needsUser: [] }, blocked: null }
 
 // Each agent label gets the answer of the longest key it starts with; an array answers its calls in turn. The
-// 'code-change' answer is that workflow's report (codeChange when not given). It runs as a merge run unless told otherwise; `null` runs it with no args at all, as a plain "pr to main".
+// 'after-code-change' answer is that workflow's report (afterCodeChange when not given). It runs as a merge run unless told otherwise; `null` runs it with no args at all, as a plain "pr to main".
 const run = async (answers, extra = {}) => {
   const args = extra === null ? {} : { merge: true, ...extra }
   const calls = []
@@ -29,10 +29,10 @@ const run = async (answers, extra = {}) => {
   }
   const workflow = async (name, a) => {
     // The plan script picks a release's gate-fix tier from its diff: nothing forces or raises it.
-    if (a.tier || a.atLeast || a.e2e) calls.push('code-change:tier-forced')
-    // The release has its own pull request: code-change must not open one.
-    if (a.ship !== false) calls.push('code-change:ships')
-    return Object.hasOwn(answers, 'code-change') ? answers['code-change'] : codeChange
+    if (a.tier || a.atLeast || a.e2e) calls.push('after-code-change:tier-forced')
+    // The release has its own pull request: after-code-change must not open one.
+    if (a.ship !== false) calls.push('after-code-change:ships')
+    return Object.hasOwn(answers, 'after-code-change') ? answers['after-code-change'] : afterCodeChange
   }
   const r = await body(args, agent, async () => [], () => {}, () => {}, workflow)
   return { r, calls }
@@ -71,18 +71,25 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], rerun: ['run 1'] }] })
   check(r.outcome === 'released' && gates(calls) === 2, 'a rerun alone takes another round')
 }
-for (const [report, why] of [[null, 'did not finish'], [{ ...codeChange, blocked: 'review did not finish' }, 'is blocked: review did not finish'], [{ ...codeChange, e2e: { checks: [] } }, 'ran no e2e check']]) {
-  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'code-change': report })
-  check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose code-change ' + why + ' stop before the next round')
+for (const [report, why] of [[null, 'did not finish'], [{ ...afterCodeChange, blocked: 'review did not finish' }, 'is blocked: review did not finish'], [{ ...afterCodeChange, e2e: { checks: [] } }, 'ran no e2e check']]) {
+  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-code-change': report })
+  check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose after-code-change ' + why + ' stop before the next round')
 }
 {
-  const asking = { ...codeChange, review: { needsUser: [{ summary: 's' }] }, blocked: 'needs a decision: s' }
-  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'code-change': asking })
+  const asking = { ...afterCodeChange, review: { needsUser: [{ summary: 's' }] }, blocked: 'needs a decision: s' }
+  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-code-change': asking })
   check(r.outcome === 'ask' && !calls.includes('merge'), `gate fixes with a problem left for the maintainer ask: ${r.outcome}`)
 }
 {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], refuted: [{ item: 'clippy', why: 'no' }] }] })
   check(r.outcome === 'stopped' && gates(calls) === 1 && !calls.includes('merge'), 'a failing gate with nothing fixed or rerun stops at once')
+}
+{
+  // A thread only refuted is replied to and resolved with nothing to push: the gate is read again, not given up.
+  const held = { ...notReady, findings: ['unhandled Greptile thread u0: unresolved'] }
+  const answered = { ...fixed, applied: [], refuted: [{ item: 'u0', why: 'not a defect' }], resolved: ['u0'] }
+  const { r, calls } = await run({ ...base, 'gate:': [held, ready], 'fix:': [answered] })
+  check(r.outcome === 'released' && gates(calls) === 2, 'a thread answered and resolved lets the gate pass on its next read: ' + calls)
 }
 {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, notReady, notReady, notReady, ready], 'fix:': [fixed, fixed, fixed, fixed] })
@@ -285,6 +292,7 @@ for (const [opts, state, exit, status, live, why] of [
   [{}, { broken: ['v1'], failRollback: true }, 4, 'rollback_failed', 'v1', /URGENT/],
   [{}, { head: 'c'.repeat(40) }, 1, 'refused', 'v-old', /Production: untouched/],
   [{}, { score: 3 }, 1, 'refused', 'v-old', /Production: untouched/],
+  [{}, { threads: [{ isResolved: true, resolvedBy: 'greptile-apps[bot]' }, { isResolved: false, replied: true }] }, 1, 'refused', 'v-old', /Production: untouched/],
   [{ mainMoves: true }, {}, 1, 'refused', 'v-old', /changes cloud\/: merge main into the release branch/],
   [{ dirty: true }, {}, 1, 'refused', 'v-old', /cloud\/ has uncommitted changes/],
 ]) {

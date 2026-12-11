@@ -16,9 +16,6 @@ public struct Artifact: Codable, Hashable, Sendable, Identifiable {
 
     public var date: Date { Date(milliseconds: updatedAt) }
 
-    /// The first host with artifacts and the Library.
-    public static let firstHost = "2.25.0"
-
     /// How a message about the artifact quotes its card until the computer's own quote arrives.
     public var replyQuote: ReplyQuote? {
         entryId.map { ReplyQuote(id: $0, author: botId, text: "Artifact: \(title)", artifact: id) }

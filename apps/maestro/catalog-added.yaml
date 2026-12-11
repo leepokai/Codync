@@ -5,7 +5,6 @@
 # so run it apart from `welcome`; it needs the host online to reach the skills catalog.
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "academy-guide" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - extensions

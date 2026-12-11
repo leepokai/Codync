@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - run: pip install pyjwt cryptography
       - name: Submit for review
@@ -42,5 +43,5 @@ jobs:
           # A manual run ships the version even without iPhone changes.
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] && export FORCE=1
           # A tag run waits for the build Xcode Cloud starts now, not an older upload.
-          [[ "$GITHUB_EVENT_NAME" == push ]] && export SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          [[ "$GITHUB_EVENT_NAME" == push ]] && { SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ); export SINCE; }
           python3 tools/asc-submit.py "${VERSION#v}"

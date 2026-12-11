@@ -203,9 +203,16 @@ export function useEnglish() {
 
 /** Sets `prefs` for the test; the function it returns puts back what the sandbox had. */
 export async function withPrefs(page: Page, prefs: Record<string, unknown>) {
-  const keys = Object.keys(prefs)
+  const restore = await keepPrefs(page, Object.keys(prefs))
+  for (const [key, value] of Object.entries(prefs)) await setPref(page, key, value)
+  return restore
+}
+
+/** Notes the sandbox's `keys` for a test that changes them through the app (a list option picked in its menu); the
+ * function it returns puts them back. The sandbox keeps its prefs between runs, so a choice left behind changes every
+ * later spec that relies on the default (Group by bot left by one broke plan-threads' folder grouping). */
+export async function keepPrefs(page: Page, keys: string[]) {
   const saved = await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), keys)
-  for (const key of keys) await setPref(page, key, prefs[key])
   return async () => {
     for (const [i, key] of keys.entries()) {
       await page.evaluate(([key, value]) => {

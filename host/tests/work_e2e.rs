@@ -3811,15 +3811,15 @@ async fn an_upgraded_claude_task_revokes_the_frozen_skill_on_reopen() {
 }
 
 #[tokio::test]
-#[ignore = "requires CODYNC_LEGACY_HOST_BIN and a historical work_agent.py beside it"]
+#[ignore = "requires CODYNC_LEGACY_HOST_BIN built from 7c987db23 and work_agent.py from fac1a2af8 beside it"]
 async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_system() {
-    let legacy = std::env::var_os("CODYNC_LEGACY_HOST_BIN").expect("set the historical codync-host path");
+    let legacy = std::env::var_os("CODYNC_LEGACY_HOST_BIN")
+        .expect("set CODYNC_LEGACY_HOST_BIN to codync-host built from 7c987db230544b8eb98afef4254f63d3931133d0");
     let mut host = Host::start_from(Path::new(&legacy), &[]).await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system legacy-upgrade").await;
-    let legacy_fixture = Path::new(&legacy)
-        .with_file_name("work_agent.py")
-        .canonicalize()
-        .expect("place the historical work_agent.py beside codync-host");
+    let legacy_fixture = Path::new(&legacy).with_file_name("work_agent.py").canonicalize().expect(
+        "place host/tests/fixtures/work_agent.py from fac1a2af8d77046b4d5cf6085cdcb12e3db89191 beside codync-host",
+    );
     let marker = flag(&host, &bot, "legacy-work-agent");
     std::fs::write(&marker, legacy_fixture.to_str().unwrap()).unwrap();
     let title = "Legacy task";

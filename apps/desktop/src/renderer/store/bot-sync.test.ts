@@ -2994,6 +2994,166 @@ for (const [errorRev, behavior] of [
   })
 }
 
+test('an ahead-of-stream settings reply does not take the revision or text of an Island direct failure', async (t) => {
+  const stream = storeWithStream(t, async (method) => method === 'setProjectSettings'
+    ? { bot: { id: 'alpha', rev: 106, status: 'failed', position: 0, completionReplyId: null } } : hostHello)
+  const { store, connect, send } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  await connect(100, 2)
+  send({ type: 'bot', bot: { id: 'alpha', rev: 99, status: 'working', position: 0, completionReplyId: null } })
+  send({ type: 'bot', bot: { id: 'beta', rev: 100, status: 'working', position: 1, completionReplyId: null } })
+  publish()
+
+  store.setProjectSettings(store.bots.get('alpha')!, true)
+  await nextTurn()
+  assert.equal(store.bots.get('alpha')?.rev, 106)
+  assert.equal(store.bots.get('alpha')?.status, 'failed')
+  completeForIsland(stream, 'beta', 'Beta reply', 101, 1)
+  sendIslandError(stream, 'alpha', 'alpha', 'Alpha direct error', 103)
+  send({ type: 'bot', bot: { id: 'alpha', rev: 104, status: 'failed', position: 0, completionReplyId: null } })
+  publish()
+
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: 'Alpha direct error' })
+  assert.equal(island.summary.bots.find(({ ref }) => ref === 'stream/alpha')?.errorRev, 103)
+  island.dismissNotice()
+  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
+  island.dismissNotice()
+  assert.equal(notice(), null)
+})
+
+test('publishing Island settings snapshots neither ends the streamed turn early nor clears its captured error', async (t) => {
+  const alpha = { id: 'alpha', completionReplyId: null }
+  let settings = { ...alpha, rev: 104, status: 'failed' }
+  const stream = storeWithStream(t, async (method) => method === 'setProjectSettings' ? { bot: settings } : hostHello)
+  const { store, connect, send } = stream
+  const { notice, publish } = await islandWithStores(t, store)
+  const showSettings = async (status: string, rev: number) => {
+    settings = { ...alpha, rev, status }
+    store.setProjectSettings(store.bots.get('alpha')!, true)
+    await nextTurn()
+    assert.equal(store.bots.get('alpha')?.status, status)
+    publish()
+    assert.equal(notice(), null, 'settings do not end the Island turn')
+  }
+  await connect(100, 1)
+  send({ type: 'bot', bot: { ...alpha, rev: 100, status: 'working' } })
+  publish()
+
+  await showSettings('failed', 104)
+  sendIslandError(stream, 'alpha', 'alpha', 'Alpha direct error', 101)
+  publish()
+  assert.equal(notice(), null, 'the terminal entry waits for the streamed failed row')
+  await showSettings('idle', 105)
+  send({ type: 'bot', bot: { ...alpha, rev: 102, status: 'failed' } })
+  publish()
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: 'Alpha direct error' })
+})
+
+test('a settings-only active snapshot does not authorize a direct Island error', async (t) => {
+  const alpha = { id: 'alpha', completionReplyId: null }
+  const stream = storeWithStream(t, async (method) => method === 'setProjectSettings'
+    ? { bot: { ...alpha, rev: 101, status: 'working' } } : hostHello)
+  const { store, connect, send } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  await connect(100, 1)
+  send({ type: 'bot', bot: { ...alpha, rev: 100, status: 'idle' } })
+  publish()
+
+  store.setProjectSettings(store.bots.get('alpha')!, true)
+  await nextTurn()
+  assert.equal(store.bots.get('alpha')?.status, 'working')
+  publish()
+  sendIslandError(stream, 'alpha', 'alpha', 'No observed active turn', 102, 'start_failed')
+  send({ type: 'bot', bot: { ...alpha, rev: 103, status: 'failed' } })
+  publish()
+  assert.equal(island.summary.bots[0]?.errorId, null)
+  assert.equal(notice(), null)
+})
+
+for (const counted of [true, false]) {
+  test(`a same-Host Island reconnect preserves a live terminal error without replay (${counted ? 'counted' : 'legacy'})`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const stream = storeWithStream(t)
+    const { store, connect, send, drop, nextStream, requests } = stream
+    const { island, notice, publish } = await islandWithStores(t, store)
+    const rows = { alpha: { id: 'alpha', position: 1 }, beta: { id: 'beta', position: 0 } }
+    await connect(100, counted ? 2 : undefined)
+    send({ type: 'bot', bot: { ...rows.beta, rev: 99, status: 'working', completionReplyId: counted ? null : undefined } })
+    send({ type: 'bot', bot: { ...rows.alpha, rev: 100, status: 'working', completionReplyId: counted ? null : undefined } })
+    publish()
+    sendIslandError(stream, 'alpha', 'alpha', 'Alpha direct error', 101)
+    drop(new HostError(0, 'Link lost'))
+    await nextTurn()
+    const opened = nextStream()
+    t.mock.timers.tick(1000)
+    await opened
+    assert.deepEqual(requests, [0, 101], 'reconnect asks only for events after the error')
+    send({ type: 'hello', hostId: 'host', rev: 102, catchUp: counted ? 1 : undefined })
+    publish()
+    assert.equal(notice(), null)
+    send({ type: 'bot', bot: { ...rows.alpha, rev: 102, status: 'failed', completionReplyId: counted ? null : undefined } })
+    if (counted) {
+      completeForIsland(stream, 'beta', 'Beta reply', 103, 0)
+    } else {
+      send({ type: 'entry', entry: { ...restoredEntry('beta-reply', 103, 'Beta reply'), botId: 'beta', data: { final: true, text: 'Beta reply' } } })
+      send({ type: 'bot', bot: { ...rows.beta, rev: 104, status: 'idle' } })
+    }
+    publish()
+
+    assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
+    island.dismissNotice()
+    assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: 'Alpha direct error' })
+    assert.equal(island.summary.bots.find(({ ref }) => ref === 'stream/alpha')?.errorRev, 101)
+    island.dismissNotice()
+    assert.equal(notice(), null)
+  })
+}
+
+for (const interruption of ['hidden', 'deleted', 'idle', 'new turn', 'other replayed error', 'rewind', 'replacement'] as const) {
+  test(`the Island does not attach a captured error after ${interruption}`, async (t) => {
+    const stream = storeWithStream(t)
+    const { store, connect, send, requests } = stream
+    const { island, notice, publish } = await islandWithStores(t, store)
+    const alpha = { id: 'alpha', completionReplyId: null }
+    const row = (rev: number, status: Bot['status'], extra: object = {}) => send({ type: 'bot', bot: { ...alpha, rev, status, ...extra } })
+    await connect(100, 1)
+    row(100, 'working', { startedAt: 100 })
+    publish()
+    sendIslandError(stream, 'alpha', 'alpha', 'Old direct error', 101)
+
+    if (interruption === 'rewind' || interruption === 'replacement') {
+      if (interruption === 'rewind') {
+        await connect(100, 0)
+        await nextTurn()
+        assert.deepEqual(requests, [0, 101, 0])
+        send({ type: 'hello', hostId: 'host', rev: 100, catchUp: 1 })
+      } else {
+        await connect(100, 1, 'new-host')
+      }
+      row(100, 'working', { startedAt: 100 })
+      publish()
+    } else if (interruption === 'other replayed error') {
+      await connect(103, 2)
+      assert.deepEqual(requests, [0, 101])
+      sendIslandError(stream, 'alpha', 'alpha', 'A different replayed error', 102)
+    } else if (interruption === 'idle') {
+      row(102, 'idle')
+    } else {
+      const extra = interruption === 'new turn' ? { startedAt: 102 } : { [interruption]: true }
+      row(102, 'working', extra)
+    }
+    row(103, 'failed')
+    publish()
+    assert.equal(island.summary.bots[0]?.errorId, null)
+    assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: null })
+    island.dismissNotice()
+    row(104, 'failed')
+    sendIslandError(stream, 'alpha', 'alpha', 'Old direct error', 105)
+    publish()
+    assert.equal(notice(), null, 'neither a restamped failure nor a repeated notice reopens a card')
+  })
+}
+
 test('a later /side error in the same transcript turn cannot replace or reorder the Island direct failure', async (t) => {
   const stream = storeWithStream(t)
   const { store, connect, send } = stream

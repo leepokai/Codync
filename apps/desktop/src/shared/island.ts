@@ -36,8 +36,8 @@ export interface IslandBot {
   /** How it stands outside its chat (`outsideStatus`): what its face, badge and dot show, and whether the island
    * counts it. A `BotStatus`, or a newer one this app doesn't know. */
   status: BotStatus | string
-  /** Its chat's own status: done and failed follow the chat's turns. */
-  chat: BotStatus | string
+  /** Its chat's status from the event stream, null until observed. */
+  chat: BotStatus | string | null
   /** True while the bot's running turn talks in another conversation (e.g. a group room). */
   away?: boolean
   /** Live replies since the last summary. Older hosts use the transcript fallback. */
@@ -127,7 +127,7 @@ export interface IslandNotice {
 
 /** Per-bot turn baseline tracked across summaries so only fresh own-chat turns trigger a notice. */
 export interface BotTurnState {
-  chat: string
+  chat: IslandBot['chat']
   away: boolean
   completionIds?: ReadonlySet<string>
   roomFailureIds?: ReadonlySet<string>
@@ -154,7 +154,7 @@ const OPEN_HEIGHT = 196
 const BAR = 26
 
 /** Working or waiting on the user. */
-export const inTurn = (status: string) => status === 'working' || status === 'needsYou'
+export const inTurn = (status: string | null) => status === 'working' || status === 'needsYou'
 /** The bot is at work, in its chat or in the background: what the island shows and counts, as the tray does. */
 export const isActive = (b: Pick<IslandBot, 'status'>) => inTurn(b.status)
 export const isOpenMode = (mode: IslandMode) => mode !== 'hidden' && mode !== 'peek' && mode !== 'compact'

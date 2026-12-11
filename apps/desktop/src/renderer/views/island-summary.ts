@@ -64,9 +64,8 @@ function islandSummary(app: AppModel): IslandSummary {
 
 function islandBot(store: BotStore, bot: Bot, ref: string, name: string): IslandBot {
   const entries = store.allEntries(bot.id)
-  const away = isWorking(bot) && Boolean(bot.workingChat && bot.workingChat !== bot.id)
-  const workingEntries = away && bot.workingChat ? store.allEntries(bot.workingChat) : entries
-  const failure = store.directFailureFor(bot)
+  const workingEntries = isWorking(bot) && bot.workingChat && bot.workingChat !== bot.id ? store.allEntries(bot.workingChat) : entries
+  const { chat, away, failure } = store.islandTurn(bot.id)
   const roomFailures = store.roomFailuresFor(bot.id).map(({ id, rev, botId, data }) =>
     ({ id, rev, text: data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId }) }))
   const completions = store.completionIdsFor(bot)?.flatMap((id) => {
@@ -82,7 +81,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     customIcon: bot.customIcon,
     color: bot.avatarColor,
     status: outsideStatus(bot),
-    chat: bot.status,
+    chat,
     away,
     completions,
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,

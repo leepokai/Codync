@@ -1073,6 +1073,7 @@ export class BotStore extends BotSync {
     if (hidden) {
       this.discardCompletion(bot.id)
       this.discardRoomFailures(bot.id)
+      this.discardDirectFailure(bot.id)
     }
     this.patchBot(bot, { hidden })
   }

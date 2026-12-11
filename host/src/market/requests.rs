@@ -161,10 +161,19 @@ pub fn watch_age(hub: &Arc<Hub>) {
 
 async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
     let _guard = MUTATION.lock().await;
-    for mut card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
+    for card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
         let kind = card.data["connectionRequest"]["kind"].clone();
-        card.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Expired)?;
-        if hub.set_entry(&card.id, &card.data).is_some() {
+        // Read again under the emission lock: a rewind or answer since the query above leaves the card as it is.
+        let mut expired = false;
+        hub.edit_entry(&card.id, |e| {
+            if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+                return Ok(false);
+            }
+            e.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Expired)?;
+            expired = true;
+            Ok(true)
+        })?;
+        if expired {
             let properties = serde_json::Map::from_iter([("kind".to_owned(), kind)]);
             analytics::capture(hub, Event::ConnectionRequestExpired, properties);
         }

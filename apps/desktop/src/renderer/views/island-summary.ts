@@ -89,7 +89,7 @@ function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
         ref: refKey(ref),
         entryId: e.id,
         bot: { customIcon: author.customIcon, name: author.name, shape: author.avatarShape, color: author.avatarColor, backend: store.backendName(author.backend) },
-        headline: e.data.decision ? 'Asks you to choose' : permissionHeadline(e.data.toolKind),
+        headline: e.data.decision ? trNow('Asks you to choose') : permissionHeadline(e.data.toolKind),
         title: e.data.decision ? (e.data.question ?? '') : (toolTitle(e.data, trNow) ?? e.data.title ?? ''),
         options: e.data.decision
           ? (e.data.choices ?? []).map((c) => ({ id: c, label: c, kind: 'choice' }))

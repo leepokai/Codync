@@ -701,13 +701,20 @@ impl Hub {
     /// meanwhile elsewhere (a reaction from another device) isn't written over. `edit` returns `false` to leave the
     /// entry as it is.
     pub fn edit_entry(&self, id: &str, edit: impl FnOnce(&mut Entry) -> Result<bool>) -> Result<Entry> {
-        let _g = self.emit_lock.locked();
-        let mut e = self.store.entry(id).ok_or_else(|| anyhow!("unknown message"))?;
-        if !edit(&mut e)? {
-            return Ok(e);
+        let (e, waited) = {
+            let _g = self.emit_lock.locked();
+            let mut e = self.store.entry(id).ok_or_else(|| anyhow!("unknown message"))?;
+            let waited = e.waits_on_user();
+            if !edit(&mut e)? {
+                return Ok(e);
+            }
+            let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
+            let _ = self.events.send(entry_event(&e));
+            (e, waited)
+        };
+        if waited != e.waits_on_user() {
+            self.cards_changed(&e.bot_id);
         }
-        let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
-        let _ = self.events.send(entry_event(&e));
         Ok(e)
     }
 

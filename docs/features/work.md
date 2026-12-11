@@ -974,6 +974,8 @@ credited to its bot and made in the thread's session, for the bot's own tasks, a
   change that may not stand (a line taken out) is put back, and the thread's session hears why. A line it added is
   recorded as the bot's.
 - The thread's session knows what it wrote itself; the chat's hears of the change with its next message.
+- **`search_history`** in a thread reads its own messages and its bot's chat, newest first, and reads back from a
+  message id of either (`from`); a sibling thread's messages stay out.
 
 ## Where a thread works
 

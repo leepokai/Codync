@@ -52,7 +52,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "search_history",
-            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. Returns dated messages with ids, and next: pass it as from for the page before.",
+            "description": "Read your full chat history with the user (in a task's thread: that thread's messages too), newest first: messages containing every given word (case-insensitive), or without a query, every message. Returns dated messages with ids, and next: pass it as from for the page before.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -138,7 +138,7 @@ async fn run(hub: &Arc<Hub>, actor: &BotConfig, name: &str, args: &Value) -> Res
     let cfg = actor.as_owner();
     match name {
         "search_memory" => search_memory(hub, &cfg, args["query"].as_str().unwrap_or_default()).await,
-        "search_history" => search_history(hub, &cfg, args).await,
+        "search_history" => search_history(hub, actor, args).await,
         "read_memory" | "edit_memory" => super::file_tools::call(hub, &cfg, &actor.id, name, args).await,
         _ => bail!("unknown memory tool: {name}"),
     }
@@ -188,26 +188,30 @@ async fn search_memory(hub: &Arc<Hub>, cfg: &BotConfig, query: &str) -> Result<V
     Ok(json!({"results": results}))
 }
 
-async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
+/// Searches the chats `actor` may read back: its bot's chat, and a thread's own too, never its siblings'.
+async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Result<Value> {
     let terms: Vec<String> =
         args["query"].as_str().unwrap_or_default().split_whitespace().take(SEARCH_TERMS).map(str::to_owned).collect();
     let from = args["from"].as_str().map(str::to_owned);
     let limit = args["limit"].as_i64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX);
     let hub = hub.clone();
-    let bot = cfg.id.clone();
+    let mut chats = vec![actor.owner().to_owned()];
+    if actor.is_thread() {
+        chats.push(actor.id.clone());
+    }
     let (rows, next) = tokio::task::spawn_blocking(move || -> Result<_> {
         let from = match from {
             Some(id) => Some(
                 hub.store
                     .entry(&id)
-                    .filter(|e| e.bot_id == bot)
+                    .filter(|e| chats.contains(&e.bot_id))
                     .ok_or_else(|| anyhow!("no message {id} in your chat"))?
                     .seq,
             ),
             None => None,
         };
         // One more than asked tells whether there is a page before.
-        let mut rows = hub.store.search_messages(&bot, &terms, from, limit + 1)?;
+        let mut rows = hub.store.search_messages(&chats, &terms, from, limit + 1)?;
         let next = if rows.len() > usize::try_from(limit)? { rows.pop().map(|e| e.id) } else { None };
         Ok((rows, next))
     })

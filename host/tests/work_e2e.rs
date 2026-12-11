@@ -565,6 +565,51 @@ async fn a_thread_hears_nothing_of_the_chat_it_was_handed_out_in() {
     assert!(!text.contains("blue theme"), "but not what the chat said: {text}");
 }
 
+/// The ids of a thread's messages.
+async fn thread_ids(host: &Host, bot: &str, thread: &Value) -> Vec<Value> {
+    let details = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    details["entries"].as_array().expect("entries is a list").iter().map(|e| e["id"].clone()).collect()
+}
+
+/// A thread's `search_history` reads its own chat and its bot's, and pages back from its own messages, but never a
+/// sibling thread's.
+#[tokio::test]
+async fn a_thread_searches_its_own_messages_and_its_bots_chat_but_not_a_siblings() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "Remember the teal theme").await;
+    host.reply(&bot, "ADD Fix the login|Find why the redirect drops the path").await;
+    let login = task(&host, &bot, "Fix the login", "done").await;
+    host.reply(&bot, "ADD Update the docs|Rewrite the install steps").await;
+    let docs = task(&host, &bot, "Update the docs", "done").await;
+    let thread = login["thread"].as_str().expect("the task names its thread");
+    let own = thread_ids(&host, &bot, &login["thread"]).await;
+    let sibling = thread_ids(&host, &bot, &docs["thread"]).await;
+
+    // Its own report, by id (what its fallback's recap or an earlier page hands it as `from`), and by words.
+    let report = own.last().expect("the thread said something");
+    let page = host.tool(thread, "search_history", json!({"from": report, "limit": 1})).await;
+    assert_eq!(
+        page["results"][0]["text"], "Report Fix the login: briefed; no chat",
+        "it reads back from its own message"
+    );
+    let page = host.tool(thread, "search_history", json!({"query": "briefed"})).await;
+    let found = page["results"].as_array().expect("results is a list");
+    assert!(found.iter().any(|r| r["id"] == *report), "it finds its own report: {found:?}");
+
+    // Its bot's chat.
+    let page = host.tool(thread, "search_history", json!({"query": "teal theme"})).await;
+    let said = page["results"].as_array().expect("results is a list").iter().find(|r| r["from"] == "user");
+    assert_eq!(said.expect("the user's message")["text"], "Remember the teal theme", "{page}");
+
+    // Never its sibling's messages, by words or by id.
+    let all = host.tool(thread, "search_history", json!({"limit": 30})).await;
+    let all = all["results"].as_array().expect("results is a list");
+    assert!(all.iter().all(|r| !sibling.contains(&r["id"])), "{all:?}");
+    let refused = host.tool_refused(thread, "search_history", json!({"from": sibling.last()})).await;
+    assert!(refused.contains("no message"), "{refused}");
+}
+
 #[tokio::test]
 async fn a_threads_approval_card_is_answered_in_the_chat_and_it_cannot_add_task() {
     let host = Host::start().await;

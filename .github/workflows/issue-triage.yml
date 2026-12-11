@@ -77,6 +77,7 @@ jobs:
           fi
           # clean: drop hidden HTML comments, then control (but newline and tab), format (bidi, zero-width, Unicode
           # tag), private-use and variation-selector characters that hide text from a human reader.
+          # tools/issue-triage-clean-test.mjs runs these jq programs from this file: keep their shape.
           clean='def clean: gsub("<!--[\\s\\S]*?(-->|\\z)"; "")
             | gsub("[\\p{Cf}\\p{Co}\\p{Cs}\\x{FE00}-\\x{FE0F}\\x{E0100}-\\x{E01EF}]|[^\\P{Cc}\\n\\t]"; "");'
           {

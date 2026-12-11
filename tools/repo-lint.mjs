@@ -4,7 +4,7 @@
 // them (a merge: only those that differ from both sides), and adds the checks that read the staged diff; the
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -15,7 +15,7 @@ export const CHECKS = [
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
-    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (CLAUDE.md, host conventions; docs/guides/logging.md).',
+    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
   },
   {
     name: 'suppress-reason',
@@ -24,8 +24,13 @@ export const CHECKS = [
   },
   {
     name: 'agent-file-length',
-    run: (src) => tooLong(src, ['CLAUDE.md', 'AGENTS.md'], 110),
-    message: 'CLAUDE.md and AGENTS.md hold only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (CLAUDE.md, keeping this file short).',
+    run: (src) => tooLong(src, ['AGENTS.md'], 110),
+    message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
+  },
+  {
+    name: 'claude-md-link',
+    run: (src) => claudeNotLink(src),
+    message: 'A CLAUDE.md is a symlink to the AGENTS.md beside it (`ln -sf AGENTS.md CLAUDE.md`), so Codex and Claude Code read one copy: write the rule in AGENTS.md. Not an `@AGENTS.md` import: Claude Code skips an import whose file resolves outside the project, as it does in a Codync bot folder that links the project\'s files (AGENTS.md, keeping this file short).',
   },
   {
     name: 'agent-brands',
@@ -42,7 +47,7 @@ export const CHECKS = [
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
       .filter((line) => /^[+-](?![+-]{2} ).*CURRENT_PROJECT_VERSION/.test(line)),
-    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (CLAUDE.md, versioning).',
+    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (AGENTS.md, versioning).',
   },
 ]
 
@@ -157,6 +162,14 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
 })
 
+/** CLAUDE.md files (any folder) that aren't a symlink to the AGENTS.md beside it, or whose AGENTS.md is missing. */
+const claudeNotLink = (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']).flatMap((file) => {
+  const target = src.link(file)
+  if (target !== 'AGENTS.md') return [`${file}: ${target === null ? 'a regular file' : `a link to ${target}`}, not a link to AGENTS.md`]
+  const agents = file.replace(/CLAUDE\.md$/, 'AGENTS.md')
+  return src.exists(agents) ? [] : [`${file}: links to ${agents}, which is missing`]
+})
+
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
   const git = (args, { emptyOnNoMatch = false } = {}) => {
@@ -169,6 +182,16 @@ const source = (cwd, staged) => {
     }
   }
   const lines = (text) => text.split('\n').filter(Boolean)
+  /** Whether `file` is in the working tree, a dangling symlink included. */
+  const present = (file) => {
+    try {
+      lstatSync(join(cwd, file))
+      return true
+    } catch {
+      return false
+    }
+  }
+  const noSymlinks = () => git(['config', '--bool', 'core.symlinks'], { emptyOnNoMatch: true }).trim() === 'false'
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -180,6 +203,17 @@ const source = (cwd, staged) => {
   return {
     /** The files of `paths` to check (paths without glob characters): all, or the changed ones when staged. */
     files: (paths) => (staged ? changed(paths) : paths),
+    /** Tracked and new files matching the glob `paths`, or the staged changed ones. */
+    list: (paths) => {
+      const specs = paths.map((path) => `:(glob)${path}`)
+      return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
+    },
+    /** Where a symlink points, or null for a regular file; from the index when staged, or in a checkout without
+     * symlinks (Windows: `core.symlinks` false), which keeps a link's target as the file's text. */
+    link: (file) => {
+      if (staged || noSymlinks()) return git(['ls-files', '-s', '--', file]).startsWith('120000 ') ? git(['show', `:${file}`]) : null
+      return lstatSync(join(cwd, file)).isSymbolicLink() ? readlinkSync(join(cwd, file)) : null
+    },
     /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
     grep(pattern, paths, extra = []) {
       if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, '-E', pattern, '--', ...paths], { emptyOnNoMatch: true }))

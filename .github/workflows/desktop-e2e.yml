@@ -32,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -40,7 +41,7 @@ jobs:
         run: rustup toolchain install
       # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
       # crowd the repository's 10 GB of caches with a copy each.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-e2e-host
@@ -78,6 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ needs.host.outputs.sha }}
           path: ${{ env.CHECKOUT }}
       - uses: actions/setup-node@v4

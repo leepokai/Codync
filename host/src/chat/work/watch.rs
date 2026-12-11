@@ -1,13 +1,16 @@
 //! The watchdog's look at working tasks ([watchdog](../../../../docs/features/work.md#watchdog)): every five minutes,
-//! code alone reads each one's thread. A thread whose turn repeats one tool call, keeps failing or has shown nothing
-//! new for an hour gets its bot a turn in its chat to look at it (`Cmd::Watchdog`), at most once a look, or as seldom as
-//! the bot's `limits.watchdogWakes` says when the user turned that on; a card of its
-//! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
-//! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
-//! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
-//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug.
+//! code alone reads each one's thread. A thread whose turn repeats one tool call, keeps failing, churns through many
+//! short calls without a long one or has shown nothing new for an hour gets its bot a turn in its chat to look at it
+//! (`Cmd::Watchdog`), at most once a look, or as seldom as the bot's `limits.watchdogWakes` says when the user turned
+//! that on. So does one still at work past its soft time budget, and one whose whole fallback chain failed and that
+//! waits for a usage limit to reset — until then nothing of it moves, and without the wake nobody knows. A card of
+//! its that has waited on the user for two hours reminds them, once. Only a turn is looked at for loops, failures and
+//! quiet: a thread whose work runs in the background, or that waits on someone, is never taken for stuck. A routine's
+//! run and another bot's request aren't watched so: their result has an owner other than the bot's chat. Every working
+//! task's report the host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as
+//! a bug.
 
-use super::phase::{self, Phase};
+use super::phase::{self, Await, Phase};
 use super::tasks::{self, Task};
 use super::{Status, prompts};
 use crate::LockExt;
@@ -34,8 +37,22 @@ const MINUTE: i64 = 60_000;
 const QUIET: i64 = 60 * MINUTE;
 /// A card that has waited on the user this long reminds them, once.
 const CARD: i64 = 120 * MINUTE;
-/// A thread's newest entries a look reads.
-const RECENT: i64 = 50;
+/// A task actively at work this long (its thread's turn or its background work, never a wait on someone) is past
+/// its soft budget: the bot is asked to close it out or steer it, once. Two hours: real tasks often take one, so a
+/// shorter budget would cry wolf over ordinary work; nothing is stopped either way, the wake only tells.
+const BUDGET: i64 = 120 * MINUTE;
+/// Churn is rapid short tool calls that don't let up: this many in the last [`CHURN_WINDOW`] of a turn.
+const CHURN_CALLS: usize = 120;
+/// The stretch of a turn churn is measured over. 120 calls in 20 minutes is one every ten seconds.
+const CHURN_WINDOW: i64 = 20 * MINUTE;
+/// And spanning at least this long, so a short burst of bulk edits (a rename across many files) isn't one.
+const CHURN_SPAN: i64 = 15 * MINUTE;
+/// A call shorter than this is short. A build or a test suite is one long call, which churn never has.
+const CHURN_SHORT: i64 = 2 * MINUTE;
+/// Once woken for churn, a thread isn't woken for it again this soon: the bot looked and passed, or steered it.
+const CHURN_COOLDOWN: i64 = 120 * MINUTE;
+/// A thread's newest entries a look reads. Churn needs a stretch of them ([`CHURN_WINDOW`]), not only the last few.
+const RECENT: i64 = 800;
 /// How much of a tool call's title the bot is told.
 const TITLE: usize = 120;
 
@@ -48,6 +65,9 @@ enum Signal {
     Failing(Vec<String>),
     /// Its turn has shown no new step for so many minutes, with no tool call running.
     Quiet(i64),
+    /// Its turn keeps making short tool calls without letting up: how many in the last [`CHURN_WINDOW`], and over
+    /// how many minutes. Neither a loop nor a stall: the calls are diverse and continuous, so nothing else sees it.
+    Churning { calls: usize, minutes: i64 },
 }
 
 impl Signal {
@@ -57,6 +77,7 @@ impl Signal {
             Self::Looping(_) => "looping",
             Self::Failing(_) => "failing",
             Self::Quiet(_) => "quiet",
+            Self::Churning { .. } => "churning",
         }
     }
 
@@ -69,6 +90,11 @@ impl Signal {
                 format!("its last {} tool calls failed ({})", titles.len(), titles.join(", "))
             }
             Self::Quiet(minutes) => format!("its turn has shown no new step for {minutes} minutes"),
+            Self::Churning { calls, minutes } => format!(
+                "it has made {calls} tool calls in {minutes} minutes, nearly all short ones: continuous rapid \
+                 activity with nothing long-running (a build, a test suite), the shape of work that has lost its way \
+                 rather than of work getting done"
+            ),
         }
     }
 }
@@ -123,6 +149,14 @@ pub(super) struct Memory {
     reminded: HashSet<String>,
     /// Threads found in no phase at the last look: found so again, they are reported (`thread_phase_invalid`) once.
     phaseless: HashMap<String, bool>,
+    /// Thread → when its bot was last woken for its churning, so a thread the bot passed on isn't asked again at
+    /// every look (its calls don't stop being many and short just because they are legitimate).
+    churned: HashMap<String, i64>,
+    /// Threads whose bot was told their task is past its time budget: once each, while the host runs.
+    budgeted: HashSet<String>,
+    /// Thread → the reset time (`fallback::resend::pending`) its bot was woken for. The same wait doesn't wake it
+    /// again; a death after the next one does — that is the news, as in the incident this is for.
+    chain_wakes: HashMap<String, i64>,
 }
 
 /// One of a bot's tasks that looks stuck, for a turn in its chat (`Cmd::Watchdog`).
@@ -200,7 +234,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             };
             if let Some((card, asks)) = overdue_card(&open, now) {
                 remind(hub, &cfg, card, &asks);
-            } else {
+            } else if !supervised(hub, &cfg, &task, &thread, phase, now) {
                 act(hub, &cfg, &task, &thread, see(hub, &thread, phase, awake, now), now);
             }
         }
@@ -211,6 +245,64 @@ fn look(hub: &Arc<Hub>, awake: i64) {
     memory.skipped.retain(|thread, _| threads.contains(thread));
     memory.phaseless.retain(|thread, _| threads.contains(thread));
     memory.reminded.retain(|card| cards.contains(card));
+    memory.churned.retain(|thread, _| threads.contains(thread));
+    memory.budgeted.retain(|thread| threads.contains(thread));
+    memory.chain_wakes.retain(|thread, _| threads.contains(thread));
+}
+
+/// The wakes nothing in the thread's steps shows: its whole fallback chain dead while it waits for a limit's reset
+/// (the incident this is for: a thread can wait hours so, looking for all the world as if it were working), and its
+/// task past its soft time budget while it actively works. Whether either applied — one wake a look, woken or held
+/// back; the thread's own steps are read another time.
+fn supervised(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, phase: Option<Phase>, now: i64) -> bool {
+    // A resend for a time (`pending`), not for the network: every agent of the chain rests for a limit. The network
+    // being down is neither a chain's death nor anything the bot could act on, and the outage is plain to the user.
+    if phase == Some(Phase::Awaiting(Await::Resend))
+        && let Some(at) = fallback::resend::pending(&hub.store, thread)
+        && hub.work.watch.locked().chain_wakes.get(thread).copied() != Some(at)
+    {
+        let wait = fallback::carry::in_words(at - now);
+        let evidence = format!(
+            "no agent in its fallback chain can answer it now and it only waits for the first one's usage limit to \
+             reset: its messages go out again by themselves in {wait}, but until then nothing of it moves — it \
+             looks as if it were working and it is not"
+        );
+        if let Some(action) = wake(hub, cfg, task, thread, &evidence, now) {
+            if action == Action::Woke {
+                hub.work.watch.locked().chain_wakes.insert(thread.to_owned(), at);
+            }
+            analytics::capture(hub, Event::WatchdogFlagged, action.properties("chain_exhausted"));
+        }
+        return true;
+    }
+    if let Some(minutes) = over_budget(task, phase, now)
+        && !hub.work.watch.locked().budgeted.contains(thread)
+    {
+        let evidence = format!(
+            "it has been actively at work for {minutes} minutes without finishing, past the two-hour budget of a \
+             background task: nothing interrupts work that goes on and on, so this is the check on it"
+        );
+        if let Some(action) = wake(hub, cfg, task, thread, &evidence, now) {
+            if action == Action::Woke {
+                hub.work.watch.locked().budgeted.insert(thread.to_owned());
+            }
+            analytics::capture(hub, Event::WatchdogFlagged, action.properties("over_budget"));
+        }
+        return true;
+    }
+    false
+}
+
+/// How long `task` has been actively at work past its soft budget, if it has: counted from when its thread started,
+/// but only while the work itself is what keeps it going — a turn or background work. Waiting on someone (the user,
+/// a reset, an answer) is not churning time away, however long it takes.
+fn over_budget(task: &Task, phase: Option<Phase>, now: i64) -> Option<i64> {
+    let started = task.started_at?;
+    if !matches!(phase, Some(Phase::Turn | Phase::Background)) {
+        return None;
+    }
+    let elapsed = now - started;
+    (elapsed >= BUDGET).then_some(elapsed / MINUTE)
 }
 
 /// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`); no
@@ -290,10 +382,38 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
     {
         return Some(Signal::Failing(failed.iter().map(|e| title(e)).collect()));
     }
+    if let Some(churning) = churning(&calls, now) {
+        return Some(churning);
+    }
     // A tool call still running (a long build) is not silence.
     let running = calls.iter().any(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")));
     let shown = steps.iter().map(|e| e.updated_at).max().unwrap_or(start).max(start).max(awake);
     (!running && now - shown >= QUIET).then(|| Signal::Quiet((now - shown) / MINUTE))
+}
+
+/// Whether `calls` (a turn's tool calls, oldest first) are churn at `now`: at least [`CHURN_CALLS`] finished calls
+/// in the last [`CHURN_WINDOW`], spread over [`CHURN_SPAN`] or more, almost every one of them short. The signature
+/// of a thread that has lost its way is many *different short* calls in rapid succession for a long stretch; real
+/// work either lets up (fewer calls over the stretch), runs long ones (a build, a test suite: one call, minutes
+/// each) or both, and a single bulk burst (renaming a symbol across many files) doesn't span the minutes.
+fn churning(calls: &[&Entry], now: i64) -> Option<Signal> {
+    let done: Vec<&&Entry> = calls
+        .iter()
+        .filter(|e| matches!(e.data["status"].as_str(), Some("completed" | "failed")))
+        .filter(|e| now - e.created_at < CHURN_WINDOW)
+        .collect();
+    if done.len() < CHURN_CALLS {
+        return None;
+    }
+    let span = done.last().expect("enough").created_at - done.first().expect("enough").created_at;
+    if span < CHURN_SPAN {
+        return None;
+    }
+    let short = done.iter().filter(|e| e.updated_at - e.created_at < CHURN_SHORT).count();
+    if short * 100 < done.len() * 85 {
+        return None;
+    }
+    Some(Signal::Churning { calls: done.len(), minutes: span / MINUTE })
 }
 
 /// The first of a thread's `cards` (in its bot's chat, waiting on the user, not reminded of yet, oldest first) that
@@ -312,27 +432,38 @@ fn remind(hub: &Hub, cfg: &BotConfig, id: &str, asks: &str) {
     analytics::capture(hub, Event::WatchdogFlagged, Action::Reminded.properties("card"));
 }
 
-/// Acts on what the look at `task`'s `thread` saw: something wrong wakes the bot.
+/// Acts on what the look at `task`'s `thread` saw: something wrong wakes the bot. Churn alone of the flags keeps
+/// being true after the bot looked and passed — its calls stay many and short however fine they are — so it is
+/// woken for it at most once in [`CHURN_COOLDOWN`].
 fn act(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: Option<Signal>, now: i64) {
     let Some(signal) = signal else {
         // Fine again: a later flag's reason to wait is counted anew.
         hub.work.watch.locked().skipped.remove(thread);
         return;
     };
-    if let Some(action) = wake(hub, cfg, task, thread, &signal, now) {
+    if matches!(signal, Signal::Churning { .. })
+        && hub.work.watch.locked().churned.get(thread).is_some_and(|at| now - at < CHURN_COOLDOWN)
+    {
+        return;
+    }
+    if let Some(action) = wake(hub, cfg, task, thread, &signal.evidence(), now) {
+        if action == Action::Woke && matches!(signal, Signal::Churning { .. }) {
+            hub.work.watch.locked().churned.insert(thread.to_owned(), now);
+        }
         analytics::capture(hub, Event::WatchdogFlagged, action.properties(signal.name()));
     }
 }
 
-/// Wakes `cfg` for `task`, whose `thread` looks stuck: a turn in its chat, behind what the user wrote there.
+/// Wakes `cfg` for `task`, whose `thread` needs a look (`evidence` says why): a turn in its chat, behind what the
+/// user wrote there.
 /// Answers what to count: the wake, or what held it back the first time in a row; none when it couldn't be handed
 /// over (logged).
-fn wake(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: &Signal, now: i64) -> Option<Action> {
+fn wake(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, evidence: &str, now: i64) -> Option<Action> {
     if let Some(skip) = held(hub, cfg, thread, now) {
         let again = hub.work.watch.locked().skipped.insert(thread.to_owned(), skip) == Some(skip);
         return (!again).then_some(Action::Skipped(skip));
     }
-    let stuck = Stuck { task: task.id.clone(), thread: thread.to_owned(), evidence: signal.evidence() };
+    let stuck = Stuck { task: task.id.clone(), thread: thread.to_owned(), evidence: evidence.to_owned() };
     if let Err(error) = hub.send_cmd(&cfg.id, Cmd::Watchdog(stuck)) {
         let error = format!("{error:#}");
         tracing::warn!(bot = %cfg.id, task = task.id, error, "couldn't wake a bot for a stuck task");
@@ -614,14 +745,118 @@ mod tests {
         assert_eq!(held(&hub, &cfg, "thread-1", now), Some(Skip::Cooldown));
         let task = tasks::load(&hub.store, "b1").remove(0);
         let signal = Signal::Looping("Read build.log".into());
+        let woken = |hub: &Hub, cfg: &BotConfig, task: &Task| wake(hub, cfg, task, "thread-1", &signal.evidence(), now);
         let skipped = Some(Action::Skipped(Skip::Cooldown));
-        assert_eq!(wake(&hub, &cfg, &task, "thread-1", &signal, now), skipped);
-        assert_eq!(wake(&hub, &cfg, &task, "thread-1", &signal, now), None, "counted once in a row");
+        assert_eq!(woken(&hub, &cfg, &task), skipped);
+        assert_eq!(woken(&hub, &cfg, &task), None, "counted once in a row");
         hub.work.watch.locked().woke.insert("thread-1".into(), now - 61 * MINUTE);
         assert_eq!(held(&hub, &cfg, "thread-1", now), None, "an hour on");
         // No actor takes it here: nothing is stamped, so the next look tries again.
-        assert_eq!(wake(&hub, &cfg, &task, "thread-1", &signal, now), None);
+        assert_eq!(woken(&hub, &cfg, &task), None);
         assert_eq!(hub.work.watch.locked().woke.get("thread-1"), Some(&(now - 61 * MINUTE)));
+    }
+
+    /// `count` completed tool calls spread over `span` up to just now, each titled apart; every `long_every`th
+    /// takes three minutes, the rest no time at all.
+    fn rapid(count: usize, span: i64, long_every: usize) -> Vec<Entry> {
+        let first = NOW - span;
+        (0..count)
+            .map(|i| {
+                let at = first + span * i64::try_from(i).expect("small") / i64::try_from(count).expect("some");
+                let data = json!({"title": format!("call {i}"), "status": "completed"});
+                let mut call = entry(EntryKind::Tool, at, data);
+                if long_every != 0 && i % long_every == 0 {
+                    call.updated_at = at + 3 * MINUTE;
+                }
+                call
+            })
+            .collect()
+    }
+
+    #[test]
+    fn many_short_calls_without_letting_up_are_churn() {
+        let churned = rapid(130, 18 * MINUTE, 0);
+        let flagged = look_at(&churned);
+        assert!(matches!(flagged, Some(Signal::Churning { calls: 130, .. })), "{flagged:?}");
+        // It is neither a loop nor a stall: the calls are all different, and something new shows every few seconds.
+        assert!(!matches!(flagged, Some(Signal::Looping(_) | Signal::Quiet(_))));
+    }
+
+    #[test]
+    fn real_work_is_not_churn() {
+        assert_eq!(look_at(&rapid(100, 18 * MINUTE, 0)), None, "fewer calls over the stretch: it lets up");
+        assert_eq!(look_at(&rapid(130, 5 * MINUTE, 0)), None, "a bulk burst is over in minutes");
+        // Every fifth call is a long one — builds, test suites: the shape of work getting done.
+        assert_eq!(look_at(&rapid(130, 18 * MINUTE, 5)), None, "one long call in five is real work");
+        let sparse = look_at(&rapid(130, 18 * MINUTE, 50));
+        assert!(matches!(sparse, Some(Signal::Churning { .. })), "a sparse one doesn't clear it");
+    }
+
+    #[test]
+    fn churn_counts_only_the_last_twenty_minutes() {
+        // The rapid stretch ended half an hour ago: what a turn did before the window is not churn now.
+        let over = rapid(130, 18 * MINUTE, 0)
+            .into_iter()
+            .map(|mut call| {
+                call.created_at -= 30 * MINUTE;
+                call.updated_at -= 30 * MINUTE;
+                call
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(look_at(&over), None);
+    }
+
+    #[test]
+    fn the_budget_counts_active_work_not_waiting() {
+        let task = |started: Option<i64>| {
+            let mut row =
+                json!({"id": "i1", "title": "t", "brief": "b", "status": "working", "order": 1, "createdAt": 0});
+            if let Some(at) = started {
+                row["startedAt"] = json!(at);
+            }
+            serde_json::from_value::<Task>(row).expect("a task")
+        };
+        let active = task(Some(NOW - 150 * MINUTE));
+        assert_eq!(over_budget(&active, Some(Phase::Turn), NOW), Some(150));
+        assert_eq!(over_budget(&active, Some(Phase::Background), NOW), Some(150));
+        assert_eq!(over_budget(&active, Some(Phase::Awaiting(Await::User)), NOW), None, "the user holds the clock");
+        assert_eq!(over_budget(&active, Some(Phase::Awaiting(Await::Resend)), NOW), None, "a limit does");
+        assert_eq!(over_budget(&active, Some(Phase::Settling), NOW), None, "its report's deadline does");
+        assert_eq!(over_budget(&task(Some(NOW - 90 * MINUTE)), Some(Phase::Turn), NOW), None, "within budget");
+        assert_eq!(over_budget(&task(None), Some(Phase::Turn), NOW), None, "never started");
+    }
+
+    /// A working task on `thread-1` whose turn waits to go out again: `row` is its `fallback.resend.thread-1`.
+    fn waiting_hub(row: &Value) -> Arc<Hub> {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1"});
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+        hub.store.kv_set("fallback.resend.thread-1", &row.to_string()).expect("saved");
+        hub
+    }
+
+    #[test]
+    fn a_chain_dead_thread_waiting_for_a_reset_is_flagged_but_a_network_wait_is_not() {
+        // The chain's death is what the look flags: here the chat's own agent rests, so the wake is held back —
+        // which is what proves the flag was raised at all (no actor takes a turn in a unit test).
+        let dead = waiting_hub(&json!({"at": now_ms() + 30 * MINUTE, "entries": [], "notices": []}));
+        rests(&dead);
+        look(&dead, 0);
+        assert_eq!(dead.work.watch.locked().skipped.get("thread-1"), Some(&Skip::Rests));
+        // Already told for this wait: the look doesn't even try again, however long the reset takes.
+        let told = waiting_hub(&json!({"at": now_ms() + 30 * MINUTE, "entries": [], "notices": []}));
+        told.work.watch.locked().chain_wakes.insert("thread-1".into(), now_ms() + 30 * MINUTE);
+        look(&told, 0);
+        assert!(told.work.watch.locked().skipped.is_empty() && told.work.watch.locked().woke.is_empty(), "once a wait");
+        // The thread dying again after the next reset is the news though: a different wait wakes again.
+        assert_ne!(told.work.watch.locked().chain_wakes.get("thread-1").copied(), Some(now_ms() + 60 * MINUTE));
+        // A wait for the network is no chain's death: nothing is flagged.
+        let offline = waiting_hub(&json!({"since": now_ms() - 30 * MINUTE, "entries": [], "notices": []}));
+        look(&offline, 0);
+        let memory = offline.work.watch.locked();
+        assert!(memory.skipped.is_empty() && memory.woke.is_empty() && memory.chain_wakes.is_empty());
     }
 
     #[test]

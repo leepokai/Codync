@@ -366,8 +366,8 @@ pub enum Event {
     ThreadModelSwitched,
     /// The user renamed one of their threads (`renameWork`, `chat::work::rename`).
     ThreadRenamed,
-    /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
-    /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
+    /// The watchdog found one of a bot's own tasks needing a look (`signal`) and woke the bot, reminded the user of
+    /// a card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
     /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
     GroupTurnLimited,

@@ -51,10 +51,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -262,25 +258,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     }
 }
 
-/** [marks]: the commands [text] names where they act ([SlashCommands.capsuleWords]); a leading one is [leading]. */
+/** [marks]: the commands [text] names where they act ([SlashCommands.marks]); a leading one is [leading]. */
 @Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
-    marks: List<IntRange> = emptyList(), agentRegistry: (String) -> String = { it }) {
+    marks: List<CommandMark> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
         if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
             val lead = text.length - leading.rest.length
-            if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
-        } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)
-    }
-}
-
-/** [text] with each skill it names later on ([marks]) set off on the capsule's fill (iOS `UserBubble.words`). */
-@Composable private fun capsuleMarked(text: String, marks: List<IntRange>): AnnotatedString {
-    val fill = Palette.field
-    return buildAnnotatedString {
-        append(text)
-        marks.forEach { addStyle(SpanStyle(background = fill, fontWeight = FontWeight.Medium), it.first, it.last + 1) }
+            val later = marks.drop(1).map { it.copy(range = (it.range.first - lead)..(it.range.last - lead)) }
+            if (leading.rest.isNotEmpty()) CapsuleWords(leading.rest, later, agentRegistry, Modifier.alignByBaseline())
+        } else if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
     }
 }
 
@@ -317,10 +305,10 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
  * thread's entry carries the thread's id, not its bot's).
  */
-internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<IntRange>> {
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<CommandMark>> {
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
     val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
-    return SlashCommands.leading(entry.text, commands) to SlashCommands.capsuleWords(entry.text, commands, later)
+    return SlashCommands.leading(entry.text, commands) to SlashCommands.marks(entry.text, commands, later)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */

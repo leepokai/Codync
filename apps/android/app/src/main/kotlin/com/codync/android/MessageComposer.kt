@@ -200,7 +200,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, capsules = { SlashCommands.capsuleWords(it, capsuleCommands, later) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing,
+            marks = { SlashCommands.marks(it, capsuleCommands, later) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
             leading = { AddFilesButton(store, draftKey, enabled = !queuing, plan = fillPlan) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
@@ -252,7 +253,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
-            ComposerInput(text, placeholder, trailing, canSend, capsules = { SlashCommands.capsuleWords(it, capsuleCommands, later) },
+            ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later) }, agentRegistry = { agentRegistry(state, it) },
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true) }, accessory = accessory) {
                 if (trailing == Trailing.Stop) stop()
@@ -361,10 +362,10 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 /**
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
- * (focus, pasted files). [capsules]: the ranges of a text to draw as command capsules ([CommandCapsules]).
+ * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
  */
 @Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true,
-    capsules: (String) -> List<IntRange> = { emptyList() }, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
+    marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
@@ -376,9 +377,11 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         BasicTextField(state = text, enabled = enabled, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp).then(field).then(sendKey),
             textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
-            decorator = { input -> Box(capsuleLayer.drawn(capsules, Palette.field)) {
+            outputTransformation = capsuleLayer.look(marks),
+            decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field)) {
                 if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 input()
+                with(capsuleLayer) { Icons(marks, agentRegistry) }
             } })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             leading()

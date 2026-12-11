@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.61.1
 ### zh-Hant
+- 指令標籤前面加上來源圖示，和電腦版一致。
 - 機器人之間的訊息現在是可以打開、加入的對話；需要更新到這一版。
 - 同一個機器人的 thread 可以互傳訊息。
 - 例行任務連續執行只顯示一行並標上次數，也可在設定隱藏。
@@ -19,10 +20,11 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - TalkBack 會分開朗讀面板裡的每個項目；送出的訊息會平順地滑上去。
 
 ### en-US
-- Messages between bots are a conversation you can open and join; this update is required.
+- Commands show their source's icon.
+- Bot-to-bot messages are a conversation you can join; update required.
 - A bot's threads can message each other.
 - Repeated routine runs take one line, and can be hidden.
-- Set a thread's permissions, Fast mode and summarizing in its model panel.
+- A thread's model panel sets its permissions, Fast mode and summaries.
 - Confirmations look like the iPhone's; Back cancels.
 - A thread's folder is in the ⋯ menu.
 - Lists keep their search on Back; one Back closes the model panel.

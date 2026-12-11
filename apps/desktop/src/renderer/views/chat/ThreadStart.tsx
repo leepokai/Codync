@@ -179,7 +179,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           items={[]}
           fresh={() => []}
           canLoadOlder={false}
-          loadOlder={async () => {}}
+          loadOlder={async () => false}
           row={() => null}
           intro={
             <div className="intro-card">

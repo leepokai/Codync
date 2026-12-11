@@ -87,7 +87,6 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
     } else {
         Applied::Thread
     };
-    let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).map_or(owner, |row| row.config);
     // Under the box's lock, which a thread starts under from its row as saved then (`dispatch::begin`).
     tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
@@ -96,8 +95,10 @@ pub fn set_options(hub: &Arc<Hub>, bot: &str, id: &str, options: &Options) -> Re
         put(tasks, id, thread.as_deref(), |setup| own(setup, options, whose));
         let Some(thread) = thread else { return Ok(()) };
         let Some(mut row) = hub.store.bot(&thread)?.filter(|row| !row.deleted) else { return Ok(()) };
-        // Saved and sent under one lock, as `work::bot_changed` does, so a later change reaches it after this one.
+        // Saved and sent under one lock, as `work::bot_changed` does, so a later change reaches it after this one;
+        // the bot is read under it too, so a change saved since (this one's `update_bot` or another's) isn't undone.
         let _g = hub.emit_lock.locked();
+        let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).map_or_else(|| owner.clone(), |row| row.config);
         follow(&owner, tasks, &mut row.config);
         hub.store.save_bot(&row.config)?;
         if hub.has_actor(&thread) {

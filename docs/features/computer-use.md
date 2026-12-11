@@ -54,7 +54,7 @@ Codync Screen reads the control on macOS and Linux (`focusedField`). Windows has
 
 - Windows has one keyboard focus, so the app must be in front: a `pid` that isn't the focused control's process is refused.
 - The app is the program's file name (`msedge`, `slack`).
-- Every UI Automation document around the control is a page, and all of them must be the login's site (a frame from elsewhere is refused, and content that only claims to be a document can't stand in for the page around it). A document that doesn't say its address refuses the call.
+- Every UI Automation document of a browser engine (Chromium, Gecko) around the control is a page (a text editor's "document" is its text, so it doesn't count), and all of them must be the login's site (a frame from elsewhere is refused, and content that only claims to be a document can't stand in for the page around it). A document that doesn't say its address refuses the call.
 - A password field is one UI Automation reports as `IsPassword`.
 
 ## Packaging

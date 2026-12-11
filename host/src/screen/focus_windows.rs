@@ -17,6 +17,9 @@ use windows::core::{Owned, PWSTR};
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Further from the desktop than any real page nests its controls.
 const MAX_DEPTH: usize = 200;
+/// The browser engines, by the framework UI Automation names. Other apps call their text areas
+/// documents too, whose value is whatever text is in them, never an address.
+const WEB_ENGINES: [&str; 2] = ["Chrome", "Gecko"];
 /// How long a browser gets to build its page's accessibility tree.
 const WAKE: Duration = Duration::from_secs(1);
 
@@ -55,7 +58,7 @@ fn read_awake() -> Result<Field> {
 }
 
 /// The focused control: its app, whether it's a password field, and the address of every web
-/// page (UI Automation document) around it.
+/// page (a browser engine's UI Automation document) around it.
 fn read() -> Result<Field> {
     // SAFETY: no reserved pointer; a thread already in the multithreaded apartment answers S_FALSE.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
@@ -81,7 +84,10 @@ fn read() -> Result<Field> {
             return Ok(field);
         }
         // SAFETY: as above.
-        if unsafe { element.CurrentControlType() }? == UIA_DocumentControlTypeId {
+        if unsafe { element.CurrentControlType() }? == UIA_DocumentControlTypeId
+            // SAFETY: as above.
+            && WEB_ENGINES.contains(&unsafe { element.CurrentFrameworkId() }?.to_string().as_str())
+        {
             // A browser's document holds its address as its value.
             // SAFETY: as above.
             let value: IUIAutomationValuePattern = unsafe { element.GetCurrentPatternAs(UIA_ValuePatternId) }

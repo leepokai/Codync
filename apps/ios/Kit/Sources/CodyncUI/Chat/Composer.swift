@@ -290,7 +290,7 @@ struct Composer: View {
                 .focused($focused)
                 // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                 .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere, on a host that reads one there).
+                // Each command it names stands on a capsule where it acts (a skill anywhere).
                 .commandCapsules(capsuleCommands, later: true, text: input.text)
                 // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                 .onSubmit(newline)

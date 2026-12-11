@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotStatus, Entry } from './models.ts'
 import {
-  focusOf, hitRect, hits, inTurn, isActive, islandFrame, islandLastError, islandMode, islandRect, islandReply,
+  focusOf, hitRect, hits, inTurn, isActive, islandFrame, islandMode, islandRect, islandReply,
   islandTurnSteps, nextTurnStates, notchOf, othersOf, stopsDictation, transitions,
   type BotTurnState, type IslandBot, type IslandNotice, type IslandPermission, type IslandSummary, type IslandTab,
 } from './island.ts'
@@ -212,7 +212,7 @@ test('islandTurnSteps scopes tool calls to the active conversation and current t
   )
 })
 
-test('islandReply and islandLastError ignore non-final, call, and removed entries', () => {
+test('islandReply ignores non-final, call, removed, and notice entries', () => {
   const entries = [
     entry('u1', 'user', { text: 'Hi' }, 10),
     entry('a1', 'agent', { text: 'Old reply', final: true }, 20),
@@ -222,7 +222,6 @@ test('islandReply and islandLastError ignore non-final, call, and removed entrie
     entry('n1', 'notice', { text: 'Oops', style: 'error' }, 60),
   ]
   assert.deepEqual(islandReply(entries), { id: 'a1', rev: 1, text: 'Old reply' })
-  assert.deepEqual(islandLastError(entries), { id: 'n1', rev: 1, text: 'Oops' })
   const fileReply = [...entries, entry('a5', 'agent', { final: true, files: [{ id: 'f1', name: 'report.pdf', size: 1, sha256: 'abc', playsInChat: false }] }, 70)]
   assert.deepEqual(islandReply(fileReply), { id: 'a5', rev: 1, text: 'report.pdf' })
 })

@@ -1,4 +1,4 @@
-import { isChat, unseen, type AccessRequest, type Bot, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
+import { isChat, isGroup, isWorkingIn, unseen, type AccessRequest, type Bot, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
 import { FINISHED_MS } from '@shared/island'
@@ -98,6 +98,8 @@ export class BotSync extends BotMirror {
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
   private readonly liveLegacyBots = new Set<string>()
   private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
+  /** The terminal entry observed in an own-chat turn, retained through its failed status. */
+  private readonly directFailures = new Map<string, Entry>()
   /** A live completion stays available through a queued start for one notice window. */
   private readonly pendingCompletionReplies = new Map<string, Map<string, PendingCompletion>>()
   private readingViews = new Map<string, string>()
@@ -147,11 +149,30 @@ export class BotSync extends BotMirror {
   }
 
   protected override putHostBot(bot: Bot): Bot {
+    const previous = this.bots.get(bot.id)
     if (bot.hidden) {
       this.discardCompletion(bot.id)
       this.discardRoomFailures(bot.id)
     }
+    if (bot.hidden || (bot.status !== 'failed' && (!previous || !isWorkingIn(previous, bot.id)
+      || !isWorkingIn(bot, bot.id) || bot.startedAt !== previous.startedAt))) this.directFailures.delete(bot.id)
     return super.putHostBot(bot)
+  }
+
+  directFailureFor(bot: Bot): Entry | undefined {
+    const entry = this.directFailures.get(bot.id)
+    return bot.status === 'failed' && entry && entry.rev < bot.rev ? entry : undefined
+  }
+
+  private noteDirectFailure(entry: Entry, live: boolean) {
+    const { author, call, removed, side, stopReason, style } = entry.data
+    if (!live || entry.kind !== 'notice' || style !== 'error' || side || call || removed
+      || (stopReason !== 'error' && stopReason !== 'start_failed') || (author != null && author !== entry.botId)) return
+    const bot = this.bots.get(entry.botId)
+    if (!bot || bot.hidden || isGroup(bot) || !isWorkingIn(bot, bot.id) || entry.rev <= bot.rev
+      || (bot.startedAt != null && entry.createdAt < bot.startedAt)
+      || entry.createdAt !== entry.updatedAt || this.entries.get(bot.id)?.some(({ id }) => id === entry.id)) return
+    this.directFailures.set(bot.id, entry)
   }
 
   roomFailuresFor(botId: string): Entry[] {
@@ -513,6 +534,7 @@ export class BotSync extends BotMirror {
         this.streamedCompletions.clear()
         this.liveLegacyBots.clear()
         this.pendingCompletionReplies.clear()
+        this.directFailures.clear()
         if (this.hostId && this.hostId !== event.hostId) this.resetMirror(event.hostId)
         else if (this.hostId === event.hostId && event.rev < knownRevAtSubscribe) {
           this.restoring = true
@@ -572,6 +594,7 @@ export class BotSync extends BotMirror {
         this.discardCompletion(id)
         this.floors.delete(id)
         if (recoveringReplay) {
+          this.directFailures.delete(id)
           this.discardRoomFailures(id)
           const local = this.entries.get(id)?.filter((e) => e.id.startsWith('local-'))
           if (local?.length) this.entries.set(id, local)
@@ -582,15 +605,18 @@ export class BotSync extends BotMirror {
         this.onRosterChanged?.()
         break
       }
-      case 'entry':
+      case 'entry': {
         // Old entries re-stamped by the host (new rev) belong to history paging, not the live window.
         if (!this.isBelowFloor(event.entry)) {
-          this.noteRoomFailure(event.entry, catchUpLeft === null ? event.entry.rev > this.replayRev : !replaying)
+          const live = catchUpLeft === null ? event.entry.rev > this.replayRev : !replaying
+          this.noteRoomFailure(event.entry, live)
+          this.noteDirectFailure(event.entry, live)
           this.applyEntry(event.entry)
         }
         this.bump(event.entry.rev)
         this.acknowledgeVisible(event.entry.botId, event.entry)
         break
+      }
       case 'threadEntry':
         this.mergeThread(event.thread, [event.entry])
         this.bump(event.entry.rev)
@@ -696,6 +722,7 @@ export class BotSync extends BotMirror {
 
   protected clearDeletedBot(id: string) {
     this.discardRoomFailures(id)
+    this.directFailures.delete(id)
     this.forgetDrafts(id)
     this.entries.delete(id)
     if (this.selection === id) this.selection = null
@@ -721,6 +748,7 @@ export class BotSync extends BotMirror {
   protected clearSyncedChats(_restoredThrough?: number) {
     this.mirrorEpoch++
     this.pendingRoomFailures.clear()
+    this.directFailures.clear()
     this.artifacts.reset()
     this.bots = new Map()
     this.threadTranscripts.clearHostEntries()

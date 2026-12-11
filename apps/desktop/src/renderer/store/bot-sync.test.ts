@@ -2994,6 +2994,85 @@ for (const [errorRev, behavior] of [
   })
 }
 
+test('a later /side error in the same transcript turn cannot replace or reorder the Island direct failure', async (t) => {
+  const stream = storeWithStream(t)
+  const { store, connect, send } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  await connect(100, 2)
+  send({ type: 'bot', bot: { id: 'alpha', rev: 99, status: 'working', startedAt: 90, workingChat: 'alpha', completionReplyId: null, position: 0 } })
+  send({ type: 'bot', bot: { id: 'beta', rev: 100, status: 'working', startedAt: 92, workingChat: 'beta', completionReplyId: null, position: 1 } })
+  publish()
+
+  const directText = 'The agent failed: agent process exited'
+  const sendNotice = (id: string, rev: number, data: Entry['data']) => {
+    const entry: Entry = { id, rev, seq: rev, botId: 'alpha', kind: 'notice', turn: 9, createdAt: rev, updatedAt: rev, data }
+    send({ type: 'entry', rev, entry })
+    return entry
+  }
+  const direct = sendNotice('direct', 101, { text: directText, style: 'error', author: 'alpha', stopReason: 'error' })
+  send({ type: 'bot', bot: { id: 'alpha', rev: 102, status: 'failed', startedAt: null, workingChat: null, completionReplyId: null, position: 0 } })
+  completeForIsland(stream, 'beta', 'Beta reply', 103, 1)
+  const side = sendNotice('side', 105, { text: 'The side question failed: agent process exited', style: 'error', side: true })
+
+  assert.deepEqual(store.allEntries('alpha'), [direct, side], 'the Host notices both belong to the same stored turn')
+  publish()
+  assert.deepEqual(notice(), { kind: 'finished', ref: 'stream/beta', text: 'Beta reply' })
+  island.dismissNotice()
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: directText })
+  island.dismissNotice()
+  assert.equal(notice(), null)
+})
+
+test('an Island direct failure with no fresh terminal entry shows status only', async (t) => {
+  const { store, connect, send } = storeWithStream(t)
+  const { island, notice, publish } = await islandWithStores(t, store)
+  const row = (id: string, rev: number, data: Entry['data']): Entry => ({
+    id, rev, seq: rev, botId: 'alpha', kind: 'notice', turn: 9, createdAt: rev, updatedAt: rev, data,
+  })
+  const terminal = { text: 'The agent failed: process exited', style: 'error', author: 'alpha', stopReason: 'error' }
+  const old = row('old', 99, terminal)
+  await connect(100, 2)
+  send({ type: 'entry', rev: old.rev, entry: old })
+  send({ type: 'bot', bot: { id: 'alpha', rev: 100, status: 'working', workingChat: 'alpha', startedAt: 100, completionReplyId: null } })
+  publish()
+
+  const rows = [
+    { ...old, rev: 101, updatedAt: 101 },
+    row('server', 102, { text: 'The MCP server did not start.', style: 'error' }),
+    row('side', 103, { text: 'The side question got no answer.', style: 'error', side: true }),
+    row('embedded', 104, { ...terminal, call: 'voice-call' }),
+    row('another-author', 105, { ...terminal, author: 'other' }),
+    row('removed', 106, { ...terminal, removed: true }),
+  ]
+  for (const entry of rows) send({ type: 'entry', rev: entry.rev, entry })
+  const thread = { ...row('thread-error', 107, terminal), botId: 'thread' }
+  send({ type: 'threadEntry', thread: 'thread', rev: thread.rev, entry: thread })
+  send({ type: 'bot', bot: { id: 'alpha', rev: 108, status: 'failed', workingChat: null, startedAt: null, completionReplyId: null } })
+  publish()
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: null })
+  island.dismissNotice()
+  assert.equal(notice(), null)
+})
+
+test('a later direct turn does not inherit an earlier captured error when their summaries coalesce', async (t) => {
+  const stream = storeWithStream(t)
+  const { store, connect, send } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  await connect(100, 1)
+  const working = { id: 'alpha', status: 'working', workingChat: 'alpha', completionReplyId: null }
+  const failed = { ...working, status: 'failed', workingChat: null, startedAt: null }
+  send({ type: 'bot', bot: { ...working, rev: 100, startedAt: 100 } })
+  publish()
+  sendIslandError(stream, 'alpha', 'alpha', 'Earlier direct failure', 101)
+  send({ type: 'bot', bot: { ...failed, rev: 102 } })
+  send({ type: 'bot', bot: { ...working, rev: 103, startedAt: 103 } })
+  send({ type: 'bot', bot: { ...failed, rev: 104 } })
+  publish()
+  assert.deepEqual(notice(), { kind: 'failed', ref: 'stream/alpha', text: null })
+  island.dismissNotice()
+  assert.equal(notice(), null)
+})
+
 for (const reset of ['backup restore', 'host replacement'] as const) {
   test(`a coalesced ${reset} retires active and queued Island errors only for that Host`, { timeout: 5000 }, async (t) => {
     const { FINISHED_MS } = await import('@shared/island')

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { islandLastError, islandReply, islandTurnSteps, type IslandBot, type IslandPermission, type IslandSummary } from '@shared/island'
+import { islandReply, islandTurnSteps, type IslandBot, type IslandPermission, type IslandSummary } from '@shared/island'
 import { folderName, isGroup, isWorking, type Bot } from '@shared/models'
 import { outsideStatus, summaryLine } from '@shared/work'
 import { parseRef, refKey } from '../lib/bot-ref'
@@ -66,7 +66,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
   const entries = store.allEntries(bot.id)
   const away = isWorking(bot) && Boolean(bot.workingChat && bot.workingChat !== bot.id)
   const workingEntries = away && bot.workingChat ? store.allEntries(bot.workingChat) : entries
-  const lastErr = islandLastError(entries)
+  const failure = store.directFailureFor(bot)
   const roomFailures = store.roomFailuresFor(bot.id).map(({ id, rev, botId, data }) =>
     ({ id, rev, text: data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId }) }))
   const completions = store.completionIdsFor(bot)?.flatMap((id) => {
@@ -91,9 +91,9 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     folder,
     detail: summaryLine(bot, trNow) ?? folder,
     steps: islandTurnSteps(bot, entries, workingEntries, STEPS, (data) => toolTitle(data, trNow) ?? (data.title || trNow('Use a tool'))),
-    error: bot.status === 'failed' ? (lastErr?.text || null) : null,
-    errorId: lastErr?.id ?? null,
-    errorRev: lastErr?.rev,
+    error: failure?.data.text || null,
+    errorId: failure?.id ?? null,
+    errorRev: failure?.rev,
     roomFailures,
   }
 }

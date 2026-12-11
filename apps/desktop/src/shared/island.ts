@@ -56,7 +56,7 @@ export interface IslandBot {
   steps: IslandStep[]
   /** Why it stopped, when it failed. */
   error: string | null
-  /** The newest error notice entry id in this bot's own chat, or null if none. */
+  /** The error notice entry id of the failed own-chat turn, or null if not known. */
   errorId?: string | null
   errorRev?: number
 }
@@ -197,12 +197,6 @@ export function islandReply(
     entry.data.artifact?.title?.trim() ||
     ''
   return { id: entry.id, rev: entry.rev, text: raw ? formatPreview(raw) : '' }
-}
-
-/** The newest error notice in a bot's own chat. */
-export function islandLastError(entries: readonly Entry[]): { id: string; rev: number; text: string } | null {
-  const entry = entries.findLast((e) => e.kind === 'notice' && e.data.style === 'error' && !e.data.removed)
-  return entry ? { id: entry.id, rev: entry.rev, text: entry.data.text ?? '' } : null
 }
 
 /** Tool calls from the bot's active turn and conversation, never stale calls from an earlier chat turn. */

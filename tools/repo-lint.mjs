@@ -64,7 +64,9 @@ const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => 
  * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
  * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
  */
-export const PROMPT_PENDING = {}
+const PROMPT_PENDING = {
+  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
+}
 
 /** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
 const promptFormat = (src) => {

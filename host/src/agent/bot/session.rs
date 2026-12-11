@@ -347,9 +347,11 @@ impl Actor {
                 Instructions::FirstMessage => None,
             };
             let mut params = self.session_params(&servers, Some(&sid));
+            let mut skills_repaired = false;
             let reopen_skills = if let Some(s) = &snapshot {
                 if instructions == Instructions::SystemPrompt {
                     let (system, skills) = context::standard_reopen_prompt(&self.hub.store, &self.cfg, s);
+                    skills_repaired = matches!(system, std::borrow::Cow::Owned(_));
                     self.instruct(&mut params, instructions, &system);
                     Some(skills)
                 } else {
@@ -367,6 +369,13 @@ impl Actor {
             }
             match res {
                 Ok(res) => {
+                    if skills_repaired {
+                        analytics::capture(
+                            &self.hub,
+                            analytics::Event::SessionReopenSkillsRepaired,
+                            Default::default(),
+                        );
+                    }
                     let conn = self.conn.as_mut().context("agent not running")?;
                     let last_used = conn.loaded.remove(&sid);
                     conn.unprepared_reopen = Some(UnpreparedReopen::Close(sid.clone()));

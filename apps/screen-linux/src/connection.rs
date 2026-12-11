@@ -4,17 +4,38 @@ use crate::Helper;
 use gst::prelude::*;
 use std::sync::Arc;
 
-pub(super) fn observe(peer: &gst::Element, id: String, helper: &Arc<Helper>) {
+pub(super) fn observe(
+    peer: &gst::Element,
+    id: String,
+    helper: &Arc<Helper>,
+    encoder_sink: Option<gst::Pad>,
+) {
     let runtime = tokio::runtime::Handle::current();
     let helper = Arc::downgrade(helper);
+    let after_ice = encoder_sink.clone();
     peer.connect_notify(Some("ice-connection-state"), move |peer, _| {
         let state = peer.property::<gst_webrtc::WebRTCICEConnectionState>("ice-connection-state");
         let Some(helper) = helper.upgrade() else {
             return;
         };
+        if matches!(
+            state,
+            gst_webrtc::WebRTCICEConnectionState::Connected
+                | gst_webrtc::WebRTCICEConnectionState::Completed
+        ) {
+            crate::stream::force_key_unit(after_ice.as_ref());
+        }
         let id = id.clone();
         let peer = peer.clone();
         runtime.spawn(async move { changed(&helper, &id, &peer, state).await });
+    });
+    // ICE Connected precedes DTLS readiness by ~190ms on the live path; the IDR above is
+    // dropped before SRTP is usable. Peer Connected means DTLS/SCTP are ready.
+    peer.connect_notify(Some("peer-connection-state"), move |peer, _| {
+        let state = peer.property::<gst_webrtc::WebRTCPeerConnectionState>("peer-connection-state");
+        if state == gst_webrtc::WebRTCPeerConnectionState::Connected {
+            crate::stream::force_key_unit(encoder_sink.as_ref());
+        }
     });
 }
 

@@ -13,7 +13,7 @@
 //! Helper protocol: newline-delimited JSON-RPC 2.0 over the socket.
 //! - helper → host notifications
 //!   - `status` [`HelperStatus`]
-//!   - `session {session, state: "connected" | "closed"}`
+//!   - `session {session, state: "connected" | "closed" | "failed", error?}`
 //!   - `candidate {session, candidate}`: ordered ICE candidates and completion for trickle sessions
 //!   - `stats {session, localType, localAddress, localProtocol, remoteType, remoteAddress, rttMs, fractionLost,
 //!     packetsLost, packetsSent, availableBitrate, fps, width, height, qualityLimitation, pli, keyframes}`, every
@@ -92,10 +92,51 @@ enum ViewerState {
     Failed,
 }
 
+/// Privacy-safe failure category reported when a screen session ends with `outcome == "failed"`.
+#[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper yet"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenError {
+    Offer,
+    Capture,
+    Encode,
+    Webrtc,
+    Pipeline,
+    Eos,
+    Other,
+}
+
+impl ScreenError {
+    #[cfg(any(unix, test))]
+    pub(super) fn from_helper(raw: Option<&str>) -> Self {
+        match raw {
+            Some("capture") => Self::Capture,
+            Some("encode") => Self::Encode,
+            Some("webrtc") => Self::Webrtc,
+            Some("pipeline") => Self::Pipeline,
+            Some("eos") => Self::Eos,
+            Some("offer") => Self::Offer,
+            _ => Self::Other,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Offer => "offer",
+            Self::Capture => "capture",
+            Self::Encode => "encode",
+            Self::Webrtc => "webrtc",
+            Self::Pipeline => "pipeline",
+            Self::Eos => "eos",
+            Self::Other => "other",
+        }
+    }
+}
+
 struct Viewer {
     owner: String,
     ice: IceConfig,
     state: ViewerState,
+    error: Option<ScreenError>,
     /// When `screenPrepare` reserved it (ms).
     opened_at: i64,
     pending_until: i64,
@@ -110,8 +151,10 @@ struct Viewer {
 /// A finished session, kept until its watcher reports it (`remote_screen_finished`).
 pub struct EndedViewer {
     /// How far it got: `abandoned` (reserved, never offered), `not_connected` (answered, the picture never
-    /// connected), `connected`, or `failed` (the helper couldn't answer the offer).
+    /// connected), `connected`, or `failed` (the helper couldn't answer the offer or the pipeline failed).
     pub outcome: &'static str,
+    /// Privacy-safe failure category when `outcome == "failed"`.
+    pub error: Option<ScreenError>,
     /// Through TURN servers the cloud handed out.
     pub relay: bool,
     pub seconds: i64,
@@ -125,6 +168,9 @@ impl EndedViewer {
     pub fn fields(&self) -> serde_json::Map<String, Value> {
         let mut p = self.summary.fields();
         p.insert("outcome".into(), self.outcome.into());
+        if let Some(error) = self.error {
+            p.insert("error".into(), error.as_str().into());
+        }
         p.insert("relay".into(), self.relay.into());
         p.insert("seconds".into(), self.seconds.into());
         p
@@ -142,6 +188,7 @@ impl Viewer {
         };
         EndedViewer {
             outcome,
+            error: (self.state == ViewerState::Failed).then_some(self.error).flatten(),
             relay: !self.ice.ice_servers.is_empty(),
             seconds: (now - self.opened_at).max(0) / 1000,
             summary: std::mem::take(&mut self.summary),

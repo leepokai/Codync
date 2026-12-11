@@ -76,14 +76,16 @@ impl Sessions {
             .context("screen session is not ready")
     }
 
-    pub(super) async fn close(&self, id: &str) {
+    pub(super) async fn close(&self, id: &str) -> bool {
         let slot = {
             let mut sessions = self.0.lock().await;
             sessions.remove(id)
         };
-        if let Some(slot) = slot {
-            Self::close_slot(&slot).await;
-        }
+        let Some(slot) = slot else {
+            return false;
+        };
+        Self::close_slot(&slot).await;
+        true
     }
 
     pub(super) async fn is_live(&self, id: &str, peer: &gst::Element) -> bool {

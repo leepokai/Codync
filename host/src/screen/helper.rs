@@ -317,6 +317,7 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
             let Some(session) = msg["params"]["session"].as_str() else { return false };
             match msg["params"]["state"].as_str() {
                 Some("closed") => screen.remove_session(session),
+                Some("failed") => screen.session_failed(session, msg["params"]["error"].as_str()),
                 Some("connected") => {
                     screen.session_connected(session);
                     false

@@ -227,3 +227,28 @@ fn a_helper_that_keeps_exiting_is_retried_less_often_and_reported_once_per_strea
     assert!(!restarts.exited(quick));
     assert!(restarts.exited(quick), "a new streak is reported again");
 }
+
+#[tokio::test]
+async fn helper_session_failed_notice_ends_viewer_with_sanitized_category() {
+    let screen = screen();
+    let mut peer =
+        connect_helper(&screen, &json!({"platform": "linux", "capture": true, "displays": [retina()]})).await;
+    let prepared = screen.prepare("phone", IceConfig::default(), false).unwrap();
+    let session = prepared["session"].as_str().unwrap().to_owned();
+    let failed = json!({
+        "jsonrpc": "2.0",
+        "method": "session",
+        "params": {"session": session, "state": "failed", "error": "webrtc"}
+    });
+    peer.write_all(format!("{failed}\n").as_bytes()).await.unwrap();
+    for _ in 0..50 {
+        if !screen.owns_session(&session, "phone") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!screen.owns_session(&session, "phone"));
+    let ended = screen.ended.locked().remove(&session).unwrap();
+    assert_eq!(ended.outcome, "failed");
+    assert_eq!(ended.error, Some(crate::screen::ScreenError::Webrtc));
+}

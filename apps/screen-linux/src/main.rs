@@ -287,11 +287,15 @@ impl Helper {
             .map_err(|_| anyhow!("the host link closed"))
     }
 
-    /// Tells the host a session's state. It fails only once the host link is gone, and the host drops every session
-    /// of a helper whose link ended, so a lost notice changes nothing there.
-    fn notify_session(&self, id: &str, state: &str) {
-        if let Err(error) = self.notify("session", json!({"session": id, "state": state})) {
-            tracing::debug!(%error, session = id, state, "session notice not sent");
+    /// Tells the host a session's state (and a privacy-safe error category on `failed`). It fails only once
+    /// the host link is gone, and the host drops every session of a helper whose link ended.
+    fn notify_session(&self, id: &str, state: &str, error: Option<&str>) {
+        let mut params = json!({"session": id, "state": state});
+        if let Some(error) = error {
+            params["error"] = json!(error);
+        }
+        if let Err(err) = self.notify("session", params) {
+            tracing::debug!(error = %err, session = id, state, "session notice not sent");
         }
     }
 
@@ -301,14 +305,26 @@ impl Helper {
         let id = id.to_owned();
         self.rt.spawn(async move {
             this.sessions.close(&id).await;
-            this.notify_session(&id, "closed");
+            this.notify_session(&id, "closed", None);
+            this.release_held(Some(&id)).await;
+        });
+    }
+
+    /// A live session's pipeline failed with a privacy-safe category (`capture`, `encode`, `webrtc`, `pipeline`, `eos`).
+    pub fn failed(self: &Arc<Self>, id: &str, error: &'static str) {
+        let this = self.clone();
+        let id = id.to_owned();
+        self.rt.spawn(async move {
+            if this.sessions.close(&id).await {
+                this.notify_session(&id, "failed", Some(error));
+            }
             this.release_held(Some(&id)).await;
         });
     }
 
     async fn connected(self: &Arc<Self>, id: &str, peer: &gst::Element) {
         if let Some(first) = self.sessions.connected(id, peer).await {
-            self.notify_session(id, "connected");
+            self.notify_session(id, "connected", None);
             if first {
                 stats::watch(self.clone(), id.to_owned(), peer.clone());
             }
@@ -318,7 +334,7 @@ impl Helper {
     async fn ended_peer(&self, id: &str, peer: &gst::Element) {
         self.sessions
             .close_peer(id, peer, || {
-                self.notify_session(id, "closed");
+                self.notify_session(id, "closed", None);
             })
             .await;
         self.release_held(Some(id)).await;

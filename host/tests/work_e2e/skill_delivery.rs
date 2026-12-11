@@ -1,4 +1,6 @@
-use super::{Host, entry, result, row, task, task_prompts, tell, thread_prompts, wait};
+use super::{
+    Host, entry, flag, release, result, row, task, task_prompts, tell, thread_prompts, transcript, wait, work,
+};
 use serde_json::{Value, json};
 
 const TITLE: &str = "Ship it";
@@ -32,6 +34,73 @@ fn text(prompt: &Value) -> &str {
 
 async fn prompt(host: &Host, bot: &str, words: &str) -> Value {
     wait(words, async || host.log(bot, "prompts.jsonl").into_iter().find(|p| text(p).contains(words))).await
+}
+
+#[tokio::test]
+async fn a_failed_reopen_keeps_live_work_completion_without_replaying_history() {
+    let host = Host::start().await;
+    let title = "Review the branch";
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard strict-reopen with-close modes tasks").await;
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    host.reply(&bot, "ADD Review the branch|WORKFLOW:review HOLD:review_turn FAIL_TASK_PROMPT").await;
+    let running = wait("a live workflow under the current session", async || {
+        work(&host, &bot)
+            .await
+            .into_iter()
+            .find(|row| row["title"] == title && row["background"][0]["name"] == "code-change")
+    })
+    .await;
+    let first = &task_prompts(&host, &bot, title)[0];
+    let session = first["session"].as_str().unwrap();
+    assert_eq!(tell(&host, &bot, &running, "prepare the next turn").await["queued"], true);
+    flag(&host, &bot, &format!("finish-work-on-load-{session}"));
+    let gate = flag(&host, &bot, &format!("hold-load-{session}"));
+    let mode_gate = flag(&host, &bot, &format!("hold-reopen-mode-{session}"));
+    release(&host, &bot, "review_turn");
+    let reopened = wait("the held reopen of the original session", async || {
+        host.log(&bot, "standard_sessions.jsonl")
+            .into_iter()
+            .find(|e| e["method"] == "session/load" && e["session"] == session && e["gate"] == "initial")
+    })
+    .await;
+    assert_eq!(reopened["pid"], first["pid"], "the live workflow belonged to that agent");
+    let starting = work(&host, &bot).await.into_iter().find(|row| row["title"] == title).unwrap();
+    assert_eq!(starting["background"][0]["name"], "code-change", "{starting}");
+    std::fs::remove_file(gate).unwrap();
+
+    wait("the agent receiving the mode request", async || mode_gate.with_extension("seen").exists().then_some(()))
+        .await;
+    let completed = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        wait("the workflow's live completion before mode setup returns", async || {
+            work(&host, &bot).await.into_iter().find(|row| row["title"] == title && row.get("background").is_none())
+        }),
+    )
+    .await;
+    std::fs::remove_file(mode_gate).unwrap();
+    completed.expect("the host should handle the live completion before mode setup returns");
+
+    wait("the mode failure after reopening the task", async || {
+        transcript(&host, &bot, &running).await.into_iter().find(|entry| {
+            entry["data"]["text"].as_str().is_some_and(|text| text.contains("Fixture rejected the reopen mode"))
+        })
+    })
+    .await;
+    let failed = task(&host, &bot, title, "failed").await;
+    assert!(failed.get("background").is_none(), "no replayed or already finished work remains: {failed}");
+
+    let retry = "retry the task after the mode refusal";
+    assert_eq!(tell(&host, &bot, &failed, retry).await["reopened"], true);
+    let finished = result(&host, &bot, title, &format!("Thread {retry}:")).await;
+    let retried = prompt(&host, &bot, retry).await;
+    assert_eq!(retried["session"], session);
+    assert_ne!(retried["pid"], first["pid"], "the agent refusing the close could retire");
+    assert!(
+        transcript(&host, &bot, &finished)
+            .await
+            .iter()
+            .all(|entry| entry["data"]["text"] != "Old reply from session history")
+    );
 }
 
 #[tokio::test]

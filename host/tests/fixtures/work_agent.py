@@ -661,7 +661,7 @@ def respond(request):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "compaction_update", "compactionId": compaction, "status": "completed"}}})
     reply = answer(text, session)
-    if (STANDARD or REPORT_COMPACTION) and "FAIL_SKILL_PROMPT" in text:
+    if (STANDARD or REPORT_COMPACTION) and ("FAIL_SKILL_PROMPT" in text or (task_prompt and "FAIL_TASK_PROMPT" in text)):
         send({"id": request["id"], "error": {"code": -32603, "message": "Fixture rejected the prompt"}})
         return
     returns_cancelled = task_prompt and "RETURN_CANCELLED" in text
@@ -703,10 +703,25 @@ def respond(request):
 def finish_held_reopen(request_id, session, gate, opened):
     while gate.exists() and not cancel.wait(0.01):
         pass
+    if pathlib.Path(f"finish-work-on-load-{session}").exists():
+        send_updates(session, [
+            {"sessionUpdate": "agent_message_chunk",
+             "content": {"type": "text", "text": "Old reply from session history"}},
+            {"sessionUpdate": "async_task_spawned", "asyncTaskId": "old-work", "name": "Old workflow",
+             "taskType": "workflow"},
+            workflow_end("", "completed")[0],
+        ])
     if pathlib.Path(f"fail-load-{session}").exists():
         send({"id": request_id, "error": {"code": -32603, "message": "Fixture rejected the reopen"}})
     else:
         send({"id": request_id, "result": opened})
+
+
+def refuse_reopen_mode(request_id, gate):
+    gate.with_suffix(".seen").touch()
+    while gate.exists() and not cancel.wait(0.01):
+        pass
+    send({"id": request_id, "error": {"code": -32603, "message": "Fixture rejected the reopen mode"}})
 
 
 for line in sys.stdin:
@@ -771,6 +786,10 @@ for line in sys.stdin:
                     send({"id": message["id"], "error": {"code": -32603, "message": "Session already held"}})
                     continue
                 resumed.add(session)
+            if reopened and pathlib.Path(f"finish-work-on-load-{session}").exists():
+                modes[session] = MODES["currentModeId"]
+                opened["modes"] = {**MODES, "currentModeId": modes[session]}
+                pathlib.Path(f"fail-close-{session}").touch()
             held_gate = None
             if reopened:
                 gate = pathlib.Path(f"hold-load-{session}")
@@ -795,8 +814,15 @@ for line in sys.stdin:
             log(SESSION_LOG, event)
         send({"id": message["id"], "result": opened})
     elif method == "session/set_mode" and HAS_MODES:
-        modes[params["sessionId"]] = params["modeId"]
-        log("modes.jsonl", {"session": params["sessionId"], "mode": params["modeId"], "inTurn": running > 0})
+        session = params["sessionId"]
+        failed_reopen = pathlib.Path(f"finish-work-on-load-{session}")
+        if failed_reopen.exists():
+            failed_reopen.unlink()
+            gate = pathlib.Path(f"hold-reopen-mode-{session}")
+            threading.Thread(target=refuse_reopen_mode, args=(message["id"], gate), daemon=True).start()
+            continue
+        modes[session] = params["modeId"]
+        log("modes.jsonl", {"session": session, "mode": params["modeId"], "inTurn": running > 0})
         send({"id": message["id"], "result": {}})
     elif method == "session/set_model":
         log("models.jsonl", {"session": params["sessionId"], "model": params["modelId"]})

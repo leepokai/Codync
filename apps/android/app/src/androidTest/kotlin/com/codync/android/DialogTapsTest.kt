@@ -45,7 +45,8 @@ class DialogTapsTest {
         val panel = compose.onNode(pane("Color")).assertIsDisplayed().assert(!hasClickAction())
         // Each swatch is its own choice, not part of one panel-wide button.
         assertEquals(true, compose.onAllNodes(hasClickAction() and hasAnyAncestor(pane("Color"))).fetchSemanticsNodes().size > 1)
-        panel.performTouchInput { click(Offset(3f, 3f)) }
+        // In the card's top padding, clear of its rounded corners: a tap in a clipped-off corner is the dim's.
+        panel.performTouchInput { click(topCenter + Offset(0f, 8f)) }
         compose.runOnIdle { assertEquals(0, closed) }
         compose.onRoot().performTouchInput { click(topCenter + Offset(0f, 40f)) }
         compose.runOnIdle { assertEquals(1, closed) }

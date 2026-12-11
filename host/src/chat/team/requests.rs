@@ -97,6 +97,8 @@ impl Review {
 struct Permit {
     refusal: u64,
     generation: u64,
+    /// The review epoch this approval was made in. A wake or rollback from another epoch is not this permit's.
+    approved_epoch: u64,
     /// The other computer's address, as `remote::message` names it.
     destination: String,
     /// SHA-256 of the complete message that was refused.
@@ -144,6 +146,9 @@ pub(super) struct RequestState {
     reviews: HashMap<u64, Review>,
     /// The one approved hop a bot may still send.
     permits: HashMap<String, Permit>,
+    /// The approval epoch of the wake running in each actor's turn. A permit is spent only by the wake it was
+    /// approved for, never by an older wake that was already running when review was turned off and on again.
+    approval_wakes: HashMap<String, u64>,
     /// Whether hop review is on (`Hub::set_hop_review`). Kept here, under the same lock as the permits, so a send
     /// samples the switch and takes its permit as one step: a toggle can't land between the two.
     review: bool,
@@ -300,6 +305,7 @@ impl Requests {
         state.paused.remove(bot);
         state.answering.remove(bot);
         state.control.remove(bot);
+        state.approval_wakes.remove(bot);
     }
 
     /// The user sent `actor` a message: that actor's review and permit belong to the message before it, and no
@@ -308,6 +314,7 @@ impl Requests {
         let mut state = self.0.locked();
         *state.generations.entry(actor.to_owned()).or_default() += 1;
         state.permits.remove(actor);
+        state.approval_wakes.remove(actor);
         state.drop_review(actor);
         state.control.remove(actor);
     }
@@ -320,6 +327,7 @@ impl Requests {
         state.replied.remove(bot);
         state.answering.remove(bot);
         state.control.remove(bot);
+        state.approval_wakes.remove(bot);
         state.drop_review(bot);
     }
 
@@ -468,6 +476,7 @@ impl Requests {
         state.review = on;
         if !on {
             state.review_epoch += 1;
+            state.approval_wakes.clear();
             state.clear_permits();
         }
     }
@@ -510,9 +519,13 @@ impl Requests {
             return Ok(Claimed::None);
         }
         let generation = state.generations.get(turn).copied().unwrap_or(0);
+        let wake_epoch = state.approval_wakes.get(turn).copied();
         let letter = letter_digest(&review_excerpt(message));
         let (refusal, same_letter) = match state.permits.get(turn) {
-            Some(permit) if permit.generation == generation => {
+            Some(permit)
+                if permit.generation == generation
+                    && wake_epoch.is_some_and(|epoch| permit.approved_epoch == epoch) =>
+            {
                 (permit.refusal, permit.destination == destination && permit.body == letter)
             }
             _ => return Ok(Claimed::None),
@@ -547,33 +560,105 @@ impl Requests {
         destination: &str,
         message: &str,
     ) -> Result<Claimed> {
+        // Tests drive a send from the wake its approval created.
+        if let Ok((refusal, epoch)) = self.current_permit_with_epoch(turn) {
+            self.start_approval_wake(turn, refusal, epoch);
+        }
         self.claim_approved_send_within(from, turn, cap, None, destination, message)
     }
 
-    /// Drops the unspent permit for this refusal and no other, and opens that review again, so an approval that never
-    /// reached its bot doesn't strand the chain on `approved = true`. A dropped approval wake uses this. Answers
-    /// whether it had that permit.
-    pub fn revoke_matching_permit(&self, refusal: u64) -> bool {
+    /// Drops the unspent permit for this refusal and approval epoch, and no other, and opens that review again, so
+    /// an approval that never reached its bot doesn't strand the chain on `approved = true`. A dropped approval
+    /// wake uses this: an old wake must not cancel a fresh approval of the same refusal. Answers whether it had
+    /// that permit.
+    pub fn revoke_matching_permit(&self, refusal: u64, epoch: u64) -> bool {
         let mut state = self.0.locked();
-        let Some(actor) = state.reviews.get(&refusal).map(|review| review.actor.clone()) else { return false };
-        if state.permits.get(&actor).is_none_or(|permit| permit.refusal != refusal) {
+        Self::revoke_matching_permit_in(&mut state, refusal, epoch)
+    }
+
+    fn revoke_matching_permit_in(state: &mut RequestState, refusal: u64, epoch: u64) -> bool {
+        let Some(review) = state.reviews.get(&refusal) else { return false };
+        let actor = review.actor.clone();
+        let current = review.approved && review.approved_epoch == epoch;
+        if !current
+            || state
+                .permits
+                .get(&actor)
+                .is_none_or(|permit| permit.refusal != refusal || permit.approved_epoch != epoch)
+        {
             return false;
         }
         state.permits.remove(&actor);
+        if state.approval_wakes.get(&actor) == Some(&epoch) {
+            state.approval_wakes.remove(&actor);
+        }
         if let Some(review) = state.reviews.get_mut(&refusal) {
             review.approved = false;
         }
         true
     }
 
-    /// The refusal `actor`'s current permit is for, when it has one that isn't stale.
-    pub fn current_permit(&self, actor: &str) -> Result<u64> {
+    /// Rolls back the permit of the approval wake running in `actor`'s turn, and no other. A turn from an older
+    /// epoch must not give back a permit a newer approval created. The caller is the usage-brake path, which runs
+    /// before an approved retry is claimed.
+    pub fn roll_back_running_approval(&self, actor: &str) {
+        let mut state = self.0.locked();
+        let Some(epoch) = state.approval_wakes.get(actor).copied() else { return };
+        let Some((refusal, permit_epoch)) =
+            state.permits.get(actor).map(|permit| (permit.refusal, permit.approved_epoch))
+        else {
+            return;
+        };
+        if permit_epoch == epoch {
+            Self::revoke_matching_permit_in(&mut state, refusal, epoch);
+        }
+    }
+
+    /// Whether `refusal`'s current approval was made in `epoch` and its permit is still waiting. An old wake after
+    /// review was turned off and on again finds the fresh approval instead and must not start or roll it back.
+    #[cfg(test)]
+    pub fn approval_wake_current(&self, refusal: u64, epoch: u64) -> bool {
+        let state = self.0.locked();
+        let Some(review) = state.reviews.get(&refusal) else { return false };
+        review.approved
+            && review.approved_epoch == epoch
+            && state
+                .permits
+                .get(&review.actor)
+                .is_some_and(|permit| permit.refusal == refusal && permit.approved_epoch == epoch)
+    }
+
+    /// Records that the wake for `refusal` at `epoch` is starting in `actor`'s turn, after checking it is still the
+    /// current approval. The permit can then be spent only by this wake, not by one from an older epoch.
+    pub fn start_approval_wake(&self, actor: &str, refusal: u64, epoch: u64) -> bool {
+        let mut state = self.0.locked();
+        let Some(review) = state.reviews.get(&refusal) else { return false };
+        if review.actor != actor
+            || !review.approved
+            || review.approved_epoch != epoch
+            || state.permits.get(actor).is_none_or(|permit| permit.refusal != refusal || permit.approved_epoch != epoch)
+        {
+            return false;
+        }
+        state.approval_wakes.insert(actor.to_owned(), epoch);
+        true
+    }
+
+    /// The refusal and approval epoch `actor`'s current permit belongs to, when it isn't stale.
+    #[cfg(test)]
+    pub fn current_permit_with_epoch(&self, actor: &str) -> Result<(u64, u64)> {
         let state = self.0.locked();
         let generation = state.generations.get(actor).copied().unwrap_or(0);
         match state.permits.get(actor) {
-            Some(permit) if permit.generation == generation => Ok(permit.refusal),
+            Some(permit) if permit.generation == generation => Ok((permit.refusal, permit.approved_epoch)),
             _ => bail!("no hop approval is waiting for this bot"),
         }
+    }
+
+    /// The refusal `actor`'s current permit is for, when it has one that isn't stale.
+    #[cfg(test)]
+    pub fn current_permit(&self, actor: &str) -> Result<u64> {
+        self.current_permit_with_epoch(actor).map(|(refusal, _)| refusal)
     }
 
     /// Puts `turn`'s permit back when an approved letter's notice could not be saved and nothing was handed to the
@@ -604,19 +689,19 @@ impl Requests {
             }
             return false;
         }
-        state.permits.insert(turn.to_owned(), Permit { refusal, generation, destination, body });
+        state.permits.insert(turn.to_owned(), Permit { refusal, generation, approved_epoch, destination, body });
         true
     }
 
     /// Rolls back a hop-review wake that never reached its bot: an approval wake gives back its permit and opens its
-    /// review; a clarification wake lets the lead ask again. One refusal only. An approval whose permit was already
-    /// spent has nothing to give back and its review stays as it is: reopening it would let the lead approve a second
-    /// hop-1 send for a letter that already went.
-    pub fn roll_back_unstarted(&self, refusal: u64, control: bool) {
+    /// review only when `epoch` is the approval it was made for; a clarification wake lets the lead ask again. One
+    /// refusal only. An approval whose permit was already spent has nothing to give back and its review stays as it
+    /// is: reopening it would let the lead approve a second hop-1 send for a letter that already went.
+    pub fn roll_back_unstarted(&self, refusal: u64, control: bool, epoch: u64) {
         if control {
             self.abort_unsent_ask(refusal);
         } else {
-            self.revoke_matching_permit(refusal);
+            self.revoke_matching_permit(refusal, epoch);
         }
     }
 
@@ -718,6 +803,7 @@ impl RequestState {
             self.reviews.remove(&refusal);
         }
         self.permits.remove(actor);
+        self.approval_wakes.remove(actor);
     }
 
     /// Drops every permit and opens the reviews those approvals closed: an approval with no permit left would
@@ -759,7 +845,7 @@ impl RequestState {
             (review.actor.clone(), review.hops, review.destination.clone(), review.body)
         };
         let generation = self.generations.get(&actor).copied().unwrap_or(0);
-        self.permits.insert(actor, Permit { refusal, generation, destination, body });
+        self.permits.insert(actor, Permit { refusal, generation, approved_epoch: epoch, destination, body });
         Ok(hops)
     }
 
@@ -971,7 +1057,9 @@ mod tests {
         requests.set_review_on(true);
         requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let epoch = requests.enabled_review_epoch().unwrap();
         requests.approve(refusal).unwrap();
+        assert!(requests.start_approval_wake("a", refusal, epoch));
         // The approved retry is the chain's ninth round: the user's limit of 8 refuses it before the permit is spent.
         let error = requests.claim_approved_send_within("a", "a", None, Some(8), "to", "text").unwrap_err();
         assert!(matches!(error.downcast_ref(), Some(BotRounds(8))), "{error}");
@@ -1097,6 +1185,69 @@ mod tests {
         assert_eq!(requests.0.locked().messages, 1);
     }
 
+    /// An old approval wake must not cancel a fresh approval of the same refusal after review was turned off and on.
+    #[test]
+    fn an_old_wake_does_not_cancel_a_fresh_approval() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", 8);
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let old = requests.enabled_review_epoch().unwrap();
+        assert_eq!(requests.approve_in_epoch(old, refusal).unwrap(), 8);
+        requests.set_review_on(false);
+        requests.set_review_on(true);
+        let fresh = requests.enabled_review_epoch().unwrap();
+        assert_ne!(old, fresh);
+        assert_eq!(requests.approve_in_epoch(fresh, refusal).unwrap(), 8);
+
+        // The old wake is stale: it must not start, and its rollback must not remove the fresh permit.
+        assert!(!requests.approval_wake_current(refusal, old), "the old wake must be skipped");
+        assert!(requests.approval_wake_current(refusal, fresh));
+        assert!(!requests.start_approval_wake("a", refusal, old), "the old wake must be skipped");
+        assert!(requests.start_approval_wake("a", refusal, fresh));
+        requests.roll_back_unstarted(refusal, false, old);
+        assert_eq!(
+            requests.current_permit_with_epoch("a").unwrap(),
+            (refusal, fresh),
+            "the old wake must not remove the fresh permit"
+        );
+        assert!(requests.explain("a", refusal, "why").is_err(), "the fresh approval stays closed for its wake");
+
+        // Its own epoch is the one that can roll the fresh approval back.
+        requests.roll_back_unstarted(refusal, false, fresh);
+        assert!(requests.current_permit("a").is_err());
+        assert!(requests.explain("a", refusal, "why").is_ok());
+    }
+
+    /// The usage brake rolls back only the permit of the approval wake running in this turn. An old wake must
+    /// not give back a fresh approval made after review was turned off and on.
+    #[test]
+    fn a_brake_rollback_only_uses_the_running_wakes_epoch() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", 8);
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let old = requests.enabled_review_epoch().unwrap();
+        assert_eq!(requests.approve_in_epoch(old, refusal).unwrap(), 8);
+        assert!(requests.start_approval_wake("a", refusal, old));
+        requests.set_review_on(false);
+        requests.set_review_on(true);
+        let fresh = requests.enabled_review_epoch().unwrap();
+        assert_eq!(requests.approve_in_epoch(fresh, refusal).unwrap(), 8);
+
+        // Even if a stale wake's marker survived, the brake cannot remove the fresh epoch's permit.
+        requests.0.locked().approval_wakes.insert("a".to_owned(), old);
+        requests.roll_back_running_approval("a");
+        assert_eq!(requests.current_permit_with_epoch("a").unwrap(), (refusal, fresh));
+        assert!(requests.explain("a", refusal, "why").is_err(), "the fresh approval stays closed");
+
+        // The fresh wake itself can give its own permit back.
+        assert!(requests.start_approval_wake("a", refusal, fresh));
+        requests.roll_back_running_approval("a");
+        assert!(requests.current_permit("a").is_err());
+        assert!(requests.explain("a", refusal, "why").is_ok(), "the fresh wake's review opens again");
+    }
+
     /// Fix A: an approval whose wake never reached its bot must not leave the review closed as approved, or the
     /// chain has no way back on (the lead's tools all refuse a review that is already approved, and no permit exists
     /// to spend).
@@ -1105,10 +1256,11 @@ mod tests {
         let requests = Requests::default();
         requests.set_review_on(true);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let epoch = requests.enabled_review_epoch().unwrap();
         requests.approve(refusal).unwrap();
         assert!(requests.explain("a", refusal, "why").is_err(), "an approved review takes nothing more");
 
-        requests.revoke_matching_permit(refusal);
+        requests.revoke_matching_permit(refusal, epoch);
         assert!(requests.explain("a", refusal, "why").is_ok(), "the review is open again");
         assert_eq!(requests.take_permit("a"), None, "and no permit was left behind");
     }
@@ -1119,7 +1271,7 @@ mod tests {
         let refusal = requests.open_review("lead", 8, "text", "to").unwrap();
         requests.ask(refusal).unwrap();
         assert!(requests.ask(refusal).is_err(), "an outstanding clarification occupies the question slot");
-        requests.roll_back_unstarted(refusal, true);
+        requests.roll_back_unstarted(refusal, true, 0);
         requests.ask(refusal).expect("rollback must release the same question slot");
     }
 
@@ -1129,13 +1281,14 @@ mod tests {
         let requests = Requests::default();
         requests.set_review_on(true);
         let first = requests.open_review("a", 8, "one", "to").unwrap();
+        let first_epoch = requests.enabled_review_epoch().unwrap();
         requests.approve(first).unwrap();
         requests.user_message_started("a");
         let second = requests.open_review("a", 8, "two", "to").unwrap();
         requests.approve(second).unwrap();
 
         // A dropped wake for the first refusal arrives late: it spends nothing, and must not reopen the second.
-        requests.roll_back_unstarted(first, false);
+        requests.roll_back_unstarted(first, false, first_epoch);
         assert_eq!(requests.take_permit("a"), Some(second), "the second approval is untouched");
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
     }
@@ -1148,22 +1301,24 @@ mod tests {
         requests.set_review_on(true);
         requests.start_turn("a", 8);
         let first = requests.open_review("a", 8, "one", "to").unwrap();
+        let first_epoch = requests.enabled_review_epoch().unwrap();
         requests.approve(first).unwrap();
         requests.user_message_started("a");
         let second = requests.open_review("a", 8, "two", "to").unwrap();
         requests.approve(second).unwrap();
 
         // Rolling back the *first* refusal must not take the second one, which the actor holds now.
-        requests.roll_back_unstarted(first, false);
+        requests.roll_back_unstarted(first, false, first_epoch);
         assert_eq!(requests.take_permit("a"), Some(second), "the second permit is untouched");
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
 
         // A permit already spent by a send that went: its rollback gives nothing back and leaves the review closed.
         requests.start_turn("c", 8);
         let sent = requests.open_review("c", 8, "three", "to").unwrap();
+        let sent_epoch = requests.enabled_review_epoch().unwrap();
         requests.approve(sent).unwrap();
         assert_eq!(requests.claim_approved_send("c", "c", None, "to", "three").unwrap(), Claimed::Ready(sent));
-        requests.roll_back_unstarted(sent, false);
+        requests.roll_back_unstarted(sent, false, sent_epoch);
         assert!(requests.explain("c", sent, "why").is_err(), "a letter that already went is not approved again");
     }
 
@@ -1356,9 +1511,10 @@ mod tests {
         requests.set_review_on(true);
         let one = requests.open_review("a", 8, "one", "desk").unwrap();
         let two = requests.open_review("b", 8, "two", "other").unwrap();
+        let epoch = requests.enabled_review_epoch().unwrap();
         requests.approve(one).unwrap();
         requests.approve(two).unwrap();
-        requests.revoke_matching_permit(one);
+        requests.revoke_matching_permit(one, epoch);
         assert_eq!(requests.take_permit("a"), None);
         assert_eq!(requests.take_permit("b"), Some(two));
     }

@@ -702,11 +702,18 @@ async fn an_approval_wake_whose_first_agent_fails_keeps_the_hop_count_and_permit
 
     f.hub.set_hop_review(true).unwrap();
     let refusal = f.hub.team.open_review("a", 8, "the refused letter", "to").unwrap();
+    let epoch = f.hub.team.enabled_review_epoch().unwrap();
     f.hub.team.approve(refusal).unwrap();
     f.hub
         .send_cmd(
             "a",
-            Cmd::RemoteReview { text: "BLOCK approval wake".into(), refusal_id: refusal, hops: 8, control: false },
+            Cmd::RemoteReview {
+                text: "BLOCK approval wake".into(),
+                refusal_id: refusal,
+                hops: 8,
+                control: false,
+                epoch,
+            },
         )
         .unwrap();
 
@@ -757,7 +764,16 @@ async fn a_stopped_actor_with_an_unstarted_approval_wake_opens_its_review_again(
     assert!(f.hub.team.explain("a", refusal, "why").is_err(), "an approved review takes nothing more");
 
     f.hub
-        .send_cmd("a", Cmd::RemoteReview { text: "approved".into(), refusal_id: refusal, hops: 8, control: false })
+        .send_cmd(
+            "a",
+            Cmd::RemoteReview {
+                text: "approved".into(),
+                refusal_id: refusal,
+                hops: 8,
+                control: false,
+                epoch: f.hub.team.enabled_review_epoch().unwrap(),
+            },
+        )
         .unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     f.hub.send_cmd("a", Cmd::Stop).unwrap();
@@ -780,10 +796,14 @@ async fn a_shutdown_with_an_unstarted_approval_wake_opens_its_review_again() {
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
     let refusal = f.hub.team.open_review("a", 8, "the refused letter", "to").unwrap();
+    let epoch = f.hub.team.enabled_review_epoch().unwrap();
     f.hub.team.approve(refusal).unwrap();
 
     f.hub
-        .send_cmd("a", Cmd::RemoteReview { text: "approved".into(), refusal_id: refusal, hops: 8, control: false })
+        .send_cmd(
+            "a",
+            Cmd::RemoteReview { text: "approved".into(), refusal_id: refusal, hops: 8, control: false, epoch },
+        )
         .unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     f.hub.send_cmd("a", Cmd::Shutdown).unwrap();
@@ -794,6 +814,68 @@ async fn a_shutdown_with_an_unstarted_approval_wake_opens_its_review_again() {
     assert!(f.hub.team.explain("a", refusal, "why").is_ok(), "and the review is open again");
     f.shutdown().await;
 }
+
+/// A wake from an old approval epoch must be skipped when review was turned off and on and the same refusal
+/// approved again. The old wake must neither start a turn nor roll back the fresh approval.
+#[tokio::test]
+async fn a_stale_approval_wake_is_skipped_and_leaves_the_fresh_permit() {
+    let f = Fixture::new();
+    let lead = f.hub.store.bot("a").unwrap().unwrap().config;
+    f.hub.store.save_bot(&BotConfig { lead: true, ..lead }).unwrap();
+    f.hub.set_hop_review(true).unwrap();
+
+    // Keep `a` busy so both approval wakes wait in its queue.
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+
+    let refusal = f.hub.team.open_review("a", 8, "the refused letter", "to").unwrap();
+    let old = f.hub.team.enabled_review_epoch().unwrap();
+    assert_eq!(f.hub.team.approve_in_epoch(old, refusal).unwrap(), 8);
+    f.hub
+        .send_cmd(
+            "a",
+            Cmd::RemoteReview {
+                text: "OLD approval wake".into(),
+                refusal_id: refusal,
+                hops: 8,
+                control: false,
+                epoch: old,
+            },
+        )
+        .unwrap();
+
+    f.hub.set_hop_review(false).unwrap();
+    f.hub.set_hop_review(true).unwrap();
+    let fresh = f.hub.team.enabled_review_epoch().unwrap();
+    assert_ne!(old, fresh);
+    assert_eq!(f.hub.team.approve_in_epoch(fresh, refusal).unwrap(), 8);
+    assert!(!f.hub.team.approval_wake_current(refusal, old), "the old wake is stale");
+    assert!(f.hub.team.approval_wake_current(refusal, fresh));
+    f.hub
+        .send_cmd(
+            "a",
+            Cmd::RemoteReview {
+                text: "FRESH approval wake".into(),
+                refusal_id: refusal,
+                hops: 8,
+                control: false,
+                epoch: fresh,
+            },
+        )
+        .unwrap();
+
+    std::fs::write(f.dir.join("a/release"), "").unwrap();
+    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(|p| p.contains("FRESH approval wake"))).await;
+    let prompts = f.prompts_of("a").join("\n");
+    assert!(!prompts.contains("OLD approval wake"), "the old wake never started: {prompts}");
+    assert_eq!(
+        f.hub.team.current_permit_with_epoch("a").unwrap(),
+        (refusal, fresh),
+        "the fresh permit survived the old wake"
+    );
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
     let f = Fixture::new();
@@ -1129,11 +1211,12 @@ fn a_tripped_brake_spends_an_outbound_permit_and_leaves_the_hop_count() {
         hub.set_hop_review(true).unwrap();
         hub.team.start_turn("b", 8);
         let refusal = hub.team.open_review("b", 8, "the request", "to").unwrap();
+        let epoch = hub.team.enabled_review_epoch().unwrap();
         assert_eq!(hub.team.approve(refusal).unwrap(), 8);
         hub.claude_usage_for_test(95.0);
         let paused = limit::brake(hub, "b", "b", limit::Via::Message, std::iter::once(&lead)).unwrap_err();
         assert!(paused.contains("near its usage limit"), "{paused}");
-        hub.team.roll_back_unstarted(refusal, false);
+        hub.team.roll_back_unstarted(refusal, false, epoch);
         assert_eq!(hub.team.take_permit("b"), None, "the permit was spent, not kept as a hop-0 carry");
         assert_eq!(hub.team.chain_hops("b"), Some(8));
         assert!(

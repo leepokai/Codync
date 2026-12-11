@@ -77,12 +77,14 @@ pub enum Cmd {
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),
     /// A hop-review wake. `hops` is the chain's real count, never a reset to 0. `control` is a clarification,
-    /// where `message_bot` stays unavailable.
+    /// where `message_bot` stays unavailable. `epoch` is the review epoch the wake was made in: an approval wake
+    /// from an older epoch is stale and must not start or roll back a newer approval.
     RemoteReview {
         text: String,
         refusal_id: u64,
         hops: u8,
         control: bool,
+        epoch: u64,
     },
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its
     /// reply is that call's (`chat::calls`).
@@ -208,6 +210,7 @@ pub(super) enum Queued {
         refusal_id: u64,
         hops: u8,
         control: bool,
+        epoch: u64,
     },
     Prompt {
         text: String,

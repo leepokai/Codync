@@ -959,8 +959,8 @@ fn lead_notice(
     Ok(())
 }
 
-fn wake(hub: &Arc<Hub>, actor: &str, refusal: u64, hops: u8, control: bool, text: String) -> Result<()> {
-    hub.send_cmd(actor, Cmd::RemoteReview { text, refusal_id: refusal, hops, control })
+fn wake(hub: &Arc<Hub>, actor: &str, refusal: u64, hops: u8, control: bool, epoch: u64, text: String) -> Result<()> {
+    hub.send_cmd(actor, Cmd::RemoteReview { text, refusal_id: refusal, hops, control, epoch })
         .map_err(|_| anyhow!("{actor} isn't running"))?;
     Ok(())
 }
@@ -1009,7 +1009,7 @@ fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Valu
 }
 
 fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
-    require_hop_review(hub)?;
+    let epoch = require_hop_review(hub)?;
     if !source.lead {
         bail!("only the lead bot can ask about a stopped outbound chain");
     }
@@ -1025,6 +1025,7 @@ fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Re
         refusal,
         hops,
         true,
+        epoch,
         hop_review_prompt(
             refusal,
             format!(
@@ -1103,13 +1104,14 @@ fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Res
         refusal,
         hops,
         false,
+        epoch,
         format!(
             "Refusal {refusal} was approved for one outbound letter. Send that remote message once with message_bot. Your own hop count was not reset. A second remote send in this chain is refused again."
         ),
     ) {
         // The wake never queued: its refusal's permit is spent and that review opens again, so the lead can approve it
         // anew rather than the chain sitting closed as approved with no permit to spend.
-        hub.team.roll_back_unstarted(refusal, false);
+        hub.team.roll_back_unstarted(refusal, false, epoch);
         reviewed(hub, "approve", "not_queued");
         return Err(error);
     }

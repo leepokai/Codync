@@ -94,8 +94,8 @@ impl Actor {
             }
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
-            Cmd::RemoteReview { text, refusal_id, hops, control } => {
-                self.enqueue(Queued::RemoteReview { text, refusal_id, hops, control }, done_tx).await;
+            Cmd::RemoteReview { text, refusal_id, hops, control, epoch } => {
+                self.enqueue(Queued::RemoteReview { text, refusal_id, hops, control, epoch }, done_tx).await;
             }
             Cmd::SendToUser { text, quote, reply } => {
                 let _ = reply.send(self.send_to_user(text, quote));
@@ -264,16 +264,18 @@ impl Actor {
             Cmd::Shutdown => {
                 // The actor ends here and its queue goes with it, so no queued work is replayed. A hop-review wake it
                 // never heard is rolled back first: an approval its permit, a clarification the lead's next ask.
-                let wakes: Vec<(u64, bool)> = self
+                let wakes: Vec<(u64, bool, u64)> = self
                     .queue
                     .iter()
                     .filter_map(|q| match q {
-                        Queued::RemoteReview { refusal_id, control, .. } => Some((*refusal_id, *control)),
+                        Queued::RemoteReview { refusal_id, control, epoch, .. } => {
+                            Some((*refusal_id, *control, *epoch))
+                        }
                         _ => None,
                     })
                     .collect();
-                for (refusal, control) in wakes {
-                    self.hub.team.roll_back_unstarted(refusal, control);
+                for (refusal, control, epoch) in wakes {
+                    self.hub.team.roll_back_unstarted(refusal, control, epoch);
                 }
                 return false;
             }
@@ -309,8 +311,8 @@ impl Actor {
                 Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
                 // A clarification that never started can be asked again. An approval wake that never started drops
                 // only that refusal's unspent permit and opens its review again, as on shutdown, by refusal.
-                Queued::RemoteReview { refusal_id, control, .. } => {
-                    self.hub.team.roll_back_unstarted(refusal_id, control);
+                Queued::RemoteReview { refusal_id, control, epoch, .. } => {
+                    self.hub.team.roll_back_unstarted(refusal_id, control, epoch);
                 }
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
@@ -575,7 +577,8 @@ impl Actor {
                     continue;
                 }
                 Some(Queued::RemoteReview { .. }) => {
-                    let Some(Queued::RemoteReview { text, refusal_id, hops, control }) = self.queue.pop_front() else {
+                    let Some(Queued::RemoteReview { text, refusal_id, hops, control, epoch }) = self.queue.pop_front()
+                    else {
                         unreachable!("front is a hop-review wake")
                     };
                     if !self.hub.team.refusal_open(refusal_id) {
@@ -584,13 +587,24 @@ impl Actor {
                         // back.
                         continue;
                     }
+                    if !control && !self.hub.team.start_approval_wake(&self.cfg.id, refusal_id, epoch) {
+                        // Review was turned off and on and this refusal approved again while the wake waited. The
+                        // fresh wake owns the permit now; this old one must not start or roll it back.
+                        tracing::debug!(
+                            bot = %self.cfg.id,
+                            refusal = refusal_id,
+                            epoch,
+                            "skipped a stale hop-review approval wake"
+                        );
+                        continue;
+                    }
                     if control {
                         self.hub.team.control(&self.cfg.id, true);
                     }
                     // The chain's real hop count. Not zero: hop 0 would skip the usage brake.
                     self.reply_hops = Some(hops);
                     // Only an approval wake holds a permit to roll back; a clarification wake says so itself.
-                    self.review_refusal = Some((refusal_id, control));
+                    self.review_refusal = Some((refusal_id, control, epoch));
                     self.host_turn = Some(HostTurn::RemoteReview);
                     if let Err(e) = self.start_turn(main.clone(), &[], &text, false, done_tx).await {
                         // The first agent didn't start. A fallback retries this same prompt, so the hop count and
@@ -728,8 +742,8 @@ impl Actor {
         self.reply_hops = None;
         // A hop-review wake that never reached its bot gives back what it took: an approval its permit, a
         // clarification the lead's next ask. A turn that did start keeps its permit for the send it is about to make.
-        if let Some((refusal, control)) = self.review_refusal.take() {
-            self.hub.team.roll_back_unstarted(refusal, control);
+        if let Some((refusal, control, epoch)) = self.review_refusal.take() {
+            self.hub.team.roll_back_unstarted(refusal, control, epoch);
         }
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);

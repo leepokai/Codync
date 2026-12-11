@@ -395,9 +395,10 @@ struct Actor {
     task_source: crate::chat::work::Source,
     /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
     reply_hops: Option<u8>,
-    /// The hop review this turn woke for, when the host started it (`HostTurn::RemoteReview`), and whether it was a
-    /// clarification wake. A turn that never starts gives back what that wake took (`roll_back_unstarted`).
-    review_refusal: Option<(u64, bool)>,
+    /// The hop review this turn woke for, when the host started it (`HostTurn::RemoteReview`), whether it was a
+    /// clarification wake, and the review epoch it was made in. A turn that never starts gives back only what that
+    /// wake took (`roll_back_unstarted`), never a newer approval of the same refusal.
+    review_refusal: Option<(u64, bool, u64)>,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     host_turn: Option<HostTurn>,
     /// The reports the running turn answers (`HostTurn::TaskReport`), kept until it ends (`end_host_turn`).

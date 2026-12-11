@@ -361,11 +361,9 @@ pub(super) async fn message(
         if let Err(why) =
             super::limit::brake(hub, &source.id, turn, super::limit::Via::Message, std::iter::once(source))
         {
-            // The brake tripped on the approved retry: that refusal's permit is spent and its review opens again.
-            // With no permit, this is the ordinary refusal and there is nothing to give back.
-            if let Ok(refusal) = hub.team.current_permit(turn) {
-                hub.team.roll_back_unstarted(refusal, false);
-            }
+            // The brake tripped on this turn's approved retry: give back the permit only when it belongs to the
+            // approval wake that is running here. An old wake must not cancel a newer approval's permit.
+            hub.team.roll_back_running_approval(turn);
             bail!(why);
         }
         // Review off spends no permit. The place is taken with it, so a full waitingRequests

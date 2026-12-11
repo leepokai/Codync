@@ -24,6 +24,11 @@ const CONFIG = {
 }
 
 export const avdName = (sandbox) => AVD_PREFIX + sandbox
+/** Throws unless `avd` is an AVD of ours: the prefix, then one plain file name (no separator, no `..`), so its files stay
+ * inside avdHome(). */
+function mustBeOurs(avd) {
+  if (!avd.startsWith(AVD_PREFIX) || !/^[A-Za-z0-9._-]+$/.test(avd) || avd.includes('..')) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
+}
 const sdk = () => process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk')
 const avdHome = () => process.env.ANDROID_AVD_HOME || join(homedir(), '.android/avd')
 const tool = (...parts) => join(sdk(), ...parts)
@@ -49,6 +54,7 @@ export function serialOf(avd) {
 export const avdExists = (avd) => existsSync(join(avdHome(), `${avd}.ini`))
 
 export function createAvd(avd) {
+  mustBeOurs(avd)
   if (!existsSync(tool(SYSTEM_IMAGE))) throw new Error(`Missing ${tool(SYSTEM_IMAGE)}: install it with sdkmanager "system-images;android-36;google_apis;arm64-v8a".`)
   const dir = join(avdHome(), `${avd}.avd`)
   mkdirSync(dir, { recursive: true })
@@ -69,7 +75,7 @@ export async function stopAvd(avd) {
 
 /** Stops the AVD if it runs and deletes it; true when it existed. Only an AVD of ours: another is never named. */
 export async function deleteAvd(avd) {
-  if (!avd.startsWith(AVD_PREFIX)) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
+  mustBeOurs(avd)
   await stopAvd(avd)
   const existed = avdExists(avd)
   rmSync(join(avdHome(), `${avd}.avd`), { recursive: true, force: true })

@@ -160,6 +160,7 @@ host answers and sends it once the host is up.
 | `plan_request_gated` | host | The host answered a plan thread's permission request | `kind` (the request's), `verdict` (`allowed`, `denied`), `reason` when denied (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | host | A plan thread's agent left its read-only mode mid-session (a bug signal) | `agent` |
 | `plan_work_proposed` | host | A plan thread's `propose_start_work` posted its start card | `version`, `parts` |
+| `plan_work_proposal_refused` | host | One per `propose_start_work` call refused before validating parts because the plan task still references a Start Work card. For #606, count only `stale_card_after_feedback`: the referenced card is pending and predates marked free-text feedback for the same plan, recorded as sent in the active user turn. `card_open` covers ordinary repeats and missing or inconclusive context. | `reason` (`card_open`, `stale_card_after_feedback`; the only event-specific property) |
 | `plan_work_answered` | host | A start card ended | `outcome` (`started`, `not_yet`, `changes`: the user wrote instead, `superseded`: a new save, `stopped`: the plan thread was stopped) |
 | `plan_work_started` | host | Work started from a plan | `via` (`card`, `command`: `/start`), `threads`, `version` |
 | `plan_viewed` | iOS, Android, desktop | The plan of a plan thread opened (the sheet or the side panel tab shows a version) | `version` |

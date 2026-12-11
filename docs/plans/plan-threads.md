@@ -421,12 +421,19 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
+| `plan_work_proposal_refused` | `reason` (`card_open`: ordinary or unclassified refusal; `stale_card_after_feedback`: the pending Start Work card predates this active turn's sent, marked feedback for the plan) |
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
 | `plan_tab_opened` (desktop) | `outcome` (`shown`, `no_tab`: the panel had no tab for it) |
+
+For #606, filter on `stale_card_after_feedback`, not the total refusals. The host compares the card and the
+marked feedback locally; no text or IDs are added to the event. A tool call names the thread, not the agent's
+turn, and `sent` records dispatch starting, not a receipt from the agent. The diagnostic needs a running user
+turn anchored to its persisted turn number; feedback batched under an earlier number or missing that context
+can still fall under `card_open`.
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries
 `planOpen: true` when no work started from it (it stays open). `kind: plan`, `outcome: done` without `planOpen` from

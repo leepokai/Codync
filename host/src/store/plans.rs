@@ -1,7 +1,7 @@
 //! Plan threads' plans (`chat::plan`): one row per save, keyed by the plan thread (one thread per plan task), so the
 //! plan goes with its thread when the thread is deleted (`Store::delete_bot`).
 
-use super::Store;
+use super::{Store, entries::NOT_REMOVED};
 use crate::LockExt;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
@@ -28,6 +28,29 @@ fn plan(row: &rusqlite::Row<'_>) -> rusqlite::Result<Plan> {
 }
 
 impl Store {
+    // The runtime's user message anchors the live turn; earlier turns and later cards don't count.
+    pub(crate) fn has_sent_plan_feedback_after(
+        &self,
+        thread: &str,
+        turn: i64,
+        message: &str,
+        card: &str,
+        bot: &str,
+        task: &str,
+    ) -> Result<bool> {
+        let sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM entries
+             WHERE bot_id = ?1 AND kind = 'user' AND {NOT_REMOVED} AND json_extract(data, '$.status') = 'sent'
+               AND json_extract(data, '$.planFeedback.botId') = ?5 AND json_extract(data, '$.planFeedback.taskId') = ?6
+               AND turn = (SELECT turn FROM entries WHERE id = ?3 AND bot_id = ?1 AND kind = 'user'
+                           AND turn = ?2 AND turn > 0 AND {NOT_REMOVED} AND json_extract(data, '$.status') = 'sent')
+               AND seq > (SELECT seq FROM entries WHERE id = ?4 AND bot_id = ?1 AND kind = 'notice'
+                          AND {NOT_REMOVED} AND json_extract(data, '$.status') = 'pending'
+                          AND json_type(data, '$.planStart') = 'object'))"
+        );
+        Ok(self.db.locked().query_row(&sql, params![thread, turn, message, card, bot, task], |r| r.get(0))?)
+    }
+
     /// Saves `text` as `thread`'s next plan version and answers it.
     pub fn save_plan(&self, thread: &str, title: &str, text: &str, saved_at: i64) -> Result<Plan> {
         let mut c = self.db.locked();

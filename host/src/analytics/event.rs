@@ -104,6 +104,8 @@ pub enum Event {
     PlanModeRestored,
     /// A plan thread's agent proposed starting work (`version`, `parts`).
     PlanWorkProposed,
+    /// A plan thread's proposal was refused (`reason`).
+    PlanWorkProposalRefused,
     /// A start card ended (`outcome`).
     PlanWorkAnswered,
     /// Work started from a plan (`via`, `threads`, `version`).
@@ -598,6 +600,7 @@ impl Event {
             Self::PlanRequestGated => "plan_request_gated",
             Self::PlanModeRestored => "plan_mode_restored",
             Self::PlanWorkProposed => "plan_work_proposed",
+            Self::PlanWorkProposalRefused => "plan_work_proposal_refused",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",

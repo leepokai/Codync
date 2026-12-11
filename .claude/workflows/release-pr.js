@@ -156,7 +156,7 @@ if (facts.min_app_raised && !input.allowMinAppRaise) {
   return end({ outcome: 'ask', facts, why: `MIN_APP goes ${facts.min_app}: the release gate holds this release until the App Store and Google Play have that phone app`, next: `Ask the user whether to release now; on a yes ${rerunWith({ allowMinAppRaise: true, merge: input.merge })}.` })
 }
 
-// A version bump is what tags a release, so only shipped code bumps (CLAUDE.md "Versioning"); a version already ahead of the tag tags on its own.
+// A version bump is what tags a release, so only shipped code bumps (AGENTS.md "Versioning & releases"); a version already ahead of the tag tags on its own.
 const bumps = facts.needs_bump && facts.ships_code
 const tags = bumps || !facts.needs_bump
 const branchStep = openRelease
@@ -181,7 +181,7 @@ const supersede = fromDev.length
 const prepared = await agent(`Prepare the release of dev into main. ${PATHS}
 What it holds: ${JSON.stringify({ ...facts, open_prs: undefined })}
 1. Release branch: ${branchStep} From here on work only in that worktree.
-2. There, ${bumpStep} Raise each crate in ${JSON.stringify(facts.crates_to_bump)} one 0.x step (patch for fixes, minor for API changes; \`cargo check -p <crate>\` in host/ updates Cargo.lock), each committed as \`build: bump <crate> to 0.x.y\`. Write the missing store notes ${JSON.stringify(facts.notes_missing)}: the version's section (zh-Hant + en-US, what that app's users notice, from the commits since ${facts.latest_tag}), moving sections of unshipped dev-only versions into it (CLAUDE.md "Versioning"), committed as \`docs: release notes for X.Y.Z\`.
+2. There, ${bumpStep} Raise each crate in ${JSON.stringify(facts.crates_to_bump)} one 0.x step (patch for fixes, minor for API changes; \`cargo check -p <crate>\` in host/ updates Cargo.lock), each committed as \`build: bump <crate> to 0.x.y\`. Write the missing store notes ${JSON.stringify(facts.notes_missing)}: the version's section (zh-Hant + en-US, what that app's users notice, from the commits since ${facts.latest_tag}), moving sections of unshipped dev-only versions into it (AGENTS.md "Versioning & releases"), committed as \`docs: release notes for X.Y.Z\`.
 3. ${realAgents}
 4. Push the branch (\`git push -u origin HEAD\`) and ${openRelease && !bumps ? `update #${openRelease.number}'s body` : `open the PR (\`gh pr create --repo ${REPO} --base main --title "release: X.Y.Z"\`)`}, in .github/pull_request_template.md's shape as the last merged release PR has it (\`gh pr list --repo ${REPO} --base main --state merged --limit 1 --json number,body\`): a Summary written for people reading the release page (it becomes the GitHub release description and the Discord post): what users get, grouped, with issue numbers; whether MIN_APP changed and whether cloud/ changed; every Validation item ticked with "N/A: release PR, each change was checked in its own run" plus the real-agent results; the What's New sections pointing at the WhatsNew files; the body's last line "🤖 Generated with [Claude Code](https://claude.com/claude-code)".${supersede}`,
   { label: 'prepare', phase: 'Prepare', schema: PREPARED })

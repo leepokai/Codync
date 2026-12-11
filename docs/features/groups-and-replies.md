@@ -86,7 +86,8 @@ quotes itself.
   group); its session goes on across room turns so it remembers the room, and starts over after 60
   room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
   new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
-  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it.
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. In a two-bot conversation every new session of it is [a fork of the member's own
+  chat](bot-collaboration.md#how-a-conversations-session-begins).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
   sees what; `(pass)`; @-mention, not `message_bot`; work and follow-ups come back here; and what to keep in memory
@@ -95,7 +96,8 @@ quotes itself.
   `team` and `routines` servers mounted as in the own chat; it gets computer use and Manage the team when the bot has
   them, under the computer lock and the team lock ([work](work.md)). Since it can't see the bot's
   chat, each prompt opens with what was said there since the member last spoke in the room (the
-  newest 6 messages, 300 characters each, marked private) and the work the bot has under way.
+  newest 6 messages, 300 characters each, marked private; none in a two-bot conversation held to a
+  [ceiling](codync-network.md#ceilings-auto-and-ask)) and the work the bot has under way.
   The prompt goes on with who's in the room and what was said since it last spoke there, framed as a
   `<group_chat name="<name>" with="…">` tag holding a `<room_message>` per line. Each `send_message` posts in the room as the member; the room reads the
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for

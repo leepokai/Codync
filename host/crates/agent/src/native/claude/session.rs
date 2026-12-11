@@ -149,7 +149,7 @@ impl Session {
         client: Arc<Client>,
         bin: &Path,
         id: &str,
-        start: Start,
+        start: Start<'_>,
         params: &Value,
         tasks: bool,
     ) -> Result<Arc<Self>, RpcError> {
@@ -653,10 +653,15 @@ fn bypass_allowed_for(root: bool, env: &[(String, String)], host_sandbox: Option
     !root || sandbox
 }
 
-/// Why a session didn't start: a resumed one Claude Code doesn't have is ACP's resource-not-found. Claude Code says
+/// Why a session didn't start: a resumed or forked one Claude Code doesn't have is ACP's resource-not-found. Claude Code says
 /// so in the `result` it writes before it exits (`startup_failure_reason`), or, older, on stderr.
-async fn start_error(start: Start, id: &str, e: &anyhow::Error, rx: &mut mpsc::UnboundedReceiver<Out>) -> RpcError {
-    if start == Start::Resume {
+async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mpsc::UnboundedReceiver<Out>) -> RpcError {
+    let reopened = match start {
+        Start::New => None,
+        Start::Resume => Some(id),
+        Start::Fork(source) => Some(source),
+    };
+    if let Some(wanted) = reopened {
         let said_missing = async {
             while let Some(out) = rx.recv().await {
                 match out {
@@ -668,7 +673,7 @@ async fn start_error(start: Start, id: &str, e: &anyhow::Error, rx: &mut mpsc::U
             false
         };
         if tokio::time::timeout(START_FAILURE_WAIT, said_missing).await.unwrap_or(false) {
-            return RpcError::new(RESOURCE_NOT_FOUND, format!("No Claude Code session {id}"));
+            return RpcError::new(RESOURCE_NOT_FOUND, format!("No Claude Code session {wanted}"));
         }
     }
     RpcError::new(INTERNAL_ERROR, format!("Claude Code didn't start: {e:#}"))

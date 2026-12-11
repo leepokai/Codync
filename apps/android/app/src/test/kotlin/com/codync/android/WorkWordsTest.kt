@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.TaskCard
 import com.codync.android.core.BackgroundTask
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
@@ -200,47 +201,21 @@ class WorkWordsTest {
         assertEquals("已停止", taskLine(task(WorkStatus.Stopped), traditional))
     }
 
-    @Test fun `a needs-you task's card is the newest pending one that names it or its thread`() {
-        fun card(id: String, status: String = "pending", task: String? = null, thread: String? = null, kind: String = "permission") =
-            Entry(id, 1, "b", 1, kind, data = buildJsonObject {
-                put("status", status)
-                task?.let { put("task", it) }
-                thread?.let { putJsonObject("thread") { put("id", it); put("title", "Fix login") } }
-            })
-        val asking = task(WorkStatus.NeedsYou, thread = "thread-1")
-        val entries = listOf(card("old", task = asking.id), card("answered", "answered", task = asking.id), card("other", task = "w-other", thread = "thread-2"),
-            card("chat"), card("message", task = asking.id, kind = "agent"))
-        assertEquals("old", pendingCard(entries, asking)?.id)
-        assertEquals("new", pendingCard(entries + card("new", task = asking.id), asking)?.id)
-        assertEquals("byThread", pendingCard(listOf(card("byThread", thread = "thread-1")), asking)?.id)
-        assertNull(pendingCard(listOf(card("chat"), card("byThread", thread = "thread-1")), asking.copy(thread = null)))
-        assertNull(pendingCard(emptyList(), asking))
-        // A thread's choice card counts as its approval card does; a file or message it sent doesn't.
-        fun choice(id: String, status: String = "pending") = Entry(id, 1, "b", 1, "notice", data = buildJsonObject {
-            put("decision", true); put("status", status); put("question", "Which branch?"); put("task", asking.id)
+    @Test fun `a needs-you task opens the card its host names`() {
+        fun card(id: String) = Entry(id, 1, "b", 1, "permission", data = buildJsonObject { put("status", "pending") })
+        val entries = listOf(card("e1"), card("e2"))
+        assertEquals("e2", pendingCard(entries, task(WorkStatus.NeedsYou).copy(card = TaskCard("e2")))?.id)
+        assertNull(pendingCard(entries, task(WorkStatus.NeedsYou)))
+    }
+
+    @Test fun `which cards are a thread's, and which take own words`() {
+        fun card(id: String, thread: String? = null) = Entry(id, 1, "b", 1, "permission", data = buildJsonObject {
+            put("status", "pending")
+            thread?.let { putJsonObject("thread") { put("id", it); put("title", "Fix login") } }
         })
-        assertEquals("choice", pendingCard(entries + choice("choice"), asking)?.id)
-        assertEquals("old", pendingCard(entries + choice("answered-choice", "answered"), asking)?.id)
-        assertEquals("Which branch?", cardLine(choice("choice"), english))
-        // A sign-in the thread's agent needs, in the chat: the row says which agent.
-        fun signIn(id: String, status: String = "pending") = Entry(id, 1, "b", 1, "notice", data = buildJsonObject {
-            put("task", asking.id)
-            putJsonObject("connectionRequest") { put("kind", "agent"); put("status", status); put("title", "Kimi Code") }
+        fun choice(id: String) = Entry(id, 1, "b", 1, "notice", data = buildJsonObject {
+            put("decision", true); put("status", "pending"); put("question", "Which branch?"); put("task", "w1")
         })
-        assertEquals("signIn", pendingCard(entries + signIn("signIn"), asking)?.id)
-        assertEquals("old", pendingCard(entries + signIn("signedIn", "ready"), asking)?.id)
-        assertEquals("Needs Kimi Code sign-in", cardLine(signIn("s"), english))
-        // The turn left Kimi Code signed out, and its fallback was too: Kimi Code's card holds the task's message.
-        fun holding(id: String, agent: String, held: List<String>) = Entry(id, 1, "b", 1, "notice", data = buildJsonObject {
-            put("task", asking.id)
-            putJsonObject("connectionRequest") {
-                put("kind", "agent"); put("status", "pending"); put("title", agent)
-                putJsonArray("entryIds") { held.forEach { add(it) } }
-            }
-        })
-        assertEquals("kimi", pendingCard(entries + holding("kimi", "Kimi Code", listOf("m9")) + holding("codex", "Codex", emptyList()), asking)?.id)
-        // An approval newer than the holding sign-in is what the running turn waits on.
-        assertEquals("approval", pendingCard(entries + holding("kimi", "Kimi Code", listOf("m9")) + card("approval", task = asking.id), asking)?.id)
         // A card is a thread's when it names its task, by the thread's title or by the task's id (as on the iPhone); the chat's own names neither.
         assertTrue(choice("c").isFromThread)
         assertTrue(card("t", thread = "thread-1").isFromThread)
@@ -255,16 +230,11 @@ class WorkWordsTest {
     }
 
     @Test fun `a needs-you row says what its card asks`() {
-        fun card(title: String?) = Entry("c", 1, "b", 1, "permission", data = buildJsonObject { title?.let { put("title", it) } })
-        assertEquals("npm test", cardLine(card("npm test"), english))
-        assertNull(cardLine(card(""), english))
-        assertNull(cardLine(card(null), english))
-        assertNull(cardLine(null, english))
-        val labeled = Entry("c", 1, "b", 1, "permission", data = buildJsonObject {
-            put("title", "mcp__github__create_pull_request")
-            put("tool", buildJsonObject { put("title", "GitHub · Create pull request"); put("icon", "mcp") })
-        })
-        assertEquals("GitHub · Create pull request", cardLine(labeled, english))
+        assertEquals("npm test", TaskCard("c", title = "npm test").ask(english))
+        assertEquals("Needs Kimi Code sign-in", TaskCard("c", agent = "Kimi Code").ask(english))
+        assertEquals("GitHub · Create pull request", TaskCard("c", tool = "GitHub · Create pull request").ask(english))
+        assertNull(TaskCard("c", title = "").ask(english))
+        assertNull(TaskCard("c").ask(english))
     }
 
     @Test fun `the cut-in dialog names each live task, what it does and how long`() {

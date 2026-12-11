@@ -44,11 +44,19 @@ Computer use needs Remote screen on where Codync Screen takes part (macOS, Linux
 ## Tools
 
 
-The host offers 16 driver tools (`packaging/cua-driver/tools.mjs` lists them): `list_apps`, `list_windows`, `get_window_state`, `get_desktop_state`, `zoom`, `launch_app`, `click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press_key`, `hotkey`, `set_value`, `invoke_menu`, plus `type_login` (not on Windows yet). Left out: `bring_to_front` and `kill_app` (they take over or end the user's apps), `clipboard_read`, the `browser_*` tools (each browser asks for Automation separately), and the driver's configuration, recording and session tools.
+The host offers 16 driver tools (`packaging/cua-driver/tools.mjs` lists them): `list_apps`, `list_windows`, `get_window_state`, `get_desktop_state`, `zoom`, `launch_app`, `click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press_key`, `hotkey`, `set_value`, `invoke_menu`, plus `type_login`. Left out: `bring_to_front` and `kill_app` (they take over or end the user's apps), `clipboard_read`, the `browser_*` tools (each browser asks for Automation separately), and the driver's configuration, recording and session tools.
 
 Descriptions come from the running driver, so they match the platform; when it can't start, the host lists the copy in `host/src/screen/cua_tools.json` and each call explains why it failed. Results pass through as MCP content. When the text is only a summary, the structured data follows as JSON; window snapshots add how to spell element tokens (`<snapshot_id>:<index>`).
 
-`type_login {login, field, pid?}`: Codync Screen reads the focused control of that app (`focusedField`: app, page URL, secure field), the host checks it against the login, then types through the driver into that app in the background (macOS) or into the checked active window (Linux). The driver's reply is not passed on.
+`type_login {login, field, pid?}` (`screen/login.rs`): the focused control of that app is read (app, page URL, secure field), the host checks it against the login, then types through the driver into that app in the background (macOS) or into the checked front window (Linux); the driver's reply is not passed on. On Windows the host itself writes the value into the control it checked.
+
+Codync Screen reads the control on macOS and Linux (`focusedField`). Windows has no Codync Screen, so the host reads it with UI Automation (`screen/focus_windows.rs`):
+
+- Windows has one keyboard focus, so the app must be in front: a `pid` that isn't the focused control's process is refused.
+- The app is the program's file name (`msedge`, `slack`).
+- Every UI Automation document of a browser engine (Chromium, Gecko) around the control is a page (a text editor's "document" is its text, so it doesn't count), and all of them must be the login's site (a frame from elsewhere is refused, and content that only claims to be a document can't stand in for the page around it). A document that doesn't say its address refuses the call.
+- A password field is one UI Automation reports as `IsPassword`.
+- The value is set on that same control (UI Automation's value pattern, replacing what's in it), not typed, so focus moving after the check can't send it elsewhere and it never reaches the driver. A control that doesn't take a value is refused.
 
 ## Packaging
 

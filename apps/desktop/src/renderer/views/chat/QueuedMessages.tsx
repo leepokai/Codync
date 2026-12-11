@@ -10,7 +10,7 @@ import { afterExit } from '../../lib/exit-delay'
 import { messagePreview } from '../../lib/message-preview'
 import { useStore } from '../../store/context'
 import { ComposerReveal } from './Composer'
-import { canSteer, waitingMessages } from './queued-messages'
+import { waitingMessages } from './queued-messages'
 import './queued-messages.css'
 
 const EXIT_MS = 300
@@ -27,7 +27,7 @@ export function QueuedMessages({ botId, restoreReply }: { botId: string; restore
   const rows = useLeaving(waiting)
   const list = useRevealSent(waiting.at(-1), store.lastSentNonce)
   const tray = usePresence(waiting.length > 0, EXIT_MS)
-  const actions = canSteer(store.hostVersion?.version)
+  const actions = store.hostSupported
   const edits = canRecall(store.hostVersion?.version)
   if (!tray.mounted) return null
   return (

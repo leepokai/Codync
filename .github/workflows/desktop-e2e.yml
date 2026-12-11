@@ -10,7 +10,7 @@ on:
     - cron: "0 19 * * *" # 03:00 in Taiwan; schedules run from the default branch, so the job checks out dev
   workflow_dispatch:
   pull_request:
-    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml"]
+    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml", "tools/ci-e2e-summary.mjs"]
 
 # A newer push to the same PR supersedes the run in progress.
 concurrency:
@@ -26,9 +26,11 @@ jobs:
   host:
     runs-on: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 30
-    # The commit built, so the shards test the same one even when dev moves on during the build.
+    # The commit built, so the shards test the same one even when dev moves on during the build, and the OS it was
+    # built on, which the shards run on and are named after.
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      os: ${{ runner.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,8 +61,10 @@ jobs:
 
   # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does.
   e2e:
+    # "Desktop Linux · 1 of 2" or "Desktop macOS · 1 of 2" on the checks page.
+    name: Desktop ${{ needs.host.outputs.os }} · ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: host
-    runs-on: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
+    runs-on: ${{ needs.host.outputs.os == 'Linux' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -119,15 +123,25 @@ jobs:
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
+      # Each Playwright run also writes a JSON report, which the Summary step turns into the failed tests' list.
       - name: The app is signed into the test account
         if: env.ACCOUNT == 'true'
-        run: npm run e2e -- signed-in.spec.ts
+        run: npm run e2e -- signed-in.spec.ts --reporter=list,json
         env:
           CODYNC_E2E_ACCOUNT: 1
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-signed-in.json
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html,json
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-shard.json
+      # The failed tests on the checks page, without opening the log; also when the sandbox never started.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Desktop ${{ runner.os }} · ${{ matrix.shard }} of ${{ strategy.job-total }}
+          JOB_STATUS: ${{ job.status }}
+        run: node ../../tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --playwright "$RUNNER_TEMP/e2e-signed-in.json" "$RUNNER_TEMP/e2e-shard.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Logs
         if: failure()
         run: |

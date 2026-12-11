@@ -33,6 +33,7 @@ mod queue;
 mod rewind;
 mod roster;
 mod runs;
+mod saved_bot;
 mod section_order;
 pub mod setups;
 mod slash;
@@ -99,11 +100,13 @@ struct PendingHistory {
     request: uuid::Uuid,
     before_seq: i64,
     updates: HashMap<i64, Entry>,
+    connection: Option<u64>,
+    reply: Option<Value>,
 }
 
 impl PendingHistory {
-    fn new(before_seq: i64) -> Self {
-        Self { request: uuid::Uuid::new_v4(), before_seq, updates: HashMap::new() }
+    fn new(before_seq: i64, connection: Option<u64>) -> Self {
+        Self { request: uuid::Uuid::new_v4(), before_seq, updates: HashMap::new(), connection, reply: None }
     }
 }
 
@@ -217,6 +220,8 @@ pub struct App {
     pub(in crate::tui) send_receipts: SendReceipts,
     send_receipt_connection: u64,
     send_receipt_ready: bool,
+    stream_host: Option<String>,
+    saved_bots: Vec<saved_bot::Receipt>,
     replay_sends: Option<HashSet<(String, String)>>,
     replay_chats: Option<HashMap<String, ReplayChat>>,
     /// Lines scrolled up from the bottom of the chat (0 = follow new messages).
@@ -370,6 +375,8 @@ impl App {
             send_receipts: SendReceipts::default(),
             send_receipt_connection: 0,
             send_receipt_ready: false,
+            stream_host: None,
+            saved_bots: Vec::new(),
             replay_sends: None,
             replay_chats: None,
             chat_scroll: 0,
@@ -450,6 +457,10 @@ impl App {
 
     pub(in crate::tui) fn accepts_mirror_reply(&self, epoch: u64) -> bool {
         epoch == self.mirror_epoch && !self.send_receipts.rewound()
+    }
+
+    fn rpc_mirror_connection(&self) -> Option<u64> {
+        self.send_receipts.thread_read_connection().filter(|&current| current == self.send_receipt_connection)
     }
 
     pub(in crate::tui) fn replaying_mirror(&self) -> bool {
@@ -736,8 +747,12 @@ impl App {
             self.history_done.insert(id);
             return;
         }
-        let pending = PendingHistory::new(oldest);
-        let request = pending.request;
+        let pending = PendingHistory::new(oldest, self.rpc_mirror_connection());
+        self.request_history(id, pending);
+    }
+
+    fn request_history(&mut self, id: String, pending: PendingHistory) {
+        let (request, oldest) = (pending.request, pending.before_seq);
         self.pending_history.insert(id.clone(), pending);
         self.call("history", json!({"botId": id, "beforeSeq": oldest, "limit": 200}), After::History(id, request));
     }

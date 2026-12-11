@@ -64,7 +64,7 @@ pub(super) fn new_bot_view(buf: &mut Buffer, area: Rect, n: &NewBot) {
     if let Some(e) = &n.error {
         put(buf, inner.x, by - 1, inner.width, e, t.red.patch(t.panel));
     }
-    let create = if n.saving { " … Saving " } else { " ↵ Create " };
+    let create = if n.saving.is_some() { " … Saving " } else { " ↵ Create " };
     let x = put(buf, inner.x, by, 14, create, t.btn_primary) + 1;
     put(buf, x, by, 12, " esc Cancel ", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
     let hint = if n.field == NewBotField::Name { "tab color and shape" } else { "←→ change · tab next" };
@@ -87,7 +87,7 @@ mod tests {
             shape: 0,
             field: NewBotField::Color,
             error: None,
-            saving: false,
+            saving: None,
         };
         let previous = set_language(language);
         new_bot_view(&mut buf, area, &n);

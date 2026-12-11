@@ -71,6 +71,10 @@ impl Client {
         Self { base: base.trim_end_matches('/').into(), token: token.map(Into::into), rev: Arc::default() }
     }
 
+    pub(super) fn stream_covers(&self, rev: i64) -> bool {
+        rev <= self.rev.load(Ordering::Relaxed)
+    }
+
     pub fn token(&self) -> Option<String> {
         match &self.token {
             Some(t) => Some(t.to_string()),
@@ -143,6 +147,52 @@ impl Client {
             let r = c.call(method, &body).await;
             let _ = tx.send(Msg::Reply(after, r));
         });
+    }
+
+    pub(super) fn spawn_bot_snapshot(&self, id: String, host: String, after: After, tx: UnboundedSender<Msg>) {
+        let client = self.clone();
+        tokio::spawn(async move {
+            let read = async {
+                match client.call("getBot", &json!({"botId": id})).await {
+                    Ok(v) if v["hostId"].as_str() == Some(&host) => Ok(v["bot"].clone()),
+                    Ok(_) => Err("The host changed.".to_owned()),
+                    Err(error) if error == "unknown method" => client.legacy_bot_snapshot(&id, &host).await,
+                    Err(error) => Err(error),
+                }
+            };
+            let result = tokio::time::timeout(Duration::from_secs(10), read)
+                .await
+                .unwrap_or_else(|_| Err("The host took too long to answer.".to_owned()));
+            let _ = tx.send(Msg::Reply(after, result.map(|bot| json!({"bot": bot}))));
+        });
+    }
+
+    async fn legacy_bot_snapshot(&self, id: &str, host: &str) -> Result<Value, String> {
+        let token = self.token().ok_or(NOT_INSTALLED)?;
+        let response = crate::http()
+            .get(format!("{}/events?since=0&client=tui", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| e.to_string())?;
+        let mut events = std::pin::pin!(sse_values(response));
+        let Some(Ok(hello)) = events.next().await else { return Err("The host did not send a snapshot.".to_owned()) };
+        if hello["type"] != "hello" || hello["hostId"].as_str() != Some(host) {
+            return Err("The host changed.".to_owned());
+        }
+        let mut remaining = hello["catchUp"].as_u64();
+        while remaining != Some(0) {
+            let Some(Ok(event)) = events.next().await else { break };
+            if event["type"] == "resync" {
+                break;
+            }
+            if event["type"] == "bot" && event["bot"]["id"].as_str() == Some(id) {
+                return Ok(if event["bot"]["deleted"] == true { Value::Null } else { event["bot"].clone() });
+            }
+            remaining = remaining.map(|count| count.saturating_sub(1));
+        }
+        Ok(Value::Null)
     }
 
     /// Uploads `files` in 384 KiB chunks (under the channel's message limit, like the apps), then sends

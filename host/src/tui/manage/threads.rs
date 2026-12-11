@@ -510,7 +510,7 @@ impl App {
             _ => return,
         };
         let revision = row.as_ref().and_then(|row| row.rev).unwrap_or_default();
-        if !self.send_receipts.accept_thread_rows(connection, revision) {
+        if !self.send_receipts.accept_rpc_revision(connection, revision) {
             return;
         }
         if row.as_ref().is_some_and(|row| sent.matches(row) && self.thread_entries.agrees_with(&sent.thread, row)) {
@@ -540,7 +540,7 @@ impl App {
             .filter_map(|(owner, row)| (owner == thread).then_some(row))
             .collect();
         let revision = rows.iter().filter_map(|row| row.rev).max().unwrap_or_default();
-        if !self.send_receipts.accept_thread_rows(connection, revision) {
+        if !self.send_receipts.accept_rpc_revision(connection, revision) {
             return;
         }
         let confirmed = self.confirmed_thread_connection() == Some(connection)
@@ -571,7 +571,7 @@ impl App {
         let confirmed = owner == thread
             && self
                 .confirmed_thread_connection()
-                .is_some_and(|connection| self.send_receipts.accept_thread_rows(connection, 0));
+                .is_some_and(|connection| self.send_receipts.accept_rpc_revision(connection, 0));
         self.keep_thread_row(thread, row, confirmed, None);
     }
 
@@ -655,7 +655,7 @@ impl App {
         let stream = delivered.as_ref().and_then(|(_, row)| {
             let connection = connection.filter(|c| Some(*c) == current)?;
             let revision = row.rev.unwrap_or_default();
-            self.send_receipts.accept_thread_rows(connection, revision).then_some((connection, revision))
+            self.send_receipts.accept_rpc_revision(connection, revision).then_some((connection, revision))
         });
         let Overlay::Thread(s) = &mut self.overlays[index] else { return };
         s.restore_send_files();
@@ -2147,6 +2147,7 @@ mod tests {
 
     async fn go_to_keeps_an_open_bot_settings_form(select_bot: impl FnOnce(&mut App)) -> App {
         let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "hello", "rev": 0, "catchUp": 0})));
         bot_with(&mut app, &[]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "b", "name": "B"}})));
         let instructions = "Keep the working draft";
@@ -2177,8 +2178,10 @@ mod tests {
             serde_json::from_str::<Value>(body).expect("a JSON body"),
             json!({"id": "a", "description": instructions})
         );
+        let Some(Overlay::Form(form)) = app.overlays.last() else { panic!("the settings form is saving") };
+        let request = form.saving.expect("settings save request");
         app.on_msg(Msg::Reply(
-            After::Saved(app.mirror_epoch()),
+            After::Saved(app.bot_save(request)),
             Ok(json!({
                 "bot": {"id": "a", "name": "A", "description": instructions}
             })),

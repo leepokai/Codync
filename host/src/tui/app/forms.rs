@@ -36,7 +36,7 @@ impl App {
                 field: GroupField::Name,
                 cursor: 0,
                 error: None,
-                saving: false,
+                saving: None,
             }));
             return;
         }
@@ -87,7 +87,7 @@ impl App {
             field: 0,
             sub: 0,
             error: None,
-            saving: false,
+            saving: None,
             opened: Value::Null,
         };
         merge_toggles(&mut f.connectors, &self.market.0);
@@ -113,7 +113,7 @@ impl App {
             return None;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl && k.code == KeyCode::Char('o') && !f.saving && self.custom_icons {
+        if ctrl && k.code == KeyCode::Char('o') && f.saving.is_none() && self.custom_icons {
             let target = format!("bot:{}", f.bot_id);
             self.overlays.push(Overlay::Form(f));
             self.overlays.push(Overlay::Fields(Box::new(crate::tui::manage::icon_fields(target))));
@@ -366,7 +366,7 @@ impl App {
     }
 
     fn save_form(&mut self, f: &mut Form) {
-        if f.saving {
+        if f.saving.is_some() {
             return;
         }
         if f.name.text.trim().is_empty() {
@@ -375,9 +375,10 @@ impl App {
         }
         let mut body = f.changes();
         body["id"] = f.bot_id.clone().into();
-        f.saving = true;
+        let request = uuid::Uuid::new_v4();
+        f.saving = Some(request);
         f.error = None;
-        self.call("updateBot", body, After::Saved(self.mirror_epoch));
+        self.call("updateBot", body, After::Saved(self.bot_save(request)));
     }
 
     /// Whether bot `id` runs on a fallback now.

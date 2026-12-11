@@ -54,7 +54,8 @@ struct SendReceiptState {
     connection: u64,
     awaiting_hello: bool,
     rewound: bool,
-    thread_rev: i64,
+    // RPC revisions can invalidate a mirror, but never advance the stream cursor.
+    presentation_rev: i64,
     rows: HashMap<String, HashMap<i64, SendReceipt>>,
 }
 
@@ -73,7 +74,7 @@ impl SendReceipts {
         state.connection += 1;
         state.awaiting_hello = true;
         let rev = state.rows.values().flat_map(HashMap::values).filter_map(|r| r.rev).max().unwrap_or_default();
-        (state.connection, rev.max(state.thread_rev))
+        (state.connection, rev.max(state.presentation_rev))
     }
 
     pub(in crate::tui) fn invalidate_connection(&self) {
@@ -95,12 +96,12 @@ impl SendReceipts {
     }
 
     /// The next request samples this revision under the same lock that accepts the rows.
-    pub(in crate::tui) fn accept_thread_rows(&self, connection: u64, rev: i64) -> bool {
+    pub(in crate::tui) fn accept_rpc_revision(&self, connection: u64, rev: i64) -> bool {
         let mut state = self.0.locked();
         if state.connection != connection || state.awaiting_hello || state.rewound {
             return false;
         }
-        state.thread_rev = state.thread_rev.max(rev);
+        state.presentation_rev = state.presentation_rev.max(rev);
         true
     }
 
@@ -219,7 +220,8 @@ pub enum After {
     PairingDecided,
     Backends,
     Update,
-    Saved(u64),
+    Saved(super::saved_bot::Save),
+    SavedBot(super::saved_bot::Check),
     Connectors,
     Skills,
     Installed,

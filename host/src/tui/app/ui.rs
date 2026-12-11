@@ -225,7 +225,7 @@ pub struct NewBot {
     pub shape: usize,
     pub field: NewBotField,
     pub error: Option<String>,
-    pub saving: bool,
+    pub saving: Option<uuid::Uuid>,
 }
 
 #[derive(Clone)]
@@ -459,7 +459,7 @@ pub struct Form {
     /// Cursor inside the connector / skill toggles, the model options or the fallbacks.
     pub sub: usize,
     pub error: Option<String>,
-    pub saving: bool,
+    pub saving: Option<uuid::Uuid>,
     /// The settings as opened, to tell edits apart.
     pub opened: serde_json::Value,
 }
@@ -523,7 +523,7 @@ pub struct GroupForm {
     pub field: GroupField,
     pub cursor: usize,
     pub error: Option<String>,
-    pub saving: bool,
+    pub saving: Option<uuid::Uuid>,
 }
 
 /// The pair-a-phone sheet's code: on its way, shown (its pairing link, and the short code to type when the

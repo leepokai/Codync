@@ -10,8 +10,8 @@ use crate::api::CATCH_UP_PER_BOT;
 use super::bot::CompletionReply;
 use super::completion_history::{LegacyReply, LegacyTurnStart, ObservedReply};
 use super::{
-    After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SEND_EVENT_GRACE, SendReceiptCheck,
-    Status, merge_toggles,
+    After, App, Bot, BotWork, Dir, Entry, Kind, Msg, Overlay, ReplayChat, SEND_EVENT_GRACE, SendReceiptCheck, Status,
+    merge_toggles,
 };
 
 const UNCONFIRMED_SEND: &str = "Couldn't confirm the send. Draft kept. Enter retries.";
@@ -82,6 +82,7 @@ impl App {
                 self.entries.clear();
                 self.reading.clear();
                 self.pending_history.clear();
+                self.saved_bots.clear();
                 self.history_done.clear();
                 self.mirror_epoch += 1;
                 self.rewind_threads();
@@ -106,9 +107,9 @@ impl App {
                 }
                 for overlay in &mut self.overlays {
                     match overlay {
-                        Overlay::Form(f) => f.saving = false,
-                        Overlay::NewBot(f) => f.saving = false,
-                        Overlay::Group(f) => f.saving = false,
+                        Overlay::Form(f) => f.saving = None,
+                        Overlay::NewBot(f) => f.saving = None,
+                        Overlay::Group(f) => f.saving = None,
                         _ => {}
                     }
                 }
@@ -185,6 +186,7 @@ impl App {
                 self.catch_up_left = v["catchUp"].as_u64();
                 self.send_receipt_ready = true;
                 self.send_receipts.received_hello(self.send_receipt_connection);
+                self.stream_host = v["hostId"].as_str().map(str::to_owned);
                 self.replayed_deletions.clear();
                 self.completions_before_live.clear();
                 if self.catch_up_left.is_some() {
@@ -192,6 +194,8 @@ impl App {
                         .extend(self.streamed_completions.values().filter_map(|(_, reply)| reply.clone()));
                 }
                 self.snapshot_floors();
+                self.resume_history_replies();
+                self.check_saved_bots();
                 self.network = v["network"].clone();
                 self.setups_changed(&v["agentSetups"], false);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
@@ -488,21 +492,52 @@ impl App {
         }
     }
 
+    fn resume_history_replies(&mut self) {
+        let ready: Vec<_> = self
+            .pending_history
+            .iter_mut()
+            .filter_map(|(id, page)| Some((id.clone(), page.request, page.reply.take()?)))
+            .collect();
+        for (id, request, value) in ready {
+            self.finish_history(&id, request, Ok(value));
+        }
+    }
+
     fn finish_history(&mut self, id: &str, request: uuid::Uuid, result: Result<Value, String>) {
-        if self.pending_history.get(id).is_none_or(|page| page.request != request) {
+        if self.send_receipts.rewound() || self.pending_history.get(id).is_none_or(|page| page.request != request) {
             return;
         }
         let Some(mut page) = self.pending_history.remove(id) else { return };
         let Ok(value) = result else { return };
         let entries = value["entries"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let rows: Vec<_> = entries
+            .iter()
+            .filter_map(Entry::parse)
+            .filter(|(bot, row)| bot == id && row.seq > 0 && row.seq < page.before_seq)
+            .collect();
+        let rev = rows.iter().filter_map(|(_, row)| row.rev).max().unwrap_or_default();
+        let connection = self.rpc_mirror_connection();
+        if let Some(connection) = connection
+            && page.connection != Some(connection)
+            && rev > self.replay_rev
+        {
+            // A page ahead of the new hello may belong to the previous host timeline.
+            page.connection = Some(connection);
+            page.request = uuid::Uuid::new_v4();
+            self.request_history(id.to_owned(), page);
+            return;
+        }
+        if !connection.is_some_and(|connection| self.send_receipts.accept_rpc_revision(connection, rev))
+            && !self.client.stream_covers(rev)
+        {
+            page.reply = Some(value);
+            self.pending_history.insert(id.to_owned(), page);
+            return;
+        }
         if entries.is_empty() {
             self.history_done.insert(id.to_owned());
         }
-        for value in entries {
-            let Some((bot, row)) = Entry::parse(value) else { continue };
-            if bot != id || row.seq <= 0 || row.seq >= page.before_seq {
-                continue;
-            }
+        for (bot, row) in rows {
             let (candidate, other) = match page.updates.remove(&row.seq) {
                 Some(buffered) if buffered.rev >= row.rev => (buffered, Some(row)),
                 buffered => (row, buffered),
@@ -544,7 +579,7 @@ impl App {
         replied
     }
 
-    fn upsert_bot(&mut self, v: &Value, live: bool) {
+    pub(super) fn upsert_bot(&mut self, v: &Value, live: bool) {
         let Some(id) = v["id"].as_str() else { return };
         if v["deleted"].as_bool().unwrap_or(false) {
             self.remove_bot(id);
@@ -702,9 +737,12 @@ impl App {
             self.finish_history(&id, request, r);
             return;
         }
-        if let After::Saved(epoch) = after
-            && epoch != self.mirror_epoch
-        {
+        if let After::Saved(save) = after {
+            self.bot_saved(save, r);
+            return;
+        }
+        if let After::SavedBot(check) = after {
+            self.saved_bot_checked(check, r);
             return;
         }
         if let After::Queued(epoch) = after
@@ -725,21 +763,6 @@ impl App {
                     }
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::Read(id) => self.read_failed(id),
-                    After::Saved(_) => match self.overlays.last_mut() {
-                        Some(Overlay::Form(f)) => {
-                            f.saving = false;
-                            f.error = Some(e);
-                        }
-                        Some(Overlay::NewBot(n)) => {
-                            n.saving = false;
-                            n.error = Some(e);
-                        }
-                        Some(Overlay::Group(g)) => {
-                            g.saving = false;
-                            g.error = Some(e);
-                        }
-                        _ => {}
-                    },
                     After::Dirs(id) | After::WorkspaceSelected(id) => {
                         if let Some(Overlay::Folder(p)) = self.overlays.last_mut()
                             && p.request_id == id
@@ -770,6 +793,8 @@ impl App {
             | After::Sent { .. }
             | After::CheckSendReceipt { .. }
             | After::History(_, _)
+            | After::Saved(_)
+            | After::SavedBot(_)
             | After::Connection(_, _)
             | After::Pairing
             | After::Cloud
@@ -863,31 +888,6 @@ impl App {
                     p.query.clear();
                     p.cursor = 0;
                     p.error = None;
-                }
-            }
-            After::Saved(_) => {
-                let saved = self
-                    .overlays
-                    .iter()
-                    .rposition(|o| matches!(o, Overlay::Form(_) | Overlay::NewBot(_) | Overlay::Group(_)));
-                // A new bot or group opens ready to type; an edit goes back to where it was.
-                let created = saved.is_some_and(|i| match &self.overlays[i] {
-                    Overlay::NewBot(_) => true,
-                    Overlay::Group(g) => g.group_id.is_none(),
-                    _ => false,
-                });
-                if let Some(i) = saved {
-                    self.overlays.truncate(i);
-                }
-                if let Some(id) = v["bot"]["id"].as_str() {
-                    let id = id.to_owned();
-                    self.upsert_bot(&v["bot"], false);
-                    if created {
-                        self.select(&id);
-                        self.chat_page = true;
-                        self.focus = Focus::Chat;
-                        self.typing = true;
-                    }
                 }
             }
             After::Connectors | After::Skills => {
@@ -1123,7 +1123,7 @@ mod tests {
     }
 
     fn prepare_history(app: &mut App, bot: &str) -> After {
-        let page = super::super::PendingHistory::new(app.oldest(bot).unwrap_or(i64::MAX));
+        let page = super::super::PendingHistory::new(app.oldest(bot).unwrap_or(i64::MAX), app.rpc_mirror_connection());
         let request = page.request;
         app.pending_history.insert(bot.to_owned(), page);
         After::History(bot.to_owned(), request)
@@ -1277,7 +1277,7 @@ mod tests {
             },
         );
         let old_reply = After::Sent { key: "a".into(), nonce: "pending".into(), epoch: app.mirror_epoch };
-        let old_save = After::Saved(app.mirror_epoch);
+        let old_save = After::Saved(app.bot_save(uuid::Uuid::new_v4()));
         app.on_msg(Msg::Rewind(SendReceipts::default()));
         assert!(old_task.await.unwrap_err().is_cancelled());
         let mut old = entry_event(10);
@@ -1757,7 +1757,7 @@ mod tests {
         app.on_event(&json!({"type": "hello", "rev": 10, "catchUp": 0}));
         app.on_msg(completion_event("a", 11, "working", None));
         app.on_msg(Msg::Reply(
-            After::Saved(app.mirror_epoch),
+            After::Saved(app.bot_save(uuid::Uuid::new_v4())),
             Ok(json!({"bot": {"id": "a", "name": "Renamed", "rev": 13, "status": "idle", "completionReplyId": "saved"}})),
         ));
         assert!(app.toasts.is_empty());
@@ -3154,6 +3154,229 @@ mod tests {
 
     fn restored_bot(id: &str, name: &str, rev: i64) -> Value {
         json!({"type": "bot", "rev": rev, "bot": {"id": id, "name": name, "rev": rev}})
+    }
+
+    async fn starting_at_revision(routes: axum::Router) -> (RestoredStream, UnboundedReceiver<HistoryRequest>) {
+        let (client, mut requests, pages) = stream_with_routes("2.59.1", routes).await;
+        let (tx, mut messages) = unbounded_channel();
+        let mut app = App::new(client.clone(), tx.clone(), String::new());
+        client.spawn_stream(tx);
+        let events = expect_stream(&mut requests, 0).await;
+        events.send(restore_hello(20, 2)).unwrap();
+        events.send(restored_bot("a", "Alpha", 15)).unwrap();
+        events.send(entry_at_rev(entry_event(11), 20)).unwrap();
+        read_events(&mut app, &mut messages, 3).await;
+        (RestoredStream { app, requests, messages, events }, pages)
+    }
+
+    #[tokio::test]
+    async fn a_restore_between_the_cursor_and_a_saved_bot_revision_reloads_settings() {
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) =
+            starting_at_revision(axum::Router::new()).await;
+        let saved = restored_bot("a", "Discarded name", 30);
+        app.on_msg(Msg::Reply(After::Saved(app.bot_save(uuid::Uuid::new_v4())), Ok(json!({"bot": saved["bot"]}))));
+        assert_eq!(app.bots["a"].name, "Discarded name");
+        app.drafts.insert("a".into(), Editor::with("Keep typing"));
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(25, 0)).unwrap();
+        let replay = expect_stream(&mut requests, 0).await;
+        replay.send(restore_hello(25, 1)).unwrap();
+        replay.send(restored_bot("a", "Alpha", 15)).unwrap();
+        finish_recovery(&mut app, &mut messages).await;
+        replay.send(restored_bot("a", "New name after restore", 26)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        assert_eq!(app.bots["a"].name, "New name after restore");
+        assert_eq!(app.drafts["a"].text, "Keep typing");
+    }
+
+    #[tokio::test]
+    async fn a_restore_between_the_cursor_and_a_history_edit_reloads_the_old_text() {
+        let (RestoredStream { mut app, mut requests, mut messages, events }, mut pages) =
+            starting_at_revision(axum::Router::new()).await;
+        app.selected = Some("a".into());
+        let mut original = entry_at_rev(entry_event(7), 12);
+        original["entry"]["data"]["text"] = "Original message".into();
+        let mut edited = entry_at_rev(original.clone(), 30);
+        edited["entry"]["data"]["text"] = "Discarded edit".into();
+        app.load_history();
+        let (request, reply) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        assert_eq!(request, json!({"botId": "a", "beforeSeq": 11, "limit": 200}));
+        reply.send(history_page(&[edited["entry"].clone()], 11, 200)).unwrap();
+        read_page(&mut app, &mut messages).await;
+        assert_eq!(app.entries["a"][&7].text(), "Discarded edit");
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(25, 0)).unwrap();
+        let replay = expect_stream(&mut requests, 0).await;
+        replay.send(restore_hello(25, 2)).unwrap();
+        replay.send(restored_bot("a", "Alpha", 15)).unwrap();
+        replay.send(entry_at_rev(entry_event(11), 20)).unwrap();
+        finish_recovery(&mut app, &mut messages).await;
+        assert!(!app.entries["a"].contains_key(&7));
+        app.load_history();
+        let (request, reply) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        assert_eq!(request, json!({"botId": "a", "beforeSeq": 11, "limit": 200}));
+        reply.send(history_page(&[original["entry"].clone()], 11, 200)).unwrap();
+        read_page(&mut app, &mut messages).await;
+        assert_eq!(app.entries["a"][&7].text(), "Original message");
+    }
+
+    async fn read_page(app: &mut App, messages: &mut UnboundedReceiver<Msg>) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while app.pending_history.contains_key("a") {
+                app.on_msg(messages.recv().await.unwrap());
+            }
+        })
+        .await
+        .expect("the app accepts the history page");
+    }
+
+    fn delayed_bot_read() -> (axum::Router, UnboundedReceiver<HistoryRequest>) {
+        use axum::{Json, routing::post};
+        let (opened, reads) = unbounded_channel::<HistoryRequest>();
+        let routes = axum::Router::new().route(
+            "/api/getBot",
+            post(move |Json(body): Json<Value>| {
+                let (send, receive) = oneshot::channel();
+                opened.send((body, send)).unwrap();
+                async move {
+                    let (status, body) = receive.await.unwrap();
+                    (status, Json(body))
+                }
+            }),
+        );
+        (routes, reads)
+    }
+
+    #[tokio::test]
+    async fn a_delayed_save_reads_the_current_bot_even_when_other_writes_passed_its_revision() {
+        let (routes, mut reads) = delayed_bot_read();
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        let saved = restored_bot("a", "Discarded name", 30);
+        let after = After::Saved(app.bot_save(uuid::Uuid::new_v4()));
+        drop(events);
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(31, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        app.on_msg(Msg::Reply(after, Ok(json!({"bot": saved["bot"]}))));
+        assert_eq!(app.bots["a"].name, "Alpha", "do not install the old reply while verifying it");
+        let (request, respond) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        assert_eq!(request, json!({"botId": "a"}));
+        let current = restored_bot("a", "Current name", 25);
+        respond.send((StatusCode::OK, json!({"hostId": "host", "bot": current["bot"]}))).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while app.bots["a"].name == "Alpha" {
+                app.on_msg(messages.recv().await.unwrap());
+            }
+        })
+        .await
+        .expect("the verified bot replaces the previous view");
+        assert_eq!(app.bots["a"].name, "Current name");
+        drop(reconnect);
+        let _next = expect_stream(&mut requests, 31).await;
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_reply_crossing_a_second_reconnect_is_read_again_on_the_current_connection() {
+        let (routes, mut reads) = delayed_bot_read();
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        let saved = restored_bot("a", "Old save", 30);
+        let after = After::Saved(app.bot_save(uuid::Uuid::new_v4()));
+        drop(events);
+        let reconnect = expect_stream(&mut requests, 20).await;
+        app.on_msg(Msg::Reply(after, Ok(json!({"bot": saved["bot"]}))));
+        assert_eq!(app.bots["a"].name, "Alpha", "the save arrived before the new hello");
+        reconnect.send(restore_hello(31, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        let (_, first) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        drop(reconnect);
+
+        let latest = expect_stream(&mut requests, 31).await;
+        latest.send(restore_hello(35, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        first.send((StatusCode::OK, json!({"hostId": "host", "bot": saved["bot"]}))).unwrap();
+        read_bot_snapshot(&mut app, &mut messages).await;
+        assert_eq!(app.bots["a"].name, "Alpha", "the first snapshot is from the previous connection");
+
+        let (_, current) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        latest.send(restored_bot("a", "Newer streamed name", 37)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        current.send((StatusCode::OK, json!({"hostId": "host", "bot": saved["bot"]}))).unwrap();
+        read_bot_snapshot(&mut app, &mut messages).await;
+        assert_eq!(app.bots["a"].name, "Newer streamed name");
+    }
+
+    async fn read_bot_snapshot(app: &mut App, messages: &mut UnboundedReceiver<Msg>) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let message = messages.recv().await.unwrap();
+                let snapshot = matches!(message, Msg::Reply(After::SavedBot(_), _));
+                app.on_msg(message);
+                if snapshot {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the bot snapshot reply arrived");
+    }
+
+    #[tokio::test]
+    async fn an_old_host_rechecks_a_delayed_save_from_a_separate_snapshot() {
+        let (routes, mut reads) = delayed_bot_read();
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        let saved = restored_bot("a", "Old save", 30);
+        let after = After::Saved(app.bot_save(uuid::Uuid::new_v4()));
+        drop(events);
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(31, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        app.on_msg(Msg::Reply(after, Ok(json!({"bot": saved["bot"]}))));
+        let (_, reply) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        reply.send((StatusCode::NOT_FOUND, json!({"error": "unknown method"}))).unwrap();
+
+        let read = expect_stream(&mut requests, 0).await;
+        read.send(json!({"type": "hello", "hostId": "host", "rev": 31})).unwrap();
+        read.send(restored_bot("a", "Backup name", 17)).unwrap();
+        read_bot_snapshot(&mut app, &mut messages).await;
+        assert_eq!(app.bots["a"].name, "Backup name");
+        assert_eq!(app.client.rev.load(std::sync::atomic::Ordering::Relaxed), 31);
+    }
+
+    #[tokio::test]
+    async fn a_history_reply_ahead_of_its_new_connection_is_read_again_at_the_same_boundary() {
+        let (RestoredStream { mut app, mut requests, mut messages, events }, mut pages) =
+            starting_at_revision(axum::Router::new()).await;
+        app.selected = Some("a".into());
+        app.load_history();
+        let (before, first_page) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 20).await;
+        let stale = entry_at_rev(entry_event(7), 30);
+        first_page.send(history_page(&[stale["entry"].clone()], 11, 200)).unwrap();
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(2), messages.recv()).await.unwrap().unwrap();
+            let page = matches!(message, Msg::Reply(After::History(_, _), _));
+            app.on_msg(message);
+            if page {
+                break;
+            }
+        }
+        assert!(!app.entries["a"].contains_key(&7));
+
+        reconnect.send(restore_hello(25, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        let (retried, fresh_page) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        assert_eq!(retried, before);
+        let restored = entry_at_rev(entry_event(7), 12);
+        fresh_page.send(history_page(&[restored["entry"].clone()], 11, 200)).unwrap();
+        read_page(&mut app, &mut messages).await;
+        assert_eq!(app.entries["a"][&7].rev, Some(12));
+        assert_eq!(app.mirror_epoch, 0, "a rejected stale page doesn't reset the mirror");
     }
 
     async fn confirmed_restore_with(

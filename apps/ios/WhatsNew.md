@@ -8,17 +8,23 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.61.1
 ### zh-Hant
+- 輸入框和訊息裡的指令標籤前面加上來源圖示（例如 Claude Code 的標誌），樣子和電腦版一致。
+- 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再像跳一下。
 - 機器人之間的訊息現在是一個對話：從聊天裡的那一行點進去就能看，也能自己加入發言。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- 設定的「聊天」新增「顯示例行任務執行」：關閉後，例行任務每次執行留在聊天裡的那一行會隱藏，結果回覆和需要你處理的失敗仍會顯示。
 - thread 的模型面板底部現在可以直接改權限模式、Fast 和摘要時機，跟聊天的一樣；開啟「Thread 設定」時改的是所有 thread 的設定，聊天不受影響。Thread 設定也有自己的權限模式、Fast 和摘要時機。
 - 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改用 iPhone 系統的對話框；點對話框外面即可取消。
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
 
 ### en-US
+- Commands in the message box and in your messages now show their source's icon, such as the Claude Code logo, as on the computer.
+- A message you send now glides up a little more slowly instead of seeming to jump.
 - Messages between bots are now a conversation: open it from its line in the chat, and join in yourself. This version is required to keep using Codync.
 - Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A routine that runs again and again now takes one line in the chat, with a count.
+- Settings › Chat has Show routine runs: turn it off to hide the line each routine run leaves in the chat. The run's reply and a failure that needs you still show.
 - A thread's model panel now ends in the same controls as the chat's: change its permissions, Fast mode and when it's summarized right there. With Thread settings on, a change goes to all the bot's threads; the chat stays as it is. Thread settings get their own permissions, Fast mode and summarizing.
 - Confirmations (delete, stop, sign out, start over and the like) and error notices now use the iPhone's system dialogs; tap outside one to cancel.
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.

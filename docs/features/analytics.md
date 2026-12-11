@@ -65,7 +65,8 @@ can be traced from the events around it:
   terminal UI); crashes are already caught.
 - **Display preferences send nothing.** A device's own look (Settings › Appearance: theme, text
   size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
-  trace, so switching one is not an event.
+  trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
+  (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
   (`env = dev`) during the change's e2e test.

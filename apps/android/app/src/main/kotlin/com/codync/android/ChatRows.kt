@@ -219,13 +219,16 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
     val waiting = (conversation?.waiting ?: 0) > 0
     val status = links.state(waiting)
     val failed = links.failed
+    val lead = fill(tr(links.lead), "count" to links.size.toString())
+    // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
+    val label = listOfNotNull(lead, link.name, status?.let { tr(it) }).joinToString(" ")
     Row(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
         Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
         if (conversation != null) store.openBot(link.id)
-    }.semantics(mergeDescendants = true) {}.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+    }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         if (failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-        Text(fill(tr(links.lead), "count" to links.size.toString()), style = Type.footnote,
+        Text(lead, style = Type.footnote,
             color = if (failed) Palette.danger else Palette.secondary, maxLines = 1)
         if (peer != null) BotAvatar(peer, state.bots, 18.dp)
         // The name gives way to the state, never the other way round.

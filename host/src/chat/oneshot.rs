@@ -14,6 +14,10 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
+mod hold;
+
+pub use hold::{Held, Unheld};
+
 /// The job's answer is not the paused bot's: the generation moved since the job started (before the agent started,
 /// while it and its session were being set up, or before the answer's cleanup finished). Callers read it as "waits
 /// for the resume".
@@ -28,25 +32,13 @@ impl std::fmt::Display for Paused {
 
 impl std::error::Error for Paused {}
 
-/// Whether the throwaway agent may use tools. A side question (`chat::side`) must not, and only Claude's adapter
-/// can be opened with none: a harness that can't is refused rather than run with its own tools.
+/// Whether the throwaway agent may use tools. A side question (`chat::side`) must not: Claude's adapter is opened
+/// with none, every other harness held read only ([`hold`]), its requests refused.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tools {
+enum Tools {
     On,
     Off,
 }
-
-/// The harness has no way to open a session without tools (`Tools::Off`).
-#[derive(Debug)]
-pub struct ToolsCannotBeOff;
-
-impl std::fmt::Display for ToolsCannotBeOff {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("this agent can't run without tools")
-    }
-}
-
-impl std::error::Error for ToolsCannotBeOff {}
 
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
 /// Claude gets a real system prompt, no tools, no settings and no saved session; an agent with ACP
@@ -54,13 +46,13 @@ impl std::error::Error for ToolsCannotBeOff {}
 /// that saves sessions and offers `session/delete` gets the job's deleted (Codex archives it), or it would show in
 /// the user's own history (#346).
 pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<String> {
-    one_shot_with(hub, cfg, system, user, Tools::On).await
+    Ok(job(hub, cfg, system, user, Tools::On, JobModel::Cheapest).await?.0)
 }
 
-/// [`one_shot`], with `tools` saying whether the agent may use any: [`Tools::Off`] fails on a harness that can't
-/// open a session without them, before that session is created.
-pub async fn one_shot_with(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, tools: Tools) -> Result<String> {
-    job(hub, cfg, system, user, tools, JobModel::Cheapest).await
+/// [`one_shot`] without tools, and what held the agent read only. Fails with [`Unheld`] on an agent nothing holds.
+pub async fn tool_less(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<(String, Held)> {
+    let (reply, held) = job(hub, cfg, system, user, Tools::Off, JobModel::Cheapest).await?;
+    Ok((reply, held.expect("a job without tools says what held it")))
 }
 
 /// Which model a background job runs on.
@@ -75,7 +67,7 @@ pub enum JobModel {
 
 /// [`one_shot`] on the model `model` says (dreaming's, `agent::fallback::dreaming`).
 pub async fn one_shot_on(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, model: JobModel) -> Result<String> {
-    job(hub, cfg, system, user, Tools::On, model).await
+    Ok(job(hub, cfg, system, user, Tools::On, model).await?.0)
 }
 
 async fn job(
@@ -85,7 +77,7 @@ async fn job(
     user: &str,
     tools: Tools,
     model: JobModel,
-) -> Result<String> {
+) -> Result<(String, Option<Held>)> {
     // The generation this job runs under, read before anything else: the open check below and the prompt write further
     // on are both admitted against it, so a pause that runs its whole course (pause and resume) while the agent and its
     // session are being set up still refuses this job — a resume does not move the generation back.
@@ -104,7 +96,10 @@ async fn job(
     if crate::agent::auth::launch_reads_vault(&hub.store, &cfg.backend, profile)? {
         crate::market::vault::unlock(hub.clone()).await?;
     }
-    let (env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
+    let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, profile)?;
+    if tools == Tools::Off {
+        codync_agent::readonly::launch_env(&cfg.backend, &mut env);
+    }
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
     let mut conn = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
@@ -125,11 +120,6 @@ async fn job(
     .await?;
     grants.held_by(&conn.acp);
     let acp = conn.acp.clone();
-    // A harness without a way to turn tools off never gets the session: the job would run with its own tools.
-    if tools == Tools::Off && conn.adapter() != Adapter::Claude {
-        acp.kill().await;
-        return Err(anyhow::Error::new(ToolsCannotBeOff));
-    }
     let mut opened = None;
     let result = async {
         let mut params = json!({"cwd": cwd, "mcpServers": []});
@@ -151,9 +141,17 @@ async fn job(
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;
         // also Claude's behind a gateway, which may serve no cheapest model (#772), and one the config names.
-        if conn.adapter() != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
-            crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?;
-        }
+        let session = if conn.adapter() != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
+            crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?
+        } else {
+            res
+        };
+        // Claude's session has no tools; any other is held in its most careful mode.
+        let held = match tools {
+            Tools::On => None,
+            Tools::Off if conn.adapter() == Adapter::Claude => Some(Held::NoTools),
+            Tools::Off => Some(hold::hold_mode(&acp, &cfg.backend, &sid, &session).await?),
+        };
         // Unlocking the vault, starting the agent and opening its session take time, and a pause can land while they
         // do: this prompt would spend for a paused bot, so it is admitted against the generation the job started
         // under. The ticket is taken in the same transaction as the pause's `block`, so a pause that lands after this
@@ -202,7 +200,7 @@ async fn job(
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &mut out);
         }
-        reply(answer, out)
+        Ok((reply(answer, out)?, held))
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {

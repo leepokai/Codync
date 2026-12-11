@@ -20,7 +20,7 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pauseEcho } from '../lib/host-pause.ts'
-import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { pendingCards, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -356,6 +356,12 @@ export class BotStore extends BotSync {
   /** A thread picked onto its own agent can follow its bot again here (`setThreadModel` with `follow`). */
   get threadsFollowBots() {
     return this.hello?.threadFollow === true
+  }
+
+  /** A thread's permissions, Fast mode and compaction change in its model panel here (`setThreadOptions`), and Thread
+   *  settings have their own. */
+  get changesThreadOptions() {
+    return this.hello?.threadOptions === true
   }
 
   /** A thread can be renamed here (`renameWork`). */
@@ -900,6 +906,12 @@ export class BotStore extends BotSync {
     return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, follow: true }))
   }
 
+  /** Changes one thread's permissions (`mode`), Fast mode or compaction, only the one named: the thread's own, or with
+   *  Thread settings on the bot's threads' (the chat stays); `follow` drops what the thread keeps of its own. */
+  setThreadOptions(botId: string, taskId: string, options: ThreadOptions): Promise<boolean> {
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadOptions', { botId, taskId, ...options }))
+  }
+
   /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
   private threadSaves = new Map<string, Promise<boolean>>()
 
@@ -938,17 +950,28 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('retryWork', { botId, taskId }))
   }
 
-  /** The history between a bot and one peer. Never upserted: old notices would break `loadOlder`'s paging. */
-  async botConversation(botId: string, peerId: string): Promise<Entry[]> {
-    return (await this.ready()).botConversation(botId, peerId)
-  }
-
   /** What `backend` already has in the user's home, not the Codync skills and connectors a bot passes on. */
   async agentGear(backend: string): Promise<{ skills: AgentGearItem[]; connectors: AgentGearItem[]; rules: AgentGearItem[]; plugins: AgentGearItem[] }> {
     const client = this.client
     if (!client) throw new Error("Couldn't load what this agent brings.")
     const value = await client.call<{ skills?: AgentGearItem[]; connectors?: AgentGearItem[]; rules?: AgentGearItem[]; plugins?: AgentGearItem[] }>('agentGear', { backend })
     return { skills: value.skills ?? [], connectors: value.connectors ?? [], rules: value.rules ?? [], plugins: value.plugins ?? [] }
+  }
+
+  private mcpCache = new Map<string, AgentMcp>()
+
+  /** The last `agentMcp` answer for a login ('' = the default one), so reopening the card shows it at once. */
+  cachedMcp(backend: string, loginProfile: string): AgentMcp | undefined {
+    return this.mcpCache.get(`${backend}\n${loginProfile}`)
+  }
+
+  /** The MCP servers `backend` has on one login (the host reads them with the agent itself: slow the first time, then cached there). */
+  async agentMcp(backend: string, loginProfile: string, refresh = false): Promise<AgentMcp> {
+    const client = this.client
+    if (!client) throw new Error("Couldn't load this login's connectors.")
+    const value = await client.call<AgentMcp>('agentMcp', { backend, loginProfile: loginProfile || null, refresh }, 150_000)
+    this.mcpCache.set(`${backend}\n${loginProfile}`, value)
+    return value
   }
 
   async save(draft: BotDraft) {
@@ -1118,4 +1141,20 @@ export interface AgentGearItem {
   name: string
   description?: string
   detail?: string
+}
+
+/** One MCP server an agent has on a login (`agentMcp`): `account` ones come with the login, `shared` ones from the computer's setup. */
+export interface AgentMcpServer {
+  name: string
+  group: 'account' | 'shared'
+  state: 'connected' | 'needsAuth' | 'failed' | 'unchecked' | 'disabled'
+  detail: string
+  reason?: string
+}
+
+export interface AgentMcp {
+  supported: boolean
+  /** Epoch milliseconds. */
+  checkedAt: number
+  servers: AgentMcpServer[]
 }

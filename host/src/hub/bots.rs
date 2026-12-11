@@ -75,6 +75,8 @@ impl Hub {
         cfg.id = uuid::Uuid::new_v4().to_string();
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
+        // Only the host makes two bots' conversation.
+        cfg.conversation = None;
         // No name yet (Grok Bot's flow): it gets one after its first few conversations.
         cfg.auto_name = !cfg.is_group() && cfg.name.trim().is_empty();
         if cfg.auto_name {
@@ -169,7 +171,13 @@ impl Hub {
             let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
             check(&row)?;
             let mut cfg = patch::patched(&row.config, patch)?;
-            if cfg.is_group() {
+            // A conversation is its two sides: they and its name aren't the user's to change.
+            cfg.conversation.clone_from(&row.config.conversation);
+            if cfg.conversation.is_some() {
+                if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
+                    return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
+                }
+            } else if cfg.is_group() {
                 cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
@@ -183,6 +191,9 @@ impl Hub {
             (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
+        if cfg.name != before.name && !cfg.is_group() {
+            crate::chat::team::conversation::renamed(self, &id);
+        }
         crate::agent::project_settings::offer(self, Some(&before), &cfg);
         // A bot taken out of a group loses its group chat there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
@@ -224,6 +235,10 @@ impl Hub {
             if cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
+                || cfg.thread_mode != before.thread_mode
+                || cfg.thread_fast_mode != before.thread_fast_mode
+                || cfg.thread_compaction != before.thread_compaction
+                || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
                 || cfg.compaction != before.compaction

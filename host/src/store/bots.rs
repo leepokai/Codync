@@ -136,16 +136,17 @@ impl Store {
             "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
             [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size and cache
-        // life (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, cache
+        // life and the session kept over a long card (`agent::bot::compaction`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5 OR k = ?6",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
                 format!("compaction.own.{id}"),
                 format!("cache.life.{id}"),
+                format!("compaction.longKept.{id}"),
             ],
         )?;
         // A thread's context use (`chat::work::context_use`).
@@ -200,7 +201,8 @@ impl Store {
         let mut totals = Badge::default();
         for b in rows.iter().filter(|b| !b.deleted && (!b.config.hidden || b.config.plain)) {
             let badge = self.badge(&b.config.id, b.read_rev);
-            if !b.config.hidden {
+            // Two bots' conversation isn't in the roster: what's said there isn't unread, a card there still waits.
+            if !b.config.hidden && b.config.conversation.is_none() {
                 totals.unread += badge.unread;
             }
             totals.waiting += badge.waiting;
@@ -271,6 +273,7 @@ mod tests {
             id: "b1".into(),
             kind: BotKind::Agent,
             members: vec![],
+            conversation: None,
             name: "Rev".into(),
             description: String::new(),
             avatar_color: "blue".into(),
@@ -286,6 +289,9 @@ mod tests {
             fallbacks: vec![],
             thread_agent: None,
             thread_fallbacks: Vec::new(),
+            thread_mode: None,
+            thread_fast_mode: None,
+            thread_compaction: None,
             self_fallbacks: true,
             pinned: false,
             lead: false,
@@ -384,8 +390,14 @@ mod tests {
         s.kv_set("fallback.session.b1.codex", "s1").unwrap();
         s.kv_set("fallback.on.b1", "codex").unwrap();
         s.kv_set("fallback.on.b10", "codex").unwrap();
-        let compaction =
-            ["compaction.b1.s1", "compaction.summary.b1.s1", "context.window.b1", "compaction.own.b1", "cache.life.b1"];
+        let compaction = [
+            "compaction.b1.s1",
+            "compaction.summary.b1.s1",
+            "context.window.b1",
+            "compaction.own.b1",
+            "cache.life.b1",
+            "compaction.longKept.b1",
+        ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }

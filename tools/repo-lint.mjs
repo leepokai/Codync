@@ -4,7 +4,7 @@
 // them (a merge: only those that differ from both sides), and adds the checks that read the staged diff; the
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,6 +33,11 @@ export const CHECKS = [
     message: "Keep the agents' brand tables the same (ids, colors, gradient stops and directions) in desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift` and Android `AgentIcon.kt`, each row written like the table's others (docs/design/visual-language.md#agent-logos).",
   },
   {
+    name: 'prompt-format',
+    run: (src) => promptFormat(src),
+    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md). A file in PROMPT_PENDING may keep only its counted old lines until it moves over; lower its count when you take some out.",
+  },
+  {
     name: 'build-number',
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
@@ -42,6 +47,52 @@ export const CHECKS = [
 ]
 
 const SUPPRESS = String.raw`@Suppress(Lint)?\(`
+
+/** The bracket headers and quote marks the host's prompts used before `host/src/prompt` (docs/architecture/prompt-format.md). */
+const PROMPT_LEGACY = String.raw`\[Codync[: ]|\[Task\]( [A-Za-z"\\{]|["\\]|$)|«|»|\[The user|\[Your chat|\[Group chat|\[Attached files|\[sent files|\[Selected:|\[codync-network\]|\[Login for|\[Connection setup`
+/** Where prompt text is written: the host, its crates and the fake agents that read it. */
+const PROMPT_PATHS = ['host/src/*.rs', 'host/crates/*.rs', 'host/tests/fixtures/*.py']
+/** Where tags may be written. `host/src/prompt` is the builder; `codync-mem` is published on its own and can't depend
+ * on the host, so its compaction frames its own `<handoff>`; `prompt_tags.py` is how the fake agents read the tags
+ * (and fail a prompt in the old format). */
+const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs', 'host/tests/fixtures/prompt_tags.py']
+/** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
+const PROMPT_TAGS = 'host/src/prompt/tag.rs'
+const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
+/**
+ * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
+ * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
+ * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
+ */
+const PROMPT_PENDING = {
+  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
+}
+
+/** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
+const promptFormat = (src) => {
+  if (!src.exists(PROMPT_TAGS)) return []
+  const tags = promptTags(src)
+  if (!tags.length) return [`${PROMPT_TAGS}: no tag names read from its tags! list`]
+  const pattern = `${PROMPT_LEGACY}|</?(${tags.join('|')})([ >/]|$)`
+  const paths = [...PROMPT_PATHS, ...PROMPT_OWN.map((own) => `:(exclude,glob)${own}`)]
+  const byFile = new Map()
+  for (const line of src.grep(pattern, paths)) {
+    const [, file, text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
+    if (!file || /^\s*(\/\/|#|\*)/.test(text)) continue
+    byFile.set(file, [...(byFile.get(file) ?? []), line])
+  }
+  const findings = []
+  for (const [file, lines] of byFile) {
+    const allowed = PROMPT_PENDING[file]?.lines ?? 0
+    if (lines.length > allowed) findings.push(...(allowed ? [`${file}: ${lines.length} lines, PROMPT_PENDING allows ${allowed}`] : []), ...lines)
+  }
+  // Whole-tree runs also hold each count to what is left, so a migrated line can't come back.
+  for (const [file, { lines }] of Object.entries(PROMPT_PENDING)) {
+    const found = byFile.get(file)?.length ?? 0
+    if (src.files([file]).length && src.exists(file) && found < lines) findings.push(`${file}: ${found} old-format lines left, PROMPT_PENDING says ${lines}: lower it${found ? '' : ' (take the entry out)'}`)
+  }
+  return findings
+}
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
 const DEFAULT_DIRECTION = 'bottomLeading>topTrailing'
@@ -136,6 +187,8 @@ const source = (cwd, staged) => {
       if (!files.length) return []
       return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, '-E', pattern, '--', ...files], { emptyOnNoMatch: true }))
     },
+    /** Whether `file` is in the working tree, or in the index when staged. */
+    exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
     /** A file's text, from the index when staged. */
     read: (file) => (staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8')),
     /** The staged diff of `paths`, without context. */

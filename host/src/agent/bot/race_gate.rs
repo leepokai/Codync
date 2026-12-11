@@ -9,8 +9,6 @@
 //! The points are named for the ordering they hold still:
 //! - `before_next_in_queue` — a turn just finished and the queued work has not been started.
 //!   A pause and a resume can both be saved, with their `Reconfigure`s still unread.
-//! - `before_boxed_request_insert` — the boxed-request arm passed the epoch check and has not
-//!   called `work::add_request`. Pause cleanup can run in that gap.
 //! - `workflow_step_queued` — a `Queued::WorkflowStep` sits behind a running turn.
 //! - `before_workflow_step_stamp` — the step's send generation matched and it has not been queued.
 //!   A pause and a resume can both be saved before the stamp.

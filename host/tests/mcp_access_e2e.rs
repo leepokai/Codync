@@ -91,7 +91,7 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
     let again =
         task(&host, &bot, &id, |t| t["status"] == "done" && t["result"].as_str().unwrap().contains("the docs")).await;
     let result = again["result"].as_str().unwrap();
-    assert!(result.contains("a message from Editor, an outside app"), "{result}");
+    assert!(result.contains("A message from Editor, an outside app"), "{result}");
     let steps = tool("thread_read", with(&thread, json!({"view": "steps", "limit": 100}))).await;
     let written = steps.to_string().matches("and the docs").count();
     assert!(written >= 1, "{steps}");
@@ -152,6 +152,10 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
         waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10, "cursor": waited["cursor"]}))).await;
     }
     let card = tool("thread_pending", thread.clone()).await["pending"][0].clone();
+    // What the app writes in the thread is no answer of the user's, even when it names an option: the card stays open.
+    tool("thread_send", with(&thread, json!({"message": "Left", "clientRequestId": "not-an-answer"}))).await;
+    let still = tool("thread_pending", thread.clone()).await["pending"][0].clone();
+    assert_eq!(still["requestId"], card["requestId"], "{still}");
     let answer = with(&thread, json!({"action": "answer", "requestId": card["requestId"], "option": "Right"}));
     assert_eq!(tool("thread_pending", answer).await["choice"], "Right");
 

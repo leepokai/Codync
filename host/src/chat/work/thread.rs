@@ -26,7 +26,6 @@ pub(super) fn writable(task: &Task) -> Result<()> {
     let whose = match &task.source {
         Source::Bot | Source::User => return Ok(()),
         Source::Routine { .. } => "a routine's run",
-        Source::Request { .. } => "another bot's request",
     };
     let why = format!("\"{}\" is {whose}: it can be read and stopped, not written to", task.title);
     Err(Refused::error("read_only", why))
@@ -91,8 +90,8 @@ pub fn written(data: &Value) -> String {
         data["attachments"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
     match (text.is_empty(), names.is_empty()) {
         (_, true) => text.to_owned(),
-        (true, false) => format!("[sent files: {}]", names.join(", ")),
-        (false, false) => format!("{text} [sent files: {}]", names.join(", ")),
+        (true, false) => format!("(sent files: {})", names.join(", ")),
+        (false, false) => format!("{text} (sent files: {})", names.join(", ")),
     }
 }
 
@@ -275,7 +274,11 @@ pub(super) fn bots_own(task: &Task) -> Result<()> {
 pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     super::update(hub, cfg, "what the user wrote to it", |task| {
         for words in words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
-            note(&mut task.notes, words);
+            // A thread the user started (`startThread`) already holds its opening message in `task.brief`; its report
+            // still quotes it (`told`).
+            if !prompts::opening(task, words) {
+                note(&mut task.notes, words);
+            }
             task.told.push(words.to_owned());
         }
         let over = task.told.len().saturating_sub(TOLD_KEPT);
@@ -333,7 +336,7 @@ mod tests {
         let refused = |task: &Task| refusal(task).to_string();
         let category = |task: &Task| refusal(task).downcast_ref::<Refused>().map(|refused| refused.category);
         assert_eq!(category(&task(&json!({}))), Some("gone"));
-        assert_eq!(category(&task(&json!({"source": {"kind": "request"}}))), Some("read_only"));
+        assert_eq!(category(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))), Some("read_only"));
         assert_eq!(category(&task(&json!({"status": "waiting", "thread": null}))), Some("not_started"));
         assert_eq!(refused(&task(&json!({}))), "\"Fix login\" ended too long ago to write to: add new work instead");
         hub.store.save_bot(&thread).expect("saved");
@@ -341,10 +344,6 @@ mod tests {
         assert_eq!(
             refused(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))),
             "\"Fix login\" is a routine's run: it can be read and stopped, not written to"
-        );
-        assert_eq!(
-            refused(&task(&json!({"source": {"kind": "request"}}))),
-            "\"Fix login\" is another bot's request: it can be read and stopped, not written to"
         );
         assert_eq!(
             refused(&task(&json!({"status": "waiting", "thread": null}))),
@@ -355,11 +354,11 @@ mod tests {
     #[test]
     fn a_message_of_files_alone_is_told_by_their_names() {
         let files = json!([{"name": "shot.png"}, {"name": "log.txt"}]);
-        assert_eq!(written(&json!({"text": "", "attachments": files})), "[sent files: shot.png, log.txt]");
-        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see [sent files: shot.png, log.txt]");
+        assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
+        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
         let carried_files = carried(&json!({"text": "see", "attachments": files}));
-        assert_eq!(carried_files, "see [sent files: shot.png, log.txt] (those files stayed behind)");
+        assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
         assert_eq!(carried(&json!({"text": "see"})), "see");
     }
 
@@ -414,7 +413,7 @@ mod tests {
         };
         box_of(vec![earlier.clone(), next(&json!({}))]);
         let told = went_on(&hub.store, &cfg).expect("the earlier work");
-        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        assert!(told.contains("You worked on \"Merge it\" in this thread before") && told.contains("Merged."));
         // A thread's first task, or one the user wrote to, has nothing before it to tell of.
         box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
         assert_eq!(went_on(&hub.store, &cfg), None);
@@ -518,5 +517,35 @@ mod tests {
         let task = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!(task.told, words(&["earlier", "one", "two"]));
         assert_eq!(task.notes, words(&["earlier", "one", "two"]));
+    }
+
+    #[test]
+    fn a_user_started_threads_opening_message_is_not_duplicated_into_notes() {
+        let hub = hub();
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let initial = task(&json!({
+            "id": "i1", "title": "Fix login", "brief": "Fix login", "status": "working",
+            "source": {"kind": "user"},
+        }));
+        tasks::change(&hub, "b1", |all| {
+            *all = vec![initial];
+            Ok(())
+        })
+        .expect("saved");
+        heard(&hub, &cfg, &["Fix login".to_owned()]);
+        let after_first = tasks::load(&hub.store, "b1").remove(0);
+        assert!(after_first.notes.is_empty(), "opening message already lives in task.brief");
+        assert_eq!(after_first.told, ["Fix login"], "its report still quotes it");
+        // A retried turn hears the opening message again, still as the thread's first.
+        let again = ["Fix login".to_owned()];
+        let retried = prompts::picked_up(&after_first, prompts::Writer::User { written: &again });
+        assert!(retried.contains("the user opened this thread"), "{retried}");
+        // The thread's next message, in a new session, is not taken for its opening one.
+        let written = ["continue".to_owned()];
+        let next = prompts::picked_up(&after_first, prompts::Writer::User { written: &written });
+        assert!(next.contains("You worked on \"Fix login\" before"), "{next}");
+        heard(&hub, &cfg, &["Also check logout".to_owned()]);
+        let after_second = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!(after_second.notes, ["Also check logout"]);
     }
 }

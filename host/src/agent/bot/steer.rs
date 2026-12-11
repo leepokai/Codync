@@ -62,7 +62,11 @@ impl Actor {
         if self.paused() {
             return;
         }
-        if own && self.hand_to_agent(entry_id, &text) {
+        if own && self.hand_to_agent(entry_id.clone(), &text) {
+            return;
+        }
+        // Another thread's message never stops a turn: an agent that can't take it mid-turn reads it next.
+        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::peer::from_thread(&e.data)) {
             return;
         }
         self.move_first(at);

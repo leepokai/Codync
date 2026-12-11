@@ -137,9 +137,11 @@ pub(super) fn standings(
         })
         .collect();
     for (task, standing) in waiting.iter().zip(found.iter_mut()).filter(|(_, s)| s.is_none()) {
-        // The user started it by hand: it starts now, past the bot's ceiling and its own turn.
+        // The user started it by hand: it starts now, past the bot's ceiling and its own turn. One added from a group
+        // doesn't wait for the bot's own turn either: that chat isn't the one it reports to.
         let user = task.source.is_user();
-        *standing = Some(if !user && (free == 0 || !capacity.chat_free) {
+        let chat_busy = !capacity.chat_free && task.chat.is_own();
+        *standing = Some(if !user && (free == 0 || chat_busy) {
             in_line(&mut ahead)
         } else if capacity.near_limit && running > 0 && !task.past_limit {
             // Only one that would start now waits for usage: one that waits for a seat waits for that.
@@ -300,11 +302,6 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>, startup: Option
     if hub.paused(bot) || hub.pause.blocked(bot) {
         return;
     }
-    // The generation this pass begins under. A pause that starts after it — the one that lands in the window below
-    // and the resume that follows included — hands a request's brief nothing on: `begin` reads it again under the
-    // box's lock, which the pause's own cleanup takes, and refuses. Read at the plan instead, a pause that began
-    // while the pass was still ahead of its plan is invisible to it.
-    let epoch = hub.pause.epoch(bot);
     pause_window_gate::hold(bot);
     let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
         Ok(plan) => plan,
@@ -319,11 +316,11 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>, startup: Option
     // window (`before_brief_post`); nothing holds it in production.
     crate::agent::bot::race_gate::hold_blocking("before_brief_post");
     for (thread, task) in plan.start {
-        begin(hub, bot, &thread, &task, true, startup.clone(), epoch);
+        begin(hub, bot, &thread, &task, true, startup.clone());
     }
     for (thread, task) in plan.join {
         if let Ok(Some(row)) = hub.store.bot(&thread) {
-            begin(hub, bot, &row.config, &task, false, None, epoch);
+            begin(hub, bot, &row.config, &task, false, None);
         } else {
             host_error!(hub, "a thread that took more work is gone", thread);
         }
@@ -360,9 +357,10 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>, startup: Option
 }
 
 /// A task that goes on in a thread works in the project of the work before it there (`before`'s setup), and runs as
-/// the user set that thread up (its agent, login, model and approvals), unless it was given its own: work that follows
-/// it keeps them too, the thread keeps its approvals once the task it started with leaves the box
-/// (`tasks::approval_of`), and the task tried again in a thread of its own still runs its mode on the agent it is for.
+/// the user set that thread up (its agent, login, model, approvals, and the Fast mode and compaction picked in its model
+/// panel), unless it was given its own: work that follows it keeps them too, the thread keeps what is its own once the
+/// task it started with leaves the box (`tasks::own_of`), and the task tried again in a thread of its own still runs its
+/// mode on the agent it is for.
 fn keep_setup(task: &mut Task, before: Option<&Setup>) {
     let Some(before) = before else { return };
     let setup = &mut task.setup;
@@ -374,6 +372,8 @@ fn keep_setup(task: &mut Task, before: Option<&Setup>) {
         setup.login_profile.clone_from(&before.login_profile);
         setup.model.clone_from(&before.model);
         setup.approval.clone_from(&before.approval);
+        setup.fast_mode = setup.fast_mode.or(before.fast_mode);
+        setup.compaction = setup.compaction.or(before.compaction);
     }
 }
 
@@ -507,10 +507,9 @@ fn followed_in(tasks: &[Task], thread: &str) -> bool {
 }
 
 /// Hands `task` of `bot` to `thread` as its next turn. `first`: the thread is new, and starts here. A routine run's
-/// prompt and another bot's request go as they are: they say themselves what the turn is and where its reply goes.
-/// Under the box's lock, and only while the task is still on that thread: a Stop since the plan found no turn to stop.
-/// `epoch`: the pause generation the pass planned under. A pause since then — its resume too — hands nothing on.
-/// The files a user's task starts with are copied before it.
+/// prompt goes as it is: it says itself what the turn is and where its reply goes. Under the box's lock, and only while
+/// the task is still on that thread: a Stop since the plan found no turn to stop. The files a user's task starts with
+/// are copied before it.
 fn begin(
     hub: &Arc<Hub>,
     bot: &str,
@@ -518,28 +517,15 @@ fn begin(
     task: &Task,
     first: bool,
     startup: Option<(bool, Vec<String>)>,
-    epoch: u64,
 ) {
     // Copied before the lock, which every bot's box shares: a copy again is harmless.
     let files = if task.source == Source::User { handed(hub, bot, thread, &task.files) } else { Ok(Vec::new()) };
-    let caught;
     let posted = {
         let _g = hub.work.boxes.locked();
         if tasks::of_thread(&tasks::load(&hub.store, bot), &thread.id).is_none_or(|on| on.id != task.id) {
             return;
         }
-        // The generation is read here, under the lock a pause's own cleanup takes (`work::paused`): a pause that began
-        // before this read is seen, and one that begins after it sees this task counted as working. Read any earlier —
-        // at the pass's guard — a pause and its resume that both finished before the plan leave the flag clear and the
-        // brief posted with the generation after them, running work the pause stopped.
-        //
-        // Only another bot's request is refused here: it is coordination, and a pause fails it fast (`work::paused`
-        // refuses a waiting one, `Actor::refuse_host_brief` one already posted). The bot's own work and a routine run
-        // keep the documented residual instead: the thread starts paused and its first task takes one cut-off retry
-        // (`a_pause_that_lands_between_the_guard_and_the_start_produces_cut_off`), so nothing of the user's is lost.
-        caught =
-            matches!(task.source, Source::Request { .. }) && (hub.pause.blocked(bot) || hub.pause.epoch(bot) != epoch);
-        if !caught && first {
+        if first {
             // As saved now: a change of its bot's since it was planned reached the row (`bot_changed`, which this
             // lock orders with), not `thread`, and so did a model switched since (`setThreadModel`, under this lock).
             let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
@@ -568,40 +554,32 @@ fn begin(
             }
             sources::watch(hub, bot, &thread.id, task);
         }
-        if caught {
-            None
-        } else {
-            let message = match task.source {
-                Source::Bot => Ok(json!({"text": prompts::task_prompt(task, first), "from": "host"})),
-                // The user's own words, as the message that opens their thread (`thread`'s turn says who speaks),
-                // with the files they started it with.
-                // An outside app's words are marked as its own (`external`).
-                Source::User => files.map(|files| {
-                    let mut message = json!({"text": task.brief, "attachments": files});
-                    // A plan opened from the chat shows the messages it opened with, folded, above its topic.
-                    if let Some(context) = task.context.as_ref().filter(|_| task.kind == Kind::Plan) {
-                        message["planContext"] = context.clone().into();
-                    }
-                    if let Some(by) = &task.started_by {
-                        by.mark(&mut message, &task.brief);
-                    }
-                    message
-                }),
-                Source::Routine { .. } => Ok(json!({"text": task.brief, "from": "host"})),
-                // A request's brief says so: the pause rule for a brief cannot rest on the box row being there (a task
-                // stopped or removed between this post and the thread reading it leaves no row for `in_request`).
-                Source::Request { .. } => Ok(json!({"text": task.brief, "from": "host", "brief": "request"})),
-            };
-            Some(message.and_then(|message| crate::chat::messages::post(hub, thread, message)))
-        }
-    };
-    let Some(posted) = posted else {
-        // A pause caught this pass before it posted anything (`caught`): the bot that asked hears why at once rather
-        // than waiting on a turn nothing will run, and the task goes as stopped — as a brief a pause caught in the
-        // actor's queue (`Actor::refuse_host_brief`).
-        super::refuse_request(hub, thread, "this bot is paused");
-        finished(hub, thread, Outcome::Stopped);
-        return;
+        let message = match task.source {
+            // The first is what the thread was told, shown folded as sent; a later one is quoted where it happened,
+            // in words.
+            Source::Bot if first => Ok(json!({"text": prompts::task_prompt(task, true), "from": "host"})),
+            Source::Bot => Ok(json!({
+                "text": format!("{}\n\n{}", task.title, task.brief),
+                "from": "host",
+                crate::chat::prompt::TOLD: prompts::task_prompt(task, false),
+            })),
+            // The user's own words, as the message that opens their thread (`thread`'s turn says who speaks), with
+            // the files they started it with.
+            // An outside app's words are marked as its own (`external`).
+            Source::User => files.map(|files| {
+                let mut message = json!({"text": task.brief, "attachments": files});
+                // A plan opened from the chat shows the messages it opened with, folded, above its topic.
+                if let Some(context) = task.context.as_ref().filter(|_| task.kind == Kind::Plan) {
+                    message["planContext"] = context.clone().into();
+                }
+                if let Some(by) = &task.started_by {
+                    by.mark(&mut message, &task.brief);
+                }
+                message
+            }),
+            Source::Routine { .. } => Ok(json!({"text": task.brief, "from": "host"})),
+        };
+        message.and_then(|message| crate::chat::messages::post(hub, thread, message))
     };
     if let Err(error) = posted {
         host_error!(hub, "couldn't hand work to a thread", thread = %thread.id, error = format!("{error:#}"));
@@ -677,6 +655,9 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
         // A thread runs no threads of its own.
         thread_agent: None,
         thread_fallbacks: Vec::new(),
+        thread_mode: None,
+        thread_fast_mode: None,
+        thread_compaction: None,
         ..base
     }
 }
@@ -956,7 +937,7 @@ mod tests {
         })
         .expect("stopped");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
-        begin(&hub, "b1", &thread, &planned, true, None, hub.pause.epoch("b1"));
+        begin(&hub, "b1", &thread, &planned, true, None);
         assert!(!hub.has_actor("thread-1"), "it never starts");
     }
 
@@ -982,8 +963,7 @@ mod tests {
         is_held.recv().expect("the transition was taken");
         let starting = {
             let hub = hub.clone();
-            let epoch = hub.pause.epoch("b1");
-            tokio::task::spawn_blocking(move || begin(&hub, "b1", &thread, &planned, true, None, epoch))
+            tokio::task::spawn_blocking(move || begin(&hub, "b1", &thread, &planned, true, None))
         };
         tokio::time::timeout(std::time::Duration::from_secs(5), starting)
             .await
@@ -1208,6 +1188,8 @@ mod tests {
                 cwd: Some("/projects/api".into()),
                 backend: Some("codex".into()),
                 approval: Some(plan.clone()),
+                fast_mode: Some(true),
+                compaction: Some(codync_mem::compaction::Threshold::Early),
                 ..Setup::default()
             },
             ..task("a", Status::Done, 0)
@@ -1220,6 +1202,11 @@ mod tests {
         // The thread keeps the approvals the user started it with once the first task leaves the box, with the agent
         // they are for, should the task be tried again in a thread of its own.
         assert_eq!((third.setup.approval, third.setup.backend.as_deref()), (Some(plan), Some("codex")));
+        // And the Fast mode and compaction picked in its model panel (`setThreadOptions`), as `tasks::own_of` reads them.
+        assert_eq!(
+            (third.setup.fast_mode, third.setup.compaction),
+            (Some(true), Some(codync_mem::compaction::Threshold::Early))
+        );
         let mut own = Task {
             setup: Setup { cwd: Some("/projects/web".into()), ..Setup::default() },
             ..task("d", Status::Waiting, 3)

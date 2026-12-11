@@ -1,20 +1,17 @@
-//! Tasks that come from elsewhere than the bot's own `add_task`: a run of one of its routines, and another bot's
-//! `message_bot` request. They wait and start like any task, so the chat stays free and they count under
-//! `maxThreads`. Their result takes no turn of the bot's: a run's last message is the routine's message in the chat,
-//! as a run in the chat posted it, and a request's is the reply the asking bot gets.
+//! Tasks that come from elsewhere than the bot's own `add_task`: a run of one of its routines, and a thread the user
+//! starts. They wait and start like any task, so the chat stays free and they count under `maxThreads`. A run's result
+//! takes no turn of the bot's: its last message is the routine's message in the chat, as a run in the chat posted it.
 
 use super::dispatch::dispatch_with_startup;
 use super::tasks::{self, FolderKind, Setup, Source, Status, Task};
 use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended};
-use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
-use crate::chat::team::{BotRequest, no_reply};
 use crate::hub::Hub;
 use crate::routines;
 use crate::store::{BotConfig, EntryKind, Lane, Store};
-use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use codync_network::Access;
 use serde_json::json;
 use std::sync::Arc;
@@ -27,16 +24,10 @@ pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
     super::task_of(store, cfg).map(|task| task.source).unwrap_or_default()
 }
 
-/// The ceiling a network rule holds thread `cfg`'s turns to: its request's, on another computer's request (`Allow`
-/// for anything else). A request the box no longer holds is held to Ask, so it never works more freely than it got in.
+/// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
+/// across restarts (`Allow` for anything else).
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
-    match super::task_of(&hub.store, cfg) {
-        Some(task) if matches!(task.source, Source::Request { .. }) => {
-            hub.work.requests.locked().get(&task.id).map_or(Access::Ask, BotRequest::access)
-        }
-        // An outside app's thread works at the level it was given, kept on its task across restarts.
-        _ => super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling()),
-    }
+    super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling())
 }
 
 /// `work_added` for a task that came from `source`.
@@ -185,57 +176,6 @@ pub(super) fn add_thread_by(
     Ok(id)
 }
 
-/// Another bot's request waits in `bot`'s box. One that can't be saved is dropped, which tells the asking bot it
-/// was cancelled.
-pub fn add_request(hub: &Arc<Hub>, bot: &str, request: BotRequest) {
-    let source = Source::Request { id: request.sender().map(str::to_owned) };
-    let mut task =
-        Task { source: source.clone(), ..Task::waiting(&title(request.quote()), &request.prompt, None, None, 0) };
-    let epoch = request.pause_epoch;
-    let mut held = Some(request);
-    let saved = match tasks::change(hub, bot, |tasks| {
-        // Same lock `paused` holds. A pause that already advanced the generation refuses the insert; one that has
-        // not yet will see this task when it clears the box.
-        if hub.pause.epoch(bot) != epoch {
-            return Ok(false);
-        }
-        let Some(request) = held.take() else { return Ok(false) };
-        hub.work.requests.locked().insert(task.id.clone(), request);
-        task.order = tasks::last(tasks);
-        tasks.push(task.clone());
-        Ok(true)
-    }) {
-        Ok(saved) => saved,
-        Err(error) => {
-            host_error!(hub, "couldn't put a bot's request in the box", bot, error = format!("{error:#}"));
-            // The closure inserts the request before `kv_set`. A failed save leaves `held` empty and the
-            // request in the map, with no task, so nothing would ever complete it.
-            let stranded = {
-                let mut requests = hub.work.requests.locked();
-                recover_inserted(&mut held, &mut requests, &task.id)
-            };
-            if let Some(request) = stranded {
-                request.complete(Err(no_reply::not_started(format!("{error:#}"))), false);
-            }
-            return;
-        }
-    };
-    if !saved {
-        if let Some(request) = held.take() {
-            request.complete(Err(no_reply::not_started("this bot is paused")), false);
-        }
-        return;
-    }
-    added(hub, &source);
-    dispatch(hub, bot);
-}
-
-/// The request to complete when a box save fails. The closure may already have moved it out of `held`
-/// and into the map; either place, it must not be left waiting.
-fn recover_inserted<T>(held: &mut Option<T>, map: &mut std::collections::HashMap<String, T>, id: &str) -> Option<T> {
-    held.take().or_else(|| map.remove(id))
-}
-
 /// A row's title from `text`: its first line, as long as a title may be.
 fn title(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("Request");
@@ -248,12 +188,11 @@ pub fn routines_changed(hub: &Arc<Hub>, bot: &str) {
 }
 
 /// Whether what a waiting `task` came from no longer wants it: its run was cancelled (the routine paused or
-/// deleted), or its request went with the last host process.
+/// deleted).
 pub(super) fn withdrawn(hub: &Hub, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => false,
         Source::Routine { run, .. } => !hub.routines.waits(run),
-        Source::Request { .. } => !hub.work.requests.locked().contains_key(&task.id),
     }
 }
 
@@ -292,10 +231,6 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
             task.brief = prepared.prompt;
             task.setup.cwd = prepared.folder;
         }
-        Source::Request { .. } => match hub.work.requests.locked().get_mut(&task.id) {
-            Some(request) => request.mark_started(),
-            None => return Ok(Begin::Gone),
-        },
     }
     Ok(Begin::Go)
 }
@@ -347,13 +282,6 @@ pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
         Source::Routine { run, .. } => routine_result(hub, bot, task, run)
             .inspect_err(|error| host_error!(hub, "couldn't save a run's result", run, error = format!("{error:#}")))
             .is_ok(),
-        Source::Request { .. } => {
-            let request = hub.work.requests.locked().remove(&task.id);
-            if let Some(request) = request {
-                answer(request, task);
-            }
-            true
-        }
     }
 }
 
@@ -383,34 +311,7 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
     hub.routines.complete(hub, run, status, detail, text, &ran)
 }
 
-/// Gives the asking bot its reply: the task's last message, or why there is none.
-fn answer(request: BotRequest, task: &Task) {
-    let outcome = task.report.as_ref().map(|report| &report.outcome);
-    match (task.status, outcome) {
-        // Never started: dropping it says it was cancelled before it ran.
-        (Status::Stopped, _) | (_, None) if task.thread.is_none() => drop(request),
-        (Status::Stopped, _) | (_, None) => request.complete(Err(no_reply::stopped()), true),
-        (_, Some(Ok(text))) => request.complete(Ok(text.clone()), false),
-        (_, Some(Err(_))) if task.failure == Some(Failure::NoReport) => {
-            request.complete(Err(no_reply::no_text()), false);
-        }
-        (_, Some(Err(why))) if task.failure == Some(Failure::Start) => {
-            request.complete(Err(no_reply::not_started(why.strip_prefix(NOT_STARTED).unwrap_or(why))), false);
-        }
-        (_, Some(Err(why))) => request.complete(Err(no_reply::did_not_finish(why)), false),
-    }
-}
-
-/// `tasks` leave their box unanswered (their bot was deleted): the bots that asked hear it was cancelled.
-pub(super) fn forget_requests(hub: &Hub, tasks: &[Task]) {
-    let mut requests = hub.work.requests.locked();
-    let dropped: Vec<BotRequest> = tasks.iter().filter_map(|task| requests.remove(&task.id)).collect();
-    drop(requests);
-    drop(dropped);
-}
-
-/// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task; a
-/// request can't, since the bot that asked already has its answer.
+/// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task.
 pub(super) fn run_again(hub: &Arc<Hub>, bot: &str, task: &Task) -> Result<()> {
     match &task.source {
         Source::Bot | Source::User => Ok(()),
@@ -426,7 +327,6 @@ pub(super) fn run_again(hub: &Arc<Hub>, bot: &str, task: &Task) -> Result<()> {
             })?;
             hub.routines.put_in_box(hub, &again, startup)
         }
-        Source::Request { .. } => Err(anyhow!("another bot's request can't be tried again: that bot asks again")),
     }
 }
 
@@ -512,23 +412,5 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         let plain = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         assert_eq!(source_of(&store, &plain), Source::Bot);
-    }
-
-    #[test]
-    fn a_failed_save_still_returns_the_request_it_already_inserted() {
-        let mut held = Some("waiting".to_string());
-        let mut map = std::collections::HashMap::<String, String>::new();
-        assert_eq!(recover_inserted(&mut held, &mut map, "id"), Some("waiting".to_string()));
-        assert!(held.is_none());
-        assert!(map.is_empty());
-
-        let mut held = None;
-        map.insert("id".to_string(), "saved".to_string());
-        assert_eq!(recover_inserted(&mut held, &mut map, "id"), Some("saved".to_string()));
-        assert!(!map.contains_key("id"));
-
-        let mut held = None;
-        let mut map = std::collections::HashMap::<String, String>::new();
-        assert_eq!(recover_inserted(&mut held, &mut map, "id"), None);
     }
 }

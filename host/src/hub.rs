@@ -149,6 +149,8 @@ pub struct Hub {
     /// Pause transactions and prompt admission (see [`pause`]).
     pub pause: Pause,
     pub groups: crate::chat::group::Rooms,
+    /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
+    pub(crate) conversations: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
     pub network: crate::network::Network,
     /// Requests this computer's bots sent to bots on the other computers, until they're answered.
@@ -198,6 +200,8 @@ pub struct Hub {
     pub terms: Arc<crate::agent::term::Terms>,
     /// Model lists being fetched (`agentModels`).
     pub model_lists: crate::agent::auth::InFlight,
+    /// MCP server lists being read (`agentMcp`).
+    pub mcp_views: crate::agent::auth::InFlight,
     /// The programs bots keep running, and what they left running through their own shells.
     pub dev_servers: crate::dev_servers::DevServers,
     /// Each bot's `projectSettings`, so its snapshot never reads the disk under `emit_lock`.
@@ -246,6 +250,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             pause: Pause::default(),
             groups: crate::chat::group::Rooms::default(),
+            conversations: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
             assistant: crate::chat::team::assistant::Replies::default(),
@@ -275,6 +280,7 @@ impl Hub {
             screen,
             terms,
             model_lists: crate::agent::auth::InFlight::default(),
+            mcp_views: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
         })
     }

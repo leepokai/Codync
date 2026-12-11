@@ -378,7 +378,12 @@ export class BotMirror extends Observable {
 
   /** Roster order: the lead, then pinned bots, then where the user dragged them, then most recent activity. */
   get roster(): Bot[] {
-    return [...this.bots.values()].filter((b) => !b.hidden).sort(rosterOrder)
+    return [...this.bots.values()].filter((b) => !b.hidden && !b.conversation).sort(rosterOrder)
+  }
+
+  /** Conversations between two bots: in no list, but what waits for the user in one still counts. */
+  get conversations(): Bot[] {
+    return [...this.bots.values()].filter((b) => b.conversation)
   }
 
   /** The visible bots run more than one agent, so the roster marks each with its agent's logo. Not before
@@ -389,7 +394,7 @@ export class BotMirror extends Observable {
 
   /** The bots hidden from the list, never the plain box; unsorted: `hiddenSection` orders them. */
   get hiddenBots(): Bot[] {
-    return [...this.bots.values()].filter((b) => b.hidden && !b.plain)
+    return [...this.bots.values()].filter((b) => b.hidden && !b.plain && !b.conversation)
   }
 
   /** The computer's box for threads without a bot, once the first one started. */
@@ -423,7 +428,9 @@ export class BotMirror extends Observable {
 
   /** A bot's name; `fallback` for one that isn't this computer's (a bot on another computer). */
   authorName(id: string | null | undefined, fallback?: string) {
-    return (id && this.bots.get(id)?.name) || fallback || trNow('A deleted bot')
+    if (!id) return fallback || trNow('A deleted bot')
+    // A conversation's other side may be on another computer: the conversation carries its name.
+    return this.bots.get(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || trNow('A deleted bot')
   }
 
   get connectionLabel() {

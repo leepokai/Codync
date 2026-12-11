@@ -313,10 +313,6 @@ export class HostClient {
     return (await this.call<{ entries: Entry[] }>('history', { botId, beforeSeq, limit })).entries
   }
 
-  async botConversation(botId: string, peerId: string) {
-    return (await this.call<{ entries: Entry[] }>('botConversation', { botId, peerId })).entries
-  }
-
   /** `pasted`: what the user pasted rather than typed, which memory never takes as their own words. `replyTo`: the
    * chat message this one replies to, or the part of it the user selected (`replyPart`). */
   /** `call`: the voice call it was said in (on-device or speech to text). */

@@ -136,18 +136,30 @@ struct BotSettingsForm: View {
             VStack(alignment: .leading, spacing: 16) {
                 SwitchRow("Thread settings", detail: "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                           isOn: Binding(get: { draft.threadAgent != nil }, set: { on in
-                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setThreadSettings(on, backends: model.hello?.backends ?? []) }
+                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
+                                  draft.setThreadSettings(on, backends: model.hello?.backends ?? [], options: model.changesThreadOptions)
+                              }
                           }))
                 if draft.threadAgent != nil {
                     // Nothing is set once Thread settings is off.
                     AgentStepRow(title: "Threads' agent",
                                  agent: Binding(get: { draft.threadAgent ?? BotFallback(backend: "") },
                                                 set: { new in if draft.threadAgent != nil { draft.threadAgent = new } }),
-                                 bot: bot, onAgentChange: { draft.setThreadAgent($0) })
+                                 bot: bot, onAgentChange: { draft.setThreadAgent($0) },
+                                 fastMode: threadOption(Binding(get: { draft.threadsFastMode }, set: { draft.threadFastMode = $0 })),
+                                 mode: threadOption(Binding(get: { draft.threadsMode }, set: { draft.threadMode = $0 })),
+                                 compaction: compaction.flatMap { _ in
+                                     threadOption(Binding(get: { draft.threadsCompaction ?? .off }, set: { draft.threadCompaction = $0 }))
+                                 })
                     FallbackList(draft: $draft, bot: bot, threads: true)
                 }
             }
         }
+    }
+
+    /// The threads' Fast mode, permissions or compaction in their card, from a host that has them (`threadOptions`).
+    private func threadOption<Value>(_ binding: Binding<Value>) -> Binding<Value>? {
+        model.changesThreadOptions ? binding : nil
     }
 
     /// Only where the host summarizes this bot's chat (its bot says): in the agent picker's bottom row.

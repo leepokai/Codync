@@ -61,6 +61,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use launch::{
     Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
 };
+pub(crate) use modes::mode_request;
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
@@ -166,7 +167,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
-        applied_system: HashMap::new(),
         dreamer,
         turn_text: None,
         versions,
@@ -196,6 +196,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> Bo
         done_tx: None,
         plan_entry: None,
         last_text: None,
+        turn_notes: Vec::new(),
         sent: Vec::new(),
         reacted: Reacted::No,
         joined: false,
@@ -394,8 +395,6 @@ struct Actor {
     handoff: Option<String>,
     /// The chat line of the last compaction, which a late summary fills in.
     compaction_notice: Option<String>,
-    /// Session -> the instructions this process last handed Claude as its system prompt.
-    applied_system: HashMap<String, String>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
     turn_text: Option<String>,
@@ -450,6 +449,8 @@ struct Actor {
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
     last_text: Option<String>,
+    /// Streamed narration entries of this attempt, oldest first: read by `Actor::so_far` on a mid-turn takeover.
+    turn_notes: Vec<String>,
     /// Messages the bot sent the user this turn (`send_message`); none: its last text is the reply.
     sent: Vec<String>,
     /// The bot's `react` this turn; with no message sent, it is the reply.
@@ -755,7 +756,7 @@ impl Actor {
 }
 
 /// Told to a bot whose turn the previous host process cut off (Grok Bot's upgrade resume).
-const RESUME_PROMPT: &str = "[Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.]";
+const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
 
 /// Shown in a paused bot's chat when a message of the user's reaches it: nothing runs until it is resumed.
 const PAUSED_NOTICE: &str = "This bot is paused. Resume it to respond.";

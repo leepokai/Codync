@@ -180,7 +180,7 @@ impl App {
     /// Roster order: the lead, pinned bots, then sections by name, then bots in none; inside each,
     /// where the user put them, then most recent (same as the phone).
     pub fn roster(&self) -> Vec<&Bot> {
-        let mut v: Vec<&Bot> = self.bots.values().filter(|b| !b.hidden).collect();
+        let mut v: Vec<&Bot> = self.bots.values().filter(|b| !b.hidden && !b.conversation).collect();
         v.sort_by_cached_key(|&b| {
             let section = b.shown_section().map(section_key);
             let name = b.shown_section().unwrap_or("");
@@ -192,7 +192,7 @@ impl App {
 
     /// The bots hidden from the roster (never the box of threads without a bot), by name: the Hidden section's.
     pub fn hidden_bots(&self) -> Vec<&Bot> {
-        let mut v: Vec<&Bot> = self.bots.values().filter(|b| b.hidden && !b.plain).collect();
+        let mut v: Vec<&Bot> = self.bots.values().filter(|b| b.hidden && !b.plain && !b.conversation).collect();
         v.sort_by_cached_key(|b| section_key(&b.name));
         v
     }

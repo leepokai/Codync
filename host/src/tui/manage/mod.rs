@@ -5,11 +5,11 @@
 mod agent;
 mod all_work;
 mod analytics;
-mod bot_chat;
 mod computer;
 mod dev_servers;
 mod fields;
 mod gear;
+mod gear_mcp;
 mod icons;
 mod library;
 mod login_keys;
@@ -42,6 +42,7 @@ pub use analytics::AnalyticsSheet;
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
+pub use gear_mcp::{Mcp, McpState, ago};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
@@ -71,9 +72,7 @@ pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, Wor
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use std::cell::Cell;
-
-use super::app::{After, App, Editor, Entry};
+use super::app::{After, App, Editor};
 
 /// Quick reactions, as the other apps offer them.
 pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -105,13 +104,10 @@ pub enum Reply {
     Library(String),
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
+    /// What one login of an agent brings in MCP servers (`agentMcp`): the agent and the login asked for.
+    Mcp(String, Option<String>, u64),
     /// A routine's webhook URL and key: copied as a ready-to-run curl.
     Webhook,
-    /// A bot conversation's fetched history.
-    BotChat {
-        bot: String,
-        peer: String,
-    },
     /// A voice call's own messages, by call id.
     CallEntries(String),
     /// A thread's transcript (`threadEntries`), by thread id.
@@ -182,19 +178,6 @@ pub enum WorkflowReply {
     Run(String),
     Deleted,
     Versions(String),
-}
-
-/// A read-only conversation between `bot` and `peer`, scrolled from the bottom.
-pub struct BotChatSheet {
-    pub bot: String,
-    pub peer: String,
-    /// The host's history; `None` while it loads.
-    pub fetched: Option<Vec<Entry>>,
-    /// Lines up from the bottom.
-    pub scroll: usize,
-    /// Set by the last draw, for clamping the scroll and paging.
-    pub max_scroll: Cell<usize>,
-    pub page: Cell<usize>,
 }
 
 /// A bot's Library tab: its artifacts and the files shared in its chat, newest first.

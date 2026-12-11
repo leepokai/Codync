@@ -254,9 +254,10 @@ async fn update_bot_checks_the_model_on_the_login_profile_the_bot_runs_on() {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited))).unwrap();
+    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&inherited))).unwrap();
     let empty = OsStr::new("");
     let host = Host::start_with(&[
+        (common::PATH_FIRST, bin.as_os_str()),
         ("PATH", path.as_os_str()),
         ("CODYNC_AGENT_ACCOUNT", empty),
         ("E2E_MODEL_TIER", empty),

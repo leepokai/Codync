@@ -1,0 +1,88 @@
+//! `<codync_note>`: Codync's own word to the agent, one kind at a time.
+
+use super::{Element, Tag};
+
+/// What a `<codync_note>` is about, its `kind` attribute (tests and the fake agents tell notes apart by it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteKind {
+    /// The host restarted and cut the agent's turn off.
+    Restart,
+    /// What other bots asked this one in their conversations, which its own chat didn't see.
+    Conversations,
+    /// The line said with each message in the bot's own chat (`work::EACH_TURN`).
+    EachTurn,
+    /// What the bot's event box holds now.
+    EventBox,
+    /// A paragraph of the instructions a session opened before it never heard (`context::Missing`).
+    Instructions,
+    /// The user picked a skill for this message.
+    Skill,
+    /// The message is about one of the bot's artifacts.
+    Artifact,
+    /// The user started a voice call and the bot speaks first.
+    VoiceCall,
+    /// A login the user saved for the bot (`request_login`).
+    Login,
+    /// A connector the user finished setting up (`request_connection`, `request_secret`).
+    Connection,
+    /// How a thread works and ends its task: its last message is the report.
+    TaskRules,
+    /// The work was begun in another thread and set aside.
+    CutIn,
+    /// The host asks a thread for its report: nothing of its task runs any more.
+    ReportDue,
+    /// A thread's new session is told the work its last one did.
+    PickedUp,
+    /// The user wrote to a thread directly.
+    InThread,
+    /// Where a thread's changes are: the git worktree it works in.
+    Worktree,
+    /// The end of a turn of task reports.
+    TaskReports,
+    /// The end of a turn of `message_bot` replies.
+    BotReplies,
+    /// A notice from Codync Network in the user's own agent session.
+    Network,
+}
+
+impl NoteKind {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Restart => "restart",
+            Self::Conversations => "conversations",
+            Self::EachTurn => "each_turn",
+            Self::EventBox => "event_box",
+            Self::Instructions => "instructions",
+            Self::Skill => "skill",
+            Self::Artifact => "artifact",
+            Self::VoiceCall => "voice_call",
+            Self::Login => "login",
+            Self::Connection => "connection",
+            Self::TaskRules => "task_rules",
+            Self::CutIn => "cut_in",
+            Self::ReportDue => "report_due",
+            Self::PickedUp => "picked_up",
+            Self::InThread => "in_thread",
+            Self::Worktree => "worktree",
+            Self::TaskReports => "task_reports",
+            Self::BotReplies => "bot_replies",
+            Self::Network => "network",
+        }
+    }
+
+    /// A note's opening, `<codync_note kind="…">`, for tests that look for it in a prompt.
+    #[cfg(test)]
+    pub fn open(self) -> String {
+        format!("<{} kind=\"{}\">", Tag::CodyncNote.name(), self.name())
+    }
+
+    /// An empty note of this kind, for one whose lines hold outside words too (`Element::data`).
+    pub fn element(self) -> Element {
+        Element::new(Tag::CodyncNote).attr("kind", self.name())
+    }
+}
+
+/// `text`, Codync's own words, as a `<codync_note kind="…">`.
+pub fn note(kind: NoteKind, text: &str) -> String {
+    kind.element().ours(text).to_string()
+}

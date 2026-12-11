@@ -83,10 +83,8 @@ async fn the_cloud_assistant_needs_the_switch_and_the_account_and_reads_replies_
     assert_eq!(replies["result"]["replies"][0]["reply"], "reply: review this", "{replies}");
     assert_eq!(call(hub, "user_1", "read_replies", &json!({})).await["result"]["replies"], json!([]));
     assert!(reply(hub, &gpt_box(), &request).is_none(), "acknowledged by the next read");
-    // The bot's chat shows who asked.
-    let history = hub.store.history("b", i64::MAX, 50).unwrap();
-    let notice = history.into_iter().find(|e| e.data["delegationId"] == *request).unwrap();
-    assert_eq!(notice.data["botMessage"]["peerName"], "ChatGPT");
+    // The bot's conversation with it shows who asked.
+    assert_eq!(f.asked(&request).1.as_deref(), Some("ChatGPT"));
     refused(
         &call(hub, "user_1", "message_bot", &json!({"botId": "nobody", "message": "hi"})).await,
         "unknown or hidden bot",
@@ -120,10 +118,9 @@ async fn each_assistant_app_is_named_in_the_bot_s_chat_and_reads_only_its_own_re
     f.until(|| reply(hub, &gpt_box(), &gpt).is_some() && reply(hub, &claude_box, &claude).is_some()).await;
     // Each app's replies wait in its own mailbox.
     assert!(reply(hub, &gpt_box(), &claude).is_none() && reply(hub, &claude_box, &gpt).is_none());
-    let history = hub.store.history("b", i64::MAX, 50).unwrap();
-    let notice = history.into_iter().find(|e| e.data["delegationId"] == *gpt).unwrap();
-    assert_eq!(notice.data["botMessage"]["peerName"], "ChatGPT");
-    assert_eq!(notice.data["sourceBotId"], *gpt_id);
+    let (message, peer) = f.asked(&gpt);
+    assert_eq!(peer.as_deref(), Some("ChatGPT"));
+    assert_eq!(message.data["author"], *gpt_id);
     f.shutdown().await;
 }
 
@@ -162,7 +159,9 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     let stopped = ask("BLOCK long work").await;
     let running = || hub.assistant.running_of(&cloud_id(GPT), Some(&stopped));
     f.until(|| running().first().is_some_and(|r| r["status"] == "sent")).await;
-    f.stop_box("b");
+    for conversation in crate::chat::team::conversation::of(&hub.store, "b") {
+        crate::chat::group::stop(hub, &conversation);
+    }
     f.until(|| status(&stopped) == Some(RequestStatus::Cancelled)).await;
     assert_eq!(reply(hub, &gpt_box(), &stopped).unwrap().body, STOPPED);
     assert!(running().is_empty(), "only running requests are kept in memory");
@@ -346,9 +345,7 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
     let inbox = local_call(hub, &claude, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
     let letters = inbox["letters"].as_str().unwrap();
     assert!(letters.contains("status=\"completed\"") && letters.contains(&format!("replyTo=\"{request}\"")), "{inbox}");
-    let history = hub.store.history("b", i64::MAX, 50).unwrap();
-    let notice = history.into_iter().find(|e| e.data["delegationId"] == *request).unwrap();
-    assert_eq!(notice.data["botMessage"]["peerName"], "api-claude (this computer)");
+    assert_eq!(f.asked(&request).1.as_deref(), Some("api-claude (this computer)"));
     f.shutdown().await;
 }
 
@@ -448,7 +445,7 @@ async fn sessions_mail_each_other_and_read_it_once() {
     );
     // Not acknowledged (its MCP server never wrote the result): it comes back once, marked.
     let again = local_call(hub, &codex, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
-    assert!(again["letters"].as_str().unwrap().contains("again=true"), "{again}");
+    assert!(again["letters"].as_str().unwrap().contains("again=\"true\""), "{again}");
     let ack = json!({"cursor": again["cursor"]});
     assert_eq!(
         local_call(hub, &codex, None, super::super::mailbox::ACK_TOOL, &ack, Shape::Result).await.unwrap()["acked"],
@@ -585,7 +582,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
     let renamed = local_call(hub, &codex, None, "set_name", &json!({"name": "b"}), Shape::Result).await.unwrap();
     let address = renamed["address"].as_str().unwrap().to_owned();
     assert_ne!(address, "b", "{renamed}");
-    hub.team.start_turn("b", crate::chat::team::Turn::Chat(0));
+    hub.team.start_turn("b", 0);
     let listed = crate::chat::team::call_async(hub, "b", "b", "list_bots", &json!({"kind": "codex", "query": address}))
         .await
         .unwrap();
@@ -630,15 +627,13 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         local_call(hub, &codex, None, "message_bot", &answer, Shape::Result).await.unwrap()["status"],
         "delivered"
     );
-    let notice = || {
-        let history = hub.store.history("b", i64::MAX, 50).unwrap();
-        history.into_iter().find(|e| e.data["delegationId"] == *request).map(|e| e.data)
-    };
-    f.until(|| notice().is_some_and(|d| d["status"] == "completed")).await;
-    assert!(notice().unwrap().to_string().contains("yes, merged"));
+    f.until(|| f.asked(&request).0.data["request"]["status"] == "completed").await;
+    let conversation = f.asked(&request).0.bot_id;
+    let said = hub.store.history(&conversation, i64::MAX, 50).unwrap();
+    assert!(said.iter().any(|e| e.data["text"] == "yes, merged"));
 
     // A request whose letter a full inbox drops unread ends, as failed.
-    hub.team.start_turn("b", crate::chat::team::Turn::Chat(0));
+    hub.team.start_turn("b", 0);
     let ask = json!({"botId": address, "message": "still there?"});
     let sent = crate::chat::team::call_async(hub, "b", "b", "message_bot", &ask).await.unwrap();
     let dropped = sent["requestId"].as_str().unwrap().to_owned();
@@ -654,11 +649,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         .await
         .unwrap();
     }
-    let ended = || {
-        let history = hub.store.history("b", i64::MAX, 50).unwrap();
-        history.into_iter().find(|e| e.data["delegationId"] == *dropped).map(|e| e.data)
-    };
-    f.until(|| ended().is_some_and(|d| d["status"] == "failed")).await;
+    f.until(|| f.asked(&dropped).0.data["request"]["status"] == "failed").await;
     f.shutdown().await;
 }
 
@@ -770,7 +761,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     in_account(hub);
     crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
     let bot = |args: Value| async move {
-        hub.team.start_turn("b", crate::chat::team::Turn::Chat(0));
+        hub.team.start_turn("b", 0);
         crate::chat::team::call_async(hub, "b", "b", "message_bot", &args).await
     };
     // Always open to this computer's bots, the Cloud assistants switch off or on.
@@ -794,7 +785,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     let cursor = inbox["cursor"].as_str().unwrap().to_owned();
     // A read whose answer was lost: the next one names another cursor, and the letter comes back once.
     let again = call(hub, "user_1", "check_inbox", &json!({"cursor": "lost"})).await["result"].clone();
-    assert!(again["letters"].as_str().unwrap().contains("again=true"), "{again}");
+    assert!(again["letters"].as_str().unwrap().contains("again=\"true\""), "{again}");
     let acked = call(
         hub,
         "user_1",
@@ -807,11 +798,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     // Its answer comes back as the bot's reply turn.
     let answer = json!({"botId": "b", "message": "great, ship it", "replyTo": letter});
     assert_eq!(call(hub, "user_1", "message_bot", &answer).await["result"]["status"], "delivered");
-    let notice = || {
-        let history = hub.store.history("b", i64::MAX, 50).unwrap();
-        history.into_iter().find(|e| e.data["delegationId"] == *letter).map(|e| e.data)
-    };
-    f.until(|| notice().is_some_and(|d| d["status"] == "completed")).await;
+    f.until(|| f.asked(&letter).0.data["request"]["status"] == "completed").await;
 
     // A session writes too, by the bare name nothing else here has, and the answer comes to its inbox.
     let codex = session(Codex, "t1");
@@ -847,12 +834,12 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
     set_enabled(hub, true).unwrap();
     // The bot "b" was there first: the assistant called b doesn't take the name from it.
     crate::remote::assistants::mailbox(hub, GPT, "b", "ChatGPT").unwrap();
-    hub.team.start_turn("c", crate::chat::team::Turn::Chat(0));
+    hub.team.start_turn("c", 0);
     let to_bot = crate::chat::team::call_async(hub, "c", "c", "message_bot", &json!({"botId": "b", "message": "hi"}))
         .await
         .unwrap();
     assert!(to_bot["note"].as_str().unwrap().contains("reply comes back"), "the bare name is the bot's: {to_bot}");
-    hub.team.start_turn("c", crate::chat::team::Turn::Chat(0));
+    hub.team.start_turn("c", 0);
     let to_cloud =
         crate::chat::team::call_async(hub, "c", "c", "message_bot", &json!({"botId": "b@cloud", "message": "hi"}))
             .await

@@ -27,8 +27,7 @@ impl Fixture {
             let cfg: BotConfig = serde_json::from_value(json!({
                 "id": id, "name": id, "backend": "fixture", "cwd": cwd,
                 "command": codync_agent::shell::python(&agent),
-                // Each answers requests from its box, one thread at a time.
-                "notify": false, "maxThreads": 1,
+                "notify": false,
             }))
             .unwrap();
             store.save_bot(&cfg).unwrap();
@@ -49,25 +48,72 @@ impl Fixture {
     /// `bot` is in a turn of its own, so it may send; its replies start real turns that end this.
     fn sending(&self, bot: &str) {
         self.hub.set_runtime(bot, |r| r.status = BotStatus::Working);
-        self.hub.team.start_turn(bot, Turn::Chat(0));
+        self.hub.team.start_turn(bot, 0);
     }
 
     fn message(&self, message: &str) -> Result<Value> {
         call(&self.hub, "a", "a", "message_bot", &json!({"botId": "b", "message": message}))
     }
 
-    /// Every notice of `request` reached `status`: it ended, which `messages` no longer tells once it started.
-    fn ended(&self, request: &Value, status: &str) -> bool {
-        let notices = self.notices(request);
-        !notices.is_empty() && notices.iter().all(|e| e.data["status"] == status)
+    /// The request `receipt` is for ended as `status`, as its rows in the bots' chats say too.
+    fn ended(&self, receipt: &Value, status: &str) -> bool {
+        self.status_of(receipt) == status
+            && self.links(receipt).iter().all(|e| e.data["conversation"]["status"] == status)
     }
 
-    fn notices(&self, request: &Value) -> Vec<crate::store::Entry> {
-        ["a", "b"]
-            .into_iter()
-            .flat_map(|bot| self.hub.store.history(bot, i64::MAX, 200).unwrap())
-            .filter(|e| e.data["delegationId"] == request["requestId"])
-            .collect()
+    /// Request `id`'s message in its conversation, and the other side's name when it isn't a bot here.
+    pub(super) fn asked(&self, id: &str) -> (crate::store::Entry, Option<String>) {
+        let message = self.request(&json!({"requestId": id}));
+        let conversation = self.hub.store.bot(&message.bot_id).unwrap().unwrap().config.conversation;
+        (message, conversation.and_then(|c| c.peer).map(|p| p.name))
+    }
+
+    /// The request's message in its conversation.
+    pub(super) fn request(&self, receipt: &Value) -> crate::store::Entry {
+        let rows = self.hub.store.bots().unwrap();
+        rows.iter()
+            .filter(|row| row.config.conversation.is_some())
+            .flat_map(|row| self.hub.store.history(&row.config.id, i64::MAX, 200).unwrap())
+            .find(|e| e.data["request"]["id"] == receipt["requestId"])
+            .expect("the request's message")
+    }
+
+    fn status_of(&self, receipt: &Value) -> String {
+        self.request(receipt).data["request"]["status"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// The rows in the bots' chats that link to the request.
+    fn links(&self, receipt: &Value) -> Vec<crate::store::Entry> {
+        let ids = self.request(receipt).data["request"]["links"].clone();
+        let ids = ids.as_array().cloned().unwrap_or_default();
+        ids.iter().filter_map(|id| self.hub.store.entry(id.as_str()?)).collect()
+    }
+
+    /// The conversation the request is in.
+    fn conversation(&self, receipt: &Value) -> String {
+        self.request(receipt).bot_id
+    }
+
+    /// How many requests `bot` has been asked and not taken up yet.
+    fn waiting(&self, bot: &str) -> usize {
+        self.hub.team.open_for(bot).iter().filter(|r| !r.started).count()
+    }
+
+    /// The user's Stop in the request's conversation.
+    pub(super) fn stop(&self, receipt: &Value) {
+        crate::chat::group::stop(&self.hub, &self.conversation(receipt));
+    }
+
+    /// The user answers the card waiting in the request's conversation.
+    async fn allow(&self, receipt: &Value) {
+        let card = || {
+            let history = self.hub.store.history(&self.conversation(receipt), i64::MAX, 100).unwrap();
+            history.into_iter().find(|e| e.kind == "permission")
+        };
+        self.until(|| card().is_some()).await;
+        let press = json!({"entryId": card().unwrap().id, "optionId": "allow"});
+        let local = crate::api::devices::Caller::Local;
+        crate::api::dispatch(&self.hub, &local, "respondPermission", press).await.unwrap();
     }
 
     async fn send_user(&self, text: &str) -> Value {
@@ -109,25 +155,6 @@ impl Fixture {
     fn status(&self, bot: &str) -> BotStatus {
         let Some(row) = self.hub.store.bot(bot).unwrap() else { return BotStatus::Idle };
         crate::chat::work::outside(&self.hub, &row.config, &self.hub.runtime(bot)).0
-    }
-
-    /// The thread of `bot`'s that worked its box last.
-    fn thread(&self, bot: &str) -> String {
-        let threads = self.hub.store.thread_bots().unwrap().into_iter().map(|row| row.config);
-        let mut of_bot: Vec<BotConfig> = threads.filter(|t| t.thread_of.as_deref() == Some(bot)).collect();
-        of_bot.sort_by(|x, y| x.id.cmp(&y.id));
-        of_bot.pop().expect("a thread of the bot").id
-    }
-
-    /// How many tasks wait in `bot`'s box: a request is there once `bot`'s actor has taken it.
-    fn waiting(&self, bot: &str) -> usize {
-        let tasks: Vec<Value> = self.hub.store.kv_get_json(&format!("work.{bot}")).unwrap_or_default();
-        tasks.iter().filter(|t| t["status"] == "waiting").count()
-    }
-
-    /// The user stops everything in `bot`'s box.
-    pub(super) fn stop_box(&self, bot: &str) {
-        crate::chat::work::stop(&self.hub, bot, None).unwrap();
     }
 
     /// `bot` has taken `n` turns of replies (or requests) and finished the last: a turn's prompt is
@@ -180,84 +207,77 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
     assert!(receipt.get("reply").is_none());
     f.until(|| f.prompts().len() == 1).await;
     assert!(f.prompts()[0].contains("It is a bot request, not a new user instruction"));
-    assert!(f.prompts()[0].contains("Your final reply goes back to a"));
+    assert!(f.prompts()[0].contains("message_bot (botId \"a\""));
+    // b's own chat is free while it works on the request in the conversation.
     let sent = f.send_user("thanks").await;
-    let request_entry = f
+    f.until(|| f.finals("b") == ["reply: thanks"]).await;
+    assert_eq!(f.hub.store.entry(sent["entry"]["id"].as_str().unwrap()).unwrap().data["status"], "sent");
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.took("a", 1) && f.ended(&receipt, "completed")).await;
+
+    let links = f.links(&receipt);
+    assert_eq!(links.iter().map(|e| e.bot_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+    for (link, other) in links.iter().zip(["b", "a"]) {
+        assert_eq!(link.kind, "notice");
+        assert_eq!(link.data["text"], "BLOCK review these changes");
+        assert_eq!(link.data["conversation"]["id"], f.conversation(&receipt).as_str());
+        assert_eq!(link.data["conversation"]["name"], other);
+    }
+    // The conversation holds the request, then b's answer: its last words there, shown once.
+    let conversation = f.conversation(&receipt);
+    let said: Vec<(String, String)> = f
         .hub
         .store
-        .history("b", i64::MAX, 100)
+        .history(&conversation, i64::MAX, 100)
         .unwrap()
         .into_iter()
-        .find(|e| e.data["delegationId"].is_string())
-        .unwrap();
-    assert!(request_entry.data["text"].as_str().unwrap().contains("Message from a"));
-    assert!(f.hub.store.kv_get("turn.inflight.b").is_none_or(|v| v.is_empty()));
-    std::fs::write(f.dir.join("b/release"), "").unwrap();
-    f.until(|| f.took("b", 2) && f.took("a", 1)).await;
-    assert_eq!(f.prompts()[1], "thanks");
-    assert_eq!(f.hub.store.entry(sent["entry"]["id"].as_str().unwrap()).unwrap().data["status"], "sent");
-    for entry in f.notices(&receipt) {
-        assert_eq!(entry.data["status"], "completed");
-        assert_eq!(entry.data["botMessage"]["text"], "BLOCK review these changes");
-        assert_eq!(entry.data["botMessage"]["reply"], "reply: BLOCK review these changes");
-        // Existing clients still receive the base notice display fields.
-        let heading = entry.data["heading"].as_str().unwrap();
-        assert_eq!(entry.data["text"], format!("{heading}\nReply from b:\nreply: BLOCK review these changes"));
-    }
-    // The answer is a's: b's chat keeps it in the trace, a takes it up in a turn of its own.
-    assert_eq!(f.finals("b"), ["reply: thanks"]);
+        .filter(|e| e.kind == "agent" && e.data["final"] == true)
+        .map(|e| (e.data["author"].as_str().unwrap().to_owned(), e.data["text"].as_str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("a".to_owned(), "BLOCK review these changes".to_owned()),
+            ("b".to_owned(), "reply: BLOCK review these changes".to_owned())
+        ]
+    );
     let woke = f.prompts_of("a");
     assert_eq!(woke.len(), 1);
     let id = receipt["requestId"].as_str().unwrap();
-    let header = format!("[Codync: b replied to your message_bot request {id} (\"BLOCK review these changes\").]");
+    let header = format!("b replied to your message_bot request {id} (\"BLOCK review these changes\"):");
     assert!(woke[0].contains(&format!("{header}\nreply: BLOCK")), "the reply quotes what was asked");
     assert_eq!(f.finals("a"), ["Relayed: reply: BLOCK review these changes"]);
-    let conversation = |peer: &str| {
-        let hub = f.hub.clone();
-        let peer = peer.to_owned();
-        async move {
-            crate::api::dispatch(
-                &hub,
-                &crate::api::devices::Caller::Local,
-                "botConversation",
-                json!({"botId": "a", "peerId": peer}),
-            )
-            .await
-            .unwrap()
-        }
-    };
-    assert_eq!(conversation("b").await["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(conversation("c").await["entries"].as_array().unwrap().len(), 0);
-    let servers: Value = serde_json::from_slice(&std::fs::read(f.dir.join("b/servers.json")).unwrap()).unwrap();
-    assert!(servers.as_array().unwrap().iter().any(|s| s["name"] == "team"));
+    // Asked again, the same conversation takes it.
+    f.sending("a");
+    let again = f.message("once more").unwrap();
+    f.until(|| f.ended(&again, "completed")).await;
+    assert_eq!(f.conversation(&again), conversation);
     f.shutdown().await;
 }
 
+/// While its turn runs, whatever the recipient sends its peer from the conversation is the answer, `replyTo` or not.
 #[tokio::test]
-async fn permission_cards_still_require_the_recipients_approval_and_a_request_messages_no_one() {
+async fn an_answer_sent_with_message_bot_is_the_reply() {
     let f = Fixture::new();
-    let receipt = f.message("PERMISSION inspect the project").unwrap();
-    f.until(|| f.status("b") == BotStatus::NeedsYou).await;
-    // Its reply goes back to a: a message from this turn would be answered elsewhere instead.
-    let thread = f.thread("b");
-    let back = call(&f.hub, &thread, &thread, "message_bot", &json!({"botId": "c", "message": "pass it on"}));
-    assert!(back.unwrap_err().to_string().contains("answering another bot's request"));
-    // Running, the request no longer holds a's place.
-    assert_eq!(f.hub.team.0.locked().messages, 0);
-    let card = f.hub.store.history("b", i64::MAX, 100).unwrap().into_iter().find(|e| e.kind == "permission").unwrap();
-    crate::api::dispatch(
-        &f.hub,
-        &crate::api::devices::Caller::Local,
-        "respondPermission",
-        json!({"entryId": card.id, "optionId": "allow"}),
-    )
-    .await
-    .unwrap();
-    f.until(|| f.took("a", 1) && f.took("b", 1)).await;
-    assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "completed"));
-    assert_eq!(f.finals("a"), ["Relayed: reply: PERMISSION inspect the project"]);
-    assert_eq!(f.finals("b"), Vec::<String>::new());
-    assert_eq!(f.prompts_of("c"), Vec::<String>::new());
+    let receipt = f.message("BLOCK review").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let turn = crate::chat::group::chats::id(&f.conversation(&receipt), "b");
+    f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
+    let wrong = json!({"botId": "a", "message": "x", "replyTo": "nope"});
+    let wrong = call_async(&f.hub, "b", &turn, "message_bot", &wrong).await.unwrap_err().to_string();
+    assert!(wrong.contains("no open request nope"), "{wrong}");
+    let answer = json!({"botId": "a", "message": "two findings"});
+    assert_eq!(call_async(&f.hub, "b", &turn, "message_bot", &answer).await.unwrap()["status"], "completed");
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.ended(&receipt, "completed") && f.took("a", 1)).await;
+    assert_eq!(f.finals("a"), ["Relayed: two findings"]);
+    // The asked bot's own chat hears of it with its next message, once; the asker's doesn't.
+    let news = conversation::take_news(&f.hub.store, "b").expect("news for b");
+    assert!(news.contains("\"BLOCK review\" (completed)"), "{news}");
+    assert_eq!((conversation::take_news(&f.hub.store, "b"), conversation::take_news(&f.hub.store, "a")), (None, None));
+    // What it said after answering stays in the conversation.
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.finals(&conversation) == ["BLOCK review", "two findings", "reply: BLOCK review"]).await;
     f.shutdown().await;
 }
 
@@ -265,40 +285,14 @@ async fn permission_cards_still_require_the_recipients_approval_and_a_request_me
 async fn message_returns_before_approval_and_survives_sender_stop() {
     let f = Fixture::new();
     let receipt = f.message("PERMISSION BLOCK independent work").unwrap();
-    f.until(|| f.status("b") == BotStatus::NeedsYou).await;
-    let notices = f.notices(&receipt);
-    assert_eq!(notices.len(), 2);
-    for entry in &notices {
-        assert_eq!(entry.kind, "notice");
-        assert_eq!(entry.data["sourceBotId"], "a");
-        assert_eq!(entry.data["targetBotId"], "b");
-        assert_eq!(entry.data["status"], "sent");
-        assert_eq!(entry.data["botMessage"]["sourceBotId"], "a");
-        assert_eq!(entry.data["botMessage"]["targetBotId"], "b");
-        assert!(entry.data["botMessage"]["text"].is_string());
-    }
-    assert!(notices.iter().any(|e| e.data["heading"].as_str().unwrap().starts_with("Messaged b:")));
-    assert!(notices.iter().any(|e| e.data["heading"].as_str().unwrap().starts_with("Message from a:")));
+    f.until(|| f.status_of(&receipt) == "sent").await;
+    // Running, the request no longer holds a's place.
+    assert_eq!(f.hub.team.0.locked().messages, 0);
     f.hub.send_cmd("a", Cmd::Stop).unwrap();
     f.until(|| !f.hub.team.0.locked().active.contains_key("a")).await;
-    let card = f.hub.store.history("b", i64::MAX, 100).unwrap().into_iter().find(|e| e.kind == "permission").unwrap();
-    assert_eq!(f.hub.store.entry(&card.id).unwrap().data["status"], "pending");
-    let approval = crate::api::dispatch(
-        &f.hub,
-        &crate::api::devices::Caller::Local,
-        "respondPermission",
-        json!({"entryId": card.id, "optionId": "allow"}),
-    )
-    .await;
-    approval.unwrap();
+    f.allow(&receipt).await;
     std::fs::write(f.dir.join("b/release"), "").unwrap();
-    f.until(|| f.took("a", 1)).await;
-    assert_eq!(f.hub.team.0.locked().messages, 0);
-    for entry in f.notices(&receipt) {
-        assert_eq!(entry.data["status"], "completed");
-        let heading = entry.data["heading"].as_str().unwrap();
-        assert_eq!(entry.data["text"], format!("{heading}\nReply from b:\nreply: PERMISSION BLOCK independent work"));
-    }
+    f.until(|| f.took("a", 1) && f.ended(&receipt, "completed")).await;
     for bot in ["a", "b"] {
         assert!(f.hub.store.history(bot, i64::MAX, 100).unwrap().iter().all(|e| e.kind != "user"));
     }
@@ -310,89 +304,53 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
 #[tokio::test]
 async fn failures_reach_the_sender_and_release_capacity() {
     let f = Fixture::new();
-    // A thread that ends without a word is asked for its report (`chat::work`), which goes back as the reply.
-    for (n, (message, status)) in
-        [("FAIL agent error", "failed"), ("REFUSE requested refusal", "failed"), ("EMPTY no report", "completed")]
-            .into_iter()
-            .enumerate()
-    {
+    for (n, message) in ["FAIL agent error", "REFUSE requested refusal", "EMPTY no report"].into_iter().enumerate() {
         let receipt = f.message(message).unwrap();
         f.until(|| f.took("a", n + 1)).await;
         assert_eq!(f.hub.team.0.locked().messages, 0);
-        assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == status), "{message}");
+        assert!(f.ended(&receipt, "failed"), "{message}");
         f.sending("a");
     }
     f.hub.update_bot(&json!({"id": "b", "command": "/codync-nonexistent-test-agent"})).unwrap();
     let receipt = f.message("startup failure").unwrap();
     f.until(|| f.took("a", 4)).await;
-    assert!(
-        f.notices(&receipt)
-            .iter()
-            .all(|e| e.data["status"] == "failed"
-                && e.data["text"].as_str().unwrap().contains("couldn't start recipient"))
-    );
+    assert!(f.ended(&receipt, "failed"));
     let woke = f.prompts_of("a");
-    assert_eq!(woke.len(), 4);
-    for n in [0, 1, 3] {
-        assert!(woke[n].contains("[Codync: b couldn't finish your message_bot request"), "{woke:?}");
+    for prompt in &woke {
+        assert!(prompt.contains("b couldn't finish your message_bot request"), "{woke:?}");
     }
-    assert!(woke[2].contains("[Codync: b replied to your message_bot request"), "{woke:?}");
-    assert!(woke[3].contains("couldn't start recipient"));
+    assert!(woke[3].contains("couldn't start"), "{woke:?}");
     f.shutdown().await;
 }
 
+/// Stop in the conversation cancels what runs there and what waits, and the sender hears of each (#534).
 #[tokio::test]
-async fn recipient_stop_cancels_queued_messages_before_execution() {
+async fn stopping_the_conversation_cancels_its_requests_and_tells_the_sender() {
     let f = Fixture::new();
-    // One thread at a time: the requests after this one wait in the box.
-    f.message("BLOCK running work").unwrap();
+    let running = f.message("BLOCK running work").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let first = f.message("must never run").unwrap();
     let second = f.message("also must never run").unwrap();
-    f.until(|| f.waiting("b") == 2).await;
-    f.stop_box("b");
-    f.until(|| f.hub.team.0.locked().messages == 0 && f.idle("b")).await;
-    for receipt in [&first, &second] {
-        let notices = f.notices(receipt);
-        assert_eq!(notices.len(), 2);
-        assert!(notices.iter().all(|e| e.data["status"] == "cancelled"
-            && e.data["text"].as_str().unwrap().ends_with("Cancelled before execution.")));
+    assert_eq!(f.waiting("b"), 2);
+    f.stop(&running);
+    f.until(|| f.hub.team.0.locked().messages == 0).await;
+    for receipt in [&running, &first, &second] {
+        assert!(f.ended(receipt, "cancelled"));
     }
-    // The sender hears that both were cancelled, though the user stopped them (#534).
-    let heard = |receipt: &Value| {
-        let id = receipt["requestId"].as_str().unwrap().to_owned();
-        move |prompts: &[String]| {
-            prompts.iter().any(|p| p.contains(&format!("couldn't finish your message_bot request {id}")))
-        }
+    assert!(f.request(&running).data["request"]["detail"].as_str().unwrap().contains("Partial work may have happened"));
+    assert_eq!(f.request(&first).data["request"]["detail"], "Cancelled before execution.");
+    let heard = || {
+        let prompts = f.prompts_of("a").join("\n");
+        [&running, &first, &second].iter().all(|r| {
+            prompts.contains(&format!("couldn't finish your message_bot request {}", r["requestId"].as_str().unwrap()))
+        })
     };
-    let (first_heard, second_heard) = (heard(&first), heard(&second));
-    f.until(|| f.idle("a") && first_heard(&f.prompts_of("a")) && second_heard(&f.prompts_of("a"))).await;
-    assert!(f.prompts_of("a").iter().all(|p| !p.contains("[Codync: b replied")));
-    let woken = f.prompts_of("a").len();
+    f.until(|| f.idle("a") && heard()).await;
+    assert!(f.prompts_of("a").iter().all(|p| !p.contains("b replied to your message_bot")));
     f.sending("a");
     let later = f.message("new work after Stop").unwrap();
-    f.until(|| f.took("a", woken + 1)).await;
+    f.until(|| f.ended(&later, "completed")).await;
     assert_eq!(f.prompts().len(), 2);
-    assert!(f.prompts()[1].ends_with("\n\nnew work after Stop"));
-    assert!(f.notices(&later).iter().all(|e| e.data["status"] == "completed"));
-    f.shutdown().await;
-}
-
-#[tokio::test]
-async fn recipient_stop_cancels_running_message_and_releases_capacity() {
-    let f = Fixture::new();
-    let receipt = f.message("BLOCK running work").unwrap();
-    f.until(|| f.prompts().len() == 1).await;
-    f.stop_box("b");
-    f.until(|| f.ended(&receipt, "cancelled")).await;
-    assert_eq!(f.hub.team.0.locked().messages, 0);
-    assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "cancelled"
-        && e.data["text"].as_str().unwrap().contains("Partial work may have happened")));
-    // The sender hears it was stopped, though the user stopped it (#534).
-    f.until(|| f.took("a", 1)).await;
-    let id = receipt["requestId"].as_str().unwrap();
-    assert!(f.prompts_of("a")[0].contains(&format!("b couldn't finish your message_bot request {id}")));
-    assert!(f.prompts_of("a")[0].contains("Recipient stopped"));
     f.shutdown().await;
 }
 
@@ -403,11 +361,11 @@ async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     f.until(|| f.prompts_of("a").len() == 1).await;
     f.message("first").unwrap();
     call(&f.hub, "a", "a", "message_bot", &json!({"botId": "c", "message": "second"})).unwrap();
-    f.until(|| f.took("b", 1) && f.took("c", 1)).await;
+    f.until(|| f.took("b", 1) && f.took("c", 1) && f.hub.store.unrelayed_replies().unwrap().len() == 2).await;
     std::fs::write(f.dir.join("a/release"), "").unwrap();
     f.until(|| f.took("a", 2)).await;
     let woke = &f.prompts_of("a")[1];
-    assert!(woke.contains("[Codync: b replied") && woke.contains("[Codync: c replied"), "{woke}");
+    assert!(woke.contains("b replied to your message_bot") && woke.contains("c replied to your message_bot"), "{woke}");
     f.shutdown().await;
 }
 
@@ -417,52 +375,59 @@ async fn stopping_the_sender_drops_the_replies_queued_for_it() {
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
     let receipt = f.message("work").unwrap();
-    f.until(|| f.took("b", 1)).await;
+    f.until(|| f.ended(&receipt, "completed")).await;
     f.hub.send_cmd("a", Cmd::Stop).unwrap();
-    f.until(|| f.idle("a")).await;
-    // Both notices still show the outcome.
-    assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "completed"));
+    f.until(|| f.idle("a") && f.hub.store.unrelayed_replies().unwrap().is_empty()).await;
     f.send_to("a", "next").await;
     f.until(|| f.took("a", 2)).await;
     assert_eq!(f.prompts_of("a")[1], "next");
     f.shutdown().await;
 }
 
-/// Requests wait in b's box in the order they came, whoever sent them, and never cross the user's messages, which wait
-/// in b's chat and go together as its next turn.
+/// Requests of one conversation are taken up in the order they came, and each conversation answers its own sender;
+/// the user's messages in b's own chat go on beside them.
 #[tokio::test]
-async fn requests_from_several_senders_keep_fifo_and_user_batch_boundaries() {
+async fn requests_keep_their_order_and_each_reply_goes_to_its_sender() {
     let f = Fixture::new();
     f.sending("c");
-    f.send_user("BLOCK current turn").await;
+    let first = f.message("BLOCK first message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
-    f.send_user("first user").await;
-    f.send_user("second user").await;
-    let first = f.message("first message").unwrap();
-    let from_c = call(&f.hub, "c", "c", "message_bot", &json!({"botId": "b", "message": "message from c"}));
     let second = f.message("second message").unwrap();
-    f.send_user("third user").await;
-    f.send_user("fourth user").await;
-    // Like the user's messages, the requests wait for b's own turn to end (`dispatch::capacity`).
+    assert_eq!((f.status_of(&first), f.status_of(&second)), ("sent".to_owned(), "queued".to_owned()));
+    let from_c = call(&f.hub, "c", "c", "message_bot", &json!({"botId": "b", "message": "message from c"})).unwrap();
+    assert_ne!(f.conversation(&from_c), f.conversation(&first));
+    f.send_user("user words").await;
+    f.until(|| f.finals("b") == ["reply: user words"] && f.ended(&from_c, "completed")).await;
+    assert_eq!(f.status_of(&second), "queued", "it waits its turn in the conversation");
     std::fs::write(f.dir.join("b/release"), "").unwrap();
-    let both = || {
-        let a = f.finals("a").join(" | ");
-        a.contains("reply: first message") && a.contains("reply: second message")
-    };
-    f.until(|| f.took("b", 5) && f.took("c", 1) && both() && f.idle("a")).await;
-    // The chat's turn and the box's threads run side by side: each keeps its own order.
-    let prompts = f.prompts();
-    let requests: Vec<&String> = prompts.iter().filter(|p| p.contains("bot request")).collect();
-    assert!(requests[0].ends_with("\n\nfirst message"), "{prompts:?}");
-    assert!(requests[1].ends_with("\n\nmessage from c"), "{prompts:?}");
-    assert!(requests[2].ends_with("\n\nsecond message"), "{prompts:?}");
-    assert!(prompts.contains(&"first user\n\nsecond user\n\nthird user\n\nfourth user".to_owned()), "{prompts:?}");
-    for receipt in [&first, &from_c.unwrap(), &second] {
-        assert!(f.notices(receipt).iter().all(|e| e.data["status"] == "completed"));
-    }
-    // Each reply goes to the bot that asked; a's may come in one turn or two.
-    assert!(!f.finals("a").join(" | ").contains("message from c"));
+    f.until(|| f.ended(&first, "completed") && f.ended(&second, "completed") && f.idle("a") && f.idle("c")).await;
+    let a = f.finals("a").join(" | ");
+    assert!(a.contains("reply: BLOCK first message") && a.contains("reply: second message"), "{a}");
+    assert!(!a.contains("message from c"));
     assert_eq!(f.finals("c"), ["Relayed: reply: message from c"]);
+    f.shutdown().await;
+}
+
+/// A request whose turn still waits behind the one before it isn't answered by that one's end, though the room
+/// already moved on to it (the first ran past the room's patience).
+#[tokio::test]
+async fn a_request_waiting_behind_a_long_turn_gets_its_own_answer() {
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let first = f.message("BLOCK first message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let second = f.message("second message").unwrap();
+    f.until(|| f.status_of(&second) == "sent").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.ended(&first, "completed") && f.ended(&second, "completed") && f.idle("a")).await;
+    let id = second["requestId"].as_str().unwrap();
+    let heard = f.prompts_of("a").join("\n");
+    let reply = heard.split(&format!("request {id} (\"second message\"):")).nth(1).expect("the second's reply");
+    // Up to the reply's closing tag.
+    let reply = reply.split('<').next().unwrap();
+    assert!(reply.contains("second message"), "{reply}");
     f.shutdown().await;
 }
 
@@ -481,7 +446,7 @@ async fn failed_message_admission_never_executes_or_leaks_capacity() {
     assert_eq!(f.hub.team.0.locked().messages, 0);
     let history = f.hub.store.history("a", i64::MAX, 100).unwrap();
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0].data["status"], "cancelled");
+    assert_eq!(history[0].data["conversation"]["status"], "cancelled");
     db.execute_batch("DROP TRIGGER reject_message;").unwrap();
     f.hub.send_cmd("b", Cmd::Shutdown).unwrap();
     f.until(|| f.hub.send_cmd("b", Cmd::RefreshTools).is_err()).await;
@@ -489,7 +454,8 @@ async fn failed_message_admission_never_executes_or_leaks_capacity() {
     assert!(result.is_err());
     assert_eq!(f.hub.team.0.locked().messages, 0);
     assert_eq!(f.prompts().len(), 0);
-    assert!(f.hub.store.history("a", i64::MAX, 100).unwrap().iter().all(|e| e.data["status"] == "cancelled"));
+    let history = f.hub.store.history("a", i64::MAX, 100).unwrap();
+    assert!(history.iter().all(|e| e.data["conversation"]["status"] == "cancelled"));
     drop(db);
     f.shutdown().await;
 }
@@ -502,7 +468,7 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
     let lead = f.hub.store.bot("a").unwrap().unwrap().config;
     f.hub.store.save_bot(&BotConfig { backend: "claude".into(), pause_near_limit: true, ..lead }).unwrap();
     f.hub.claude_usage_for_test(95.0);
-    f.hub.team.start_turn("a", Turn::Chat(1));
+    f.hub.team.start_turn("a", 1);
     let continues = || {
         let history = f.hub.store.history("a", i64::MAX, 100).unwrap();
         history.into_iter().filter(|e| e.kind == "notice" && !e.data["continueChain"].is_null()).collect::<Vec<_>>()
@@ -520,7 +486,7 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
         history.iter().filter(|e| e.kind == "user" && e.data["text"] == "Continue").count()
     };
     // A second paused turn's notice, for the bot whose actor is gone below.
-    f.hub.team.start_turn("a", Turn::Chat(1));
+    f.hub.team.start_turn("a", 1);
     assert!(f.message("one more handoff").is_err());
     let notices = continues();
     assert_eq!(notices.len(), 2);
@@ -562,7 +528,7 @@ async fn a_user_pause_does_not_consume_the_continue_button() {
     let lead = f.hub.store.bot("a").unwrap().unwrap().config;
     f.hub.store.save_bot(&BotConfig { backend: "claude".into(), pause_near_limit: true, ..lead }).unwrap();
     f.hub.claude_usage_for_test(95.0);
-    f.hub.team.start_turn("a", Turn::Chat(1));
+    f.hub.team.start_turn("a", 1);
     assert!(f.message("one more handoff").unwrap_err().to_string().contains("near its usage limit"));
     let notice = f
         .hub
@@ -607,19 +573,6 @@ async fn a_user_pause_does_not_consume_the_continue_button() {
 mod quotas;
 
 #[tokio::test]
-async fn shutdown_discards_accepted_mailbox_messages_and_finishes_notices() {
-    let f = Fixture::new();
-    // Admission is synchronous: these commands enter the mailbox in order
-    // before the actor runs, so shutdown disposes of the unread request.
-    f.hub.send_cmd("b", Cmd::Shutdown).unwrap();
-    let receipt = f.message("must never start").unwrap();
-    f.until(|| f.hub.team.0.locked().messages == 0).await;
-    assert!(f.notices(&receipt).iter().all(|e| e.data["status"] == "cancelled"));
-    assert_eq!(f.prompts().len(), 0);
-    f.shutdown().await;
-}
-
-#[tokio::test]
 async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
     let f = Fixture::new();
     let mut hidden = visible_bot(&f.hub, "c").unwrap();
@@ -643,7 +596,7 @@ async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
     f.hub.team.end_turn("a");
     let result = f.message("late request");
     assert!(result.unwrap_err().to_string().contains("works only while your turn runs"));
-    f.hub.team.start_turn("a", Turn::Chat(0));
+    f.hub.team.start_turn("a", 0);
     f.hub.delete_bot("b").unwrap();
     let result = f.message("deleted recipient");
     assert!(result.is_err());
@@ -653,46 +606,43 @@ async fn invalid_messages_never_start_and_stopped_senders_cannot_admit_more() {
 }
 
 #[tokio::test]
-async fn a_member_in_a_room_turn_mentions_instead_of_messaging() {
-    let f = Fixture::new();
-    f.hub.set_runtime("a", |r| r.lane = Some(Lane::main("crew")));
-    let result = f.message("work");
-    assert!(result.unwrap_err().to_string().contains("@-mention the room's members"));
-    assert_eq!(f.hub.team.0.locked().messages, 0);
-    f.shutdown().await;
-}
-
-#[tokio::test]
-async fn sender_deletion_preserves_messages_and_recipient_deletion_closes_them() {
+async fn deleting_either_bot_closes_their_conversation() {
     let f = Fixture::new();
     let running = f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
-    let queued = f.message("queued message").unwrap();
-    f.until(|| f.waiting("b") == 1).await;
+    f.message("queued message").unwrap();
+    let conversation = f.conversation(&running);
     f.hub.delete_bot("a").unwrap();
-    // Only the one still waiting to start holds a's place.
-    assert_eq!(f.hub.team.0.locked().messages, 1);
-    assert_eq!(f.status("b"), BotStatus::Working);
-    std::fs::write(f.dir.join("b/release"), "").unwrap();
-    f.until(|| f.ended(&running, "completed") && f.ended(&queued, "completed")).await;
     assert_eq!(f.hub.team.0.locked().messages, 0);
+    assert!(f.hub.store.bot(&conversation).unwrap().unwrap().deleted);
     f.shutdown().await;
 
     let f = Fixture::new();
     let running = f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
-    f.until(|| f.waiting("b") == 1).await;
+    let ids = [running["requestId"].as_str().unwrap().to_owned(), queued["requestId"].as_str().unwrap().to_owned()];
     f.hub.delete_bot("b").unwrap();
-    f.until(|| f.ended(&running, "cancelled") && f.ended(&queued, "cancelled")).await;
     assert_eq!(f.hub.team.0.locked().messages, 0);
-    assert_eq!(f.prompts().len(), 1);
     // Deleting the recipient wakes the sender with both requests' end (#534).
     f.until(|| {
         let prompts = f.prompts_of("a").join("\n");
         f.idle("a")
-            && [&running, &queued].iter().all(|r| prompts.contains(r["requestId"].as_str().unwrap()))
+            && ids.iter().all(|id| prompts.contains(id.as_str()))
             && prompts.matches("couldn't finish your message_bot request").count() == 2
+    })
+    .await;
+    f.shutdown().await;
+
+    // Deleting the conversation itself ends them the same way.
+    let f = Fixture::new();
+    let running = f.message("BLOCK active message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    f.hub.delete_bot(&f.conversation(&running)).unwrap();
+    let id = running["requestId"].as_str().unwrap().to_owned();
+    f.until(|| {
+        let prompts = f.prompts_of("a").join("\n");
+        f.idle("a") && prompts.contains(&id) && prompts.contains("couldn't finish your message_bot request")
     })
     .await;
     f.shutdown().await;
@@ -706,43 +656,7 @@ async fn a_restart_sends_waiting_requests_again_and_wakes_the_sender_for_the_run
     let running = f.message("BLOCK active message").unwrap();
     f.until(|| f.prompts().len() == 1).await;
     let queued = f.message("queued message").unwrap();
-    assert!(f.hub.store.kv_get("turn.inflight.b").is_none_or(|v| v.is_empty()));
-    let f = f.restart().await;
-    let id = |receipt: &Value| receipt["requestId"].as_str().unwrap().to_owned();
-    let (running_id, queued_id) = (id(&running), id(&queued));
-    f.until(|| {
-        let prompts = f.prompts_of("a").join("\n");
-        f.idle("a")
-            && f.idle("b")
-            && prompts.contains(&format!("b couldn't finish your message_bot request {running_id}"))
-            && prompts.contains(&format!("b replied to your message_bot request {queued_id}"))
-    })
-    .await;
-    // The waiting request ran once, after the restart; the running one never ran again.
-    let prompts = f.prompts();
-    assert_eq!(prompts.len(), 2, "{prompts:?}");
-    assert!(prompts[1].ends_with("\n\nqueued message"));
-    assert!(f.notices(&running).iter().all(|e| e.data["status"] == "failed"
-        && e.data["botMessage"]["detail"].as_str().unwrap().contains("Interrupted by host restart")));
-    assert!(f.notices(&queued).iter().all(|e| e.data["status"] == "completed"));
-    assert!(f.prompts_of("a").join("\n").contains("Interrupted by host restart"));
-    // Both slots went back: nothing is left waiting, and no notice still waits for a reply turn.
-    assert_eq!(f.hub.team.0.locked().messages, 0);
-    assert!(f.hub.store.unrelayed_replies().unwrap().is_empty());
-    f.shutdown().await;
-}
-
-/// The same through b's box, where a bot that doesn't manage the team (the default) takes requests: the restart
-/// dropped the waiting task and failed its notices, and the sender never heard.
-#[tokio::test]
-async fn a_restart_sends_a_request_waiting_in_the_box_again() {
-    let f = Fixture::new();
-    let running = f.message("BLOCK active message").unwrap();
-    f.until(|| f.prompts().len() == 1).await;
-    // One thread at a time: this one waits in the box behind the running one.
-    let queued = f.message("queued message").unwrap();
-    assert!(f.notices(&queued).iter().all(|e| e.data["status"] == "queued"));
-    // A thread took the first, which gave a's place back; the one waiting for a seat holds its own.
+    // A request waiting to start holds a's place; the running one gave it back.
     assert_eq!(f.hub.team.0.locked().messages, 1);
     let f = f.restart().await;
     let id = |receipt: &Value| receipt["requestId"].as_str().unwrap().to_owned();
@@ -754,11 +668,14 @@ async fn a_restart_sends_a_request_waiting_in_the_box_again() {
             && prompts.contains(&format!("b replied to your message_bot request {queued_id}"))
     })
     .await;
+    // The waiting request ran once, after the restart; the running one never ran again.
     let prompts = f.prompts();
     assert_eq!(prompts.len(), 2, "{prompts:?}");
-    assert!(prompts[1].ends_with("\n\nqueued message"));
-    assert!(f.notices(&queued).iter().all(|e| e.data["status"] == "completed"));
-    assert_eq!(f.hub.team.0.locked().messages, 0, "the restart's places came back too");
+    assert!(prompts[1].contains("queued message"));
+    assert!(f.ended(&running, "failed") && f.ended(&queued, "completed"));
+    assert!(f.prompts_of("a").join("\n").contains("Interrupted by host restart"));
+    assert_eq!(f.hub.team.0.locked().messages, 0);
+    assert!(f.hub.store.unrelayed_replies().unwrap().is_empty());
     f.shutdown().await;
 }
 
@@ -770,7 +687,7 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
     let receipt = f.message("work").unwrap();
-    f.until(|| f.took("b", 1)).await;
+    f.until(|| f.ended(&receipt, "completed")).await;
     assert_eq!(f.hub.store.unrelayed_replies().unwrap().len(), 1, "it waits for a's turn");
     let f = f.restart().await;
     let id = receipt["requestId"].as_str().unwrap().to_owned();
@@ -783,13 +700,88 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
 
 /// The sender's reply turn takes its replies and is marked running in one write: a crash between the two would
 /// otherwise neither relay nor resume them, or (the other way round) do both.
+/// A reply to a request sent from a conversation is read there even when the room stopped waiting for its turn (ten
+/// minutes behind a long turn of the sender's there): nothing else would deliver it.
+#[tokio::test]
+async fn a_reply_the_room_stopped_waiting_for_still_reaches_its_sender() {
+    let f = Fixture::new();
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let reply = |id: &str, text: &str| BotReply {
+        request_id: id.into(),
+        quote: "ping".into(),
+        from_name: "c".into(),
+        outcome: Ok(text.into()),
+        hops: 1,
+        access: Access::Allow,
+        entry: None,
+    };
+    let read = |text: &str| f.prompts_of("a").iter().any(|prompt| prompt.contains(text));
+    // The sender's turn there runs on, past the room's patience.
+    send_reply(&f.hub, "a", Some(&conversation.id), reply("r1", "BLOCK on this one"));
+    f.until(|| read("BLOCK on this one")).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The next reply's turn waits behind it, longer than the room waits for it.
+    send_reply(&f.hub, "a", Some(&conversation.id), reply("r2", "pong from c"));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.until(|| read("pong from c")).await;
+    f.shutdown().await;
+}
+
+/// A reply still waiting behind a long turn is kept to send again, however long the room waited for it: a restart
+/// would otherwise lose it.
+#[tokio::test]
+async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
+    let f = Fixture::new();
+    f.send_to("a", "BLOCK user work").await;
+    f.until(|| f.prompts_of("a").len() == 1).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
+    let notice = f.hub.store.unrelayed_replies().unwrap().remove(0);
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let conversation = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b"))).unwrap();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let reply = BotReply {
+        request_id: "r".into(),
+        quote: "ping".into(),
+        from_name: "b".into(),
+        outcome: Ok("pong from b".into()),
+        hops: 1,
+        access: Access::Allow,
+        entry: Some(notice.id.clone()),
+    };
+    send_reply(&f.hub, "a", Some(&conversation.id), reply);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_some(), "its turn hasn't started");
+    std::fs::write(f.dir.join("a").join("release"), "").unwrap();
+    f.until(|| f.prompts_of("a").iter().any(|prompt| prompt.contains("pong from b"))).await;
+    f.until(|| f.hub.store.kv_get(&relaying_key(&notice.id)).is_none()).await;
+    f.shutdown().await;
+}
+
+/// The user's own message in a conversation with a less trusted side starts a turn under that side's ceiling.
+#[tokio::test]
+async fn the_users_message_in_a_limited_conversation_runs_under_its_ceiling() {
+    let f = Fixture::new();
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let peer = Side::Peer { id: "rev@laptop", name: "Rev on laptop" };
+    let conversation = conversation::between(&f.hub, &bot("a"), peer).unwrap();
+    conversation::hold(&f.hub.store, &conversation.id, "rev@laptop", Access::Ask).unwrap();
+    f.send_to(&conversation.id, "carry on").await;
+    let chat = format!("groupchat-{}.a", conversation.id);
+    f.until(|| f.hub.ceilings.holds(&chat)).await;
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     let f = Fixture::new();
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
-    f.message("work").unwrap();
-    f.until(|| f.took("b", 1)).await;
+    let receipt = f.message("work").unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
     let notice = f.hub.store.unrelayed_replies().unwrap().remove(0);
     assert!(f.hub.store.kv_get(&relaying_key(&notice.id)).is_some(), "the whole reply waits with it");
     let reply = BotReply {
@@ -809,15 +801,15 @@ async fn a_reply_turn_takes_its_replies_and_is_marked_running_in_one_write() {
     f.shutdown().await;
 }
 
-/// The notice shows only the start of a long reply; a restart relays the whole of it, as the live path does.
+/// A restart relays the whole of a long reply, as the live path does.
 #[tokio::test]
 async fn a_long_reply_relayed_after_a_restart_is_whole() {
     let f = Fixture::new();
     f.send_to("a", "BLOCK user work").await;
     f.until(|| f.prompts_of("a").len() == 1).await;
-    let long = format!("work {}", "x".repeat(NOTICE_REPLY_BYTES * 2));
-    f.message(&long).unwrap();
-    f.until(|| f.took("b", 1)).await;
+    let long = format!("work {}", "x".repeat(8000));
+    let receipt = f.message(&long).unwrap();
+    f.until(|| f.ended(&receipt, "completed")).await;
     let f = f.restart().await;
     let whole = format!("reply: {long}");
     f.until(|| f.idle("a") && f.prompts_of("a").iter().any(|p| p.contains(&whole))).await;
@@ -825,29 +817,19 @@ async fn a_long_reply_relayed_after_a_restart_is_whole() {
     f.shutdown().await;
 }
 
-#[tokio::test]
-async fn a_restart_between_a_requests_two_notices_keeps_the_outcome_saved_first() {
-    let f = Fixture::new();
-    f.send_to("a", "BLOCK user work").await;
-    f.until(|| f.prompts_of("a").len() == 1).await;
-    let receipt = f.message("work\non two lines").unwrap();
-    f.until(|| f.took("b", 1)).await;
-    // The last process saved the sender's notice and stopped before the recipient's.
-    let recipient = f.notices(&receipt).into_iter().find(|e| e.bot_id == "b").unwrap();
-    let mut data = recipient.data.clone();
-    data["status"] = "sent".into();
-    f.hub.store.update_entry(&recipient.id, &data).unwrap();
-    let f = f.restart().await;
-    let id = receipt["requestId"].as_str().unwrap().to_owned();
-    let replied = |p: &String| p.contains(&format!("b replied to your message_bot request {id}"));
-    f.until(|| f.idle("a") && f.prompts_of("a").iter().any(replied)).await;
-    assert!(f.prompts_of("a").iter().all(|p| !p.contains(crate::store::INTERRUPTED)), "no second outcome");
-    let notices = f.notices(&receipt);
-    assert!(notices.iter().all(|e| e.data["status"] == "completed"));
-    let answers: Vec<_> = notices.iter().map(|e| e.data["text"].as_str().unwrap().split("Reply from").nth(1)).collect();
-    assert!(answers[0].is_some() && answers[0] == answers[1], "both say the same: {answers:?}");
-    assert_eq!(f.prompts().len(), 1, "the request itself never ran again");
-    f.shutdown().await;
+/// A request an older host left open as a pair of notices is closed at start, never sent again.
+#[test]
+fn restart_closes_the_notices_an_older_host_left_open() {
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let notice = |status: &str| {
+        let data = json!({"delegationId": status, "status": status, "heading": "Message from a", "text": "x"});
+        store.insert_entry(&crate::store::Lane::main("b"), crate::store::EntryKind::Notice, 1, &data).unwrap()
+    };
+    let (open, done) = (notice("queued"), notice("completed"));
+    store.expire_pending().unwrap();
+    assert_eq!(store.entry(&open.id).unwrap().data["status"], "failed");
+    assert_eq!(store.entry(&done.id).unwrap().data["status"], "completed");
+    assert!(store.open_requests().unwrap().is_empty());
 }
 
 /// A paused bot answers nothing and spends nothing: `message_bot` is refused to the sender, and a message of the
@@ -885,33 +867,21 @@ async fn a_paused_bot_is_not_messaged_and_answers_nothing() {
     f.shutdown().await;
 }
 
+/// Past the limit the user set, a chain of messages between bots stops; the user's own turn starts a new one.
 #[test]
-fn restart_marks_remote_requests_interrupted_and_leaves_local_ones_to_settle() {
-    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-    let notice = |bot: &str, id: &str, status: &str, message: Value| {
-        let data = json!({"delegationId": id, "status": status, "heading": "Message from a", "botMessage": message});
-        store.insert_entry(&Lane::main(bot), EntryKind::Notice, 1, &data).unwrap()
-    };
-    let remote = notice(
-        "b",
-        "d",
-        "sent",
-        json!({"sourceBotId": "a@laptop", "targetBotId": "b", "text": "Work", "peerName": "a"}),
-    );
-    let local = notice("b", "l", "queued", json!({"sourceBotId": "a", "targetBotId": "b", "text": "Work"}));
-    let complete = notice("a", "done", "completed", json!({"sourceBotId": "a", "targetBotId": "b", "text": "x"}));
-    store.expire_pending().unwrap();
-    let interrupted = store.entry(&remote.id).unwrap();
-    assert_eq!(interrupted.data["status"], "failed");
-    assert!(interrupted.data["text"].as_str().unwrap().contains("Interrupted by host restart"));
-    assert!(interrupted.rev > remote.rev);
-    assert_eq!(interrupted.data["botMessage"]["text"], "Work");
-    assert!(interrupted.data["botMessage"]["detail"].as_str().unwrap().contains("Interrupted by host restart"));
-    assert_eq!(store.entry(&complete.id).unwrap().data["status"], "completed");
-    // `restart` settles it once the bots run.
-    assert_eq!(store.entry(&local.id).unwrap().data["status"], "queued");
-    let open: Vec<String> = store.unfinished_requests().unwrap().into_iter().map(|e| e.id).collect();
-    assert_eq!(open, [local.id]);
+fn a_chain_stops_at_the_bot_rounds_limit() {
+    let limits = json!({"botRounds": {"on": true, "at": 4}});
+    let source: BotConfig =
+        serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode", "limits": limits})).unwrap();
+    let sent = analytics::tests::queued(|hub| {
+        hub.team.start_turn("b", 3);
+        assert_eq!(reserve(hub, &source, "b", None).unwrap(), 4);
+        hub.team.start_turn("b", 4);
+        let refusal = reserve(hub, &source, "b", None).unwrap_err().to_string();
+        assert!(refusal.contains("4 rounds"), "{refusal}");
+        assert_eq!(hub.team.0.locked().messages, 1, "the refused one holds no place");
+    });
+    assert_eq!(sent.iter().filter(|e| e["event"] == "bot_rounds_limited").count(), 1, "{sent:?}");
 }
 
 #[test]
@@ -919,51 +889,6 @@ fn the_team_tools_are_never_deferred_behind_tool_search() {
     for tool in tools().as_array().expect("tools() is a list") {
         assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true, "{} is always loaded", tool["name"]);
     }
-}
-
-/// #725: b answers a's request with "started, will report back" while its agent's background subagent goes on; when
-/// that work ends (after b's request turn closed), b's agent calls `message_bot` from the turn it began by itself to
-/// hand a the result. That reply was the request's end, so the late result is refused plainly, and the request's
-/// prompt tells the recipient up front to wait for background work before it replies.
-#[tokio::test]
-async fn a_background_result_after_a_request_turn_ends_is_refused_plainly() {
-    let prompt = request_prompt("Another Codync bot, Ada,", "Ada", Access::Allow, "review it");
-    assert!(prompt.contains("nothing you send after it reaches Ada"), "{prompt}");
-    assert!(prompt.contains("wait for it in the foreground"), "{prompt}");
-    let f = Fixture::new();
-    let receipt = f.message("start the review in the background").unwrap();
-    f.until(|| f.took("b", 1) && f.took("a", 1)).await;
-    for entry in f.notices(&receipt) {
-        assert_eq!(entry.data["status"], "completed");
-    }
-    // The background subagent finishes: no turn of b's runs, as with OpenCode's completion turn. The reply already
-    // went back, so the late result is refused, and the refusal says why and what to do instead.
-    let thread = f.thread("b");
-    let late =
-        call(&f.hub, &thread, &thread, "message_bot", &json!({"botId": "a", "message": "review done: 2 findings"}));
-    let refusal = late.unwrap_err().to_string();
-    assert!(refusal.contains("already gone back as the reply"), "{refusal}");
-    assert!(refusal.contains("wait in the foreground for background work"), "{refusal}");
-    f.shutdown().await;
-}
-
-/// #725's failure event: one for a `message_bot` after a request turn's reply, with the agent; none inside a turn or
-/// after a turn of the bot's own chat.
-#[test]
-fn only_a_message_after_a_request_reply_reports_bot_message_after_turn() {
-    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
-    let sent = analytics::tests::queued(|hub| {
-        for (turn, end) in [(Turn::Request, false), (Turn::Chat(0), true), (Turn::Request, true)] {
-            hub.team.start_turn("b", turn);
-            if end {
-                hub.team.end_turn("b");
-            }
-            assert!(reserve(hub, &source, "b", None).is_err());
-        }
-    });
-    let after: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_after_turn").collect();
-    assert_eq!(after.len(), 1, "{sent:?}");
-    assert_eq!(after[0]["properties"]["agent"], "opencode");
 }
 
 /// #617: a chain without the user goes on however long it runs, counting its hops (`bot_message_sent`), and pauses
@@ -978,12 +903,12 @@ fn a_chain_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     let sent = analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.store.save_bot(&worker).unwrap();
-        hub.team.start_turn("b", Turn::Chat(40));
+        hub.team.start_turn("b", 40);
         assert_eq!(reserve(hub, &lead, "b", Some(&worker)).unwrap(), 41, "past the old 8, nothing stops it");
         hub.claude_usage_for_test(95.0);
-        hub.team.start_turn("b", Turn::Chat(0));
+        hub.team.start_turn("b", 0);
         assert_eq!(reserve(hub, &lead, "b", Some(&worker)).unwrap(), 1, "the user's own turn goes");
-        hub.team.start_turn("b", Turn::Chat(1));
+        hub.team.start_turn("b", 1);
         let refusal = reserve(hub, &worker, "b", Some(&lead)).unwrap_err().to_string();
         assert!(refusal.contains("near its usage limit"), "the recipient's usage counts too: {refusal}");
         assert!(reserve(hub, &lead, "b", None).is_err());
@@ -1009,7 +934,7 @@ fn a_chain_with_the_brake_off_goes_on_near_the_usage_limit() {
     let sent = analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
         hub.claude_usage_for_test(99.0);
-        hub.team.start_turn("b", Turn::Chat(5));
+        hub.team.start_turn("b", 5);
         assert_eq!(reserve(hub, &lead, "b", Some(&lead)).unwrap(), 6);
     });
     assert!(sent.iter().all(|e| e["event"] != "chain_paused"), "{sent:?}");
@@ -1022,7 +947,7 @@ fn a_reports_turn_brakes_its_messages() {
         serde_json::from_value(json!({"id": "b", "name": "b", "backend": "claude", "pauseNearLimit": true})).unwrap();
     analytics::tests::queued(|hub| {
         hub.store.save_bot(&lead).unwrap();
-        hub.team.start_turn("b", Turn::Chat(0));
+        hub.team.start_turn("b", 0);
         hub.work.answering("b", 3);
         assert_eq!(reserve(hub, &lead, "b", None).unwrap(), 4, "the report's hops go on");
         hub.claude_usage_for_test(95.0);
@@ -1038,7 +963,7 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     let source: BotConfig =
         serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode", "limits": limits})).unwrap();
     let sent = analytics::tests::queued(|hub| {
-        hub.team.start_turn("b", Turn::Chat(0));
+        hub.team.start_turn("b", 0);
         let open = BotConfig { limits: crate::store::Limits::default(), ..source.clone() };
         for _ in 0..32 {
             reserve(hub, &open, "b", None).expect("off by default: no limit");

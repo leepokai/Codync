@@ -126,18 +126,24 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             // A chat's entry names its computer and bot; it keeps its state while sliding away.
             var shown by remember { mutableStateOf<AppState?>(null) }
             if (open != null) shown = open
+            // Under a conversation between bots, the chat it was opened from.
+            val under = open?.let { chat -> chat.backTo?.let { chat.copy(selectedBot = it, backTo = null) } }
             NavStack(listOfNotNull(
                 "roster",
+                under?.let { "${it.computer.id}/${it.selectedBot}" },
                 open?.let { "${it.computer.id}/${it.selectedBot}" } ?: REMOVED_CHAT.takeIf { app.removedChat },
             ), key = { it }, pop = {
-                if (open != null || app.removedChat) accounts.openBot(null)
+                val back = open?.backTo
+                if (back != null) accounts.store(open.computer.id)?.openBot(back)
+                else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
                     entry == "roster" -> BotListView(app, states, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }
-                    else -> (states.firstOrNull { "${it.computer.id}/${it.selectedBot}" == entry } ?: shown)?.let { chat(it) }
+                    else -> (states.firstOrNull { "${it.computer.id}/${it.selectedBot}" == entry }
+                        ?: under?.takeIf { "${it.computer.id}/${it.selectedBot}" == entry } ?: shown)?.let { chat(it) }
                 }
             }
         }

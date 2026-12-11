@@ -46,6 +46,11 @@ pub enum Cmd {
         /// The task's hops: a task added in that turn carries them on.
         hops: u8,
     },
+    /// The thread this one waited for ended without answering (`chat::work::peer`): the message that says so.
+    PeerGone {
+        thread: String,
+        data: Value,
+    },
     /// The user wrote in the bot's chat.
     ///
     /// `arrived_epoch` and `arrived_blocked` are one [`crate::hub::pause::Generation`] from the moment
@@ -76,7 +81,6 @@ pub enum Cmd {
         ask: super::RecallAsk,
         reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
     },
-    BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its

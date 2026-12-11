@@ -1,14 +1,15 @@
 //! A bot's memory, as in the other apps: what it knows about you (shared by your bots) and on its own, its notes,
-//! its dream log, and Claude Code's own memory where the user kept it on. The user edits facts and notes here
-//! (`memory_edit`), brings in Claude Code's notes (`memory_import`), or tells the bot.
+//! its dream log, and Claude Code's own memory where the user kept it on. The user edits each `MEMORY.md` and the notes
+//! here (`memory_edit`), brings in Claude Code's notes (`memory_import`), or tells the bot.
 
 use super::super::app::{App, BothOn, Confirm, ConfirmAct, Overlay, OwnMemory};
 use super::super::l10n::tr;
-use super::memory_edit::{NoteRef, note_fields};
+use super::memory_edit::{NoteRef, new_note_fields};
 use super::s;
 use super::{Import, Page, Reply, Scroll};
 use crate::chat::memory::{DREAM_BATCH, DREAM_IDLE_MINUTES};
 use crate::store::Fallback;
+use codync_mem::files::MAIN;
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
@@ -24,7 +25,7 @@ pub enum Section {
 }
 
 impl Section {
-    /// The layer whose facts the section lists: `Some(true)` the shared one.
+    /// The layer whose `MEMORY.md` the section shows: `Some(true)` the shared one.
     pub fn layer(self) -> Option<bool> {
         match self {
             Self::Yours => Some(true),
@@ -51,9 +52,11 @@ pub struct MemorySheet {
     /// The host's `memory` reply.
     pub view: Option<Value>,
     pub section: Section,
+    /// Each layer's `MEMORY.md` as `memoryFile` answered, the bot's own then the shared one (index: `shared`).
+    pub main: [Option<Value>; 2],
     /// The row picked in the section's list.
     pub cursor: usize,
-    /// The open note's, or Claude Code's memory's, scroll.
+    /// The scroll of the text shown: a `MEMORY.md`, the open note, or Claude Code's memory.
     pub scroll: Scroll,
     pub mode: MemoryMode,
     pub error: Option<String>,
@@ -69,11 +72,6 @@ pub enum MemoryMode {
         detail: Option<Value>,
         history: Option<usize>,
     },
-    /// The message a fact was learned from: when, and what it said.
-    Source {
-        at: i64,
-        text: String,
-    },
     /// Claude Code's notes to bring in.
     Import(Import),
 }
@@ -87,37 +85,39 @@ impl MemorySheet {
     pub fn file_body(&self) -> Option<Value> {
         match &self.mode {
             MemoryMode::File { name, shared, .. } => Some(json!({"botId": self.bot, "file": name, "shared": shared})),
-            MemoryMode::Browse | MemoryMode::Source { .. } | MemoryMode::Import(_) => None,
+            MemoryMode::Browse | MemoryMode::Import(_) => None,
         }
     }
 
-    /// The current section's rows: entries, notes (deleted ones left out), or dream runs.
+    /// The current section's rows: notes (deleted ones left out) or dream runs; the other sections only show text.
     pub fn rows(&self) -> Vec<Value> {
         let Some(view) = &self.view else { return Vec::new() };
-        let list = match self.section {
-            Section::Yours => &view["yours"]["entries"],
-            Section::Bot => &view["bot"]["entries"],
-            Section::Dreams => &view["dreams"],
+        match self.section {
+            Section::Dreams => view["dreams"].as_array().cloned().unwrap_or_default(),
             Section::Notes => {
-                // This bot's own first, then the shared ones; each row says which.
+                // This bot's own first, then the shared ones; each layer as a tree.
                 let mut rows = Vec::new();
                 for (layer, shared) in [("bot", false), ("yours", true)] {
-                    for file in
-                        view["files"][layer]["files"].as_array().into_iter().flatten().filter(|f| f["deleted"] != true)
-                    {
-                        let mut file = file.clone();
-                        file["shared"] = shared.into();
-                        rows.push(file);
-                    }
+                    let mut files: Vec<Value> = view["files"][layer]["files"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|f| f["deleted"] != true)
+                        .cloned()
+                        .collect();
+                    files.sort_by_cached_key(|f| tree_key(&s(f, "name")));
+                    rows.extend(files.into_iter().map(|mut f| {
+                        f["shared"] = shared.into();
+                        f
+                    }));
                 }
-                return rows;
+                rows
             }
-            Section::Harness => return Vec::new(),
-        };
-        list.as_array().cloned().unwrap_or_default()
+            Section::Yours | Section::Bot | Section::Harness => Vec::new(),
+        }
     }
 
-    /// Takes a fresh `memory` reply, keeping the cursor on the row it was on: pinning or archiving reorders them.
+    /// Takes a fresh `memory` reply, keeping the cursor on the row it was on: notes and dreams come and go.
     pub fn show(&mut self, view: Value) {
         let key = |row: &Value| json!([row["id"], row["name"], row["shared"]]);
         let was = self.rows().get(self.cursor).map(key);
@@ -157,6 +157,7 @@ impl App {
             bot: bot.clone(),
             view: None,
             section: Section::Bot,
+            main: [None, None],
             cursor: 0,
             scroll: Scroll::default(),
             mode: MemoryMode::Browse,
@@ -170,6 +171,14 @@ impl App {
     /// The name of the bot's harness as the agent list gives it ("Claude Code").
     pub fn harness_name(&self, bot: &str) -> String {
         self.bots.get(bot).map(|b| self.agent_name(&b.backend)).unwrap_or_default()
+    }
+
+    /// Reads both layers' `MEMORY.md`, along with every `memory` reply.
+    pub(in crate::tui) fn fetch_main_memory(&self, bot: &str) {
+        for shared in [false, true] {
+            let body = json!({"botId": bot, "file": MAIN, "shared": shared});
+            self.sheet("memoryFile", body, Reply::MemoryMain(bot.to_owned()));
+        }
     }
 
     /// A bot's memory changed somewhere (its `memoryRev` moved): an open sheet fetches it again.
@@ -197,27 +206,24 @@ impl App {
         match &m.mode {
             MemoryMode::File { .. } => return self.note_key(m, k),
             MemoryMode::Import(_) => return Some(self.import_key(m, k)),
-            MemoryMode::Source { .. } => {
-                if matches!(k.code, KeyCode::Esc | KeyCode::Char('q')) {
-                    m.mode = MemoryMode::Browse;
-                } else {
-                    m.scroll.key(k);
-                }
-                return Some(Overlay::Memory(m));
-            }
             MemoryMode::Browse => {}
         }
         if let Some(page) = Page::Memory.step(k) {
             self.open_page(page);
             return None;
         }
-        // Claude Code's memory scrolls; the other sections move between rows.
-        if m.section == Section::Harness && m.scroll.key(k) {
+        // Text scrolls; notes and dreams move between rows.
+        if (m.section.layer().is_some() || m.section == Section::Harness) && m.scroll.key(k) {
             return Some(Overlay::Memory(m));
         }
         let rows = m.rows();
         match k.code {
             KeyCode::Esc | KeyCode::Char('q' | 'M') => return None,
+            // On a note `h` is its history; ← still goes to the section before.
+            KeyCode::Char('h') if m.section == Section::Notes && !rows.is_empty() => {
+                let note = &rows[m.cursor];
+                self.open_note(&mut m, note, Some(0));
+            }
             KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => self.step_section(&mut m, 1),
             KeyCode::BackTab | KeyCode::Left | KeyCode::Char('h') => self.step_section(&mut m, -1),
             KeyCode::Down | KeyCode::Char('j') => m.cursor = (m.cursor + 1).min(rows.len().saturating_sub(1)),
@@ -228,16 +234,7 @@ impl App {
             }
             KeyCode::Enter if m.section == Section::Notes => {
                 if let Some(file) = rows.get(m.cursor) {
-                    m.mode = MemoryMode::File {
-                        name: s(file, "name"),
-                        shared: file["shared"] == true,
-                        detail: None,
-                        history: None,
-                    };
-                    m.scroll = Scroll::default();
-                    if let Some(body) = m.file_body() {
-                        self.sheet("memoryFile", body, Reply::MemoryFile(m.bot.clone()));
-                    }
+                    self.open_note(&mut m, file, None);
                 }
             }
             KeyCode::Char('s') if !m.busy => {
@@ -256,19 +253,22 @@ impl App {
                 self.dream_setting(&mut m, k.code);
             }
             KeyCode::Char('I') if m.section == Section::Bot => self.open_import(&mut m),
-            KeyCode::Char('a' | 'e' | 'E' | 'x' | 'o' | 'v') if m.section.layer().is_some() => {
-                let fact = rows.get(m.cursor);
-                return self.fact_key(m, k.code, fact);
+            KeyCode::Char('e') => {
+                if let Some(shared) = m.section.layer() {
+                    self.fetch_to_edit(&m.bot, MAIN, shared);
+                } else if let Some(note) = rows.get(m.cursor).filter(|_| m.section == Section::Notes) {
+                    return self.note_action(m, k.code, NoteRef::of(note, "name"));
+                }
             }
             KeyCode::Char('n') if m.section == Section::Notes => {
-                return self.edit_over(note_fields(&m.bot, false, None), m);
+                return self.edit_over(new_note_fields(&m.bot, false), m);
             }
             KeyCode::Char('N')
                 if m.section == Section::Notes && m.view.as_ref().is_some_and(|v| v["shared"] == true) =>
             {
-                return self.edit_over(note_fields(&m.bot, true, None), m);
+                return self.edit_over(new_note_fields(&m.bot, true), m);
             }
-            KeyCode::Char('e' | 'R' | 'x') if m.section == Section::Notes => {
+            KeyCode::Char('R' | 'x') if m.section == Section::Notes => {
                 if let Some(note) = rows.get(m.cursor).map(|f| NoteRef::of(f, "name")) {
                     return self.note_action(m, k.code, note);
                 }
@@ -276,6 +276,15 @@ impl App {
             _ => {}
         }
         Some(Overlay::Memory(m))
+    }
+
+    /// Opens a note to read, or on its versions (`history`).
+    fn open_note(&self, m: &mut MemorySheet, file: &Value, history: Option<usize>) {
+        m.mode = MemoryMode::File { name: s(file, "name"), shared: file["shared"] == true, detail: None, history };
+        m.scroll = Scroll::default();
+        if let Some(body) = m.file_body() {
+            self.sheet("memoryFile", body, Reply::MemoryFile(m.bot.clone()));
+        }
     }
 
     /// `p`: remembering things about the user on or off.
@@ -408,6 +417,16 @@ impl App {
     }
 }
 
+/// A note's place in the tree: at each level folders come before files, each by name.
+fn tree_key(name: &str) -> Vec<(bool, String)> {
+    let mut parts = name.split('/').peekable();
+    std::iter::from_fn(|| {
+        let part = parts.next()?;
+        Some((parts.peek().is_none(), part.to_owned()))
+    })
+    .collect()
+}
+
 /// Dreaming's quiet minutes and messages a run the apps offer, the host's defaults among them.
 const IDLE_CHOICES: [u64; 5] = [5, 10, 20, 30, 60];
 const BATCH_CHOICES: [u64; 5] = [5, 10, 15, 25, 40];
@@ -458,21 +477,27 @@ mod tests {
     }
 
     #[test]
-    fn the_cursor_follows_its_entry_when_pinning_reorders_them() {
-        let view = |ids: [i64; 3]| json!({"bot": {"entries": ids.map(|id| json!({"id": id}))}});
+    fn notes_list_folders_first_and_the_cursor_follows_its_note() {
+        let view = |names: &[&str]| {
+            let files: Vec<Value> = names.iter().map(|n| json!({"name": n})).collect();
+            json!({"files": {"bot": {"files": files}}})
+        };
         let mut m = MemorySheet {
             bot: "b".into(),
-            view: Some(view([1, 2, 3])),
-            section: Section::Bot,
+            view: Some(view(&["a.md", "z/b.md", "z/y/c.md"])),
+            section: Section::Notes,
+            main: [None, None],
             cursor: 2,
             scroll: Scroll::default(),
             mode: MemoryMode::Browse,
             error: None,
             busy: false,
         };
-        m.show(view([3, 1, 2]));
-        assert_eq!(m.cursor, 0, "entry 3 was pinned to the top");
-        m.show(view([1, 2, 4]));
+        let names = |m: &MemorySheet| m.rows().iter().map(|r| s(r, "name")).collect::<Vec<_>>();
+        assert_eq!(names(&m), ["z/y/c.md", "z/b.md", "a.md"]);
+        m.show(view(&["a.md", "b.md"]));
+        assert_eq!(m.cursor, 0, "a.md was under the cursor");
+        m.show(view(&[]));
         assert_eq!(m.cursor, 0, "gone: the cursor stays in range");
     }
 
@@ -481,32 +506,34 @@ mod tests {
         let files = |names: [&str; 2]| json!({"files": {"bot": {"files": names.map(|n| json!({"name": n}))}}});
         let mut m = MemorySheet {
             bot: "b".into(),
-            view: Some(files(["a", "n"])),
+            view: Some(files(["n", "z"])),
             section: Section::Notes,
-            cursor: 1,
+            main: [None, None],
+            cursor: 0,
             scroll: Scroll { pos: 10, ..Scroll::default() },
             mode: MemoryMode::File { name: "n".into(), shared: false, detail: None, history: None },
             error: None,
             busy: false,
         };
-        m.show(files(["n", "a"]));
-        assert_eq!((m.cursor, m.scroll.pos), (0, 10), "the list keeps its row, the note its scroll");
+        m.show(files(["a", "n"]));
+        assert_eq!((m.cursor, m.scroll.pos), (1, 10), "the list keeps its row, the note its scroll");
     }
 
     #[test]
     fn turning_claude_codes_memory_off_leaves_its_section() {
-        let entries = json!({"entries": [{"id": 1}, {"id": 2}]});
+        let layer = json!({"used": 1, "cap": 2});
         let mut m = MemorySheet {
             bot: "b".into(),
-            view: Some(json!({"bot": entries, "projectMemory": {"path": "p", "text": "a\nb\nc\nd"}})),
+            view: Some(json!({"bot": layer, "projectMemory": {"path": "p", "text": "a\nb\nc\nd"}})),
             section: Section::Harness,
+            main: [None, None],
             cursor: 0,
             scroll: Scroll { pos: 3, ..Scroll::default() },
             mode: MemoryMode::Browse,
             error: None,
             busy: false,
         };
-        m.show(json!({"bot": entries, "projectMemory": null}));
+        m.show(json!({"bot": layer, "projectMemory": null}));
         assert_eq!((m.section, m.cursor), (Section::Bot, 0));
     }
 
@@ -517,8 +544,9 @@ mod tests {
         app.on_msg(crate::tui::app::Msg::Event(json!({"type": "bot", "bot": bot})));
         let sheet = MemorySheet {
             bot: "b".into(),
-            view: Some(json!({"bot": {"entries": []}})),
+            view: None,
             section: Section::Bot,
+            main: [None, None],
             cursor: 0,
             scroll: Scroll::default(),
             mode: MemoryMode::Browse,
@@ -541,8 +569,9 @@ mod tests {
         app.on_msg(crate::tui::app::Msg::Event(json!({"type": "bot", "bot": bot})));
         let sheet = |section| MemorySheet {
             bot: "b".into(),
-            view: Some(json!({"yours": {"entries": []}, "bot": {"entries": []}})),
+            view: None,
             section,
+            main: [None, None],
             cursor: 0,
             scroll: Scroll::default(),
             mode: MemoryMode::Browse,

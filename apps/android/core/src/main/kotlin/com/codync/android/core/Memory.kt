@@ -4,26 +4,8 @@ import kotlinx.serialization.Serializable
 
 // A bot's memory as its screen shows it (iOS `Memory.swift`, `MemoryFiles.swift`): the user edits it there, or tells the bot.
 
-/** One line of a layer's `MEMORY.md`. */
-@Serializable data class MemoryEntry(
-    val id: Long,
-    /** The bot whose own layer holds it; null for what all bots share. */
-    val bot: String? = null,
-    /** `active` or `archived`. */
-    val state: String = "active",
-    val text: String,
-    /** `user`, `bot`, `dream` or `imported`. */
-    val author: String = "user",
-    val authorBot: String? = null,
-    val pinned: Boolean = false,
-    val updatedAt: Long = 0,
-    /** The message it was learned from, while the chat still has it. */
-    val source: MemorySource? = null,
-) {
-    val archived: Boolean get() = state == "archived"
-}
-
-@Serializable data class MemoryLayer(val entries: List<MemoryEntry> = emptyList(), val used: Int = 0, val cap: Int = 0)
+/** How big a layer's `MEMORY.md` is against its cap; the file itself comes from `memoryFile`. */
+@Serializable data class MemoryLayer(val used: Int = 0, val cap: Int = 0)
 
 /** One dreaming run: what it added and archived (`undone` when an older app undid it). */
 @Serializable data class DreamRun(val id: Long, val at: Long, val undone: Boolean = false, val added: List<Change> = emptyList(),
@@ -46,9 +28,9 @@ import kotlinx.serialization.Serializable
 /** Both layers' notes, with the cap the host marks: tokens per note. */
 @Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0)
 
-/** A note as it is on disk now ([content] null when it's gone), split for its editor, with its recent versions. */
-@Serializable data class MemoryFileDetail(val file: String, val shared: Boolean = false, val content: String? = null, val path: String = "",
-    val description: String? = null, val body: String? = null, val hash: String? = null, val versions: List<MemoryVersion> = emptyList())
+/** A file (`MEMORY.md` or a note) as it is on disk now ([content] null when there's none), with its recent versions. */
+@Serializable data class MemoryFileDetail(val file: String, val shared: Boolean = false, val content: String? = null,
+    val hash: String? = null, val versions: List<MemoryVersion> = emptyList())
 
 /** A bot's memory (`memory`): what all bots share about the user, what this one learned, its dreams and its harness's own notes. */
 @Serializable data class BotMemory(
@@ -65,3 +47,28 @@ import kotlinx.serialization.Serializable
 ) {
     @Serializable data class Project(val path: String, val text: String = "")
 }
+
+/** A row of a layer's notes shown as folders. */
+sealed interface MemoryTreeRow {
+    val depth: Int
+    /** [path] ends in `/`; [count] is every note inside it. */
+    data class Folder(val path: String, val name: String, val count: Int, override val depth: Int) : MemoryTreeRow
+    data class Note(val file: MemoryFile, val name: String, override val depth: Int) : MemoryTreeRow
+}
+
+/** The notes as a tree (iOS `memoryTree`): folders first, then notes, each by name; a folder's own rows show once its path is in [open]. */
+fun memoryTree(files: List<MemoryFile>, open: Set<String>): List<MemoryTreeRow> {
+    fun rows(prefix: String, depth: Int): List<MemoryTreeRow> {
+        val inside = files.filter { it.name.startsWith(prefix) }.map { it to it.name.removePrefix(prefix) }
+        val folders = inside.filter { '/' in it.second }.groupBy { it.second.substringBefore('/') }.toSortedMap()
+        return folders.flatMap { (name, held) ->
+            val path = "$prefix$name/"
+            listOf(MemoryTreeRow.Folder(path, name, held.size, depth)) + if (path in open) rows(path, depth + 1) else emptyList()
+        } + inside.filter { '/' !in it.second }.sortedBy { it.second }.map { MemoryTreeRow.Note(it.first, it.second, depth) }
+    }
+    return rows("", 0)
+}
+
+/** The note a `MEMORY.md` line points to: the path ending it, after ` → `. */
+fun memoryPointer(line: String): String? =
+    line.trim().substringAfterLast(" → ", "").takeIf { it.endsWith(".md") && ' ' !in it }

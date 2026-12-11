@@ -1,10 +1,10 @@
-//! The user's own edits on the memory sheet, through the host's edit methods: a fact's line (add, change, forget,
-//! move into a note), a layer's whole `MEMORY.md`, and a note (new, edit, rename, delete, bring back a version). An edit over a file that changed
-//! meanwhile comes back as a conflict: the editor stays open with what the user typed, over the file as it is now.
+//! The user's own edits on the memory sheet, through the host's edit methods: a layer's whole `MEMORY.md`, and a note
+//! (new, edit, rename, delete, bring back a version). An edit over a file that changed meanwhile comes back as a
+//! conflict: the editor stays open with what the user typed, over the file as it is now.
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::super::l10n::tr;
-use super::{Fields, Input, MemoryMode, MemorySheet, Reply, Scroll, Submit, s};
+use super::{Fields, Input, MemoryMode, MemorySheet, Reply, Submit, s};
 use codync_mem::files::MAIN;
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
@@ -17,17 +17,9 @@ pub struct MemoryEdit {
 }
 
 pub enum EditOp {
-    /// A new line (`None`) or a change to this one.
-    Line(Option<String>),
-    /// This line moved word for word to the end of a note.
-    Move(String),
     NewNote,
-    /// The layer's `MEMORY.md` as a whole, over the content with hash `base`.
-    Main {
-        base: Option<String>,
-    },
-    /// A note's description and body, over the content with hash `base`.
-    Note {
+    /// `MEMORY.md` or a note as a whole, over the content with hash `base` (`None`: no file yet).
+    Content {
         file: String,
         base: Option<String>,
     },
@@ -80,49 +72,32 @@ fn fields(title: String, note: &str, inputs: Vec<Input>, edit: MemoryEdit) -> Fi
     }
 }
 
-/// A fact's line to add (`old` none) or change.
-pub(super) fn line_fields(bot: &str, shared: bool, old: Option<&str>) -> Fields {
-    let title = if old.is_some() { "Edit line" } else { "Add a line" };
-    let edit = MemoryEdit { bot: bot.into(), shared, op: EditOp::Line(old.map(str::to_owned)) };
-    fields(
-        title.into(),
-        "One short fact. ↵ saves.",
-        vec![input("line", "Line", false, "", old.unwrap_or_default())],
-        edit,
-    )
+/// A note to write, named here.
+pub(super) fn new_note_fields(bot: &str, shared: bool) -> Fields {
+    let inputs = vec![
+        input("file", "Name", false, "my-app/decisions.md", ""),
+        input("description", "Description", false, "When the bot should read it", ""),
+        input("body", "Note", true, "", ""),
+    ];
+    let edit = MemoryEdit { bot: bot.into(), shared, op: EditOp::NewNote };
+    fields(tr("New note").into_owned(), "⇧↵ new line, ↵ saves.", inputs, edit)
 }
 
-/// A fact's line to move into a note, by the note's name.
-pub(super) fn move_fields(bot: &str, shared: bool, line: &str) -> Fields {
-    let edit = MemoryEdit { bot: bot.into(), shared, op: EditOp::Move(line.into()) };
-    fields("Move to a note".into(), line, vec![input("to", "Note", false, "my-app/decisions.md", "")], edit)
-}
-
-/// A note to write: a new one (`file` none, named here) or one as fetched (`detail`, `memoryFile`'s answer).
-pub(super) fn note_fields(bot: &str, shared: bool, detail: Option<&Value>) -> Fields {
-    let mut inputs = Vec::new();
-    let (title, op) = if let Some(d) = detail {
-        (s(d, "file"), EditOp::Note { file: s(d, "file"), base: d["hash"].as_str().map(str::to_owned) })
-    } else {
-        inputs.push(input("file", "Name", false, "my-app/decisions.md", ""));
-        (tr("New note").into_owned(), EditOp::NewNote)
-    };
-    let text = |k: &str| detail.and_then(|d| d[k].as_str()).unwrap_or_default();
-    inputs.push(input("description", "Description", false, "When the bot should read it", text("description")));
-    inputs.push(input("body", "Note", true, "", text("body")));
-    let edit = MemoryEdit { bot: bot.into(), shared, op };
-    fields(title, "⇧↵ new line, ↵ saves.", inputs, edit)
-}
-
-/// A layer's whole `MEMORY.md`, as fetched (`detail`, `memoryFile`'s answer).
-fn main_fields(bot: &str, detail: &Value) -> Fields {
+/// `MEMORY.md` or a note as a whole, as fetched (`detail`, `memoryFile`'s answer).
+fn content_fields(bot: &str, detail: &Value) -> Fields {
+    let file = s(detail, "file");
     let edit = MemoryEdit {
         bot: bot.into(),
         shared: detail["shared"] == true,
-        op: EditOp::Main { base: detail["hash"].as_str().map(str::to_owned) },
+        op: EditOp::Content { file: file.clone(), base: detail["hash"].as_str().map(str::to_owned) },
+    };
+    let note = if file == MAIN {
+        "Lines you delete are forgotten: neither the bot nor dreaming writes them back."
+    } else {
+        "⇧↵ new line, ↵ saves."
     };
     let content = detail["content"].as_str().unwrap_or_default();
-    fields(MAIN.into(), "⇧↵ new line, ↵ saves.", vec![input("body", "Content", true, "", content)], edit)
+    fields(file, note, vec![input("body", "Content", true, "", content)], edit)
 }
 
 /// A note's new name.
@@ -156,19 +131,21 @@ fn saved_note(warnings: &Value) -> &'static str {
     }
 }
 
-/// The first host that takes the memory edits (`editMemoryLine`, `saveMemoryFile`, …): an older one answers
-/// `unknown method`, so its keys do nothing there.
+/// The first host that takes the memory edits (`saveMemoryFile`, …): an older one answers `unknown method`, so its
+/// keys do nothing there.
 pub(in crate::tui) const MEMORY_EDIT_SINCE: &str = "2.58.3";
 
-/// Whether `key` edits memory in the sheet's current place (reading, scrolling and a source message don't).
+/// Whether `key` edits memory in the sheet's current place (reading and scrolling don't).
 pub(super) fn edit_key(m: &MemorySheet, key: KeyCode) -> bool {
     use super::memory::Section;
     let KeyCode::Char(c) = key else { return false };
     match &m.mode {
         MemoryMode::File { history: None, .. } => matches!(c, 'e' | 'R' | 'x' | 'h'),
-        MemoryMode::Browse => match m.section.layer() {
-            Some(_) => matches!(c, 'a' | 'e' | 'E' | 'x' | 'v') || (c == 'I' && m.section == Section::Bot),
-            None => m.section == Section::Notes && matches!(c, 'n' | 'N' | 'e' | 'R' | 'x'),
+        MemoryMode::Browse => match m.section {
+            Section::Yours => c == 'e',
+            Section::Bot => matches!(c, 'e' | 'I'),
+            Section::Notes => matches!(c, 'n' | 'N' | 'e' | 'R' | 'x' | 'h') && !(c == 'h' && m.rows().is_empty()),
+            Section::Dreams | Section::Harness => false,
         },
         _ => false,
     }
@@ -180,40 +157,6 @@ impl App {
         crate::compat::at_least(&self.host_version, MEMORY_EDIT_SINCE)
     }
 
-    /// Keys on a fact (About you, This bot): `a` add a line, `e` edit it, `x` forget it, `o` its source message,
-    /// `v` move it into a note, `E` edit the layer's whole `MEMORY.md`.
-    pub(super) fn fact_key(&mut self, mut m: MemorySheet, key: KeyCode, fact: Option<&Value>) -> Option<Overlay> {
-        let shared = m.section.layer().expect("only the facts' sections come here");
-        let line = fact.map(|f| s(f, "text"));
-        match (key, line) {
-            (KeyCode::Char('a'), _) => return self.edit_over(line_fields(&m.bot, shared, None), m),
-            (KeyCode::Char('E'), _) => {
-                let body = json!({"botId": m.bot, "file": MAIN, "shared": shared});
-                self.sheet("memoryFile", body, Reply::MemoryNote(m.bot.clone()));
-            }
-            (KeyCode::Char('e'), Some(line)) => {
-                return self.edit_over(line_fields(&m.bot, shared, Some(&line)), m);
-            }
-            (KeyCode::Char('v'), Some(line)) => return self.edit_over(move_fields(&m.bot, shared, &line), m),
-            (KeyCode::Char('x'), Some(line)) => {
-                self.ask_forget_line(m, shared, line);
-                return None;
-            }
-            (KeyCode::Char('o'), Some(_)) => {
-                let source = fact.map(|f| &f["source"]).filter(|s| s.is_object());
-                match source {
-                    Some(source) => {
-                        m.mode = MemoryMode::Source { at: source["at"].as_i64().unwrap_or(0), text: s(source, "text") };
-                        m.scroll = Scroll::default();
-                    }
-                    None => self.flash("No source message"),
-                }
-            }
-            _ => {}
-        }
-        Some(Overlay::Memory(m))
-    }
-
     /// An editor over the memory sheet, which stays under it.
     pub(super) fn edit_over(&mut self, f: Fields, m: MemorySheet) -> Option<Overlay> {
         self.overlays.push(Overlay::Memory(m));
@@ -221,13 +164,16 @@ impl App {
         None
     }
 
+    /// Fetches a file to open in its editor.
+    pub(super) fn fetch_to_edit(&self, bot: &str, file: &str, shared: bool) {
+        let body = json!({"botId": bot, "file": file, "shared": shared});
+        self.sheet("memoryFile", body, Reply::MemoryNote(bot.to_owned()));
+    }
+
     /// `e` edit, `R` rename, `x` delete a note, from the list or the open note. Editing fetches it first.
     pub(super) fn note_action(&mut self, m: MemorySheet, key: KeyCode, note: NoteRef) -> Option<Overlay> {
         match key {
-            KeyCode::Char('e') => {
-                let body = json!({"botId": m.bot, "file": note.name, "shared": note.shared});
-                self.sheet("memoryFile", body, Reply::MemoryNote(m.bot.clone()));
-            }
+            KeyCode::Char('e') => self.fetch_to_edit(&m.bot, &note.name, note.shared),
             KeyCode::Char('R') => return self.edit_over(rename_fields(&m.bot, note), m),
             KeyCode::Char('x') => {
                 self.ask_delete_note(m, note);
@@ -247,8 +193,8 @@ impl App {
                 KeyCode::Esc | KeyCode::Char('q' | 'h') => *history = None,
                 KeyCode::Down | KeyCode::Char('j') => *at = (*at + 1).min(versions.saturating_sub(1)),
                 KeyCode::Up | KeyCode::Char('k') => *at = at.saturating_sub(1),
-                KeyCode::Enter => {
-                    let d = detail.as_ref().expect("a history shows only once the note is fetched");
+                KeyCode::Enter if versions > 0 => {
+                    let d = detail.as_ref().expect("versions come with the fetched note");
                     let version = &d["versions"][*at];
                     // Only a version that holds something else than the note now.
                     if version["content"].is_string() && version["content"] != d["content"] {
@@ -278,30 +224,16 @@ impl App {
         let text = |name: &str| f.inputs.iter().find(|i| i.name == name).map_or("", |i| i.ed.text.as_str());
         let mut body = json!({"botId": edit.bot, "shared": edit.shared});
         let method = match &edit.op {
-            EditOp::Line(old) => {
-                body["old"] = json!(old);
-                body["new"] = text("line").trim().into();
-                "editMemoryLine"
-            }
-            EditOp::Move(old) => {
-                body["old"] = old.as_str().into();
-                body["to"] = note_name(text("to")).into();
-                "editMemoryLine"
-            }
-            EditOp::NewNote | EditOp::Note { .. } => {
-                let (file, base) = match &edit.op {
-                    EditOp::Note { file, base } => (file.clone(), json!(base)),
-                    _ => (note_name(text("file")), Value::Null),
-                };
-                body["file"] = file.into();
-                body["base"] = base;
+            EditOp::NewNote => {
+                body["file"] = note_name(text("file")).into();
+                body["base"] = Value::Null;
                 body["description"] = text("description").trim().into();
                 // A note keeps its text as typed.
                 body["body"] = text("body").into();
                 "saveMemoryFile"
             }
-            EditOp::Main { base } => {
-                body["file"] = MAIN.into();
+            EditOp::Content { file, base } => {
+                body["file"] = file.as_str().into();
                 body["base"] = json!(base);
                 body["content"] = text("body").into();
                 "saveMemoryFile"
@@ -314,19 +246,6 @@ impl App {
             }
         };
         self.sheet(method, body, Reply::MemoryEdited(edit.bot.clone()));
-    }
-
-    /// Asks before forgetting a fact's line.
-    pub(super) fn ask_forget_line(&mut self, m: MemorySheet, shared: bool, line: String) {
-        let c = Confirm {
-            title: tr("Forget this?").into_owned(),
-            detail: "No bot or dreaming will write it back.".into(),
-            note: line.clone(),
-            button: "Forget",
-            act: ConfirmAct::ForgetMemoryLine { bot: m.bot.clone(), shared, line },
-        };
-        self.overlays.push(Overlay::Memory(m));
-        self.overlays.push(Overlay::Confirm(c));
     }
 
     /// Asks before deleting a note.
@@ -347,27 +266,19 @@ impl App {
         self.overlays.push(Overlay::Confirm(c));
     }
 
-    /// The confirmed forget or delete.
+    /// The confirmed delete.
     pub(in crate::tui) fn memory_confirmed(&mut self, act: &ConfirmAct) {
-        let (bot, method, body) = match act {
-            ConfirmAct::ForgetMemoryLine { bot, shared, line } => {
-                (bot, "editMemoryLine", json!({"botId": bot, "shared": shared, "old": line}))
-            }
-            ConfirmAct::DeleteMemoryFile { bot, shared, file, base } => {
-                (bot, "deleteMemoryFile", json!({"botId": bot, "shared": shared, "file": file, "base": base}))
-            }
-            _ => return,
-        };
-        self.sheet(method, body, Reply::MemoryEdited(bot.clone()));
+        let ConfirmAct::DeleteMemoryFile { bot, shared, file, base } = act else { return };
+        let body = json!({"botId": bot, "shared": shared, "file": file, "base": base});
+        self.sheet("deleteMemoryFile", body, Reply::MemoryEdited(bot.clone()));
     }
 
-    /// A note fetched for its editor: the editor opens over the memory sheet, if that is still where the user is.
+    /// A file fetched for its editor: the editor opens over the memory sheet, if that is still where the user is.
+    /// A `MEMORY.md` not written yet starts empty; a note that's gone doesn't open.
     pub(in crate::tui) fn memory_note_fetched(&mut self, bot: &str, v: &Value) {
         let open = matches!(self.overlays.last(), Some(Overlay::Memory(m)) if m.bot == bot);
-        if open && v["content"].is_string() {
-            let f =
-                if v["file"] == MAIN { main_fields(bot, v) } else { note_fields(bot, v["shared"] == true, Some(v)) };
-            self.overlays.push(Overlay::Fields(Box::new(f)));
+        if open && (v["content"].is_string() || v["file"] == MAIN) {
+            self.overlays.push(Overlay::Fields(Box::new(content_fields(bot, v))));
         }
     }
 
@@ -384,7 +295,7 @@ impl App {
                     f.saving = false;
                     f.error = Some(tr("Changed meanwhile").into_owned());
                     if let Submit::Memory(MemoryEdit {
-                        op: EditOp::Main { base } | EditOp::Note { base, .. } | EditOp::Rename { base, .. },
+                        op: EditOp::Content { base, .. } | EditOp::Rename { base, .. },
                         ..
                     }) = &mut f.submit
                     {
@@ -443,12 +354,12 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent};
 
     fn sheet(section: Section) -> MemorySheet {
-        let entries = json!({"entries": [{"id": "1", "text": "Likes tea", "author": "user"}]});
         let files = json!({"bot": {"files": [{"name": "people.md", "hash": "h1"}]}});
         MemorySheet {
             bot: "b".into(),
-            view: Some(json!({"yours": entries, "bot": entries, "files": files, "shared": true})),
+            view: Some(json!({"files": files, "shared": true})),
             section,
+            main: [None, None],
             cursor: 0,
             scroll: Scroll::default(),
             mode: MemoryMode::Browse,
@@ -463,19 +374,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn e_edits_the_line_and_a_conflict_keeps_what_was_typed() {
-        let mut app = test_app();
+    async fn e_asks_for_the_whole_file_and_a_conflict_keeps_what_was_typed() {
+        let (base, mut requests) = crate::tui::app::recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        app.host_version = MEMORY_EDIT_SINCE.into();
         app.overlays.push(Overlay::Memory(sheet(Section::Yours)));
         app.on_key(KeyEvent::from(KeyCode::Char('e')));
-        let f = editor(&app);
-        assert_eq!(f.inputs[0].ed.text, "Likes tea");
-        assert!(
-            matches!(&f.submit, Submit::Memory(MemoryEdit { shared: true, op: EditOp::Line(Some(old)), .. }) if old == "Likes tea")
-        );
+        let sent = crate::tui::app::next_request(&mut requests).await;
+        assert!(sent.starts_with("POST /api/memoryFile") && sent.contains(r#""shared":true"#), "{sent}");
+        let detail = json!({"file": MAIN, "shared": true, "hash": "h1", "content": "- Likes tea"});
+        app.on_sheet_reply(Reply::MemoryNote("b".into()), Ok(detail));
         app.on_key(KeyEvent::from(KeyCode::Char('s')));
         app.on_sheet_reply(Reply::MemoryEdited("b".into()), Ok(json!({"conflict": {"file": MAIN, "hash": "h2"}})));
         let f = editor(&app);
-        assert_eq!((f.inputs[0].ed.text.as_str(), f.error.as_deref()), ("Likes teas", Some("Changed meanwhile")));
+        assert_eq!((f.inputs[0].ed.text.as_str(), f.error.as_deref()), ("- Likes teas", Some("Changed meanwhile")));
+        assert!(
+            matches!(&f.submit, Submit::Memory(MemoryEdit { shared: true, op: EditOp::Content { base: Some(b), .. }, .. }) if b == "h2")
+        );
         app.on_sheet_reply(
             Reply::MemoryEdited("b".into()),
             Ok(json!({"saved": true, "file": MAIN, "warnings": ["too_long"]})),
@@ -485,56 +401,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_note_conflict_saves_again_over_the_new_hash() {
+    async fn a_note_edits_as_its_whole_content_and_an_unwritten_memory_md_starts_empty() {
         let mut app = test_app();
         app.overlays.push(Overlay::Memory(sheet(Section::Notes)));
-        let detail = json!({"file": "people.md", "shared": false, "hash": "h1", "content": "x", "description": "d", "body": "b"});
+        let content = "---\ndescription: d\n---\nb";
+        let detail = json!({"file": "people.md", "shared": false, "hash": "h1", "content": content});
         app.on_sheet_reply(Reply::MemoryNote("b".into()), Ok(detail));
-        assert_eq!(editor(&app).inputs[1].ed.text, "b");
-        app.on_sheet_reply(
-            Reply::MemoryEdited("b".into()),
-            Ok(json!({"conflict": {"file": "people.md", "hash": "h2"}})),
-        );
-        assert!(
-            matches!(&editor(&app).submit, Submit::Memory(MemoryEdit { op: EditOp::Note { base: Some(b), .. }, .. }) if b == "h2")
-        );
-    }
-
-    #[tokio::test]
-    async fn the_whole_memory_md_opens_in_an_editor_over_its_hash() {
-        let mut app = test_app();
-        app.overlays.push(Overlay::Memory(sheet(Section::Bot)));
-        let detail = json!({"file": MAIN, "shared": false, "hash": "h1", "content": "- Likes tea\n"});
-        app.on_sheet_reply(Reply::MemoryNote("b".into()), Ok(detail));
-        let f = editor(&app);
-        assert_eq!(f.inputs[0].ed.text, "- Likes tea\n");
-        assert!(
-            matches!(&f.submit, Submit::Memory(MemoryEdit { op: EditOp::Main { base: Some(b) }, .. }) if b == "h1")
-        );
-    }
-
-    #[tokio::test]
-    async fn x_asks_before_forgetting_and_deleting() {
-        let mut app = test_app();
-        app.overlays.push(Overlay::Memory(sheet(Section::Bot)));
-        app.on_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(editor(&app).inputs[0].ed.text, content);
+        app.overlays.pop();
+        let gone = json!({"file": "people.md", "shared": false, "hash": null, "content": null});
+        app.on_sheet_reply(Reply::MemoryNote("b".into()), Ok(gone));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Memory(_))), "a deleted note doesn't open");
+        let none = json!({"file": MAIN, "shared": false, "hash": null, "content": null});
+        app.on_sheet_reply(Reply::MemoryNote("b".into()), Ok(none));
         assert!(matches!(
-            app.overlays.last(),
-            Some(Overlay::Confirm(Confirm { act: ConfirmAct::ForgetMemoryLine { shared: false, .. }, .. }))
+            &editor(&app).submit,
+            Submit::Memory(MemoryEdit { op: EditOp::Content { base: None, .. }, .. })
         ));
-        app.overlays.clear();
+    }
+
+    #[tokio::test]
+    async fn x_asks_before_deleting_a_note_and_h_opens_its_history() {
+        let mut app = test_app();
         app.overlays.push(Overlay::Memory(sheet(Section::Notes)));
         app.on_key(KeyEvent::from(KeyCode::Char('x')));
         assert!(
             matches!(app.overlays.last(), Some(Overlay::Confirm(Confirm { act: ConfirmAct::DeleteMemoryFile { base: Some(b), .. }, .. })) if b == "h1")
         );
+        app.overlays.clear();
+        app.overlays.push(Overlay::Memory(sheet(Section::Notes)));
+        app.on_key(KeyEvent::from(KeyCode::Char('h')));
+        // Enter before the note arrives does nothing.
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(matches!(
+            app.overlays.last(),
+            Some(Overlay::Memory(MemorySheet { mode: MemoryMode::File { history: Some(0), .. }, .. }))
+        ));
     }
 
     #[tokio::test]
     async fn an_older_host_takes_no_edit_keys() {
         let mut app = test_app();
         app.host_version = "2.58.2".into();
-        for (section, key) in [(Section::Bot, 'x'), (Section::Bot, 'a'), (Section::Notes, 'n')] {
+        for (section, key) in [(Section::Bot, 'e'), (Section::Bot, 'I'), (Section::Notes, 'n')] {
             app.overlays.clear();
             app.overlays.push(Overlay::Memory(sheet(section)));
             app.on_key(KeyEvent::from(KeyCode::Char(key)));

@@ -84,9 +84,11 @@ pub enum Reply {
     DevServerLogs(String),
     Memory(String),
     MemorySaved(String),
+    /// A layer's `MEMORY.md`, for the memory sheet to show.
+    MemoryMain(String),
     /// A note the bot's memory sheet has open.
     MemoryFile(String),
-    /// One of the user's own edits to that bot's memory (`editMemoryLine`, `saveMemoryFile`, …).
+    /// One of the user's own edits to that bot's memory (`saveMemoryFile`, `deleteMemoryFile`, …).
     MemoryEdited(String),
     /// A note fetched to open in its editor.
     MemoryNote(String),

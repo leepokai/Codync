@@ -17,9 +17,6 @@ import kotlinx.serialization.Serializable
 @Serializable data class MemoryVersion(val id: Long, val content: String? = null, val author: String = "app", val authorBot: String? = null,
     val cause: String = "edit", val at: Long = 0)
 
-/** The message a fact was learned from, while the chat still has it. */
-@Serializable data class MemorySource(val text: String = "", val at: Long = 0, val botId: String? = null, val entryId: String? = null)
-
 /** What a saved edit tells the user: the first warning the host gave, in English (translated where shown). */
 fun memoryWarningNotice(warnings: List<String>): String? = warnings.firstNotNullOfOrNull {
     when (it) {

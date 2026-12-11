@@ -8,6 +8,8 @@ final class MemoryStore {
     let botId: String
     private let client: () async throws -> HostClient
     var view: MemoryView?
+    /// Each layer's whole `MEMORY.md` (`true`: the shared one); empty when there is none yet.
+    var main: [Bool: String] = [:]
     var error: String?
     /// What the last edit has to say (a save past a cap, a line that changed meanwhile), as an English key.
     var notice: String?
@@ -32,8 +34,12 @@ final class MemoryStore {
         request += 1
         let asked = request
         do {
-            let value = try await client().memory(botId: botId)
+            let host = try await client()
+            let value = try await host.memory(botId: botId)
+            let own = try await host.memoryFile(botId: botId, file: "MEMORY.md", shared: false)
+            let yours = try await host.memoryFile(botId: botId, file: "MEMORY.md", shared: true)
             if asked == request {
+                main = [false: own.content ?? "", true: yours.content ?? ""]
                 view = value
                 error = nil
             }

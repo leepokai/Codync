@@ -10,12 +10,13 @@ import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { analytics, useScreenViewed } from '../../store/analytics'
-import { MemoryStore, authorLabel, type DreamFailure, type MemoryEditResult, type MemoryEntry } from '../../store/memory-store'
+import { MemoryStore, type DreamFailure, type MemoryEditResult } from '../../store/memory-store'
 import { FormSheet } from '../marketplace/pieces'
 import { relativeTime } from '../chat/chat-items'
 import { MemoryInfoSheet, dreamsInfo, harnessInfo } from './MemoryInfoSheet'
-import { type FileTarget, MemoryFileSheet, fileRows } from './MemoryFiles'
-import { type Editing, FileEditor, LineEditor, MAIN, MoreButton, MoveEditor, NoteHistory, SourceMessage } from './MemoryEditors'
+import { type FileTarget, MemoryFileSheet } from './MemoryFiles'
+import { type Editing, NewNoteEditor, NoteHistory } from './MemoryEditors'
+import { MemoryLayerView } from './MemoryLayer'
 import { MemoryImportSheet } from './MemoryImportSheet'
 import { canEditMemory, warningTexts } from './memory-edits'
 import { DreamSettings, codyncRows, personRows } from './MemorySettings'
@@ -24,14 +25,14 @@ import './memory.css'
 type Section = 'yours' | 'bot' | 'dreams' | 'harness'
 /** What an info button explains. */
 type Info = 'harness' | 'dreams'
-/** A change to confirm first: forgetting a line, deleting a note. */
+/** A change to confirm first: deleting a note. */
 interface Confirm { title: string; message: string; action: string; change: () => Promise<MemoryEditResult> }
 /** The switch whose turning on would leave the bot with both memories, its harness's own and Codync's: asked first. */
 type BothOn = 'harnessMemory' | 'codyncMemory'
-/** What the last change has to say under the layer's text: its warnings, a conflict, or why it failed. */
+/** What the last change has to say above the layer: its warnings, a conflict, or why it failed. */
 interface Notice { lines: string[]; error: boolean }
 
-/** A bot's memory: what all your bots know about you, what this one knows, its dreams, and its harness's own notes when the user kept them on. The user changes the first two here (each line's and note's `⋯`, and the layer's own) or by telling the bot. */
+/** A bot's memory: what all your bots know about you, what this one knows, its dreams, and its harness's own notes when the user kept them on. The user changes the first two here (their `MEMORY.md` and notes) or by telling the bot. */
 export function MemoryCard({ botId }: { botId: string }) {
   const host = useStore()
   const tr = useTr()
@@ -61,9 +62,9 @@ export function MemoryCard({ botId }: { botId: string }) {
   ]
   const layer = section === 'yours' ? view?.yours : section === 'bot' ? view?.bot : undefined
   const shared = section === 'yours'
-  const notes = view?.files ? (shared ? view.files.yours : view.files.bot).files.filter((f) => !f.deleted) : []
+  const notesIn = (inShared: boolean) => view?.files ? (inShared ? view.files.yours : view.files.bot).files.filter((f) => !f.deleted) : null
 
-  // What a change answered, under the layer's text: a line edit on a file that changed meanwhile was not made.
+  // What a change answered, above the layer: one made on a file that changed meanwhile was not made.
   const finish = (result: MemoryEditResult) => {
     setEditing(null)
     const lines = result.conflict ? ['This changed meanwhile, so nothing was saved. It shows as it is now.'] : warningTexts(result.warnings)
@@ -85,32 +86,38 @@ export function MemoryCard({ botId }: { botId: string }) {
   }
   const renamed = !!renaming?.to.trim() && renaming.to.trim() !== renaming.name
   const rename = () => {
-    if (renaming) change(() => memory.edit('renameMemoryFile', renaming.shared, { file: renaming.name, to: renaming.to.trim(), base: renaming.hash }))
+    if (!renaming) return
+    // The open note goes by its old name.
+    setFile(null)
+    change(() => memory.edit('renameMemoryFile', renaming.shared, { file: renaming.name, to: renaming.to.trim(), base: renaming.hash }))
   }
-  const layerItems = (): MenuItem[] => [
-    { title: 'Add a line', icon: 'plus', action: () => edit({ kind: 'line', shared, old: null }) },
-    { title: 'New note', icon: 'doc.badge.plus', action: () => edit({ kind: 'file', shared, name: null }) },
-    { title: 'Edit MEMORY.md', icon: 'pencil', action: () => edit({ kind: 'file', shared, name: MAIN }) },
-    ...(shared ? [] : [{ title: 'Import from Claude Code', icon: 'square.and.arrow.down', divider: true, action: () => edit({ kind: 'import' }) }]),
-  ]
-  const entryItems = (entry: MemoryEntry): MenuItem[] => [
-    { title: 'Edit', icon: 'pencil', action: () => edit({ kind: 'line', shared, old: entry.text }) },
-    { title: 'Move to a note', icon: 'arrow.right.doc.on.clipboard', action: () => edit({ kind: 'move', shared, old: entry.text }) },
-    ...(entry.source ? [{ title: 'Source message', icon: 'text.bubble', action: () => edit({ kind: 'source', entry }) }] : []),
-    { title: 'Forget', icon: 'trash', destructive: true, divider: true, action: () => setConfirm({
-      title: tr('Forget this?'), message: tr('No bot or dreaming will write it back.'), action: 'Forget',
-      change: () => memory.edit('editMemoryLine', shared, { old: entry.text }),
-    }) },
-  ]
-  const noteItems = (file: { name: string; hash: string }): MenuItem[] => [
-    { title: 'Edit', icon: 'pencil', action: () => edit({ kind: 'file', shared, name: file.name }) },
-    { title: 'Rename', icon: 'square.and.pencil', action: () => setRenaming({ shared, name: file.name, hash: file.hash, to: file.name }) },
-    { title: 'History', icon: 'clock.arrow.circlepath', action: () => edit({ kind: 'history', shared, name: file.name }) },
+  const noteItems = (shared: boolean) => (note: { name: string; hash: string }): MenuItem[] => [
+    { title: 'Rename', icon: 'square.and.pencil', action: () => setRenaming({ shared, name: note.name, hash: note.hash, to: note.name }) },
+    { title: 'History', icon: 'clock.arrow.circlepath', action: () => edit({ kind: 'history', shared, name: note.name }) },
     { title: 'Delete', icon: 'trash', destructive: true, divider: true, action: () => setConfirm({
       title: tr('Delete this note?'), message: tr('No bot or dreaming will write it back.'), action: 'Delete',
-      change: () => memory.edit('deleteMemoryFile', shared, { file: file.name, base: file.hash }),
+      change: () => {
+        setFile(null)
+        return memory.edit('deleteMemoryFile', shared, { file: note.name, base: note.hash })
+      },
     }) },
   ]
+  // The tab's switches, one card above its memory.
+  const switches = !view || !bot ? [] : section === 'yours' ? [
+    ...personRows(bot, host, tr),
+    <Switch key="shared" on={bot.sharedMemory} onChange={(on) => host.setSharedMemory(bot, on)}>Use what your bots share</Switch>,
+  ] : section === 'bot' ? [
+    // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
+    ...(bot.harnessMemory !== null || bot.harnessMemoryShared ? [<HStack key="harness" gap={4}>
+      <span>{own}</span>
+      <IconButton title={tr("About {name}'s own memory").replaceAll('{name}', harness)} icon="info.circle" onClick={() => setInfo('harness')} />
+      {bot.harnessMemory !== null
+        // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
+        ? <Switch on={bot.harnessMemory} onChange={(on) => on ? setBothOn('harnessMemory') : host.setHarnessMemory(bot, false)} label={own} className="memory-harness-switch" />
+        : <Text tone="secondary" className="memory-harness-shared">{tr('Shared')}</Text>}
+    </HStack>] : []),
+    ...codyncRows(bot, harness, host, tr, () => setBothOn('codyncMemory')),
+  ] : []
 
   return <>
     <div className="memory-panel">
@@ -120,39 +127,14 @@ export function MemoryCard({ botId }: { botId: string }) {
         // Claude Code writes its notes outside Codync, so nothing moves `memoryRev`: read them again on the way in.
         if (next === 'harness') void memory.load()
       }} />
-      <CardSection>
-        {memory.error && <p role="alert" className="memory-error">{tr(memory.error)}</p>}
-        {!view && !memory.error && <p className="memory-muted">{tr('Loading memory…')}</p>}
-        {view && bot && section === 'yours' && [
-          ...personRows(bot, host, tr),
-          <Switch key="shared" on={bot.sharedMemory} onChange={(on) => host.setSharedMemory(bot, on)}>Use what your bots share</Switch>,
-        ]}
-        {/* The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it. */}
-        {view && bot && section === 'bot' && (bot.harnessMemory !== null || bot.harnessMemoryShared) && <HStack gap={4}>
-          <span>{own}</span>
-          <IconButton title={tr("About {name}'s own memory").replaceAll('{name}', harness)} icon="info.circle" onClick={() => setInfo('harness')} />
-          {bot.harnessMemory !== null
-            // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
-            ? <Switch on={bot.harnessMemory} onChange={(on) => on ? setBothOn('harnessMemory') : host.setHarnessMemory(bot, false)} label={own} className="memory-harness-switch" />
-            : <Text tone="secondary" className="memory-harness-shared">{tr('Shared')}</Text>}
-        </HStack>}
-        {view && bot && section === 'bot' && codyncRows(bot, harness, host, tr, () => setBothOn('codyncMemory'))}
-        {layer && [
-          <div key="note" className="memory-layer-note">
-            <p className="memory-muted">{tr(shared
-              ? 'Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot.'
-              : 'What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.')
-              .replace('{used}', String(layer.used)).replace('{cap}', String(layer.cap))}</p>
-            {edits && <MoreButton items={layerItems} />}
-          </div>,
-          ...(notice ? [<p key="notice" role="status" className={`fade-in ${notice.error ? 'memory-error' : 'memory-attention'}`}>{notice.lines.map((l) => tr(l)).join(' ')}</p>] : []),
-          ...(layer.entries.length ? [] : [<div key="empty" className="memory-empty">
-            <Icon name="brain" size={20} color="var(--tertiary)" />
-            <span>{tr(section === 'yours' ? 'Nothing shared yet.' : 'Nothing yet. What this bot learns about the work shows up here.')}</span>
-          </div>]),
-          ...layer.entries.map((entry) => <EntryRow key={entry.id} entry={entry} items={edits ? () => entryItems(entry) : undefined} />),
-          ...(view?.files ? fileRows(view.files, shared, setFile, edits ? noteItems : undefined, tr) : []),
-        ]}
+      {memory.error && <CardSection><p role="alert" className="memory-error">{tr(memory.error)}</p></CardSection>}
+      {!view && !memory.error && <CardSection><p className="memory-muted">{tr('Loading memory…')}</p></CardSection>}
+      {switches.length > 0 && <CardSection>{switches}</CardSection>}
+      {notice && layer && <p role="status" className={`fade-in ${notice.error ? 'memory-error' : 'memory-attention'}`}>{notice.lines.map((l) => tr(l)).join(' ')}</p>}
+      {layer && <MemoryLayerView key={`${botId} ${section}`} memory={memory} shared={shared} layer={layer} notes={notesIn(shared)} editable={edits}
+        openNote={(name) => setFile({ name, shared })} noteItems={noteItems(shared)}
+        newNote={() => edit({ kind: 'new', shared })} importNotes={() => edit({ kind: 'import' })} />}
+      {view && (section === 'dreams' || section === 'harness') && <CardSection>
         {view && section === 'dreams' && [
           <div key="note" className="memory-layer-note">
             <p className="memory-muted">{tr('Between chats the bot tidies its memory from your own words.')}</p>
@@ -175,17 +157,17 @@ export function MemoryCard({ botId }: { botId: string }) {
             ? <pre className="memory-history">{view.projectMemory.text}</pre>
             : <div className="memory-empty"><Icon name="brain" size={20} color="var(--tertiary)" /><span>{tr("Nothing yet. Claude Code's notes show up here once it saves some.")}</span></div>}
         </div>}
-      </CardSection>
+      </CardSection>}
     </div>
     <Sheet open={file !== null} onClose={() => setFile(null)} width={640}>
-      {file && <MemoryFileSheet memory={memory} target={file} />}
+      {file && <MemoryFileSheet key={`${file.shared} ${file.name}`} memory={memory} target={file}
+        items={edits ? noteItems(file.shared) : undefined}
+        hasNote={(name) => !!notesIn(file.shared)?.some((n) => n.name === name)}
+        openNote={(name) => setFile({ name, shared: file.shared })} />}
     </Sheet>
-    <FormSheet open={editing !== null} onClose={() => setEditing(null)} width={editing?.kind === 'file' ? 640 : 520} height={editing?.kind === 'file' ? 760 : 600}>
-      {editing?.kind === 'line' && <LineEditor memory={memory} shared={editing.shared} old={editing.old} onDone={finish} />}
-      {editing?.kind === 'move' && <MoveEditor memory={memory} shared={editing.shared} old={editing.old} notes={notes} onDone={finish} />}
-      {editing?.kind === 'file' && <FileEditor memory={memory} shared={editing.shared} name={editing.name} onDone={finish} />}
+    <FormSheet open={editing !== null} onClose={() => setEditing(null)} width={editing?.kind === 'new' ? 640 : 520} height={editing?.kind === 'new' ? 760 : 600}>
+      {editing?.kind === 'new' && <NewNoteEditor memory={memory} shared={editing.shared} onDone={finish} onClose={() => setEditing(null)} />}
       {editing?.kind === 'history' && <NoteHistory memory={memory} shared={editing.shared} name={editing.name} onDone={finish} />}
-      {editing?.kind === 'source' && editing.entry.source && <SourceMessage source={editing.entry.source} />}
       {editing?.kind === 'import' && <MemoryImportSheet memory={memory} rememberPerson={bot?.rememberingPerson ?? true} />}
     </FormSheet>
     <Dialog open={confirm !== null} title={confirm?.title ?? ''} message={confirm?.message}
@@ -223,17 +205,4 @@ function DreamFailureRow({ failure }: { failure: DreamFailure }) {
       .replaceAll('{count}', () => String(failure.failures))}</span>
     <small className="memory-muted">{failure.error}</small>
   </div>
-}
-
-function EntryRow({ entry, items }: { entry: MemoryEntry; items?: () => MenuItem[] }) {
-  const host = useStore()
-  const tr = useTr()
-  const archived = entry.state === 'archived'
-  return <HStack align="flex-start" gap={8} className="memory-entry fade-in">
-    <div className="memory-content">
-      <strong className={archived ? 'memory-archived' : undefined}>{entry.pinned && <Icon name="pin.fill" size={10} color="var(--secondary)" />}<span className="line-clamp memory-clamp" title={entry.text}>{entry.text}</span></strong>
-      <small>{authorLabel(entry, (id) => host.authorName(id))} · {relativeTime.day(entry.updatedAt, tr)}{archived ? tr(' · archived') : ''}</small>
-    </div>
-    {items && <MoreButton items={items} />}
-  </HStack>
 }

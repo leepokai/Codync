@@ -59,12 +59,12 @@ internal class Arrivals {
     }
 }
 
-/** A row that pops in once when [arrivals] says it just went in: 0.24 s, from 12 dp lower at 94 % scale, from its side. */
+/** A row that pops in once when [arrivals] says it just went in, from 12 dp lower at 94 % scale, from its side: 0.24 s, the reader's own 0.4 s. */
 @Composable internal fun RowIn(arrivals: Arrivals, id: String, mine: Boolean, content: @Composable () -> Unit) {
     val still = reduceMotion()
     val progress = remember(id) { Animatable(if (arrivals.isFresh(id)) 0f else 1f) }
     LaunchedEffect(id) {
-        if (progress.value < 1f) progress.animateTo(1f, if (still) Motion.fade() else Motion.arrival())
+        if (progress.value < 1f) progress.animateTo(1f, if (still) Motion.fade() else if (mine) Motion.send() else Motion.arrival())
         arrivals.played(id)
     }
     Box(Modifier.graphicsLayer {

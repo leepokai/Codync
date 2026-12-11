@@ -5,8 +5,8 @@
 //! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
 //! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
 //! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
-//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug. The same look
-//! finds threads whose changes would conflict (`overlap`).
+//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug. On the same
+//! beat, apart from the look, `overlap` finds threads whose changes would conflict.
 
 use super::phase::{self, Phase};
 use super::tasks::{self, Task};
@@ -168,6 +168,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
                 awake = now;
             }
             last = now;
+            overlap::start(&hub);
             if let Err(error) = tokio::task::spawn_blocking(move || look(&hub, awake)).await {
                 tracing::warn!(error = format!("{error:#}"), "the watchdog's look failed");
             }
@@ -183,9 +184,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
         let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
             continue;
         };
-        let box_tasks = tasks::load(&hub.store, &bot);
-        overlap::look(hub, &cfg, &box_tasks);
-        for task in box_tasks.into_iter().filter(|i| i.status == Status::Working) {
+        for task in tasks::load(&hub.store, &bot).into_iter().filter(|i| i.status == Status::Working) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);

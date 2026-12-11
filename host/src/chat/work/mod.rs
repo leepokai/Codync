@@ -86,7 +86,8 @@ pub use phase::SettleWhy;
 use phase::Settling;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tasks::Task;
 
@@ -214,6 +215,10 @@ pub struct Work {
     watch: Mutex<watch::Memory>,
     /// The conflicts threads were told of (`overlap`).
     overlaps: Mutex<overlap::Told>,
+    /// Whether a look for conflicting threads is running (`overlap::start`).
+    overlap_busy: AtomicBool,
+    /// (task, stage) whose failure to look for a conflict was reported (`overlap`).
+    overlap_failures: Mutex<HashSet<(String, overlap::Stage)>>,
     /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
     /// comes after a restart is the thread's report's.
     replies: Mutex<HashMap<String, reply::Pending>>,

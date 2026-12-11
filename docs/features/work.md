@@ -764,20 +764,22 @@ which the user sees. Why, and the sources: [thread communication](../design/thre
 
 ### Overlap notice
 
-The [watchdog](#watchdog)'s look also tries to merge the worktrees of a bot's working threads two by two
-(`work/overlap.rs`: `git merge-tree`, in memory, uncommitted changes to tracked files included; no model call). A
+On the [watchdog](#watchdog)'s beat, apart from its look (so git that is slow or never answers holds up nothing
+else, and a check still running skips the next), the host tries to merge the worktrees of a bot's working threads two
+by two (`work/overlap.rs`: `git merge-tree`, in memory, uncommitted changes to tracked files included; no model call). A
 file is worth a word only when all of these hold:
 
 - merging the two now conflicts in it;
-- both threads changed it themselves (what a thread merged in from the project's branch, the one its folder has
-  checked out or that branch's upstream, doesn't count);
+- both threads changed it themselves (what a thread merged in from the project's branch, the one the worktrees'
+  repository has checked out or that branch's upstream, doesn't count);
 - it isn't one that conflicts all the time: a lockfile, a file `.gitattributes` marks `linguist-generated` or binary
   (`-diff`), or one it marks `-codync-notice` (a file every change appends to, such as release notes).
 
 The thread that started later is told, once per file, as a quiet host message in its thread
 (`<codync_note kind="overlap">`): which thread, which files, and that no answer is needed. It never stops a running
 turn. Always on; only threads with a worktree of their own are compared, and new files git doesn't track yet are not
-seen. Analytics: `thread_overlap_noticed`, and `thread_messaged`'s `afterOverlap`.
+seen. Analytics: `thread_overlap_noticed`, `thread_overlap_failed` (once per thread and stage a host run), and
+`thread_messaged`'s `afterOverlap`.
 
 ## Asking and sharing from a thread
 
@@ -1443,7 +1445,8 @@ isn't watched: its result has an owner other than the bot's chat. What it flags:
 - **card**: an approval or choice card of the thread has waited on the user for 2 hours. The user gets one reminder
   per card: the needs-you alert (`AlertKind::NeedsInput`, opening the bot's chat; none when the bot's alerts are off).
 
-The same look compares the worktrees of a bot's working threads for conflicts: the [overlap notice](#overlap-notice).
+On the same beat, apart from the look, the host compares the worktrees of a bot's working threads for conflicts: the
+[overlap notice](#overlap-notice).
 
 Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at so: one whose work runs in the
 background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a

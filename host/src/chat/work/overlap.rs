@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The field of a host entry's `data` that marks the notice.
 pub const FIELD: &str = "overlap";
@@ -47,6 +48,28 @@ struct Side<'a> {
     own: HashSet<String>,
 }
 
+/// Looks at every bot's threads on the watchdog's beat, apart from its look: git that is slow or never answers holds
+/// up only this, never the reports' deadlines. A look still running skips the next. Called on the runtime.
+pub(super) fn start(hub: &Arc<Hub>) {
+    if hub.work.overlap_busy.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let (busy, hub) = (Arc::clone(hub), Arc::clone(hub));
+    let looking = tokio::task::spawn_blocking(move || {
+        for bot in tasks::bots(&hub.store) {
+            if let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) {
+                look(&hub, &cfg, &tasks::load(&hub.store, &bot));
+            }
+        }
+    });
+    tokio::spawn(async move {
+        if let Err(error) = looking.await {
+            tracing::warn!(error = format!("{error:#}"), "the look for conflicting threads failed");
+        }
+        busy.work.overlap_busy.store(false, Ordering::Release);
+    });
+}
+
 /// Looks at `bot`'s working threads two by two, and tells the later of each pair about files that now conflict.
 pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
     let mut working: Vec<(&Task, &Worktree)> = tasks
@@ -58,18 +81,13 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
         return;
     }
     working.sort_by_key(|(t, _)| t.started_at);
-    // The project's own branch, as its checkout has it and as its remote does: what a thread merged in from there
-    // isn't its own work.
-    let project: Vec<String> = ["HEAD", "@{upstream}"]
-        .iter()
-        .filter_map(|rev| git(&bot.cwd, &["rev-parse", "--verify", "-q", rev]).ok())
-        .collect();
     let sides: Vec<Side> = working
         .into_iter()
         .filter_map(|(task, tree)| {
-            side(task, tree, &project)
+            side(task, tree)
                 .inspect_err(|error| {
                     tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't read a thread's changes");
+                    failed(hub, &task.id, Stage::Read);
                 })
                 .ok()
         })
@@ -81,15 +99,22 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(task = later.task.id, error = format!("{error:#}"), "couldn't try a merge");
+                    failed(hub, &later.task.id, Stage::Merge);
                 }
             }
         }
     }
 }
 
-fn side<'a>(task: &'a Task, tree: &'a Worktree, project: &[String]) -> Result<Side<'a>> {
+fn side<'a>(task: &'a Task, tree: &'a Worktree) -> Result<Side<'a>> {
     let top = tree.path.as_str();
     let repo = git(top, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    // The project's own branch, as the repository's checkout has it and as its remote does: what a thread merged in
+    // from there isn't its own work. Read from the worktree's own repository, which may not be the bot's folder.
+    let project: Vec<String> = ["HEAD", "@{upstream}"]
+        .iter()
+        .filter_map(|rev| git(top, &["--git-dir", &repo, "rev-parse", "--verify", "-q", rev]).ok())
+        .collect();
     let index = git(top, &["rev-parse", "--path-format=absolute", "--git-path", "codync-overlap.index"])?;
     let head = git(top, &["rev-parse", "HEAD"])?;
     let stashed = plan::stash_commit(Path::new(top), Path::new(&index))?;
@@ -199,8 +224,40 @@ fn tell(hub: &Arc<Hub>, bot: &str, earlier: &Task, later: &Task, files: BTreeSet
         Ok(false) => {}
         Err(error) => {
             tracing::warn!(task = later.id, error = format!("{error:#}"), "couldn't tell a thread of a conflict");
+            failed(hub, &later.id, Stage::Tell);
         }
     }
+}
+
+/// Where a look for a conflict failed (`thread_overlap_failed`'s `stage`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Stage {
+    /// Snapshotting a thread's worktree or listing its own changes.
+    Read,
+    /// `git merge-tree`.
+    Merge,
+    /// Posting the notice in the thread.
+    Tell,
+}
+
+impl Stage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Merge => "merge",
+            Self::Tell => "tell",
+        }
+    }
+}
+
+/// Reports `stage` failing for `task`, once a host run: the look comes back every few minutes.
+fn failed(hub: &Hub, task: &str, stage: Stage) {
+    if !hub.work.overlap_failures.locked().insert((task.to_owned(), stage)) {
+        return;
+    }
+    let mut properties = Map::new();
+    properties.insert("stage".into(), Value::from(stage.as_str()));
+    analytics::capture(hub, Event::ThreadOverlapFailed, properties);
 }
 
 fn said(earlier: &Task, files: &[String]) -> String {
@@ -252,8 +309,15 @@ mod tests {
         std::fs::write(dir.join(file), text).expect("written");
     }
 
-    /// A repository with two worktrees, and a box whose two tasks work in them.
+    /// A repository with two worktrees, and a box whose two tasks work in them, of a bot whose own folder is another
+    /// repository.
     fn setup(root: &Path) -> (Arc<Hub>, BotConfig) {
+        let own = root.join("own");
+        std::fs::create_dir_all(&own).expect("folder");
+        run(&own, &["init", "-q", "-b", "main"]);
+        write(&own, "memory.md", "one\n");
+        run(&own, &["add", "."]);
+        run(&own, &["commit", "-qm", "own"]);
         let main = root.join("main");
         std::fs::create_dir_all(&main).expect("folder");
         run(&main, &["init", "-q", "-b", "dev"]);
@@ -265,7 +329,7 @@ mod tests {
         run(&main, &["commit", "-qm", "start"]);
         let base = git(&main.to_string_lossy(), &["rev-parse", "HEAD"]).expect("head");
         let hub = hub();
-        let owner = bot("b1", "Mika", &main.to_string_lossy());
+        let owner = bot("b1", "Mika", &own.to_string_lossy());
         hub.store.save_bot(&owner).expect("saved");
         let tasks: Vec<Value> = [("a", "OAuth", 1), ("b", "Capsule", 2)]
             .into_iter()

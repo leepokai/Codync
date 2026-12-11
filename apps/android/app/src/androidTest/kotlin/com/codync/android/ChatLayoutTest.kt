@@ -31,9 +31,9 @@ class ChatLayoutTest {
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct),
             historyEnd = mapOf(dex.id to HistoryEnd.Complete), entries = listOf(link))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
-        compose.onNodeWithText("Messaged", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("· Working", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Review the fix.", substring = true).assertDoesNotExist()
+        // The line reads as one label (its content description), like iOS's combined element.
+        compose.onNodeWithContentDescription("Messaged Miles Working").assertIsDisplayed()
+        compose.onNode(hasText("Review the fix.", substring = true) or hasContentDescription("Review the fix.", substring = true)).assertDoesNotExist()
         if (InstrumentationRegistry.getArguments().getString("layoutSnapshots") == "true") {
             val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
             File(compose.activity.cacheDir, "bot-message-preview.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

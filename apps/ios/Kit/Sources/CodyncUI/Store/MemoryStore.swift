@@ -85,19 +85,27 @@ final class MemoryStore {
     static let changedMeanwhile = "This changed meanwhile, so nothing was saved. It shows as it is now."
 
     /// A one-field sheet's edit: the host's refusal is thrown for the sheet to show; a file that changed meanwhile
-    /// closes it with a notice on the screen, which shows the file as it is now.
-    func editFromSheet(_ edit: MemoryEdit, shared: Bool) async throws {
+    /// closes it with a notice on the screen, which shows the file as it is now. Whether it was saved.
+    @discardableResult
+    func editFromSheet(_ edit: MemoryEdit, shared: Bool) async throws -> Bool {
         switch await self.edit(edit, shared: shared) {
-        case .saved: break
-        case .conflict: notice = Self.changedMeanwhile
+        case .saved: return true
+        case .conflict:
+            notice = Self.changedMeanwhile
+            return false
         case .failed(let message): throw EditError(message: message)
         }
     }
 
-    /// An edit made from a menu, with no sheet to show a refusal in: it shows as the screen's error.
-    func editInPlace(_ edit: MemoryEdit, shared: Bool) {
+    /// An edit made from a menu, with no sheet to show a refusal in: it shows as the screen's error. `saved` runs
+    /// once it went through.
+    func editInPlace(_ edit: MemoryEdit, shared: Bool, saved: @escaping @MainActor () -> Void = {}) {
         Task {
-            do { try await editFromSheet(edit, shared: shared) } catch { self.error = error.localizedDescription }
+            do {
+                if try await editFromSheet(edit, shared: shared) { saved() }
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 

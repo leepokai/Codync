@@ -107,7 +107,7 @@ private struct MemoryNoteActions: ViewModifier {
     let memory: MemoryStore
     let shared: Bool
     /// The note was renamed or deleted: a page showing it closes.
-    let gone: () -> Void
+    let gone: @MainActor () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -115,8 +115,9 @@ private struct MemoryNoteActions: ViewModifier {
                 switch action {
                 case .rename(let file):
                     RenameSheet("Rename", prompt: "topic/name.md", name: file.name) { to in
-                        try await memory.editFromSheet(.rename(file: file.name, to: to, base: file.hash), shared: shared)
-                        gone()
+                        if try await memory.editFromSheet(.rename(file: file.name, to: to, base: file.hash), shared: shared) {
+                            gone()
+                        }
                     }
                 case .history(let name): MemoryHistoryView(memory: memory, file: name, shared: shared)
                 case .delete: EmptyView()
@@ -129,8 +130,7 @@ private struct MemoryNoteActions: ViewModifier {
                 let target = action
                 return [DialogAction("Delete", destructive: true) {
                     guard case .delete(let file) = target else { return }
-                    memory.editInPlace(.delete(file: file.name, base: file.hash), shared: shared)
-                    gone()
+                    memory.editInPlace(.delete(file: file.name, base: file.hash), shared: shared, saved: gone)
                 }]
             }
     }
@@ -138,7 +138,7 @@ private struct MemoryNoteActions: ViewModifier {
 
 extension View {
     func memoryNoteActions(_ action: Binding<MemoryNoteAction?>, memory: MemoryStore, shared: Bool,
-                           gone: @escaping () -> Void = {}) -> some View {
+                           gone: @escaping @MainActor () -> Void = {}) -> some View {
         modifier(MemoryNoteActions(action: action, memory: memory, shared: shared, gone: gone))
     }
 }

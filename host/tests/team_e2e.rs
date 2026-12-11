@@ -70,8 +70,13 @@ impl Host {
 
     /// A bot whose agent can fork a session.
     async fn forking_bot(&self, name: &str) -> String {
+        self.fixture_bot(name, "--fork").await
+    }
+
+    /// A bot on the fixture agent started with `flags`.
+    async fn fixture_bot(&self, name: &str, flags: &str) -> String {
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-        let command = format!("{} --fork", common::python_agent(&agent));
+        let command = format!("{} {flags}", common::python_agent(&agent));
         let bot = json!({"name": name, "backend": "custom", "notify": false, "command": command});
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
@@ -226,6 +231,24 @@ async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt
     host.call("send", json!({"botId": group, "text": "hello room"})).await;
     host.wait_for(&group, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(host.forked("reviewer").len(), 1);
+}
+
+#[tokio::test]
+async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.fixture_bot("reviewer", "--fork --fork-fails").await;
+    host.call("send", json!({"botId": reviewer, "text": "what we talked about"})).await;
+    host.wait_for(&reviewer, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    host.wait_finished().await;
+    let opened = host.fixture_log("reviewer", "sessions.jsonl");
+    let opened: Vec<&str> = opened.iter().filter_map(|r| r["method"].as_str()).collect();
+    assert_eq!(opened, ["session/new", "session/fork", "session/new"]);
+    let prompts = host.fixture_log("reviewer", "prompts.jsonl");
+    assert!(!prompts.last().unwrap().as_str().unwrap().contains("began as a copy"));
 }
 
 #[tokio::test]

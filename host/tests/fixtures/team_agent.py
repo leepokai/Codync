@@ -346,6 +346,10 @@ for line in sys.stdin:
         session_params = request["params"]
         with open("sessions.jsonl", "a") as log:
             log.write(json.dumps(request) + "\n")
+        # `--fork-fails`: it offers `session/fork` and refuses every one.
+        if method == "session/fork" and "--fork-fails" in sys.argv:
+            send({"id": request["id"], "error": {"code": -32000, "message": "fixture failure"}})
+            continue
         pathlib.Path("servers.json").write_text(json.dumps(request["params"]["mcpServers"]))
         # modes.json in the bot's folder: the session modes this agent lists (none without it).
         listed = pathlib.Path("modes.json")

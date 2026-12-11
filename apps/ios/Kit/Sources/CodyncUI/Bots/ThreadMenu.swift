@@ -8,6 +8,8 @@ import SwiftUI
 @MainActor struct ThreadMenu {
     let task: WorkTask
     let bot: Bot
+    /// The computer's home folder, which the where item shows as `~`.
+    let home: String
     /// Off while offline: what asks the computer waits.
     let enabled: Bool
     var openThread: (() -> Void)?
@@ -19,6 +21,12 @@ import SwiftUI
     let act: (WorkAction) -> Void
     /// "Switch back to Claude Code" while its thread runs on a fallback (`BotStore.switchBack(of:)`).
     var switchBack: (title: String, action: () -> Void)?
+
+    /// Where its thread works (its worktree's branch, else its folder) over Copy path; a tap copies the full path.
+    private var whereItem: MenuItem? {
+        guard let place = task.whereLine(home: home), let path = place.path else { return nil }
+        return MenuItem(place.text, icon: place.kind.symbol, verbatim: true, detail: L10n.tr("Copy path")) { Pasteboard.copy(path) }
+    }
 
     var items: [MenuItem] {
         let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
@@ -38,7 +46,7 @@ import SwiftUI
             MenuItem(action.title, icon: action.symbol, destructive: action.destructive, enabled: enabled) { act(action) }
         }
         let copy = [MenuItem("Copy title", icon: "doc.on.doc") { Pasteboard.copy(task.title) }]
-            + (task.wherePath.map { path in [MenuItem("Copy folder path", icon: "folder") { Pasteboard.copy(path) }] } ?? [])
+            + (whereItem.map { [$0] } ?? [])
         let drop = actions.contains(.drop) ? [MenuItem("Drop", icon: "xmark", destructive: true, enabled: enabled) { act(.drop) }] : []
         return [go, inBox, copy, drop].filter { !$0.isEmpty }.enumerated().flatMap { index, part in
             var part = part

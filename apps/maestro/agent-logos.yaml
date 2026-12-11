@@ -8,6 +8,7 @@
 # hence the per-platform checks.
 # One flow for iPhone and Android (docs/guides/test-stack.md):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags settings apps/maestro
+# maestro-run: not in CI: needs a signed-in phone.
 appId: com.pokai.Codync.ios.dev
 tags:
   - settings

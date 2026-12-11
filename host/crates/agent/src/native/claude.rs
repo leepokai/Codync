@@ -34,8 +34,8 @@ pub struct Reader {
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
     compacting: bool,
-    /// The category of the API error the turn's latest assistant message reported (`rate_limit`, …).
-    failure: Option<String>,
+    /// The API error the turn's latest assistant message reported.
+    failure: Option<Failure>,
     /// Each background task's last reported activity, so a repeat reports nothing.
     activity: HashMap<String, String>,
     /// The tasks started and not ended yet, each with whether it runs in the background (a foreground command is a
@@ -246,7 +246,11 @@ impl Reader {
         if parent.is_none()
             && let Some(category) = text(&line["error"])
         {
-            self.failure = Some(category);
+            // Claude Code writes synthetic API/limit notices as an assistant message right before `result`: its text
+            // is the turn's error (`result`), never a streamed reply that would read as the agent's last progress note.
+            let text = Some(result_text(&message["content"])).filter(|t| !t.trim().is_empty());
+            self.failure = Some(Failure { category, text });
+            return Vec::new();
         }
         let streamed = text(&message["id"]).is_some_and(|id| self.streamed.contains(&id));
         let mut events = Vec::new();
@@ -278,7 +282,7 @@ impl Reader {
     }
 
     fn result(&mut self, line: &Value) -> Vec<Event> {
-        let category = self.failure.take();
+        let failure = self.failure.take();
         let window = line["modelUsage"]
             .as_object()
             .and_then(|models| models.values().filter_map(|m| m["contextWindow"].as_u64()).max());
@@ -287,15 +291,30 @@ impl Reader {
             events.push(Event::Usage(Usage { used: self.context, size: window, claude_rate_limit: None }));
         }
         let failed = line["is_error"].as_bool().unwrap_or(false) || line["subtype"] != "success";
-        let error = failed.then(|| result_error(line)).flatten();
+        let (category, withheld) = failure.map_or((None, None), |f| (Some(f.category), f.text));
+        let (error, category) = if failed {
+            (result_error(line).or(withheld), category)
+        } else {
+            // The turn went on to succeed after all: what that message said is the agent's own text.
+            events.extend(withheld.map(|text| Event::Text { text, notice: None }));
+            (None, None)
+        };
         events.push(Event::TurnEnded(TurnEnd {
             outcome: if failed { TurnOutcome::Failed } else { TurnOutcome::Completed },
             reason: text(&line["terminal_reason"]).or_else(|| text(&line["stop_reason"])),
             error,
-            category: category.filter(|_| failed),
+            category,
         }));
         events
     }
+}
+
+/// An API error an assistant message reported: its category (`rate_limit`, …) and its text, the turn's error when
+/// `result` has none of its own.
+#[derive(Debug)]
+struct Failure {
+    category: String,
+    text: Option<String>,
 }
 
 /// The user's words and the tool results in a `user` message.

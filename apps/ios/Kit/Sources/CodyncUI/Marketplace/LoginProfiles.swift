@@ -106,7 +106,7 @@ struct LoginProfiles<Options: View>: View {
         .disabled(busy != nil)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: backend.loginProfiles)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: error)
-        .codyncDialog("Rename login profile", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+        .textPrompt("Rename login profile", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
                       field: DialogField("Login profile name", text: $newName)) {
             // Read as the dialog shows: closing clears `renaming`.
             let target = renaming

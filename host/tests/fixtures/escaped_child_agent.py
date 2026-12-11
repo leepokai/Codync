@@ -7,6 +7,8 @@ import os
 import subprocess
 import sys
 
+from prompt_tags import check, unwrap
+
 
 def send(value):
     sys.stdout.write(json.dumps({"jsonrpc": "2.0", **value}) + "\n")
@@ -28,5 +30,5 @@ for line in sys.stdin:
         text = {"type": "text", "text": "Working on it"}
         update = {"sessionUpdate": "agent_message_chunk", "content": text}
         send({"method": "session/update", "params": {"sessionId": "stuck", "update": update}})
-        if message["params"]["prompt"][-1]["text"].endswith("\nleave"):
+        if unwrap(check(message["params"]["prompt"][-1]["text"])).endswith("\nleave"):
             os._exit(1)

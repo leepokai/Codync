@@ -50,7 +50,7 @@ private const val ASSISTANT_NAME_LIMIT = 40
     }
     NameDialog(naming, "Name", { naming = null }, { it.take(ASSISTANT_NAME_LIMIT) })
     val target = lastOf(forgetting)
-    CodyncDialog(fill(tr("Forget {name}?"), "name" to target?.label.orEmpty()), forgetting != null, { forgetting = null },
+    ConfirmationDialog(fill(tr("Forget {name}?"), "name" to target?.label.orEmpty()), forgetting != null, { forgetting = null },
         "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.") {
         listOf(DialogAction("Forget", destructive = true) { target?.let { store.forgetAssistant(it.clientId) } })
     }

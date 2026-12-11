@@ -20,7 +20,7 @@ When Git is installed, a bot's own folder is a Git repository that Codync keeps 
 The bot knows this. Ask it what a turn changed, or to bring back a file as it was before, and it looks through the versions with Git.
 The versions stay on your computer. A project folder never gets them: its history is yours. Neither does an own folder that was already a Git repository (one you or the bot made in it before).
 
-Threads that work in the bot's own folder (a bot without projects, a routine without a folder, another bot's request) work there side by side, so two of them can change the same file. When one overwrites another's work, ask the bot to bring it back from a version.
+Threads that work in the bot's own folder (a bot without projects, a routine without a folder) work there side by side, so two of them can change the same file. When one overwrites another's work, ask the bot to bring it back from a version.
 
 ## Where threads work in a project
 
@@ -32,7 +32,6 @@ A thread is where the bot does tasks away from the chat, with a session of its o
 | One you start | The folder you pick, else the default project, else the bot's own folder |
 | One you start without a bot | The folder you pick, else [a folder of its own](#a-thread-without-a-bot) |
 | A routine's run | The routine's **Folder**, else the bot's own folder |
-| Another bot's request | The bot's own folder |
 | One that follows another | Where that one worked |
 
 In a project in a Git repository, **Worktree mode** decides whether a thread gets its own copy:
@@ -41,9 +40,9 @@ In a project in a Git repository, **Worktree mode** decides whether a thread get
 - **Side by side** (the default): the first thread works in the project itself. Each further one that starts while another thread is still working in the same repository gets its own copy.
 - **Always:** every thread gets its own copy, the first one included, so none of them touches your folder.
 
-A task can also name its place, which wins over the mode: in the project itself, or in a copy of its own. The bot chooses for each task it hands out, for example a copy for a change you may be making in the same files yourself, or the project itself to build on what an earlier thread left there. On the desktop, you choose for a thread you start: **Here** or **New worktree**, beside its folder ([start a thread yourself](/docs/conversations#work)). A copy asked for a folder that isn't in a Git repository, or for the bot's own folder, isn't made: the thread works in the folder. Routine runs, other bots' requests and a thread that follows another stay where they are, whatever the task asks.
+A task can also name its place, which wins over the mode: in the project itself, or in a copy of its own. The bot chooses for each task it hands out, for example a copy for a change you may be making in the same files yourself, or the project itself to build on what an earlier thread left there. On the desktop, you choose for a thread you start: **Here** or **New worktree**, beside its folder ([start a thread yourself](/docs/conversations#work)). A copy asked for a folder that isn't in a Git repository, or for the bot's own folder, isn't made: the thread works in the folder. Routine runs and a thread that follows another stay where they are, whatever the task asks.
 
-The copy is a Git worktree: a separate checkout under `~/.codync/worktrees`, on a new branch named `codync/` and its task's title (for example `codync/fix-login`), started from the commit your folder is on. The threads never overwrite each other, and none of them touches your folder. Routine runs and other bots' requests never get one, and neither do threads in the bot's own folder.
+The copy is a Git worktree: a separate checkout under `~/.codync/worktrees`, on a new branch named `codync/` and its task's title (for example `codync/fix-login`), started from the commit your folder is on. The threads never overwrite each other, and none of them touches your folder. Routine runs never get one, and neither do threads in the bot's own folder.
 
 A copy holds what is committed. Changes in your folder that aren't committed aren't in it, and neither is what Git ignores there, such as installed packages and `.env` files, unless you [fill it](#filling-a-new-copy).
 

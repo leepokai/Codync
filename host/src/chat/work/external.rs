@@ -6,6 +6,7 @@
 use super::tasks::{self, Setup, Status, Task};
 use crate::chat::team::control::Level;
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -36,11 +37,16 @@ impl StartedBy {
 /// How long an app's `clientRequestId` answers for what it made: a retry within it gets that back.
 pub const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// A message an app wrote, as the agent reads it: framed as that app's words ([`StartedBy::mark`]); `None` for
-/// anyone else's.
-pub fn framed(data: &Value, asked: &str) -> Option<String> {
-    let app = data["mcp"]["label"].as_str()?;
-    Some(format!("[Codync: a message from {app}, an outside app the user connected over MCP]\n{asked}"))
+/// The app that wrote a message ([`StartedBy::mark`]); `None` for anyone else's.
+pub fn app(data: &Value) -> Option<&str> {
+    data["mcp"]["label"].as_str()
+}
+
+/// The tag a message `app` wrote goes in, framed as that app's words, never the user's (`chat::prompt::of_entry`).
+pub fn element(app: &str) -> Element {
+    Element::new(Tag::OutsideApp)
+        .attr("name", app)
+        .data(&format!("A message from {app}, an outside app the user connected over MCP:"))
 }
 
 /// What an app's call needs of one task: who started it, where it stands and the thread that has or had it.

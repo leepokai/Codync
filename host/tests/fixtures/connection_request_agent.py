@@ -1,11 +1,13 @@
 """ACP agent for the connector page's end-to-end checks (apps/desktop/e2e/connector-detail.spec.ts,
 apps/maestro/connector-request.yaml): a prompt whose last line is `REQUEST <registryName>` asks for that connector with
 the built-in connectors server's `request_connection`, so a connection request card shows in the chat; anything else
-is answered with "ok"."""
+is answered with "ok". The last line is read from the user's words, without the tags around them."""
 
 import json
 import subprocess
 import sys
+
+from prompt_tags import check, unwrap
 
 servers = []
 
@@ -49,6 +51,6 @@ for line in sys.stdin:
         servers = message["params"]["mcpServers"]
         send({"id": message["id"], "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
-        last = message["params"]["prompt"][0]["text"].splitlines()[-1]
+        last = unwrap(check(message["params"]["prompt"][0]["text"])).splitlines()[-1]
         say("Requested: " + request(last.split(" ", 1)[1]) if last.startswith("REQUEST ") else "ok")
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})

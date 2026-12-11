@@ -1,11 +1,11 @@
-import { usedText, windowTitle, type UsageProvider, type UsageWindow } from '@shared/models'
+import { remainingPercent, usedText, windowTitle, type UsageProvider, type UsageWindow } from '@shared/models'
 import { prefs, usePref } from '../../lib/prefs'
 import { usePixelRatio } from '../../lib/theme'
 import { useResetLine, useTr } from '../../lib/use-language'
 import { UsageBar } from '../usage/UsageBar'
 import { mascotDataURL } from '../usage/ProviderMascot'
 import { tightest, tightestLogin } from '../usage/usage-logins'
-import { providerTintCSS, resetDescription, windowReading } from '../usage/usage-model'
+import { resetDescription, windowReading } from '../usage/usage-model'
 import type { IslandModel } from './island-model'
 
 // Codync's own part of the island: this computer's plan limits, the login nearest a limit per
@@ -49,9 +49,9 @@ export function UsageMeter({ model }: { model: IslandModel }) {
     >
       <Mascot provider={provider} size={15} />
       <span className="island-meter-bar">
-        <UsageBar percent={window.percent} tint={providerTintCSS(provider.id)} />
+        <UsageBar percent={window.percent} />
       </span>
-      <span className="island-meter-value">{`${Math.round(window.percent)}%`}</span>
+      <span className="island-meter-value">{`${Math.round(remainingPercent(window.percent))}%`}</span>
     </button>
   )
 }
@@ -89,7 +89,7 @@ export function UsageView({ model }: { model: IslandModel }) {
                 <span className="island-usage-note">{w.text}</span>
               ) : (
                 <>
-                  <UsageBar percent={w.percent} tint={providerTintCSS(provider.id)} />
+                  <UsageBar percent={w.percent} />
                   <span className="island-usage-value">{windowReading(w, tr)}</span>
                   <span className="island-usage-reset">{line(resetDescription(w) ?? '')}</span>
                 </>

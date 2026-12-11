@@ -687,9 +687,9 @@ class WorkTest {
             {"id":"c","status":"working","plan":{"id":"x","label":"X","percent":1,"level":"newer"}},
             {"id":"d","status":"working"}]""")
         assertEquals(PlanRing("seven_day", "Weekly", 42, PlanRing.Level.Low, resetsAt = 5), bot.work[0].plan)
-        assertEquals("Weekly · 42% used", bot.work[0].plan?.line { it })
+        assertEquals("Weekly · 58% left", bot.work[0].plan?.line { it })
         assertEquals(PlanRing.Level.Exhausted to true, bot.work[1].plan?.let { it.level to it.outOfDate })
-        assertEquals("named as the Usage tab names it", "Session · 100% used", bot.work[1].plan?.line { it })
+        assertEquals("named as the Usage tab names it", "Session · 0% left", bot.work[1].plan?.line { it })
         assertTrue("a level from a newer host, or none: no ring", bot.work.drop(2).all { it.plan == null })
         assertEquals(4, bot.work.size)
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))

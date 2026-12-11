@@ -8,7 +8,7 @@ import { useResetLine, useTr } from '../../lib/use-language'
 import { ProviderMascot } from '../usage/ProviderMascot'
 import { UsageBar } from '../usage/UsageBar'
 import { isOutOfDate, logins, type UsageLogin } from '../usage/usage-logins'
-import { providerTintCSS, resetDescription } from '../usage/usage-model'
+import { resetDescription, windowReading } from '../usage/usage-model'
 import { UsageChooser } from './UsageChooser'
 import './settings.css'
 
@@ -77,18 +77,18 @@ function ProviderLimits({ provider }: { provider: UsageProvider }) {
         <Text size="body" weight="semibold" tone="text">{provider.name}</Text>
       </HStack>
       {logins(provider).map((login) => (
-        <LoginLimits key={login.id ?? ''} login={login} named={!!provider.loginProfiles?.length} providerId={provider.id} />
+        <LoginLimits key={login.id ?? ''} login={login} named={!!provider.loginProfiles?.length} />
       ))}
     </VStack>
   )
 }
 
 /** A login's limits, marked when its last check failed; under its name when the agent has several logins. */
-function LoginLimits({ login, named, providerId }: { login: UsageLogin; named: boolean; providerId: string }) {
+function LoginLimits({ login, named }: { login: UsageLogin; named: boolean }) {
   const tr = useTr()
   const limits = (
     <>
-      {login.windows.map((w) => <WindowLimit key={w.id} window={w} providerId={providerId} />)}
+      {login.windows.map((w) => <WindowLimit key={w.id} window={w} />)}
       {isOutOfDate(login) ? <Text tone="secondary">{tr('Out of date')}</Text> : null}
     </>
   )
@@ -103,7 +103,7 @@ function LoginLimits({ login, named, providerId }: { login: UsageLogin; named: b
 }
 
 /** A limit's name and when it resets, how much is used, and under them the bar; or the note an agent gives instead. */
-function WindowLimit({ window: w, providerId }: { window: UsageWindow; providerId: string }) {
+function WindowLimit({ window: w }: { window: UsageWindow }) {
   const resetLine = useResetLine()
   const tr = useTr()
   return (
@@ -115,11 +115,11 @@ function WindowLimit({ window: w, providerId }: { window: UsageWindow; providerI
         ) : (
           <>
             <Text tone="secondary" truncate grow>{resetLine(resetDescription(w) ?? '')}</Text>
-            <Text tone="text" weight="medium" tabular>{Math.round(w.percent)}%</Text>
+            <Text tone="text" weight="medium" tabular>{windowReading(w, tr)}</Text>
           </>
         )}
       </HStack>
-      {w.text ? null : <UsageBar percent={w.percent} tint={providerTintCSS(providerId)} />}
+      {w.text ? null : <UsageBar percent={w.percent} />}
     </VStack>
   )
 }

@@ -772,9 +772,22 @@ export function windowTitle(w: { label: string }) {
   return model ?? w.label
 }
 
-/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+/** Share of the cap remaining (0–100), derived from the host's used percent. */
+export const remainingPercent = (used: number) => Math.min(100, Math.max(0, 100 - used))
+
+/** Remaining-quota color tier: <=20% danger, <=50% warning, >50% ok. */
+export type UsageTier = 'danger' | 'warning' | 'ok'
+
+export function remainingTier(used: number): UsageTier {
+  const remaining = remainingPercent(used)
+  if (remaining <= 20) return 'danger'
+  if (remaining <= 50) return 'warning'
+  return 'ok'
+}
+
+/** "38% left": the share of the cap remaining, derived from the host's used percent. */
 export const usedText = (percent: number, tr: (text: string) => string) =>
-  fill(tr('{percent}% used'), { percent: String(Math.round(percent)) })
+  fill(tr('{percent}% left'), { percent: String(Math.round(remainingPercent(percent))) })
 
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {

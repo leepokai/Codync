@@ -202,7 +202,7 @@ private struct WindowLimit: View {
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(Int(window.percent.rounded()))%")
+                    Text("\(Int(window.remainingPercent.rounded()))%")
                         .fontWeight(.medium)
                         .monospacedDigit()
                         .foregroundStyle(Palette.text)

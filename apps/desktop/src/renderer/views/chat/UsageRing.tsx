@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Bot } from '@shared/models'
+import { remainingPercent, type Bot } from '@shared/models'
 import { contextLine, planLine, type PlanRing, type WorkTask } from '@shared/work'
 import { Sheet } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
@@ -19,6 +19,7 @@ export function UsageRing({ bot, task, plan }: { bot: Bot; task: WorkTask; plan:
   const line = planLine(plan, tr)
   const lines = [plan.outOfDate ? `${line} (${tr('Out of date')})` : line, task.context ? `${tr('Context')} ${contextLine(task.context, tr)}` : null]
   const title = lines.filter((l) => l !== null).join('\n')
+  const remaining = Math.round(remainingPercent(plan.percent))
   return (
     <>
       <button
@@ -33,9 +34,9 @@ export function UsageRing({ bot, task, plan }: { bot: Bot; task: WorkTask; plan:
       >
         <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden>
           <circle className="usage-ring-track" cx={9} cy={9} r={RADIUS} />
-          <circle className="usage-ring-fill" cx={9} cy={9} r={RADIUS} strokeDasharray={`${(CIRCUMFERENCE * plan.percent) / 100} ${CIRCUMFERENCE}`} />
+          <circle className="usage-ring-fill" cx={9} cy={9} r={RADIUS} strokeDasharray={`${(CIRCUMFERENCE * remaining) / 100} ${CIRCUMFERENCE}`} />
         </svg>
-        <span className="usage-ring-percent">{plan.percent}</span>
+        <span className="usage-ring-percent">{remaining}</span>
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} width={460} maxHeight={560} dismissOnDim>
         {open ? <ThreadUsage bot={bot} task={task} /> : null}

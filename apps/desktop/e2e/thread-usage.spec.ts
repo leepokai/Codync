@@ -33,8 +33,8 @@ test("a thread's ring in the window's bar shows its account's plan, the week unt
     const ring = page.locator('.window-bar-title [data-testid="thread-usage"]')
     await page.getByRole('group', { name }).locator(`[data-thread-row="${task}"]`).click()
     await expect(page.locator('.window-bar-title .window-bar-status')).toContainText('Done')
-    await expect(ring).toHaveText('42')
-    await expect(ring).toHaveAttribute('title', 'Weekly · 42% used\nContext 88% full · 176k of 200k tokens')
+    await expect(ring).toHaveText('58')
+    await expect(ring).toHaveAttribute('title', 'Weekly · 58% left\nContext 88% full · 176k of 200k tokens')
     await expect(ring).toHaveAttribute('data-level', 'low')
 
     // A click opens Usage, the phones' sheet: every window of the plan, then how full the conversation is; Escape closes it.
@@ -42,8 +42,8 @@ test("a thread's ring in the window's bar shows its account's plan, the week unt
     const usage = page.getByRole('dialog', { name: 'Usage' })
     await expect(usage.getByTestId('thread-usage-plan')).toContainText('Claude Code plan')
     await expect(usage.getByTestId('thread-usage-plan')).toContainText('Weekly')
-    await expect(usage.getByTestId('thread-usage-plan')).toContainText('42%')
-    await expect(usage.getByTestId('thread-usage-plan')).toContainText('12%')
+    await expect(usage.getByTestId('thread-usage-plan')).toContainText('58%')
+    await expect(usage.getByTestId('thread-usage-plan')).toContainText('88%')
     await expect(usage.getByTestId('thread-usage-context')).toContainText('88% full')
     await expect(usage.getByTestId('thread-usage-context')).toContainText('176k of 200k tokens')
     await page.screenshot({ path: info.outputPath('thread-usage-panel.png') })
@@ -52,7 +52,7 @@ test("a thread's ring in the window's bar shows its account's plan, the week unt
 
     // The five-hour window past the guard's 75% and fuller than the week: it is what stops the thread next.
     await claudeStatusline(91, 42)
-    await expect(ring).toHaveText('91')
+    await expect(ring).toHaveText('9')
     await expect(ring).toHaveAttribute('data-level', 'near')
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })

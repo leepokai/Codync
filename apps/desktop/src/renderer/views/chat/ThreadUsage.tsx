@@ -1,4 +1,4 @@
-import { windowTitle, type Bot, type UsageWindow } from '@shared/models'
+import { remainingPercent, windowTitle, type Bot, type UsageWindow } from '@shared/models'
 import { fill } from '@shared/fill'
 import { compactCount } from '@shared/compact-count'
 import { agentOf, contextPercent, heldForUsage, planLevel, type WorkTask } from '@shared/work'
@@ -11,7 +11,7 @@ import { useResetLine, useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { isLimit, isOutOfDate, planLogin } from '../usage/usage-logins'
-import { resetDescription, windowReading } from '../usage/usage-model'
+import { resetDescription, usageColorCSS, windowReading } from '../usage/usage-model'
 import './usage-ring.css'
 
 /** What the thread's ring stands for, from a click on it: the phones' Usage sheet (iOS `ThreadUsageSheet`, Android
@@ -69,7 +69,12 @@ function PlanWindow({ window: w }: { window: UsageWindow }) {
         <Text weight="medium" tone="text" grow truncate>{tr(windowTitle(w))}</Text>
         <Text size="footnote" tone="secondary" tabular>{windowReading(w, tr)}</Text>
       </HStack>
-      <ProgressBar className={`usage-ticks ${planLevel(w.percent)}`} value={Math.min(1, Math.max(0, w.percent / 100))} label={windowReading(w, tr)} />
+      <ProgressBar
+        className={`usage-ticks ${planLevel(w.percent)}`}
+        value={remainingPercent(w.percent) / 100}
+        fill={usageColorCSS(w.percent)}
+        label={windowReading(w, tr)}
+      />
       {reset ? <Text size="caption" tone="tertiary">{resetLine(reset)}</Text> : null}
     </VStack>
   )

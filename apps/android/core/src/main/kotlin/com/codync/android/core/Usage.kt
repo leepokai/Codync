@@ -81,7 +81,8 @@ fun windowTitle(label: String): String = when {
 @Serializable data class UsageWindow(val id: String, val label: String, val percent: Double? = null,
     val resetsAt: Long? = null, val resetsText: String? = null, val text: String? = null) {
     val reportedPercent: Double? get() = percent?.takeIf { it.isFinite() }
-    val barFraction: Float? get() = reportedPercent?.coerceIn(0.0, 100.0)?.div(100)?.toFloat()
+    val remainingPercent: Double? get() = reportedPercent?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+    val barFraction: Float? get() = remainingPercent?.div(100)?.toFloat()
 
     /** When the window resets: `resetsAt`, or Claude Code's text read as a date. */
     fun resetDate(now: Long = System.currentTimeMillis()): Long? = resetsAt?.takeIf { it > 0 } ?: resetsText?.let { parseReset(it, now) }

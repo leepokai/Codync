@@ -27,7 +27,12 @@ import com.codync.android.design.*
  * the reading is out of date.
  */
 @Composable internal fun UsageRing(plan: PlanRing, size: Dp = 24.dp, modifier: Modifier = Modifier) {
-    val tint = if (plan.outOfDate) Palette.secondary else plan.level.tint
+    val remaining = plan.remainingPercent
+    val tint = if (plan.outOfDate) Palette.secondary else when {
+        remaining <= 20 -> Palette.danger
+        remaining <= 50 -> Palette.attention
+        else -> Palette.added
+    }
     val track = Palette.accentDim
     val label = tr("Usage")
     val value = plan.line(translator()) + if (plan.outOfDate) ", ${tr("Out of date")}" else ""
@@ -38,9 +43,9 @@ import com.codync.android.design.*
             val arc = Size(this.size.width - width, this.size.height - width)
             val dash = if (plan.outOfDate) PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx())) else null
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(width, pathEffect = dash))
-            drawArc(tint, -90f, 360f * plan.percent / 100, false, Offset(inset, inset), arc, style = Stroke(width, cap = StrokeCap.Round))
+            drawArc(tint, -90f, 360f * remaining / 100, false, Offset(inset, inset), arc, style = Stroke(width, cap = StrokeCap.Round))
         }
-        Text(plan.percent.toString(), style = Type.system((size.value * 0.38f)).semibold.monospacedDigit, color = tint, maxLines = 1)
+        Text(remaining.toString(), style = Type.system((size.value * 0.38f)).semibold.monospacedDigit, color = tint, maxLines = 1)
     }
 }
 

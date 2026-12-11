@@ -1546,6 +1546,7 @@
   "{name}, view details": "{name}, visualizza i dettagli",
   "{name}, {count} bots": "{name}, {count} bot",
   "{percent}% used": "{percent}% usato",
+  "{percent}% left": "{percent}% rimanente",
   "{size} pt (Default)": "{size} pt (Predefinito)",
   "{url} answered {status}": "{url} ha risposto {status}",
   "· now": "· ora",

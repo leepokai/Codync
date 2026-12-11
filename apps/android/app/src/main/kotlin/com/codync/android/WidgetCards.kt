@@ -139,12 +139,17 @@ internal fun until(at: Long, now: Long): String {
 
 /** Fine, separated ticks keep low and high usage legible without a heavy gauge. */
 @Composable internal fun UsageTicks(percent: Double, tint: Color, height: Dp, full: Color = Palette.danger) {
-    val value = if (percent.isFinite()) percent.coerceIn(0.0, 100.0) else 0.0
-    val color = if (value >= 90) full else tint
+    val used = if (percent.isFinite()) percent.coerceIn(0.0, 100.0) else 0.0
+    val remaining = 100.0 - used
+    val color = when {
+        remaining <= 20.0 -> Palette.danger
+        remaining <= 50.0 -> Palette.attention
+        else -> Palette.added
+    }
     Canvas(Modifier.fillMaxWidth().height(height)) {
         val gap = 1.5.dp.toPx()
         val count = maxOf(1, (size.width / 4.dp.toPx()).toInt())
-        val filled = (count * value / 100).roundToInt()
+        val filled = (count * remaining / 100).roundToInt()
         val width = (size.width - gap * (count - 1)) / count
         for (i in 0 until count) drawRoundRect(if (i < filled) color else color.copy(alpha = 0.16f), Offset(i * (width + gap), 0f),
             Size(width, size.height), CornerRadius(1.dp.toPx()))
@@ -166,8 +171,9 @@ internal fun until(at: Long, now: Long): String {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(tr(top.title), style = Type.system(11f), color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    val ink = if ((top.percent ?: 0.0) >= 90) Palette.danger else Palette.text
-                    Text("${(top.percent ?: 0.0).roundToInt()}", style = Type.system(32f).semibold.monospacedDigit, color = ink)
+                    val remaining = (100.0 - (top.percent ?: 0.0)).coerceIn(0.0, 100.0)
+                    val ink = if (remaining <= 20.0) Palette.danger else Palette.text
+                    Text("${remaining.roundToInt()}", style = Type.system(32f).semibold.monospacedDigit, color = ink)
                     Text("%", Modifier.padding(bottom = 4.dp), style = Type.system(17f).medium, color = ink)
                 }
             }

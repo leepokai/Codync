@@ -36,7 +36,7 @@ for (const path of ['apps/desktop/e2e/foo.spec.ts', 'apps/maestro/flows/x.yaml',
 }
 
 // Full: sensitive paths whatever their size, or a large change.
-for (const path of ['.claude/workflows/x.js', 'CLAUDE.md', '.github/triage.md', '.github/workflows/ci.yml', 'tools/x.py', 'apps/desktop/package.json', 'host/Cargo.lock',
+for (const path of ['.claude/workflows/x.js', 'CLAUDE.md', 'AGENTS.md', 'web/AGENTS.md', '.github/triage.md', '.github/workflows/ci.yml', 'tools/x.py', 'apps/desktop/package.json', 'host/Cargo.lock',
   'host/src/api/devices.rs', 'relay/src/index.ts', 'cloud/src/a.ts', 'host/src/vault/mod.rs', 'host/src/screen/computer.rs', 'host/src/api/mod.rs', 'apps/desktop/src/main/index.ts',
   'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/app/build.gradle.kts',
   'apps/desktop/electron.vite.config.ts', 'host/rust-toolchain.toml', 'host/.cargo/config.toml', 'cloud/wrangler.toml', 'apps/desktop/.npmrc',

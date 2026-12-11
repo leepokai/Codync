@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -95,7 +96,9 @@ private const val NEWEST = 6
     val ownModes = if (locked == null || bot == null) null else state.modelLists[modelListKey(bot.backend, bot.loginProfile)]
     val showsFast = setFast != null && if (locked != null && bot != null) ownModes.showsFast(bot.backend, fast == true, bot)
         else catalog.showsFast(backend, fast == true, bot)
-    fun pick(id: String) { if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
+    // A pick ends the search's typing: the keyboard goes, so Back then closes the panel instead of only the keyboard.
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun pick(id: String) { keyboard?.hide(); if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
     // The one in use is never folded away.
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
 

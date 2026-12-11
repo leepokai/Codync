@@ -146,7 +146,10 @@ export function ChatWindow() {
             const ref = parseRef(c.ref)
             const store = ref ? app.store(ref.computerId) : null
             const entry = ref ? store?.allEntries(ref.botId).find((e) => e.id === c.entryId) : undefined
-            if (store && entry) store.respond(entry, c.optionId)
+            if (store && entry) {
+              if (entry.data.decision) store.decide(entry, c.optionId)
+              else store.respond(entry, c.optionId)
+            }
             return
           }
           case 'sendMessage': {

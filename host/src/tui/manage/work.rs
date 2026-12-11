@@ -767,7 +767,7 @@ pub(in crate::tui) mod tests {
     async fn work_that_needs_you_without_a_thread_opens_at_its_own_card_and_its_keys_answer_it() {
         let mut app = test_app();
         bot_with(&mut app, &BOX);
-        let work = json!([{"id": "n", "title": "Fix login", "status": "needsYou", "thread": null},
+        let work = json!([{"id": "n", "title": "Fix login", "status": "needsYou", "thread": null, "card": {"id": "its"}},
             {"id": "w1", "title": "Fix login", "status": "working", "thread": "thread-w1"}]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
         let allow = json!([{"optionId": "ok", "name": "Allow", "kind": "allow_once"}]);

@@ -134,6 +134,7 @@ function GeneralSettings() {
   const [iconSize, setIconSize] = usePref(prefs.rosterIconSize)
   const [agentPortrait, setAgentPortrait] = usePref(prefs.agentPortrait)
   const [thinkingDetails, setThinkingDetails] = usePref(prefs.thinkingDetails)
+  const [routineRuns, setRoutineRuns] = usePref(prefs.routineRuns)
   const [voiceTap, setVoiceTap] = usePref(prefs.voiceShortcutTap)
   const [showInDock, setShowInDock] = useState(true)
   useEffect(() => void window.codync.app.showInDock().then(setShowInDock), [])
@@ -233,9 +234,18 @@ function GeneralSettings() {
           />
         </ValueRow>
       </CardSection>
-      <CardSection title="Chat" footer="Lets you unfold a working bot's thinking and steps from its status in the chat. Only changes this device.">
+      <CardSection title="Chat" footer="Show thinking details lets you unfold a working bot's thinking and steps from its status in the chat. Turning off Show routine runs hides the line each routine run leaves in the chat; its reply and a failure that needs you still show. Only changes this device.">
         <Switch on={thinkingDetails} onChange={setThinkingDetails}>
           Show thinking details
+        </Switch>
+        <Switch
+          on={routineRuns}
+          onChange={(on) => {
+            setRoutineRuns(on)
+            analytics.track({ event: 'routine_runs_shown', on })
+          }}
+        >
+          Show routine runs
         </Switch>
       </CardSection>
       <CardSection title="System">

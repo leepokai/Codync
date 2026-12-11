@@ -41,7 +41,7 @@ struct SettingsView: View {
 
             LanguageSettings()
 
-            ThinkingDetailsSettings()
+            ChatSettings()
 
             ShortcutLeadSettings()
 

@@ -21,6 +21,7 @@ pub use sweep::sweep_loop;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -381,16 +382,16 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
     if hub.paused(&cfg.id) {
         return Ok(());
     }
-    let raw =
-        match crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &format!("The call, oldest first:\n\n{body}"))
-            .await
-        {
+    let raw = {
+        let call = Element::new(Tag::CallTranscript).ours("The call, oldest first:").data(&body).to_string();
+        match crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &call).await {
             Ok(raw) => raw,
             // A pause landed while the titler's agent or its session was set up: nothing was spent, and the call
             // keeps its line unnamed rather than spending for a paused bot.
             Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => return Ok(()),
             Err(error) => return Err(error),
-        };
+        }
+    };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
     // The titler answered for a bot that has since been paused: the call keeps its line unnamed. The ticket is taken
     // against the generation now, so a pause that begins from here waits for the title it admits instead of racing it,

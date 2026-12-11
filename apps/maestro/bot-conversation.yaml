@@ -1,5 +1,5 @@
 # A request between two bots (docs/architecture/conversation-runtime.md): the sender's chat gets the receiver's answer
-# ("Relayed: …") and a row "Conversation with <receiver>" (Replied) that opens their conversation; the user writes in it
+# ("Relayed: …") and a line "Messaged <receiver>" that opens their conversation; the user writes in it
 # and the members answer; Back returns to the sender's chat; the bot list has no row for the conversation. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags conversation \
@@ -37,10 +37,9 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Relayed: ${output.answer}"
     timeout: 30000
-- assertVisible: ".*Conversation with ${output.receiver}.*"
-- assertVisible: ".*Replied.*"
+- assertVisible: ".*Messaged.*${output.receiver}.*"
 - takeScreenshot: bot-conversation-row
-- tapOn: ".*Conversation with ${output.receiver}.*"
+- tapOn: ".*Messaged.*${output.receiver}.*"
 - extendedWaitUntil:
     visible: ".*ANSWER ${output.answer}.*"
     timeout: 15000
@@ -58,11 +57,11 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Relayed: ${output.answer}"
     timeout: 15000
-# The receiver's chat has the row too, named for the sender.
+# The receiver's chat has the line too, named for the sender.
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.receiver}
 - extendedWaitUntil:
-    visible: ".*Conversation with ${output.sender}.*"
+    visible: ".*Message from.*${output.sender}.*"
     timeout: 15000
 - runFlow: subflows/bot-list.yaml
 # Searching the list finds the receiver, not the conversation (named "<sender> ⇄ <receiver>").

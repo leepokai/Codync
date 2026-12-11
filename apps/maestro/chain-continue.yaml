@@ -1,12 +1,11 @@
 # A chain of bots paused near its agent's usage limit (#386, #617) leaves a notice in the first bot's chat; its Continue sends the
 # bot "Continue" as the user, once, and the button goes (docs/features/bot-collaboration.md#limits). The chains come
-# from `chain-continue-setup.mjs`, started on the computer before the run, one for each phone. The phone must already
-# be signed in or paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), with the
-# app in English; run it apart from `welcome`, whose clearState undoes the pairing.
-#   node apps/maestro/chain-continue-setup.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" &
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags teamwork \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" <the line it printed> apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the chain's bot "Chain android" never shows (2026-12-11, not yet fixed).
+# from `chain-continue-setup.mjs`, which tools/maestro-run.mjs starts on the computer before the run (one chain for each
+# phone) and stops after it. The phone must already be signed in or paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), with the app in English; run it apart from `welcome`, whose clearState
+# undoes the pairing:
+#   node tools/maestro-run.mjs --flows chain-continue.yaml
+# maestro-run: setup chain-continue-setup.mjs
 appId: com.pokai.Codync.ios.dev
 tags:
   - teamwork

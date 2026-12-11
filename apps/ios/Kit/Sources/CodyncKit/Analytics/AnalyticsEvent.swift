@@ -114,6 +114,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
     case routineNoticeOpened(count: Int)
+    /// Settings › Chat › Show routine runs was switched on this device.
+    case routineRunsShown(on: Bool)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -418,6 +420,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationOpened: "conversation_opened"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
+        case .routineRunsShown: "routine_runs_shown"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
@@ -451,6 +454,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
         case let .routineNoticeOpened(count): return ["count": .int(count)]
+        case let .routineRunsShown(on): return ["on": .bool(on)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):

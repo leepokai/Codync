@@ -230,7 +230,8 @@ the message `replyTo` names. The quote's `text` is then that part (up to 4,000 b
 The host takes the part as the client sent it: what is selected in a rendered message isn't a
 substring of its Markdown source, and it comes from the user's own app. An artifact card is
 always quoted whole. A host before 2.48.1 ignores `replyPart` and would quote the whole
-message, so with one the phones offer no Select Text and the desktop's Reply quotes the whole message.
+message, so no client checks for it: the desktop sends the part once the host's `hello` came, and the phones, whose `minHost` (2.58.1) is past it,
+offer Select Text without a check.
 
 ## Bots quote too
 

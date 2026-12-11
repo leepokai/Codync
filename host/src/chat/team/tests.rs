@@ -222,6 +222,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
         assert_eq!(link.data["text"], "BLOCK review these changes");
         assert_eq!(link.data["conversation"]["id"], f.conversation(&receipt).as_str());
         assert_eq!(link.data["conversation"]["name"], other);
+        assert_eq!(link.data["conversation"]["incoming"], other == "a", "only the asked bot's");
     }
     // The conversation holds the request, then b's answer: its last words there, shown once.
     let conversation = f.conversation(&receipt);

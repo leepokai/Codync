@@ -104,6 +104,7 @@ export type AnalyticsEvent =
   | { event: 'quote_opened'; found: boolean }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
+  | { event: 'routine_runs_shown'; on: boolean }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' }
   /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */

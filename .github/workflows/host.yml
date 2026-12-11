@@ -16,6 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   # Tags ship a commit its PR already tested.
   test:
@@ -25,7 +28,8 @@ jobs:
       fail-fast: false
       matrix:
         # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS only on release pull requests (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+        os: ${{ fromJSON(github.base_ref == 'main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -33,16 +37,18 @@ jobs:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
       # crowd the repository's 10 GB of caches with a copy each (a PR's own copy evicted the shared one).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: host-test
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest
       # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
@@ -56,8 +62,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
-      # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      - run: cargo nextest run --workspace --profile ci
+      # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
+      # their own (tools/temp-home.mjs), never the runner's: the host's `tests_run_in_a_temporary_home` checks it.
+      - run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;
@@ -177,7 +184,7 @@ jobs:
               "dist/codync-host-$platform.tar.gz" --version "v$VERSION" --platform "$platform" --base "$RELEASES"
           done
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           make_latest: false
           files: |
@@ -187,7 +194,7 @@ jobs:
             dist/codync-host-compat.json
       # The update manifests last: the release gate takes a release with all its feeds as fully uploaded.
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           make_latest: false
           files: |

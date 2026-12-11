@@ -50,6 +50,9 @@ onFlowComplete:
 - waitForAnimationToEnd
 - tapOn: ${output.skill.name}
 - inputText: "merge these"
+# iOS types as a hardware keyboard, which hides the simulator's: touch the field and let the keyboard settle first, or
+# the tap on Send lands on the returning keyboard's Return.
+- tapOn: ".*merge these"
 - waitForAnimationToEnd
 - tapOn: "Send"
 - extendedWaitUntil:

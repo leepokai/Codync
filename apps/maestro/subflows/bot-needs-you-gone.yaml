@@ -1,0 +1,16 @@
+# Bot ${BOT}'s row on the bot list has no amber Needs you dot (the other side of bot-needs-you.yaml).
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible: "${BOT}.*Needs you.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible:
+          id: "dot-needsYou"
+          childOf:
+            containsChild: "${BOT}"

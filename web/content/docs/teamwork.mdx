@@ -12,14 +12,14 @@ The bot finds Reviewer among your bots and sends it the request. When Reviewer's
 
 ## The conversation between two bots
 
-The first time one bot messages another, Codync opens a conversation for the two of them, named after both, for example **Egan ⇄ Owen**. Every later request and reply between them goes there, so each remembers what they talked about. It works like a [group chat](/docs/groups) with just those two bots, and it doesn't show in your bot list: you open it from a row in either bot's chat.
+The first time one bot messages another, Codync opens a conversation for the two of them, named after both, for example **Egan ⇄ Owen**. Every later request and reply between them goes there, so each remembers what they talked about. It works like a [group chat](/docs/groups) with just those two bots, and it doesn't show in your bot list: you open it from a line in either bot's chat.
 
-Each request leaves one row in both bots' chats:
+Each request leaves a short line in both bots' chats: **Messaged Owen** in the chat that asked, **Message from Egan** in the one that was asked, and for several in a row **3 messages with Owen**.
 
-- **Talking with Owen** while the request is going, with the request and where it stands: **Working**, or **Waiting for you** when an approval card or a question in the conversation needs your answer.
-- **Conversation with Owen** once it ended: **Replied**, **Didn't complete** or **Cancelled**.
+- While a request is going, the line says **Working**, or **Waiting for you** when an approval card or a question in the conversation needs your answer.
+- A request that didn't complete or was cancelled turns the line red, with a warning mark.
 
-Tap or click the row to open the conversation. In the terminal UI, pick the row with `v` and press `↵`, or click it.
+Tap or click the line to open the conversation. In the terminal UI, pick it with `v` and press `↵`, or click it.
 
 ## Join in
 
@@ -43,7 +43,7 @@ Because nobody waits, there's no time limit: the recipient takes as long as the 
 
 ## How the recipient works
 
-- **Its own setup.** The recipient works in its own folder, with its own tools, connectors, memory and approval setting. If it needs your approval, the card appears in the conversation, the row in the chat reads **Waiting for you** and you get a "needs you" notification.
+- **Its own setup.** The recipient works in its own folder, with its own tools, connectors, memory and approval setting. If it needs your approval, the card appears in the conversation, the line in the chat reads **Waiting for you** and you get a "needs you" notification.
 - **It knows what it's been doing.** The recipient's session for the conversation starts as a copy of its own chat, so it answers with that background and may tell the other bot what the request needs from it. Its chat isn't changed. This works with Claude Code, Codex and OpenCode; other agents start the conversation fresh and are shown the latest lines of their chat. A conversation with a computer you've set to **Ask** or **Auto** gets neither. Carrying the chat along uses more of your plan than a fresh start. Groups always start fresh.
 - **Only the request.** The sender's own chat isn't copied over, only the request. Bots are told to write requests that stand on their own.
 - **Its chat hears about it.** With your next message, the recipient's chat is told in a line what it was asked in the meantime.

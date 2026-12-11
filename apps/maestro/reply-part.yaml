@@ -8,7 +8,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags replies \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e MODE_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the quoted reply never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - replies
@@ -71,7 +70,7 @@ onFlowComplete:
 - tapOn: "Send"
 # The bubble keeps the part, and the bot is told which part the reply is about (its agent answers with what it was sent).
 - extendedWaitUntil:
-    visible: '[\s\S]*this replies to this part of your message: "mode"[\s\S]*'
+    visible: '[\s\S]*This replies to this part of your message:\s*mode\s*</replying_to>[\s\S]*'
     timeout: 20000
 - assertVisible: "“mode”"
 # Reply without Select Text quotes the whole message.

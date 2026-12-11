@@ -122,7 +122,7 @@ async function deleteSimulators(name) {
     if (state !== 'Shutdown') simctl('shutdown', udid)
     simctl('delete', udid)
   }
-  return deleteAvd(avdName(name)) || mine.length > 0
+  return (await deleteAvd(avdName(name))) || mine.length > 0
 }
 
 /** The sandbox's simulator once it exists (its udid is what `phone-account --ios` takes), else the command that creates it, to run once: simctl allows two of a name. */

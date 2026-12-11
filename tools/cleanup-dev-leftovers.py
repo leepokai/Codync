@@ -568,7 +568,13 @@ def clean_avds(r):
         def delete(avd=avd):
             for serial, name in (running_emulators(tool) if tool else {}).items():
                 if name == avd:
-                    run([tool, "-s", serial, "emu", "kill"], check=False)
+                    run([tool, "-s", serial, "emu", "kill"])
+                    for _ in range(30):
+                        if serial not in running_emulators(tool):
+                            break
+                        time.sleep(1)
+                    else:
+                        raise RuntimeError(f"{avd} ({serial}) is still running after emu kill")
             home = Path(os.environ.get("ANDROID_AVD_HOME") or HOME / ".android/avd")
             shutil.rmtree(home / f"{avd}.avd", ignore_errors=True)
             (home / f"{avd}.ini").unlink(missing_ok=True)

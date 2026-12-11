@@ -11,10 +11,12 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const AVD_PREFIX = 'codync-'
-const SYSTEM_IMAGE = 'system-images/android-36/google_apis/arm64-v8a/'
+/** The host's own CPU runs the emulator natively: Apple Silicon and ARM machines arm64, the others x86_64. */
+const [ABI, CPU] = process.arch === 'arm64' ? ['arm64-v8a', 'arm64'] : ['x86_64', 'x86_64']
+const SYSTEM_IMAGE = `system-images/android-36/google_apis/${ABI}/`
 /** Pixel 7, API 36 Google APIs, a hardware keyboard for the instrumented suite; the memory and cores the CI emulators have. */
 const CONFIG = {
-  'avd.ini.encoding': 'UTF-8', 'PlayStore.enabled': 'no', 'abi.type': 'arm64-v8a', 'hw.cpu.arch': 'arm64', 'hw.cpu.ncore': '4',
+  'avd.ini.encoding': 'UTF-8', 'PlayStore.enabled': 'no', 'abi.type': ABI, 'hw.cpu.arch': CPU, 'hw.cpu.ncore': '4',
   'hw.ramSize': '3G', 'vm.heapSize': '228M', 'disk.dataPartition.size': '10G', 'hw.device.manufacturer': 'Google',
   'hw.device.name': 'pixel_7', 'hw.lcd.width': '1080', 'hw.lcd.height': '2400', 'hw.lcd.density': '420', 'hw.keyboard': 'yes',
   'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.audioInput': 'no',
@@ -35,9 +37,12 @@ function adb(...args) {
   }
 }
 
+/** The serials of every running emulator. */
+export const emulators = () => adb('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
+
 /** The adb serial of the running emulator of this AVD, else null (`adb emu avd name` asks each emulator). */
 export function serialOf(avd) {
-  const serials = adb('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
+  const serials = emulators()
   return serials.find((s) => adb('-s', s, 'emu', 'avd', 'name').split('\n')[0].trim() === avd) ?? null
 }
 
@@ -52,16 +57,20 @@ export function createAvd(avd) {
   writeFileSync(join(avdHome(), `${avd}.ini`), `avd.ini.encoding=UTF-8\npath=${dir}\npath.rel=avd/${avd}.avd\ntarget=android-36\n`)
 }
 
-export function stopAvd(avd) {
+/** Stops the AVD's emulator and waits until adb no longer lists it; false when it wasn't running, throws when it won't stop. */
+export async function stopAvd(avd) {
   const serial = serialOf(avd)
-  if (serial) adb('-s', serial, 'emu', 'kill')
-  return serial !== null
+  if (!serial) return false
+  adb('-s', serial, 'emu', 'kill')
+  for (let i = 0; i < 30 && emulators().includes(serial); i++) await new Promise((r) => setTimeout(r, 1000))
+  if (emulators().includes(serial)) throw new Error(`${avd} (${serial}) is still running after emu kill.`)
+  return true
 }
 
 /** Stops the AVD if it runs and deletes it; true when it existed. Only an AVD of ours: another is never named. */
-export function deleteAvd(avd) {
+export async function deleteAvd(avd) {
   if (!avd.startsWith(AVD_PREFIX)) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
-  stopAvd(avd)
+  await stopAvd(avd)
   const existed = avdExists(avd)
   rmSync(join(avdHome(), `${avd}.avd`), { recursive: true, force: true })
   rmSync(join(avdHome(), `${avd}.ini`), { force: true })
@@ -88,13 +97,14 @@ export async function startAvd(avd, { window = false } = {}) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [command, given] = process.argv.slice(2)
+  const args = process.argv.slice(2)
+  const [command, given] = args.filter((a) => !a.startsWith('--'))
   const avd = avdName(given ?? basename(resolve(fileURLToPath(import.meta.url), '../..')).replace(/[^A-Za-z0-9._-]+/g, '-'))
   try {
-    if (command === 'start') console.log(await startAvd(avd, { window: process.argv.includes('--window') }))
+    if (command === 'start') console.log(await startAvd(avd, { window: args.includes('--window') }))
     else if (command === 'serial') console.log(serialOf(avd) ?? '')
-    else if (command === 'stop') console.log(stopAvd(avd) ? `stopped ${avd}` : `${avd} isn't running`)
-    else if (command === 'delete') console.log(deleteAvd(avd) ? `deleted ${avd}` : `no ${avd}`)
+    else if (command === 'stop') console.log(await stopAvd(avd) ? `stopped ${avd}` : `${avd} isn't running`)
+    else if (command === 'delete') console.log(await deleteAvd(avd) ? `deleted ${avd}` : `no ${avd}`)
     else throw new Error('Usage: node tools/android-emulator.mjs start|serial|stop|delete [sandbox name] [--window]')
   } catch (e) {
     console.error(e.message)

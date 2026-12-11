@@ -26,7 +26,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { avdName, serialOf } from './android-emulator.mjs'
+import { avdName, emulators, serialOf } from './android-emulator.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
@@ -147,7 +147,8 @@ function devices(name) {
     const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
     return [sim?.udid].filter(Boolean)
   }
-  return [serialOf(avdName(name))].filter(Boolean)
+  // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
+  return [serialOf(avdName(name)) ?? (process.env.CI ? emulators()[0] : null)].filter(Boolean)
 }
 
 /** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */

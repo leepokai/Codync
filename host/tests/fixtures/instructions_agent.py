@@ -23,6 +23,8 @@ import sys
 import threading
 import time
 
+from prompt_tags import strip_tags
+
 mode = sys.argv[1] if len(sys.argv) > 1 else "reporting"
 grok_mode = mode in ("grok", "grok-resume", "grok-full", "grok-full-late")
 parent = os.getppid()
@@ -124,7 +126,7 @@ for line in sys.stdin:
     elif method == "session/prompt":
         session = params["sessionId"]
         text = params["prompt"][0]["text"]
-        commands = re.sub(r"<handoff>.*?</handoff>", "", text, flags=re.S)
+        commands = strip_tags(text, "handoff")
         if mode == "flaky" and not os.path.exists("failed"):
             open("failed", "w").close()
             send({"id": request["id"], "error": {"code": -32000, "message": "rate limited"}})

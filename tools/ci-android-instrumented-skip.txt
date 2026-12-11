@@ -1,20 +1,3 @@
-# Instrumented tests CI leaves out (tools/ci-android-instrumented.sh passes them as `notClass`), each with what it did on
-# the CI emulator. All failed on the first CI run of the suite (2026-12-11; it last passed whole on 2026-11-01, and the
-# phone dialogs, the bot editor and the roster changed since): still to be fixed. Fixing one means deleting its line.
-AccountScreenTest#computerManagementHoldsTheComputersSettingsAndKeepsRemovalBehindAConfirmation  # no "Cancel" in the confirmation
-AccountScreenTest#signOutAsksFirstAndCancelKeepsTheAccount  # no "Cancel" in the confirmation
-AccountScreenTest#theSettingsTabHoldsOnlyThisPhonesSettingsAndKeepsResetBehindAConfirmation  # no "Cancel" in the confirmation
-BotEditorTest#offlineSettingsDisableSavingButKeepTheModelEditable  # no "Claude · old-model" row
-BotEditorTest#settingsShowTheAvatarFirstAndTheAgentPickerOffersACustomCommand  # no "Claude · Default" row
-ChatLayoutTest#queuedMessagesWaitOnTheComposerWithSendNowAndRemove  # the queued message never shows
-ImageViewerTest#aPictureABotSharedHasItsDownloadButtonByTheCloseButtonAndShowWhatItDid  # no "plot.png" picture
-LayoutTest#aLinkPicksItsTabEvenWhenItArrivesWithTheTabs  # no selectable "Settings" tab
-LayoutTest#largerTextKeepsTheHeaderControlsAndUnreadDotAccessible  # "Switch account" not displayed
-LayoutTest#theRosterShowsFiveRowsAndKeepsActionsOnDemand  # "Bot 1" not displayed
-MessageActionsMenuTest#selectTextRepliesToTheSelectedPart  # no "Select Text" action
-OnboardingTest#anAccountWithNoComputerGoesStraightToInstallWithTheLinkToSend  # the install line not displayed
-OnboardingTest#signedOutWithAccountsTheWelcomeOnlySignsInAndCountsTheWaitingComputers  # scrolls a node with no scrolling parent
-ScreenPresentationTest#largeTextKeepsSettingsActionsAndCompactOptionsWithinTheSheet  # no "Permissions" control
-ScreenPresentationTest#onlyABotsTouchAndHoldMenuStartsANewSession  # no "Cancel" in the confirmation
-ShortcutAndShareTest#sharedTextGoesAsAMessageLeavesTheDraftAndOpensThatChatAsTheMostRecent  # the shared message's bot is null
-WidgetStoreTest#accountChangesRejectLateResponsesAndForgettingHidesTheirSavedReport  # the widget store's list is empty
+# Instrumented tests CI leaves out (tools/ci-android-instrumented.sh passes them as `notClass`): one per line,
+# `Class#method  # why it can't run on the CI emulator`. Only for a test that truly can't run there; a test that fails
+# is fixed instead. None at the moment.

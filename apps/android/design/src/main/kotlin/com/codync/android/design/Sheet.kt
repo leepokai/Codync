@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -139,7 +141,9 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .graphicsLayer { shadowElevation = if (dark) 0f else 24f; shape = SheetShape; clip = true }
                 .background(Palette.background)
-                .clickable(remember { MutableInteractionSource() }, null) {}
+                // Taps on the sheet stop here instead of closing it through the dim behind. Not a click: a clickable
+                // would merge everything in the sheet into one element for TalkBack and the tests.
+                .pointerInput(Unit) { detectTapGestures() }
                 .draggable(rememberDraggableState { delta -> scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) } },
                     Orientation.Vertical, onDragStopped = { velocity -> release(velocity) })
                 .nestedScroll(pull)) {

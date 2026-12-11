@@ -159,7 +159,7 @@ Everything else runs in CI on the pull request into `dev`: clippy, tests and bui
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
 `host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
 `android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
-`screen-macos.yml`, `desktop-e2e.yml`, `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup); `repo-lint.yml` and
+`screen-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`), `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](test-stack.md#macos-only-on-release-pull-requests)); `repo-lint.yml` and
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
 manual) run on every PR. The iPhone's macOS jobs, `kit.yml` (SwiftLint and the Kit tests) and `ios-e2e.yml` (every
 Maestro flow on a simulator, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
@@ -171,7 +171,7 @@ CI on a pull request: the host runs `cargo nextest run` with retries (a test tha
 retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
-resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.
+resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds. A PR into `dev` runs no macOS job: the macOS ones wait for the release PR into `main` ([macOS only on release pull requests](test-stack.md#macos-only-on-release-pull-requests)).
 Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
 saves them on `dev` when `host/Cargo.lock`, a `Cargo.toml` or the toolchain changes, so every PR into `dev`
 starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy

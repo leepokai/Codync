@@ -1,6 +1,6 @@
 # Codync
 
-Bot-based remote for coding agents: persistent named bots on your computer, messaged from the iPhone (UI patterns from Grok Bot). This file is the repository's one set of agent instructions: Codex reads it directly, Claude Code through `CLAUDE.md`, a symlink to it.
+Bot-based remote for coding agents: persistent named bots on your computer, messaged from the iPhone (UI patterns from Grok Bot). This file is the repository's one set of agent instructions: Codex and Claude Code both read it (Claude Code reads `AGENTS.md` wherever a folder has no `CLAUDE.md`), so the repository has no `CLAUDE.md`.
 
 ## Project structure
 
@@ -98,6 +98,6 @@ After every change, test it end to end on the real apps, not just builds and uni
 
 ## Keeping this file short
 
-- This file holds only rules an agent needs on every task; every `CLAUDE.md` (here or in a folder) is a symlink to the `AGENTS.md` beside it, so there is one copy (`tools/repo-lint.mjs` checks both; not an `@AGENTS.md` import, which Claude Code skips in a Codync bot folder that links the project's files). Reference material (file structure, naming tables, API details, audits, how-tos) goes in `docs/` as its own file, with a one-line pointer here.
+- This file holds only rules an agent needs on every task; a `CLAUDE.md` in any folder would make Claude Code ignore the `AGENTS.md` beside it, so `tools/repo-lint.mjs` rejects one; a folder's own rules go in its own `AGENTS.md`. Reference material (file structure, naming tables, API details, audits, how-tos) goes in `docs/` as its own file, with a one-line pointer here.
 - Whenever you edit this file, check its length: past ~100 lines (`tools/repo-lint.mjs` fails past 110), or a section past a few lines of reference detail, refactor that detail into `docs/` and leave the pointer, without being asked.
 - Keep `docs/` in step with the codebase: update the doc in the same change that makes it stale, plans included (mark a part Built and drop "next"/"proposed" once it lands); a doc you read that disagrees with the code gets fixed in that change, not left for later. A change users can see also updates its page of the user manual (`web/content/docs/`): [user docs](docs/guides/user-docs.md).

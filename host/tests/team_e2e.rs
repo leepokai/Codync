@@ -362,66 +362,37 @@ async fn completion_identifies_the_sent_reply_and_is_empty_for_the_adjacent_requ
     if common::python_missing() {
         return;
     }
-    let host = common::host::Host::start().await;
-    let recipient = host.fixture_bot("Recipient", "team_agent.py", "").await;
-    let sender = host.fixture_bot("Sender", "team_agent.py", "").await;
-    let mut events = host.events().await;
+    let host = Host::start().await;
+    let recipient = host.bot("Recipient").await;
+    let sender = host.bot("Sender").await;
 
-    host.reply(&recipient, "REPORT").await;
-    common::eventually("the own-chat turn finished", Duration::from_secs(20), async || {
-        common::bot(&host.snapshot().await, &recipient)["status"] == "idle"
-    })
-    .await;
-    let snapshot = host.snapshot().await;
-    let sent = snapshot["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["data"]["text"] == "Second report for the user")
-        .unwrap();
+    host.call("send", json!({"botId": recipient, "text": "REPORT"})).await;
+    let sent = host.wait_for(&recipient, |e| e["data"]["text"] == "Second report for the user").await;
+    let snapshot = host.wait_finished().await;
     assert_eq!(common::bot(&snapshot, &recipient)["completionReplyId"], sent["id"]);
 
-    host.call("send", json!({"botId": sender, "text": format!("DELEGATE {recipient} BLOCK")})).await;
-    let working = tokio::time::timeout(FLOW, async {
-        loop {
-            let event = events.recv().await.unwrap();
-            let bot = &event["bot"];
-            if bot["id"] == recipient
-                && let Some(thread) =
-                    bot["work"].as_array().and_then(|work| work.iter().find_map(|task| task["thread"].as_str()))
-            {
-                assert_eq!(bot["completionReplyId"], sent["id"], "the delegated task leaves its owner's reply alone");
-                break thread.to_owned();
-            }
-        }
-    })
-    .await
-    .expect("the recipient advertised its delegated thread");
-    let worker = host.call("getBot", json!({"botId": working})).await;
-    assert_eq!(worker["bot"].get("completionReplyId"), Some(&Value::Null));
+    host.call("send", json!({"botId": sender, "text": format!("DELEGATE {recipient}")})).await;
+    let pending = host.wait_for(&recipient, |e| e["data"]["conversation"]["id"].is_string()).await;
+    let conversation = pending["data"]["conversation"]["id"].as_str().unwrap();
+    let permission =
+        host.wait_for(conversation, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let own_chat = host.call("getBot", json!({"botId": recipient})).await;
+    assert_eq!(own_chat["bot"]["completionReplyId"], sent["id"]);
+    let room = host.call("getBot", json!({"botId": conversation})).await;
+    assert_eq!(room["bot"].get("completionReplyId"), Some(&Value::Null));
 
     let reacted = host.call("react", json!({"entryId": sent["id"], "emoji": "👍"})).await;
     assert_eq!(reacted["entry"]["id"], sent["id"]);
-    let cwd = PathBuf::from(worker["bot"]["cwd"].as_str().unwrap());
-    std::fs::write(cwd.join("release"), "").unwrap();
-    common::eventually("the request finished and its reply was relayed", Duration::from_secs(20), async || {
-        let snapshot = host.snapshot().await;
-        common::bot(&snapshot, &recipient)["status"] == "idle"
-            && snapshot["entries"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|e| e["botId"] == sender && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Relayed:")))
-    })
-    .await;
+    host.call("respondPermission", json!({"entryId": permission["id"], "optionId": "allow"})).await;
+    host.wait_for(&sender, |e| e["data"]["text"] == "Relayed: reply: PERMISSION review the changes").await;
 
-    let snapshot = host.snapshot().await;
+    let snapshot = host.wait_finished().await;
     let idle = common::bot(&snapshot, &recipient);
     assert_eq!(idle["status"], "idle");
     assert_eq!(idle["lastMessage"], "Second report for the user");
     assert_eq!(idle["completionReplyId"], sent["id"]);
-    let worker = host.call("getBot", json!({"botId": working})).await;
-    assert_eq!(worker["bot"].get("completionReplyId"), Some(&Value::Null));
+    let room = host.call("getBot", json!({"botId": conversation})).await;
+    assert_eq!(room["bot"].get("completionReplyId"), Some(&Value::Null));
 }
 
 #[tokio::test]

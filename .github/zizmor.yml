@@ -6,6 +6,9 @@ rules:
         # GitHub's own actions may float on a major tag; any other action is pinned to a commit (with its tag in a comment).
         "actions/*": ref-pin
         "github/*": ref-pin
+        # Our own reusable workflows on a protected branch: a scheduled run checks out main, so the nightly names
+        # dev to test it (ios-e2e-nightly.yml); dev only moves through reviewed merges and can't be force-pushed.
+        "leepokai/Codync/*": ref-pin
         "*": hash-pin
   dangerous-triggers:
     ignore:

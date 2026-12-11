@@ -578,7 +578,7 @@ fn member_prompt(
             .to_owned()
     };
     // A conversation with a less trusted computer doesn't hear the user's own chat.
-    let limited = crate::chat::team::conversation::ceiling(&hub.store, &group.id).is_ceiling();
+    let limited = crate::chat::team::conversation::limited(&hub.store, group);
     // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
     let private = if group.conversation.is_some() && !limited {
         "You may answer from what you know of your own chat with the user: share what a request needs of it and no \

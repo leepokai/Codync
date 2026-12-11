@@ -7,6 +7,7 @@ use crate::analytics::{self, ConversationStart};
 use crate::chat::group::chats;
 use crate::chat::team::conversation;
 use crate::prompt::NoteKind;
+use crate::store::BotConfig;
 
 /// The session a conversation chat forked, as against one it started new.
 fn key(chat: &str) -> String {
@@ -19,9 +20,9 @@ that looks unfinished (a command cut off, a task, a question to the user) is you
 
 impl Actor {
     /// The conversation this actor's chat answers in, when it is a two-bot one.
-    fn two_bot_conversation(&self) -> Option<String> {
+    fn two_bot_conversation(&self) -> Option<BotConfig> {
         let group = self.cfg.is_group_chat().then(|| chats::group_id(&self.cfg.id)).flatten()?;
-        conversation::get(&self.hub.store, group).map(|c| c.id)
+        conversation::get(&self.hub.store, group)
     }
 
     /// How the conversation chat's new session starts, and the session to fork when it is a fork; `None` for any
@@ -33,7 +34,7 @@ impl Actor {
         let own = || self.hub.store.bot(self.cfg.owner()).ok().flatten().and_then(|row| row.session_id);
         let start = if failed {
             ConversationStart::Failed
-        } else if conversation::ceiling(&self.hub.store, &conversation).is_ceiling() {
+        } else if conversation::limited(&self.hub.store, &conversation) {
             ConversationStart::LimitedAccess
         } else if self.step() != Some(0) || !self.conn.as_ref().is_some_and(|c| c.sessions.fork) {
             ConversationStart::Unsupported
@@ -63,8 +64,7 @@ impl Actor {
     /// Whether `sid` holds a copy of the bot's own chat while its conversation has since been held to a ceiling
     /// (a less trusted computer's reply landed in it): it may no longer be used.
     pub(super) fn fork_now_out_of_bounds(&self, sid: &str) -> bool {
-        self.is_fork(sid)
-            && self.two_bot_conversation().is_some_and(|c| conversation::ceiling(&self.hub.store, &c).is_ceiling())
+        self.is_fork(sid) && self.two_bot_conversation().is_some_and(|c| conversation::limited(&self.hub.store, &c))
     }
 
     fn is_fork(&self, sid: &str) -> bool {

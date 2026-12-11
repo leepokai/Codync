@@ -7,7 +7,6 @@
 # written before the run:
 #   adb shell run-as com.pokai.Codync.android.dev sh -c 'mkdir -p shared_prefs && echo "<map><string name=\"whatsNewSeen\">0.0.0</string></map>" > shared_prefs/codync-whats-new.xml'
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags whats-new apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "What's new" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - whats-new

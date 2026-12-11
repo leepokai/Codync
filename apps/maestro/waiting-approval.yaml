@@ -2,7 +2,6 @@
 # Mark as read leave it counted. Both phones, already paired to the isolated dev host, in English.
 # Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fake_agent.py). No production endpoint or clearState.
 #   node tools/maestro-run.mjs --tags permission   (passes -e FAKE_AGENT="$PWD/host/tests/fake_agent.py")
-# maestro-run: not in CI: fails on the CI emulator, the unread count never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - permission

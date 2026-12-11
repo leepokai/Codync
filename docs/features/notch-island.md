@@ -41,8 +41,10 @@ from room turns link to their rooms. If a newer notice takes over before you ack
 error, the error returns once the newer cards clear, as long as the room and bot are still
 visible. A restore from backup or replacement clears notices from that computer, even if the same
 room and bot reappear. Replies and errors arriving together from the same computer are shown
-newest first when their entries are available, even across different bots. Press OK to advance
-to the next queued notice.
+newest first when their entries are available, even across different bots. A failure in a bot's
+own chat uses the failed turn's error, not a later side question or another error in that chat.
+If the island can't match the failure to its entry, it only says that the bot stopped. Press OK
+to advance to the next queued notice.
 
 Opened by hover, the island folds 0.8 s after the pointer leaves; opened by a click or a tab,
 10 s after (a 2 pt line counts down). The message field stays until it sends, Esc or a click in
@@ -83,7 +85,10 @@ slide to their new places.
   calls the host. The island has no host connection of its own: its analytics events go
   through `window.codync.island.track` to the main process, which sends them on with the host
   `track` method (`island_composition_reset`, see
-  [analytics events](../reference/analytics-events.md)). For a live completion, the host identifies the exact reply to show. It takes the keyboard when
+  [analytics events](../reference/analytics-events.md)). For a live completion, the host identifies
+  the exact reply to show. For a direct failure, the store keeps the live terminal notice
+  (`stopReason: error` or `start_failed`) from the bot's current own-chat turn and sends its text
+  and revision together. The island takes the keyboard when
   the message field opens (`setFocusable`) and gives it back once the island has folded
   (giving it back takes the window off screen for a moment on macOS); ⌥Y / ⌥N are global
   shortcuts only while an approval shows.

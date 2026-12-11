@@ -506,6 +506,8 @@ pub enum Event {
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
+    /// Show routine runs (Settings → Chat) was switched on this device.
+    RoutineRunsShown,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
     CloudKeeperChecked,
     /// A Codync Cloud computer's host, idle long enough, asked the cloud to put it to sleep (`remote::managed`).
@@ -794,6 +796,7 @@ impl Event {
             Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
+            Self::RoutineRunsShown => "routine_runs_shown",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",

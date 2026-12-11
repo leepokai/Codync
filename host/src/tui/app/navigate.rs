@@ -192,7 +192,7 @@ impl App {
     pub(super) fn step_pick(&mut self, d: isize) {
         let Some(id) = self.selected.clone() else { return };
         let lane = self.chat(&id);
-        let picks: Vec<(String, bool)> = group(&lane)
+        let picks: Vec<(String, bool)> = group(&lane, super::super::routine_runs::shown())
             .into_iter()
             .filter_map(|item| match item {
                 Item::Entry(e)

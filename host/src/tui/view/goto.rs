@@ -101,6 +101,7 @@ pub(super) fn goto(
                         Action::ComputerName => app.host.as_str(),
                         Action::Language => language.as_ref(),
                         Action::ThinkingDetails => on_off(Some(super::super::details::enabled())),
+                        Action::RoutineRuns => on_off(Some(super::super::routine_runs::shown())),
                         _ => key,
                     };
                     rput(buf, inner.right(), y, hint, t.dim.patch(base));

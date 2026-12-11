@@ -24,11 +24,6 @@ const write = (path, text) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true })
   writeFileSync(join(repo, path), text)
 }
-// Replaces what is at `path` (writing through a symlink would change its target).
-const replace = (path, text) => {
-  rmSync(join(repo, path), { force: true })
-  write(path, text)
-}
 const link = (path, target) => {
   rmSync(join(repo, path), { force: true })
   mkdirSync(dirname(join(repo, path)), { recursive: true })
@@ -38,9 +33,7 @@ const names = (options) => lint(repo, options).map(([check]) => check.name).sort
 
 try {
   git('init', '-q')
-  link('CLAUDE.md', 'AGENTS.md')
   write('AGENTS.md', 'rule\n'.repeat(100))
-  link('web/CLAUDE.md', 'AGENTS.md')
   write('web/AGENTS.md', 'rule\n')
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
@@ -58,11 +51,6 @@ try {
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
-  // A commit that only removes an AGENTS.md leaves the unchanged CLAUDE.md beside it dangling.
-  git('rm', '-q', 'web/AGENTS.md')
-  check(names({ staged: true }).join() === 'claude-md-link', `a staged AGENTS.md removal checks its CLAUDE.md: ${names({ staged: true })}`)
-  git('reset', '-q', 'HEAD', '--', 'web/AGENTS.md')
-  git('checkout', '-q', '--', 'web/AGENTS.md')
 
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
@@ -90,17 +78,15 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
-  // A CLAUDE.md is a link to the AGENTS.md beside it: a regular file, an import, a link elsewhere or to a missing file fails.
+  // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
-    ['an import', () => replace('CLAUDE.md', '@AGENTS.md\n')],
-    ['a regular file', () => replace('CLAUDE.md', 'AGENTS.md')],
-    ['a link elsewhere', () => link('CLAUDE.md', 'docs/AGENTS.md')],
-    ['a link to a missing file', () => link('app/CLAUDE.md', 'AGENTS.md')],
+    ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],
+    ['a link to AGENTS.md', () => link('CLAUDE.md', 'AGENTS.md')],
+    ['a nested file', () => write('web/CLAUDE.md', 'rule\n')],
   ]) {
     make()
-    check(names().join() === 'claude-md-link,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
-    rmSync(join(repo, 'app'), { recursive: true, force: true })
-    link('CLAUDE.md', 'AGENTS.md')
+    check(names().join() === 'no-claude-md,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
+    for (const path of ['CLAUDE.md', 'web/CLAUDE.md']) rmSync(join(repo, path), { force: true })
   }
   write('AGENTS.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
@@ -120,11 +106,11 @@ try {
   write('AGENTS.md', 'rule\n'.repeat(112))
   git('add', 'AGENTS.md')
   check(names({ staged: true }).join() === 'agent-file-length', `a staged agent file is measured: ${names({ staged: true })}`)
-  replace('web/CLAUDE.md', '@AGENTS.md\n')
+  write('web/CLAUDE.md', 'rule\n')
   git('add', 'web/CLAUDE.md')
-  check(names({ staged: true }).join() === 'agent-file-length,claude-md-link', `a staged CLAUDE.md is checked: ${names({ staged: true })}`)
-  link('web/CLAUDE.md', 'AGENTS.md')
-  git('add', 'web/CLAUDE.md')
+  check(names({ staged: true }).join() === 'agent-file-length,no-claude-md', `a staged CLAUDE.md is flagged: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'web/CLAUDE.md')
+  rmSync(join(repo, 'web/CLAUDE.md'))
 
   // A merge brings in files checked when they landed: only one that differs from both sides counts.
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'long')

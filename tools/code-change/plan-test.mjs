@@ -198,6 +198,8 @@ check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
 w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
 check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
+w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, phone: undefined, maestro: ['smoke'] } })
+check(/uname/.test(w.prompts['e2e:1']) && !/only the iPhone simulator,/.test(w.prompts['e2e:1']), 'with no phone from the plan, the walker reads its own OS')
 w = await flow({ change: 'fix' }, small, { review: fixedOne })
 check(w.calls.join() === 'plan,e2e:1,review,e2e:2,docs', `a reviewer's fix is walked again, once, with no second review: ${w.calls}`)
 check(w.prompts['e2e:2'].includes('lost a file'), 'the second walk knows what changed')

@@ -86,8 +86,16 @@ impl App {
             } else {
                 "Thinking details off"
             }),
+            Action::RoutineRuns => self.toggle_routine_runs(),
             Action::Keys => self.overlays.push(Overlay::Help(Editor::default())),
         }
+    }
+
+    /// Show routine runs: this terminal's chats draw routines' run lines, or leave them out.
+    fn toggle_routine_runs(&mut self) {
+        let on = super::super::routine_runs::toggle();
+        self.track(Reported::RoutineRunsShown { on });
+        self.flash(if on { "Routine runs show in the chats" } else { "Routine runs hidden from the chats" });
     }
 
     pub(super) fn overlay_key(&mut self, k: KeyEvent) {

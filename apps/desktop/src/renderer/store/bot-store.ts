@@ -1428,7 +1428,12 @@ export class BotStore extends BotSync {
 
   get historyStream() { return this.refetched ? null : this.currentEventStream }
 
-  async loadOlder(botId: string, signal?: AbortSignal) {
+  /** Whether the page brought any rows, including ones the transcript hides. */
+  async loadOlder(botId: string): Promise<boolean> {
+    return await this.loadHistoryPage(botId) === 'loaded'
+  }
+
+  private async loadHistoryPage(botId: string, signal?: AbortSignal): Promise<'loaded' | 'replaying' | undefined> {
     const stream = this.historyStream
     if (!stream || this.historyComplete.has(botId) || signal?.aborted) return
     const entries = this.entries
@@ -1459,7 +1464,7 @@ export class BotStore extends BotSync {
       }
       if (older.length < HISTORY_PAGE_SIZE) this.historyComplete.add(botId)
       this.changed()
-      return 'loaded'
+      return older.length > 0 ? 'loaded' : undefined
     } catch (error) {
       console.warn('history failed', error)
     }
@@ -1496,7 +1501,7 @@ export class BotStore extends BotSync {
     try {
       for (let pages = 0; pages < CARD_PAGES && this.canLoadOlder(botId);) {
         const before = oldestLoadedSeq(this.allEntries(botId)) ?? Infinity
-        const result = await Promise.race([this.loadOlder(botId, search), stopped])
+        const result = await Promise.race([this.loadHistoryPage(botId, search), stopped])
         if (search.aborted || !current()) return
         const found = findCard()
         if (found || !result) return found

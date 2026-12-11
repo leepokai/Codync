@@ -8,6 +8,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.61.1
 ### zh-Hant
+- 輸入框和訊息裡的指令標籤前面加上來源圖示（例如 Claude Code 的標誌），樣子和電腦版一致。
+- 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再像跳一下。
 - 機器人之間的訊息現在是一個對話：從聊天裡的那一行點進去就能看，也能自己加入發言。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
@@ -17,6 +19,8 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
 
 ### en-US
+- Commands in the message box and in your messages now show their source's icon, such as the Claude Code logo, as on the computer.
+- A message you send now glides up a little more slowly instead of seeming to jump.
 - Messages between bots are now a conversation: open it from its line in the chat, and join in yourself. This version is required to keep using Codync.
 - Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
 - A routine that runs again and again now takes one line in the chat, with a count.

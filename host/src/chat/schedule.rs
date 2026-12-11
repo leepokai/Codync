@@ -1311,6 +1311,45 @@ mod tests {
         f.close().await;
     }
 
+    /// A rewind leaves `status` scheduled and sets `removed`: the row will never fire, so no retry may report it
+    /// as a successful schedule and let the desktop clear the draft.
+    #[tokio::test]
+    async fn a_retry_of_a_rewound_schedule_is_refused() {
+        let f = Fixture::new();
+        let nonce = "retry-rewound";
+        let at = crate::store::now_ms() + 120_000;
+        let made = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
+            )
+            .await
+            .unwrap();
+        let id = made["entry"]["id"].as_str().unwrap().to_owned();
+        let rewound = f.hub.store.rewind_entries("b", made["entry"]["seq"].as_i64().unwrap()).unwrap();
+        assert!(rewound.iter().any(|row| row.id == id), "the rewind took this row");
+        let again = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "still these words", "clientNonce": nonce, "notBefore": at}),
+            )
+            .await;
+        assert!(again.is_err(), "a withdrawn row is not scheduled again by echoing it: {again:?}");
+        let corrected = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "corrected", "clientNonce": nonce,
+                    "notBefore": at + 60_000, "expectedRev": made["entry"]["rev"]}),
+            )
+            .await;
+        assert!(corrected.is_err(), "a corrected retry must not revive a withdrawn row: {corrected:?}");
+        let stored = f.hub.store.entry(&id).unwrap();
+        assert_eq!(stored.data["status"], "scheduled");
+        assert_eq!(stored.data["removed"], true);
+        assert_eq!(stored.data["text"], "still these words");
+        f.close().await;
+    }
+
     /// An edit keeps pasted marks that are still in the text and adds the blocks pasted in the sheet.
     #[tokio::test]
     async fn an_edit_keeps_pasted_marks_and_adds_the_sheets() {

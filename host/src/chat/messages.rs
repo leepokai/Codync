@@ -201,16 +201,14 @@ pub fn reconcile_nonce_schedule(
     let same = existing.data["text"].as_str() == Some(text)
         && existing.data["notBefore"].as_i64() == Some(not_before_ms)
         && pasted_marks(&existing.data) == pasted_marks(&requested);
-    if same {
-        // The same words on a row that already fired or was cancelled are not a schedule. Closing the
-        // sheet here would drop the draft while nothing is waiting to be sent.
-        if existing.data["status"].as_str() != Some("scheduled") {
-            return Err(anyhow!("that message isn't scheduled any more"));
-        }
-        return Ok(existing);
-    }
-    if existing.data["status"].as_str() != Some("scheduled") {
+    // A rewind leaves the status scheduled and marks the row removed: it is no longer waiting to fire. Fired,
+    // cancelled and rewound rows are all refused, so the sheet cannot close over a draft nothing will send.
+    let waiting = existing.data["status"].as_str() == Some("scheduled") && existing.data["removed"] != true;
+    if !waiting {
         return Err(anyhow!("that message isn't scheduled any more"));
+    }
+    if same {
+        return Ok(existing);
     }
     if not_before_ms <= crate::store::now_ms() + SOONEST {
         return Err(anyhow!("the scheduled time must be at least {} seconds out", SOONEST / 1_000));

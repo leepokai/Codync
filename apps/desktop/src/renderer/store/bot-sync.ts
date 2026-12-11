@@ -248,23 +248,35 @@ export class BotSync extends BotMirror {
       if (replies.has(replyId)) return
       replies.set(replyId, pending)
       const stream = this.eventStream
-      const entry = this.completionEntry(bot.id, replyId)
-      if (stream && !entry) void this.readCompletion(stream.client, bot.id, pending)
+      if (stream?.caughtUp) void this.readCompletion(stream.client, bot.id, pending)
+    }
+  }
+
+  private retryMissingCompletions(client: HostClient) {
+    for (const [botId, replies] of this.pendingCompletionReplies) {
+      if (this.bots.get(botId)?.hidden !== false) continue
+      for (const pending of replies.values()) void this.readCompletion(client, botId, pending)
     }
   }
 
   private async readCompletion(client: HostClient, botId: string, pending: PendingCompletion) {
+    const remaining = pending.expiresAt - Date.now()
+    if (remaining <= 0) return this.consumeCompletion(botId, pending.id)
+    if (this.completionEntry(botId, pending.id)) return
+
+    const generation = this.streamGeneration
+    const current = () => generation === this.streamGeneration
+      && this.pendingCompletionReplies.get(botId)?.get(pending.id) === pending
+      && Date.now() < pending.expiresAt
     try {
-      const { entries } = await client.call<{ entries: Entry[] }>('history', { botId, entryId: pending.id, limit: 1 }, FINISHED_MS)
-      if (this.pendingCompletionReplies.get(botId)?.get(pending.id) !== pending || Date.now() >= pending.expiresAt) return
+      const { entries } = await client.call<{ entries: Entry[] }>('history', { botId, entryId: pending.id, limit: 1 }, remaining)
+      if (!current()) return
       const entry = entries.find((row) => row.id === pending.id && row.botId === botId)
       if (!entry) return
       pending.entry = { ...entry, data: entry.data ?? {} }
       this.changed()
     } catch (error) {
-      if (this.pendingCompletionReplies.get(botId)?.get(pending.id) === pending && Date.now() < pending.expiresAt) {
-        console.warn('Could not read the completion reply', error)
-      }
+      if (current()) console.warn('Could not read the completion reply', error)
     }
   }
 
@@ -455,6 +467,7 @@ export class BotSync extends BotMirror {
                 if (caughtUp) {
                   stream.caughtUp = true
                   this.finishReplaySends()
+                  this.retryMissingCompletions(stream.client)
                   this.afterEventCatchUp()
                 }
               }

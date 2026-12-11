@@ -1,7 +1,7 @@
 //! Host messages: the event stream and command replies.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -10,11 +10,10 @@ use crate::api::CATCH_UP_PER_BOT;
 use super::bot::CompletionReply;
 use super::completion_history::{LegacyReply, LegacyTurnStart, ObservedReply};
 use super::{
-    After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SendReceiptCheck, Status,
-    merge_toggles,
+    After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, ReplayChat, SEND_EVENT_GRACE, SendReceiptCheck,
+    Status, merge_toggles,
 };
 
-const SEND_EVENT_GRACE: Duration = Duration::from_secs(2);
 const UNCONFIRMED_SEND: &str = "Couldn't confirm the send. Draft kept. Enter retries.";
 
 fn chat_turn_started_at(bot: &Bot) -> Option<i64> {

@@ -85,6 +85,7 @@ use super::net::Client;
 /// How long a failed read receipt waits before it is sent again.
 const READ_RETRY: Duration = Duration::from_secs(5);
 const TOAST_DURATION: Duration = Duration::from_secs(4);
+pub(in crate::tui) const SEND_EVENT_GRACE: Duration = Duration::from_secs(2);
 
 /// Where a chat's or thread's read receipt stands.
 #[derive(Clone, Copy)]

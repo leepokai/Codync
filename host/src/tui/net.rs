@@ -173,12 +173,12 @@ impl Client {
                         let end = (offset + CHUNK).min(data.len());
                         let chunk = base64::engine::general_purpose::STANDARD.encode(&data[offset..end]);
                         let done = end == data.len();
-                        c.call(
-                            "upload",
-                            &json!({"botId": body["botId"], "taskId": body["taskId"], "uploadId": id, "name": name,
-                                    "offset": offset, "data": chunk, "done": done}),
-                        )
-                        .await?;
+                        let mut part = json!({"botId": body["botId"], "taskId": body["taskId"], "uploadId": id,
+                                             "name": name, "offset": offset, "data": chunk, "done": done});
+                        if let Some(thread) = body.get("expectedThreadId") {
+                            part["expectedThreadId"] = thread.clone();
+                        }
+                        c.call("upload", &part).await?;
                         if done {
                             break;
                         }

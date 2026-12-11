@@ -15,7 +15,8 @@ use tokio::task::AbortHandle;
 use uuid::Uuid;
 
 use super::super::app::{
-    After, App, Confirm, ConfirmAct, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared,
+    After, App, Confirm, ConfirmAct, Editor, Entry, Kind, Overlay, Queued, SEND_EVENT_GRACE, WorkTask, card_to_answer,
+    is_shared,
 };
 use super::super::l10n::tr;
 use super::super::net::artifacts::ArtifactTo;
@@ -103,6 +104,7 @@ struct ThreadReceipt {
     id: String,
     checking: Cell<Option<u64>>,
     await_stream: Cell<Option<(u64, i64)>>,
+    check_at: Instant,
 }
 
 pub(in crate::tui) struct ThreadSend {
@@ -425,13 +427,14 @@ impl App {
     }
 
     pub(in crate::tui) fn check_streamed_thread_sends(&self) {
+        let now = Instant::now();
         for overlay in &self.overlays {
             if let Overlay::Thread(sheet) = overlay
                 && let Some(sent) = &sheet.sending
                 && let Some(receipt) = &sent.receipt
                 && let Some((connection, revision)) = receipt.await_stream.get()
                 && self.thread_read_connection() == Some(connection)
-                && self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision
+                && (self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision || now >= receipt.check_at)
             {
                 self.check_thread_receipt(sheet, sent, receipt);
             }
@@ -665,6 +668,7 @@ impl App {
                 id: row.id,
                 checking: Cell::default(),
                 await_stream: Cell::new(stream),
+                check_at: Instant::now() + SEND_EVENT_GRACE,
             });
             if let Some((_, revision)) = stream {
                 if self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision
@@ -715,7 +719,8 @@ impl App {
                     && sent.uploaded == s.uploaded
             })
             .map_or_else(|| Uuid::new_v4().to_string(), |sent| sent.nonce.clone());
-        let mut body = json!({"botId": s.bot, "taskId": s.task, "text": text, "clientNonce": nonce});
+        let mut body =
+            json!({"botId": s.bot, "taskId": s.task, "expectedThreadId": s.thread, "text": text, "clientNonce": nonce});
         if !s.uploaded.is_empty() {
             body["attachments"] = crate::tui::app::upload_ids(Some(&s.uploaded)).into();
         }
@@ -1354,6 +1359,61 @@ mod tests {
         let checked = After::Sheet(Reply::ThreadSendChecked { request, epoch: app.mirror_epoch(), connection: 0 });
         app.on_msg(Msg::Reply(checked, Ok(json!({"entries": [sent["entry"]]}))));
         assert!(sheet(&app).sending.is_none() && sheet(&app).files.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_retried_thread_send_can_finish_on_a_quiet_stream() {
+        let (url, mut requests) = recording_host().await;
+        let mut app = test_app();
+        hello(&mut app);
+        open_pending_file_send(&mut app, PathBuf::from("retry.txt"));
+        let reply = send_reply(&app);
+        let sent = delivery(&app);
+        app.on_msg(Msg::Reply(reply, Ok(sent.clone())));
+        app.on_msg(Msg::Reply(read_reply(&app, "thread-1"), Ok(json!({"entries": [sent["entry"]]}))));
+        let request = sheet(&app).sending.as_ref().unwrap().request;
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+
+        tokio::time::sleep(Duration::from_millis(2050)).await;
+        app.check_streamed_thread_sends();
+        assert!(next_request(&mut requests).await.starts_with("POST /api/history "));
+        let checked = After::Sheet(Reply::ThreadSendChecked { request, epoch: app.mirror_epoch(), connection: 0 });
+        app.on_msg(Msg::Reply(checked, Ok(json!({"entries": [sent["entry"]]}))));
+        assert!(sheet(&app).sending.is_none() && sheet(&app).files.is_empty());
+        assert_eq!(app.client.rev.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn a_thread_retry_names_the_attempt_even_before_the_reconnect_updates_the_task() {
+        let (url, mut requests) = recording_host().await;
+        let mut app = test_app();
+        app.on_msg(writable_task());
+        let mut thread = ThreadSheet::new("a".into(), "1".into(), "thread-1".into());
+        thread.typing = true;
+        thread.draft = Editor::with("sent text");
+        app.overlays.push(Overlay::Thread(thread));
+        let receipts = SendReceipts::default();
+        let (connection, _) = receipts.begin_request();
+        app.on_msg(Msg::Connected { since: 30, connection, send_receipts: receipts.clone() });
+        hello(&mut app);
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let reply = send_reply(&app);
+        let sent = delivery(&app);
+        app.on_msg(Msg::Reply(reply, Ok(sent.clone())));
+
+        receipts.invalidate_connection();
+        app.on_msg(Msg::Disconnected { since: 30 });
+        let (connection, _) = receipts.begin_request();
+        app.on_msg(Msg::Connected { since: 30, connection, send_receipts: receipts });
+        hello(&mut app);
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let request = next_request(&mut requests).await;
+        let (headers, body) = request.split_once("\r\n\r\n").expect("a request");
+        assert!(headers.starts_with("POST /api/send "));
+        let body = serde_json::from_str::<Value>(body).unwrap();
+        assert_eq!(body["expectedThreadId"], "thread-1");
+        assert_eq!(body["clientNonce"], sent["entry"]["data"]["clientNonce"]);
     }
 
     #[tokio::test]

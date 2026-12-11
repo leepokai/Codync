@@ -871,6 +871,7 @@
   "minute unit": "min",
   "Resets": "Restablecimiento",
   "{percent}% used": "{percent} % usado",
+  "{percent}% left": "{percent} % restante",
   "5-hour": "5 horas",
   "Ready": "Listo",
   "Review changes": "Revisar cambios",

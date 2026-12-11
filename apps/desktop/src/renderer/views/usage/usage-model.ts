@@ -1,6 +1,6 @@
-import { usedText, type UsageWindow } from '@shared/models'
+import { remainingTier, usedText, type UsageWindow } from '@shared/models'
 import { agentSolid } from '../../components/agent-brands'
-import { isDark } from '../../lib/theme'
+import { isDark, palette } from '../../lib/theme'
 
 /** Claude keeps its orange (its brand color); everyone else is ink, like the rest of the app. */
 export const providerTint = (id: string, dark = isDark()) => agentSolid(id === 'claude' ? 'claude-acp' : null, dark)
@@ -10,6 +10,23 @@ export const providerTintCSS = (id: string) => (id === 'claude' ? agentSolid('cl
 
 /** The character that stands for this provider. */
 export const mascotShape = (id: string) => (id === 'codex' ? 'hex' : 'blob')
+
+/** CSS theme token for a usage bar/ring based on remaining share. */
+export function usageColorCSS(used: number): string {
+  const tier = remainingTier(used)
+  if (tier === 'danger') return 'var(--danger)'
+  if (tier === 'warning') return 'var(--warning)'
+  return 'var(--added)'
+}
+
+/** Canvas color for tray usage bars based on remaining share, following system theme. */
+export function usageColorCanvas(used: number, dark = isDark()): string {
+  const p = palette(dark)
+  const tier = remainingTier(used)
+  if (tier === 'danger') return p.danger
+  if (tier === 'warning') return p.warning
+  return p.added
+}
 
 /** The used percent, or the note when this window isn't a share of a cap. */
 export function windowReading(w: UsageWindow, tr: (text: string) => string) {

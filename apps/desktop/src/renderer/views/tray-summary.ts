@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { TRAY_SYMBOLS, type TrayImage, type TraySummary, type TrayUsageAgent, type TrayUsageComputer } from '@shared/ipc'
-import { isGroup, folderName, windowTitle, type Bot, type UsageProvider, type UsageWindow } from '@shared/models'
+import { isGroup, folderName, remainingPercent, windowTitle, type Bot, type UsageProvider, type UsageWindow } from '@shared/models'
 import type { NetworkView } from '@shared/network'
 import { outsideStatus, summaryLine, worksOutside } from '@shared/work'
 import { iconBitmap, drawIconBitmap } from '../lib/icon-bitmap'
@@ -14,7 +14,7 @@ import { avatarColor, isDark, palette } from '../lib/theme'
 import type { AppModel } from '../store/app-model'
 import { computerSymbol } from './ComputerBadge'
 import { logins } from './usage/usage-logins'
-import { resetDate, untilText, windowReading } from './usage/usage-model'
+import { resetDate, untilText, usageColorCanvas, windowReading } from './usage/usage-model'
 import { drawMascot, nearlyUsedUp } from './usage/ProviderMascot'
 
 const isMac = window.codync.platform === 'darwin'
@@ -76,14 +76,13 @@ function avatarIcon(bot: Bot) {
  * with nothing to say, where it works. */
 export const botDetail = (bot: Bot) => summaryLine(bot, tr) ?? folderName(bot, tr)
 
-/** One usage limit's bar (remaining share, KD finalized 3-color thresholds): >50% green, <=50% yellow, <=20% red. */
+/** One usage limit's bar (remaining share): >50% green, <=50% warning, <=20% danger. */
 function barIcon(providerId: string, window: UsageWindow) {
-  const remaining = Math.min(100, Math.max(0, 100 - window.percent))
+  const remaining = remainingPercent(window.percent)
   const percent = Math.round(remaining)
   return canvasImage(`bar|${providerId}|${percent}`, 60, 16, (ctx) => {
     const dark = isDark()
-    const p = palette(dark)
-    const color = remaining <= 20 ? p.danger : remaining <= 50 ? p.warning : '#22c55e'
+    const color = usageColorCanvas(window.percent, dark)
     ctx.fillStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'
     ctx.beginPath()
     ctx.roundRect(0, 5.5, 60, 5, 2.5)

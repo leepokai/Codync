@@ -871,6 +871,7 @@
   "minute unit": "мин",
   "Resets": "Сброс",
   "{percent}% used": "{percent}% использовано",
+  "{percent}% left": "Осталось {percent}%",
   "5-hour": "5 часов",
   "Ready": "Готов",
   "Review changes": "Проверить изменения",

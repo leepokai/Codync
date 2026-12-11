@@ -1,23 +1,18 @@
+import { remainingPercent } from '@shared/models'
 import { ProgressBar } from '../../components/Controls'
+import { usageColorCSS } from './usage-model'
 import './usage.css'
 
 /**
- * A capsule filled to the remaining share (KD finalized 3-color thresholds):
- * >50% green (#22c55e), <=50% yellow (var(--warning)), <=20% red (var(--danger)).
+ * A capsule filled to the remaining share: >50% theme green, <=50% warning, <=20% danger.
  */
-export function UsageBar({ percent }: { percent: number; tint?: string }) {
-  const remaining = Math.min(100, Math.max(0, 100 - percent))
-  const fill =
-    remaining <= 20
-      ? 'var(--danger)'
-      : remaining <= 50
-        ? 'var(--warning)'
-        : '#22c55e'
+export function UsageBar({ percent }: { percent: number }) {
+  const remaining = remainingPercent(percent)
   return (
     <ProgressBar
       value={remaining <= 0 ? 0 : Math.min(1, Math.max(0.02, remaining / 100))}
       label={`${Math.round(remaining)}% left`}
-      fill={fill}
+      fill={usageColorCSS(percent)}
       className="usage-bar"
     />
   )

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftOf, normalizeBot, type Entry } from './models.ts'
+import { draftOf, normalizeBot, remainingPercent, remainingTier, usedText, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
 import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
@@ -590,10 +590,24 @@ test("a thread's ring reads the plan the host picked, and one it can't read is l
     { id: 'd', status: 'working' },
   ])
   assert.deepEqual(a?.plan, { id: 'seven_day', label: 'Weekly', percent: 42, level: 'low', resetsAt: 5, outOfDate: false })
-  assert.equal(planLine(a!.plan!, same), 'Weekly · 42% used')
+  assert.equal(planLine(a!.plan!, same), 'Weekly · 58% left')
   assert.deepEqual([b?.plan?.level, b?.plan?.outOfDate], ['exhausted', true])
-  assert.equal(planLine(b!.plan!, same), 'Session · 100% used', 'named as the Usage page names it')
+  assert.equal(planLine(b!.plan!, same), 'Session · 0% left', 'named as the Usage page names it')
   assert.deepEqual([c?.plan, d?.plan], [undefined, undefined], 'a level from a newer host, or none: no ring')
+})
+
+test('remainingPercent and remainingTier clamp and follow the 50% and 20% boundaries', () => {
+  assert.equal(remainingPercent(0), 100)
+  assert.equal(remainingPercent(100), 0)
+  assert.equal(remainingPercent(120), 0)
+  assert.equal(remainingPercent(-5), 100)
+  assert.equal(usedText(0, same), '100% left')
+  assert.equal(usedText(100, same), '0% left')
+  assert.equal(remainingTier(49), 'ok')
+  assert.equal(remainingTier(50), 'warning')
+  assert.equal(remainingTier(79), 'warning')
+  assert.equal(remainingTier(80), 'danger')
+  assert.equal(remainingTier(100), 'danger')
 })
 
 test('a new thread without a bot starts on the last choice unless the user picked its agent, login, model or approvals', () => {

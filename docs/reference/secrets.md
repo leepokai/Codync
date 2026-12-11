@@ -19,7 +19,9 @@ secrets.
 - **Each environment has its own keys.** Development and production never share one; `relay/` and `discord/` have
   a single deployment and so a single set.
 - **Never** in a commit, a log, a command-line argument, an app bundle or a screenshot. Pipe a value into
-  `wrangler secret put` or `gh secret set` instead of typing it on the command line.
+  `wrangler secret put` or `gh secret set` instead of typing it on the command line. The pre-commit hook stops a
+  commit that stages a secret file (`.env`, keys, keystores, token files) or a secret-shaped line (gitleaks), and CI's
+  *Security scan* checks every pull request's commits the same way ([security tools](../guides/security-check.md#tools)).
 - This page changes in the same change that adds, renames or removes a key.
 
 ## Cloud: Cloudflare Worker (`cloud/`)

@@ -4,6 +4,8 @@ import { settledAs } from './requests.ts'
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
   | { id: string; kind: 'entry'; entry: Entry; groupStart: boolean }
+  /** Requests in a row in one conversation between bots, as one line; `entry` is the first. */
+  | { id: string; kind: 'conversation'; entry: Entry; entries: Entry[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
@@ -34,8 +36,8 @@ const ROUTINE_RUN_GAP = 65 * 60_000
 
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
- * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Approvals in a row
- * that ended alike fold into one item, and so do one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
+ * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row in
+ * one conversation between bots fold into one item, so do approvals in a row that ended alike, and one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []
@@ -50,9 +52,21 @@ export function buildChat(entries: Entry[]): ChatItem[] {
       lastDate = e.createdAt
       continue
     }
+    const conversation = e.kind === 'notice' ? e.data.conversation?.id : undefined
+    if (conversation && previous?.kind === 'conversation' && previous.entry.data.conversation!.id === conversation) {
+      out[out.length - 1] = { ...previous, entries: [...previous.entries, e] }
+      lastDate = e.createdAt
+      continue
+    }
     if (lastDate === null || e.createdAt - lastDate > 3_600_000) {
       out.push({ id: `sep-${id}`, kind: 'separator', date: e.createdAt })
       lastAuthor = null
+    }
+    if (conversation) {
+      out.push({ id, kind: 'conversation', entry: e, entries: [e] })
+      lastAuthor = null
+      lastDate = e.createdAt
+      continue
     }
     const ending = settledAs(e)
     const last = out.at(-1)

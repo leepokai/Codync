@@ -22,7 +22,7 @@ export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|S
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +
-  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$`)
+  String.raw`(^|/)Package\.(swift|resolved)$|project\.yml$|\.(sh|ps1)$|^\.gitleaks\.toml$|^\.semgrepignore$`)
 // Trust boundaries (docs/guides/security-check.md): device permissions, approvals, pairing, the vault, keys and
 // tokens, accounts and logins, crypto, signing, the relay, the cloud and the network between computers; a word in
 // any folder or file name counts.

@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -204,7 +205,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
         listed.map { path -> MenuItem(title(path), icon = "folder", selected = picked == path, verbatim = true) { choose(path) } } +
             listOfNotNull(picked?.takeIf { it !in listed }?.let { MenuItem(folderName(it), icon = "folder", selected = true, verbatim = true) }) +
             MenuItem("Browse other folders", icon = "folder", divider = true, action = browse)
-    }, Modifier.testTag("thread-folder").semantics { stateDescription = title(picked) }, label = tr("Workspace")) {
+    }, Modifier.semantics { testTagsAsResourceId = true }.testTag("thread-folder").semantics { stateDescription = title(picked) }, label = tr("Workspace")) {
         ChipLabel {
             Symbol("folder", size = 14.dp, tint = Palette.secondary)
             Text(title(picked), Modifier.widthIn(max = 120.dp), style = Type.subheadline, color = Palette.secondary, maxLines = 1,

@@ -1,7 +1,6 @@
 # Leaving the provider's sign-in page returns to the welcome screen with no error, as on the iPhone
 # (`AccountSession.isCancellation`). Needs the phone signed out and online for the page:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags sign-in apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the sign-in browser has no "Close tab" (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - sign-in
@@ -31,6 +30,12 @@ tags:
     when:
       platform: Android
     commands:
+      # A fresh emulator's Chrome (CI's) first offers to sign in to it: declined, the page opens.
+      - runFlow:
+          when:
+            visible: "Use without an account"
+          commands:
+            - tapOn: "Use without an account"
       # The page opens in a browser tab over the app (Back would only hide its keyboard).
       - tapOn: "Close tab"
 - extendedWaitUntil:

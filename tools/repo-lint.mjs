@@ -43,6 +43,16 @@ export const CHECKS = [
     message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
   },
   {
+    name: 'hidden-unicode',
+    run: (src) => src.grep(HIDDEN_UNICODE, ['.'], ['-I'], '-P').map(escapeHidden),
+    message: 'Take out the invisible or reordering character (zero-width space, bidi override or isolate, word joiner, BOM, tag character): it hides or reorders text a reviewer reads (trojan source). Write it as an escape (`\\u202e`) where code needs one (docs/guides/security-check.md#tools).',
+  },
+  {
+    name: 'secret-files',
+    run: (src) => src.list(SECRET_FILES).filter((file) => !/(^|\/)\.env(\.[\w-]+)?\.example$/.test(file)),
+    message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
+  },
+  {
     name: 'build-number',
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
@@ -52,6 +62,20 @@ export const CHECKS = [
 ]
 
 const SUPPRESS = String.raw`@Suppress(Lint)?\(`
+
+/**
+ * Zero-width space, bidi embeddings, overrides and isolates, invisible operators and word joiner, BOM, and tag
+ * characters, as UTF-8 bytes (git's PCRE runs without UTF mode). Joiners (U+200C/D: emoji, Indic and Persian text)
+ * and the LRM/RLM marks (RTL text) are left alone: they don't reorder or hide code.
+ */
+const HIDDEN_UNICODE = String.raw`\xE2\x80[\x8B\xAA-\xAE]|\xE2\x81[\xA0-\xA4\xA6-\xA9]|\xEF\xBB\xBF|\xF3\xA0[\x80\x81]`
+/** A finding line with its hidden characters written out, so the log shows where they are. */
+const escapeHidden = (line) => line.replace(/[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
+  (c) => `\\u{${c.codePointAt(0).toString(16)}}`)
+/** File names that hold secrets: env files, private keys and certificates, keystores, profiles and token files. */
+const SECRET_FILES = ['.env', '.env.*', '.dev.vars', '*.pem', '*.p8', '*.p12', '*.pfx', '*.key', '*.ppk', '*.jks', '*.keystore',
+  '*.mobileprovision', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'token', '*.token', 'credentials.json', 'service-account*.json']
+  .map((name) => `**/${name}`)
 
 /** The bracket headers and quote marks the host's prompts used before `host/src/prompt` (docs/architecture/prompt-format.md). */
 const PROMPT_LEGACY = String.raw`\[Codync[: ]|\[Task\]( [A-Za-z"\\{]|["\\]|$)|«|»|\[The user|\[Your chat|\[Group chat|\[Attached files|\[sent files|\[Selected:|\[codync-network\]|\[Login for|\[Connection setup`
@@ -142,9 +166,9 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
-  const git = (args, { emptyOnNoMatch = false } = {}) => {
+  const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 })
+      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
     } catch (error) {
       // git grep exits 1 when nothing matches.
       if (emptyOnNoMatch && error.status === 1) return ''
@@ -164,9 +188,11 @@ const source = (cwd, staged) => {
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
-    const ours = lines(git(['diff', '--cached', '--name-only', '--diff-filter=d', '--', ...paths]))
+    // NUL-separated: a line-per-file list quotes names with spaces or non-ASCII, which then match no path.
+    const names = (args) => git(['diff', '--cached', '--name-only', '-z', ...args, '--', ...paths]).split('\0').filter(Boolean)
+    const ours = names(['--diff-filter=d'])
     if (!merging) return ours
-    const theirs = new Set(lines(git(['diff', '--cached', '--name-only', 'MERGE_HEAD', '--', ...paths])))
+    const theirs = new Set(names(['MERGE_HEAD']))
     return ours.filter((file) => theirs.has(file))
   }
   return {
@@ -177,12 +203,17 @@ const source = (cwd, staged) => {
       const specs = paths.map((path) => `:(glob)${path}`)
       return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
     },
-    /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
-    grep(pattern, paths, extra = []) {
-      if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, '-E', pattern, '--', ...paths], { emptyOnNoMatch: true }))
+    /**
+     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
+     * runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2, not
+     * a byte.
+     */
+    grep(pattern, paths, extra = [], syntax = '-E') {
+      const options = { emptyOnNoMatch: true, env: syntax === '-P' ? { LC_ALL: 'C' } : undefined }
+      if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, syntax, pattern, '--', ...paths], options))
       const files = changed(paths)
       if (!files.length) return []
-      return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, '-E', pattern, '--', ...files], { emptyOnNoMatch: true }))
+      return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, syntax, pattern, '--', ...files], options))
     },
     /** Whether `file` is in the working tree, or in the index when staged. */
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),

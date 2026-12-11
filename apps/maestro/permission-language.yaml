@@ -1,9 +1,7 @@
-# Both phones, already paired to the isolated dev host, showing Simplified Chinese: the iPhone gets it from the
-# launch argument below; set the Android app's locale first with
-# `adb shell cmd locale set-app-locales com.pokai.Codync.android.dev --locales zh-CN` (`--locales ""` resets it).
+# Both phones, already paired to the isolated dev host, showing Simplified Chinese: the iPhone from its system language
+# in the launch argument below, Android from its launch intent's `appLanguage` extra (both for that launch only).
 # Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fake_agent.py). No production endpoint or clearState.
 #   node tools/maestro-run.mjs --tags permission   (passes -e FAKE_AGENT="$PWD/host/tests/fake_agent.py")
-# maestro-run: not in CI: fails on the CI emulator, the Simplified Chinese permission line never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - permission
@@ -29,6 +27,8 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+          arguments:
+            appLanguage: "zh-Hans"
 - tapOn: ${output.bot.name}
 - runScript:
     file: permission-language.js

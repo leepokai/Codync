@@ -156,9 +156,12 @@ and states.
   APIs; Escape closes the editor. Secrets are masked and never sent as chat text. An
   agent sign-in request opens that agent's sign-in sheet instead, which always checks
   the sign-in again.
-- A bot request is a compact centered row in both bots' chats naming the other side, never a bubble; it opens
-  [their conversation](../features/groups-and-replies.md#two-bots-conversations), an ordinary group chat. Only a
-  failure is marked: danger color and a warning mark.
+- Requests between bots are a compact centered line in both bots' chats, never a bubble: "Messaged" or "Message from",
+  the other bot's avatar and name, a chevron; requests in a row in one conversation are one line ("3 messages with").
+  It shows who, never what, and opens
+  [their conversation](../features/groups-and-replies.md#two-bots-conversations), an ordinary group chat. While one is
+  open it adds "· Working", or "· Waiting for you" in the attention color; a failed or cancelled one is danger color
+  with a warning mark.
 - TUI bot settings include **Use computer** and **Manage team**, matching the iPhone and desktop apps. The
   remote-screen viewer and voice-call UI are not in the TUI.
 - A bot's pages in the TUI match the inspector's tabs: `B` (or `R`) opens Details (Threads, Event box, Later, Routines and Recent, as in the

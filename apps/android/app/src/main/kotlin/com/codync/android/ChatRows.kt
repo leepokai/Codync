@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -666,12 +668,21 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
     val nested = remember(steps) { nestedSteps(steps) }
     val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress) follow = !list.canScrollForward }
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(list) {
+        launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) touched = true } }
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && touched) {
+                touched = false
+                follow = !list.canScrollForward
+            }
+        }
+    }
     // Follows new steps once they're laid out, not a row the reader unfolds (that grows the box too).
-    LaunchedEffect(nested) {
-        if (!follow) return@LaunchedEffect
+    LaunchedEffect(nested, follow, touched) {
+        if (!follow || touched) return@LaunchedEffect
         withFrameNanos {}
-        if (nested.isNotEmpty()) list.scrollToItem(nested.lastIndex, Int.MAX_VALUE)
+        if (nested.isNotEmpty() && follow && !touched) list.scrollToItem(nested.lastIndex, Int.MAX_VALUE)
     }
     LazyColumn(Modifier.padding(top = 12.dp).heightIn(max = 280.dp).testTag("working-steps"), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (nested.isEmpty()) item("empty") { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }

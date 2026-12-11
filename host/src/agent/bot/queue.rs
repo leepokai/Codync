@@ -460,6 +460,9 @@ impl Actor {
                     }
                     self.hub.ceilings.set(&self.cfg.id, request.access());
                     self.active_request = Some(request);
+                    // A lead's hop-review notice is host-started work, not a user turn: it must not classify
+                    // as user-started work or feed automatic naming.
+                    self.host_turn = Some(HostTurn::RemoteReview);
                     let prompt = self.active_request.as_ref().map(|r| r.prompt().to_owned()).unwrap_or_default();
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
                     match result {

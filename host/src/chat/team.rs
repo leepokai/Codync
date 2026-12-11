@@ -807,9 +807,12 @@ pub(super) fn review_or_refuse(
     let shown = requests::review_excerpt(message);
     // The switch is sampled again under the open's own lock: review turned off since the check above opens nothing.
     let Some(refusal) = hub.team.open_review_if_on(turn, hops, &shown, destination) else { return Err(plain()) };
-    let prompt = format!(
-        "An outbound chain stopped at 8 network hops. Refusal {refusal}. Blocked bot: {} (botId {turn}). It tried to message {peer}. Use only the hop-review tools. Do not use message_bot.\nRefused text:\n{shown}",
-        source.name
+    let prompt = hop_review_prompt(
+        refusal,
+        format!("An outbound chain stopped at 8 network hops. Refusal {refusal}."),
+        Some(format!("Blocked bot: {} (botId {turn}). It tried to message {peer}.", source.name)),
+        Some("Use only the hop-review tools. Do not use message_bot.\nRefused text:"),
+        &shown,
     );
     let queued = lead_notice(
         hub,
@@ -894,6 +897,25 @@ fn same_bot(args: &Value, actor: &str) -> Result<()> {
     Ok(())
 }
 
+/// A hop-review prompt: Codync's `instruction` and optional `rule`, an optional line naming the blocked bot (and
+/// the peer), and the outside text `shown`, all inside one `<hop_review>` section with the outside words as data.
+fn hop_review_prompt(
+    refusal: u64,
+    instruction: String,
+    who: Option<String>,
+    rule: Option<&str>,
+    shown: &str,
+) -> String {
+    let mut prompt = Element::new(Tag::HopReview).attr("refusal", refusal.to_string()).ours(instruction);
+    if let Some(who) = who {
+        prompt = prompt.data(&who);
+    }
+    if let Some(rule) = rule {
+        prompt = prompt.ours(rule);
+    }
+    prompt.data(shown).to_string()
+}
+
 fn lead_notice(
     hub: &Arc<Hub>,
     source: &BotConfig,
@@ -960,9 +982,12 @@ fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Valu
         bail!("this computer has no lead bot");
     };
     let heading = format!("Explanation from {} for refusal {refusal}.", source.name);
-    let prompt = format!(
-        "The blocked bot explained why its outbound send should go through. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
-        source.name
+    let prompt = hop_review_prompt(
+        refusal,
+        format!("The blocked bot explained why its outbound send should go through. Refusal {refusal}."),
+        Some(format!("Blocked bot: {} (botId {turn}).", source.name)),
+        Some("Use only the hop-review tools."),
+        &stored,
     );
     if let Err(error) = lead_notice(
         hub,
@@ -997,8 +1022,14 @@ fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Re
         refusal,
         hops,
         true,
-        format!(
-            "The lead asked about refusal {refusal}. Answer with answer_hop_clarification. Do not use message_bot.\n{shown}"
+        hop_review_prompt(
+            refusal,
+            format!(
+                "The lead asked about refusal {refusal}. Answer with answer_hop_clarification. Do not use message_bot."
+            ),
+            None,
+            None,
+            &shown,
         ),
     ) {
         hub.team.abort_unsent_ask(refusal);
@@ -1018,9 +1049,12 @@ fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args
         bail!("this computer has no lead bot");
     };
     let heading = format!("Answer from {} for refusal {refusal}.", source.name);
-    let prompt = format!(
-        "The blocked bot answered your question. Refusal {refusal}. Blocked bot: {} (botId {turn}). Use only the hop-review tools.\n{stored}",
-        source.name
+    let prompt = hop_review_prompt(
+        refusal,
+        format!("The blocked bot answered your question. Refusal {refusal}."),
+        Some(format!("Blocked bot: {} (botId {turn}).", source.name)),
+        Some("Use only the hop-review tools."),
+        &stored,
     );
     if let Err(error) = lead_notice(
         hub,
@@ -1124,9 +1158,7 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
         hub.team.release_message(&source.id);
         let properties = Map::from_iter([("limit".into(), json!(max))]);
         analytics::capture(hub, Event::BotRoundsLimited, properties);
-        bail!(
-            "this chain of bot messages already went {max} rounds, your limit in the bot's settings (Limit bot-to-bot rounds): tell your user where things stand and end your turn"
-        );
+        bail!("{}", requests::BotRounds(max));
     }
     let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
     analytics::capture(hub, Event::BotMessageSent, properties);

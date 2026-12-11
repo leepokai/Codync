@@ -376,10 +376,11 @@ pub(super) async fn message(
         let destination = destination_of(to);
         let approved = hub
             .team
-            .claim_approved_send(
+            .claim_approved_send_within(
                 &source.id,
                 turn,
                 source.limits.count(crate::store::LimitKey::WaitingRequests),
+                source.limits.count(crate::store::LimitKey::BotRounds),
                 &destination,
                 message,
             )
@@ -391,6 +392,9 @@ pub(super) async fn message(
                         ("agent".into(), json!(source.backend)),
                     ]);
                     crate::analytics::capture(hub, crate::analytics::Event::BotMessageQueueFull, properties);
+                } else if let Some(rounds) = error.downcast_ref::<super::requests::BotRounds>() {
+                    let properties = serde_json::Map::from_iter([("limit".into(), json!(rounds.0))]);
+                    crate::analytics::capture(hub, crate::analytics::Event::BotRoundsLimited, properties);
                 }
             })?;
         match approved {

@@ -235,7 +235,8 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// A hop-review wake (`Cmd::RemoteReview`): alerts no one and isn't resumed after a restart.
+    /// A hop-review wake (`Cmd::RemoteReview`) or a lead's hop-review notice (`Cmd::BotRequest`): alerts no one
+    /// and isn't resumed after a restart.
     RemoteReview,
     /// A thread's answer to the bot's question (`tell_thread`'s `reply`), or a thread's question (`ask_chat`)
     /// (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { lint } from './repo-lint.mjs'
+import { lint, PROMPT_PENDING } from './repo-lint.mjs'
 
 // A git hook runs this with GIT_DIR, GIT_INDEX_FILE and friends pointing at the real repository: without clearing
 // them, the scratch repository's init, add and commit would land there (once it committed onto the branch and set
@@ -54,7 +54,9 @@ try {
   }
   rmSync(join(repo, 'host/tests/fixtures/g.py'))
   // A file waiting for the migration keeps its count of old lines, no more, and is told to lower a count it beat.
+  // The live table is empty (the last pending file migrated), so give the check one for this test.
   const pending = 'host/crates/network/src/reach.rs'
+  PROMPT_PENDING[pending] = { lines: 2, until: 'PR 3' }
   write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\n')
   check(names().length === 0, `a pending file within its count passes: ${names()}`)
   write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\nconst C: &str = "[Codync: c]";\n')
@@ -62,6 +64,7 @@ try {
   write(pending, 'const A: &str = "a";\n')
   check(names().join() === 'prompt-format', `a count left too high fails: ${names()}`)
   rmSync(join(repo, pending))
+  delete PROMPT_PENDING[pending]
   write('host/src/b.rs', 'tracing::warn!(error = %e, "x");\ntracing::warn!(error = ?err, "y");\n')
   for (const shorthand of ['tracing::warn!(%error, "x");', 'tracing::debug!(?e, bot = %id, "x");', 'tracing::warn!(err = %e, "x");']) {
     write('host/src/c.rs', `${shorthand}\n`)

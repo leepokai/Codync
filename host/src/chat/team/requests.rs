@@ -36,6 +36,23 @@ impl std::fmt::Display for Full {
 
 impl std::error::Error for Full {}
 
+/// A send refused because the chain's next round would pass the sender's `limits.botRounds` (the
+/// `bot_rounds_limited` event). The permit and the queue place are untouched.
+#[derive(Clone, Copy, Debug)]
+pub struct BotRounds(pub usize);
+
+impl std::fmt::Display for BotRounds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "this chain of bot messages already went {} rounds, your limit in the bot's settings (Limit bot-to-bot rounds): tell your user where things stand and end your turn",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for BotRounds {}
+
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
 /// user pauses near the usage limit (`limit`). Hops are counted, capped only by the sender's `limits.botRounds`.
 #[derive(Default)]
@@ -456,7 +473,8 @@ impl Requests {
     }
 
     /// Spends `actor`'s permit when this send is the approved one. None when it is stale, missing, or a control turn.
-    /// Tests use this to see whether a permit is still there. The send path claims through `claim_approved_send`.
+    /// Tests use this to see whether a permit is still there. The send path claims through
+    /// `claim_approved_send_within`.
     #[cfg(test)]
     pub fn take_permit(&self, actor: &str) -> Option<u64> {
         let mut state = self.0.locked();
@@ -472,16 +490,18 @@ impl Requests {
         Some(refusal)
     }
 
-    /// Spends `turn`'s permit and takes one of `from`'s queue places under one lock.
+    /// Spends `turn`'s permit and takes one of `from`'s queue places under one lock, for a send whose chain may
+    /// still go `bot_rounds` rounds (the sender's `limits.botRounds`, when on).
     /// `cap` is the sender's `limits.waitingRequests` while that Limits switch is on, and none while it is off.
     /// `Claimed::None` when review is off, the permit is missing or stale, or this is a control turn.
     /// `Claimed::OtherLetter` when a permit is waiting for a different destination or body: it stays.
-    /// `Err` when the turn cannot send or that limit is full: the permit stays.
-    pub(super) fn claim_approved_send(
+    /// `Err` when the turn cannot send, a limit is full, or the chain would pass `bot_rounds`: the permit stays.
+    pub(super) fn claim_approved_send_within(
         &self,
         from: &str,
         turn: &str,
         cap: Option<usize>,
+        bot_rounds: Option<usize>,
         destination: &str,
         message: &str,
     ) -> Result<Claimed> {
@@ -500,15 +520,34 @@ impl Requests {
         if !same_letter {
             return Ok(Claimed::OtherLetter);
         }
-        state.next_hop(turn)?;
-        let count = state.messages_by_sender.entry(from.to_owned()).or_default();
-        if let Some(cap) = cap.filter(|cap| *count >= *cap) {
+        let hops = state.next_hop(turn)?;
+        let count = state.messages_by_sender.get(from).copied().unwrap_or_default();
+        if let Some(cap) = cap.filter(|cap| count >= *cap) {
             return Err(Full(cap).into());
         }
-        *count += 1;
+        if let Some(max) = bot_rounds
+            && usize::from(hops) > max
+        {
+            return Err(BotRounds(max).into());
+        }
+        *state.messages_by_sender.entry(from.to_owned()).or_default() += 1;
         state.messages += 1;
         state.permits.remove(turn);
         Ok(Claimed::Ready(refusal))
+    }
+
+    /// Tests use this to see whether a permit is still there. The send path claims through
+    /// `claim_approved_send_within`.
+    #[cfg(test)]
+    pub(super) fn claim_approved_send(
+        &self,
+        from: &str,
+        turn: &str,
+        cap: Option<usize>,
+        destination: &str,
+        message: &str,
+    ) -> Result<Claimed> {
+        self.claim_approved_send_within(from, turn, cap, None, destination, message)
     }
 
     /// Drops the unspent permit for this refusal and no other, and opens that review again, so an approval that never
@@ -924,6 +963,26 @@ mod tests {
         assert_eq!(requests.claim_approved_send("a", "a", Some(4), "to", "text").unwrap(), Claimed::Ready(refusal));
         assert_eq!(requests.0.locked().messages, 4);
         assert_eq!(requests.claim_approved_send("a", "a", Some(4), "to", "text").unwrap(), Claimed::None);
+    }
+
+    #[test]
+    fn an_approved_send_stops_at_the_bot_rounds_limit() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", 8);
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        requests.approve(refusal).unwrap();
+        // The approved retry is the chain's ninth round: the user's limit of 8 refuses it before the permit is spent.
+        let error = requests.claim_approved_send_within("a", "a", None, Some(8), "to", "text").unwrap_err();
+        assert!(matches!(error.downcast_ref(), Some(BotRounds(8))), "{error}");
+        assert_eq!(requests.0.locked().messages, 0, "the refused send takes no queue place");
+        assert_eq!(requests.current_permit("a").unwrap(), refusal, "the approval is not spent");
+        // A limit of 9 allows the same ninth round, and then the permit is spent.
+        assert_eq!(
+            requests.claim_approved_send_within("a", "a", None, Some(9), "to", "text").unwrap(),
+            Claimed::Ready(refusal)
+        );
+        assert_eq!(requests.0.locked().messages, 1);
     }
 
     #[test]

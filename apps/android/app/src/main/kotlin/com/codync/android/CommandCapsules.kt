@@ -3,6 +3,7 @@ package com.codync.android
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.InlineTextContent
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -97,13 +99,15 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
         }
     }
 
-    /** Each capsule's symbol, over its clear `/`. */
-    @Composable fun BoxScope.Icons(marks: (String) -> List<CommandMark>, agentRegistry: (String) -> String) = Box(Modifier.matchParentSize().clipToBounds()) {
+    /** Each capsule's symbol, over its clear `/`. Placed from the left like the text layout, so right-to-left screens don't mirror it away. */
+    @Composable fun BoxScope.Icons(marks: (String) -> List<CommandMark>, agentRegistry: (String) -> String) = Box(
+        Modifier.matchParentSize().clipToBounds(), contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
         marks(text.text.toString()).forEach { (range, command) ->
-            Box(Modifier.offset {
+            Box(Modifier.absoluteOffset {
                 // Off the box until the text with this word is laid out.
                 val result = layout?.invoke()?.takeIf { range.last < it.layoutInput.text.length }
-                    ?: return@offset IntOffset(0, -CapsuleShape.slot.roundToPx())
+                    ?: return@absoluteOffset IntOffset(0, -CapsuleShape.slot.roundToPx())
                 val slash = result.getBoundingBox(range.first)
                 IntOffset((slash.left + CapsuleShape.padding.toPx()).roundToInt(),
                     (slash.center.y - CapsuleShape.icon.toPx() / 2).roundToInt() - scroll.value)

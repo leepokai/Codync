@@ -1,14 +1,14 @@
 # Send pressed while dictating after typed text (#446), on the phones: the recording is transcribed first and its words
 # go in the same message as what was typed (docs/features/voice-call.md). Dictation runs on the OpenAI engine against
-# `dictation-send-server.mjs`, started on the computer before the run and stopped after it; the microphone only has to
-# deliver audio, silence included. The phone must already be signed in or paired with the host (a worktree's sandbox,
-# docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState undoes the pairing, and
-# from `voice-server`, which needs the computer without an OpenAI key.
-#   node apps/maestro/dictation-send-server.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" &
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags dictation \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the emulator has no microphone (-noaudio) (2026-12-11, not yet fixed).
+# `dictation-send-server.mjs`, which tools/maestro-run.mjs starts on the computer before the run and stops after it;
+# the microphone only has to deliver audio, silence included. The phone must already be signed in or paired with the
+# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState
+# undoes the pairing, and from `voice-server`, which needs the computer without an OpenAI key (the server's run is its
+# own):
+#   node tools/maestro-run.mjs --flows dictation-send.yaml
+#   (by hand: node apps/maestro/dictation-send-server.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" &
+#    then maestro … --include-tags dictation -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro)
+# maestro-run: setup dictation-send-server.mjs
 appId: com.pokai.Codync.ios.dev
 tags:
   - dictation
@@ -54,8 +54,11 @@ onFlowComplete:
     timeout: 2000
     optional: true
 - tapOn: "Send"
+# The app transcribes a recording in 20 s pieces and the server gives each the same words; a tap waits for the screen to
+# settle, which the recording pill's level meter can stretch past 20 s on a slow emulator, so the words may come more
+# than once.
 - extendedWaitUntil:
-    visible: "A and the follow-up"
+    visible: "A and the follow-up( and the follow-up)*"
     timeout: 20000
 - assertNotVisible: "Stop dictating"
 - takeScreenshot: dictation-send

@@ -3,11 +3,9 @@ package com.codync.android.design
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -125,9 +123,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
                 }
             }
         }
-        // The dimmed app behind; a tap outside closes, like the system sheet's.
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = (if (dark) 0.48f else 0.2f) * shown))
-            .clickable(remember { MutableInteractionSource() }, null, onClick = dismiss))
+        ModalDim(Color.Black.copy(alpha = (if (dark) 0.48f else 0.2f) * shown), dismiss)
         val offset = (1f - shown) * height + drag.value
         Column(Modifier.fillMaxSize(), verticalArrangement = if (fitted) Arrangement.Bottom else Arrangement.Top) {
             if (!fitted) {
@@ -139,7 +135,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .graphicsLayer { shadowElevation = if (dark) 0f else 24f; shape = SheetShape; clip = true }
                 .background(Palette.background)
-                .clickable(remember { MutableInteractionSource() }, null) {}
+                .keepsTaps()
                 .draggable(rememberDraggableState { delta -> scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) } },
                     Orientation.Vertical, onDragStopped = { velocity -> release(velocity) })
                 .nestedScroll(pull)) {

@@ -4,7 +4,7 @@
 // them (a merge: only those that differ from both sides), and adds the checks that read the staged diff; the
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -28,9 +28,9 @@ export const CHECKS = [
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
   },
   {
-    name: 'claude-md-link',
-    run: (src) => claudeNotLink(src),
-    message: 'A CLAUDE.md is a symlink to the AGENTS.md beside it (`ln -sf AGENTS.md CLAUDE.md`), so Codex and Claude Code read one copy: write the rule in AGENTS.md. Not an `@AGENTS.md` import: Claude Code skips an import whose file resolves outside the project, as it does in a Codync bot folder that links the project\'s files (AGENTS.md, keeping this file short).',
+    name: 'no-claude-md',
+    run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
+    message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
   },
   {
     name: 'agent-brands',
@@ -40,7 +40,7 @@ export const CHECKS = [
   {
     name: 'prompt-format',
     run: (src) => promptFormat(src),
-    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md). A file in PROMPT_PENDING may keep only its counted old lines until it moves over; lower its count when you take some out.",
+    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
   },
   {
     name: 'build-number',
@@ -64,39 +64,17 @@ const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs',
 /** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
 const PROMPT_TAGS = 'host/src/prompt/tag.rs'
 const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
-/**
- * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
- * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
- * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
- */
-const PROMPT_PENDING = {
-  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
-}
-
-/** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
+/** Old-format prompt lines and hand-written tags; comment lines aside. */
 const promptFormat = (src) => {
   if (!src.exists(PROMPT_TAGS)) return []
   const tags = promptTags(src)
   if (!tags.length) return [`${PROMPT_TAGS}: no tag names read from its tags! list`]
   const pattern = `${PROMPT_LEGACY}|</?(${tags.join('|')})([ >/]|$)`
   const paths = [...PROMPT_PATHS, ...PROMPT_OWN.map((own) => `:(exclude,glob)${own}`)]
-  const byFile = new Map()
-  for (const line of src.grep(pattern, paths)) {
-    const [, file, text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
-    if (!file || /^\s*(\/\/|#|\*)/.test(text)) continue
-    byFile.set(file, [...(byFile.get(file) ?? []), line])
-  }
-  const findings = []
-  for (const [file, lines] of byFile) {
-    const allowed = PROMPT_PENDING[file]?.lines ?? 0
-    if (lines.length > allowed) findings.push(...(allowed ? [`${file}: ${lines.length} lines, PROMPT_PENDING allows ${allowed}`] : []), ...lines)
-  }
-  // Whole-tree runs also hold each count to what is left, so a migrated line can't come back.
-  for (const [file, { lines }] of Object.entries(PROMPT_PENDING)) {
-    const found = byFile.get(file)?.length ?? 0
-    if (src.files([file]).length && src.exists(file) && found < lines) findings.push(`${file}: ${found} old-format lines left, PROMPT_PENDING says ${lines}: lower it${found ? '' : ' (take the entry out)'}`)
-  }
-  return findings
+  return src.grep(pattern, paths).filter((line) => {
+    const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
+    return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
+  })
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
@@ -162,21 +140,6 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
 })
 
-/** CLAUDE.md files (any folder) that aren't a symlink to the AGENTS.md beside it, or whose AGENTS.md is missing. */
-const claudeNotLink = (src) => {
-  // A commit that only removes or renames an AGENTS.md leaves the CLAUDE.md beside it dangling: check those too.
-  const beside = src.touched(['AGENTS.md', '**/AGENTS.md']).map((agents) => agents.replace(/AGENTS\.md$/, 'CLAUDE.md'))
-  const files = new Set([...src.list(['CLAUDE.md', '**/CLAUDE.md']), ...beside.filter((file) => src.exists(file))])
-  return [...files].flatMap(claudeLinkFindings(src))
-}
-
-const claudeLinkFindings = (src) => (file) => {
-  const target = src.link(file)
-  if (target !== 'AGENTS.md') return [`${file}: ${target === null ? 'a regular file' : `a link to ${target}`}, not a link to AGENTS.md`]
-  const agents = file.replace(/CLAUDE\.md$/, 'AGENTS.md')
-  return src.exists(agents) ? [] : [`${file}: links to ${agents}, which is missing`]
-}
-
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
   const git = (args, { emptyOnNoMatch = false } = {}) => {
@@ -198,7 +161,6 @@ const source = (cwd, staged) => {
       return false
     }
   }
-  const noSymlinks = () => git(['config', '--bool', 'core.symlinks'], { emptyOnNoMatch: true }).trim() === 'false'
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -214,14 +176,6 @@ const source = (cwd, staged) => {
     list: (paths) => {
       const specs = paths.map((path) => `:(glob)${path}`)
       return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
-    },
-    /** With `staged`, every file of the glob `paths` the commit changes, removes or renames; else none (the whole tree is checked). */
-    touched: (paths) => (staged ? lines(git(['diff', '--cached', '--name-only', '--', ...paths.map((path) => `:(glob)${path}`)])) : []),
-    /** Where a symlink points, or null for a regular file; from the index when staged, or in a checkout without
-     * symlinks (Windows: `core.symlinks` false), which keeps a link's target as the file's text. */
-    link: (file) => {
-      if (staged || noSymlinks()) return git(['ls-files', '-s', '--', file]).startsWith('120000 ') ? git(['show', `:${file}`]) : null
-      return lstatSync(join(cwd, file)).isSymbolicLink() ? readlinkSync(join(cwd, file)) : null
     },
     /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
     grep(pattern, paths, extra = []) {

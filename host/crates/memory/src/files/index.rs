@@ -50,16 +50,16 @@ impl Index {
     /// `focus`: the topic folder a session works in (its project's); past the budget, its notes are listed first.
     pub fn render(&self, folder: impl Fn(Option<&str>) -> String, focus: Option<&str>) -> String {
         let mut lines = vec![format!(
-            "Notes: one topic each, the detail MEMORY.md points to, in folders up to {DEPTH_MAX} deep: {KINDS}. \
+            "# Notes\n\nOne topic each, the detail MEMORY.md points to, in folders up to {DEPTH_MAX} deep: {KINDS}. \
              Read a note when its topic comes up. Each starts with frontmatter whose description: line says when to \
              read it; names are lowercase-with-dashes."
         )];
         let budget = INDEX_BUDGET / if self.yours.is_some() { 2 } else { 1 };
         if let Some(yours) = &self.yours {
-            lines.push(format!("Shared with the user's other bots, in {}:", folder(None)));
+            lines.push(format!("\n## Shared with the user's other bots, in {}\n", folder(None)));
             lines.extend(listing(yours, budget, focus));
         }
-        lines.push(format!("This bot's own, in {}:", folder(Some(&self.owner))));
+        lines.push(format!("\n## This bot's own, in {}\n", folder(Some(&self.owner))));
         lines.extend(listing(&self.bot, budget, focus));
         lines.join("\n")
     }

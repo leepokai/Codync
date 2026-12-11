@@ -1,5 +1,5 @@
-// Self-check for the code-change tier rules and test picking, and for the workflow's routing on each tier:
-//   node tools/code-change/plan-test.mjs
+// Self-check for the after-code-change tier rules and test picking, and for the workflow's routing on each tier:
+//   node tools/after-code-change/plan-test.mjs
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,7 +28,7 @@ const run = (paths, extra = {}) =>
 check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').join() === 'marketplace,connector,detail', 'words split a path')
 
 // Light: nothing that runs in an app, or a small change in one area.
-let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/code-change/plan.mjs'])
+let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/after-code-change/plan.mjs'])
 check(p.tier === 'light' && !p.e2e.walk && p.subagents === 0, `docs/CI/tools are light with nothing to walk: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', 'apps/desktop/src/renderer/views/marketplace/connector.test.ts'])
 check(p.tier === 'light', `a small view fix with its unit test is light: ${p.tier}`)
@@ -144,7 +144,7 @@ try {
 }
 
 // The workflow: canned agent answers, one run per tier.
-const src = readFileSync(new URL('../../.claude/workflows/code-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
+const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
 // The phone and desktop walked here follow the computer's OS; CI covers the other phone.
@@ -198,6 +198,8 @@ check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
 w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
 check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
+w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, phone: undefined, maestro: ['smoke'] } })
+check(/uname/.test(w.prompts['e2e:1']) && !/only the iPhone simulator,/.test(w.prompts['e2e:1']), 'with no phone from the plan, the walker reads its own OS')
 w = await flow({ change: 'fix' }, small, { review: fixedOne })
 check(w.calls.join() === 'plan,e2e:1,review,e2e:2,docs', `a reviewer's fix is walked again, once, with no second review: ${w.calls}`)
 check(w.prompts['e2e:2'].includes('lost a file'), 'the second walk knows what changed')
@@ -215,7 +217,7 @@ for (const [what, planned] of [['docs alone', run(['docs/a.md', 'README.md'])], 
   w = await flow({ change: what }, planned)
   check(w.calls.join() === 'plan' && w.r.plan.code === false && w.r.blocked === null && w.r.next.includes('gh pr merge'), `${what}: no code, straight to the pull request: ${w.calls}`)
 }
-check(run(['.claude/workflows/code-change.js', 'docs/a.md']).code, 'a workflow change is code')
+check(run(['.claude/workflows/after-code-change.js', 'docs/a.md']).code, 'a workflow change is code')
 check(run(['docs/a.md', 'host/src/chat/manage.rs']).code, 'docs with code is code')
 w = await flow({ change: 'feature' }, bigger)
 check(w.calls.filter((c) => c.startsWith('review')).length === 1 && w.prompts.review.includes('up to 2'), `standard: still one reviewer, up to 2 subagents: ${w.calls}`)
@@ -303,4 +305,4 @@ if (failures) {
   console.error(`${failures} check(s) failed`)
   process.exit(1)
 }
-console.log('code-change plan: all checks passed')
+console.log('after-code-change plan: all checks passed')

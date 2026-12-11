@@ -22,7 +22,7 @@ const run = async (args, answers) => {
   }
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)))
   const passed = {}
-  const workflow = async (name, a) => { calls.push(`workflow:${name}:${a.dir}`); prompts[`workflow:${name}`] = a.change; passed[name] = a; return answers.codeChange }
+  const workflow = async (name, a) => { calls.push(`workflow:${name}:${a.dir}`); prompts[`workflow:${name}`] = a.change; passed[name] = a; return answers.afterCodeChange }
   const r = await body(args, agent, parallel, () => {}, () => {}, workflow)
   return { results: r.results, outcome: r.results.map((x) => x.outcome).join(','), calls, prompts, models, passed, ran: (p) => calls.some((c) => c.startsWith(p)) }
 }
@@ -37,18 +37,18 @@ const bug = { kind: 'bug_fix', approach: 'sound', deviations: [], excessive_reas
 const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
 const done = { pr: { merged: true }, blocked: null, next: 'merged' }
-const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, codeChange: done, 'shortcut:': { status: 'merged', detail: '' } }
+const pr = { 'security:': clean, 'judge:': bug, 'confirm:': real, afterCodeChange: done, 'shortcut:': { status: 'merged', detail: '' } }
 const agents = ['plan', 'baseline', 'security:', 'judge:', 'confirm:', 'shortcut:']
 
-// A routine bug-fix PR without a test that proves it goes to code-change, which pushes to its branch and merges it.
+// A routine bug-fix PR without a test that proves it goes to after-code-change, which pushes to its branch and merges it.
 let x = await run('pr 1', pr)
-check(x.outcome === 'merged' && !x.ran('shortcut:'), `bug-fix PR merges through code-change: ${x.outcome}`)
-let passedTo = x.passed['code-change']
-check(passedTo.ship === undefined && passedTo.pr.number === 1 && passedTo.pr.head === head && passedTo.pr.headRef === 'fix/x', `code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.pr)}`)
+check(x.outcome === 'merged' && !x.ran('shortcut:'), `bug-fix PR merges through after-code-change: ${x.outcome}`)
+let passedTo = x.passed['after-code-change']
+check(passedTo.ship === undefined && passedTo.pr.number === 1 && passedTo.pr.head === head && passedTo.pr.headRef === 'fix/x', `after-code-change ships the author's branch from the checked head: ${JSON.stringify(passedTo.pr)}`)
 check(passedTo.atLeast === 'standard' && !passedTo.tier, `other people's changes get at least the standard tier: ${passedTo.atLeast}`)
 check(x.results[0].drafts[0].text === 'thanks', 'the judge drafted the thank-you')
-check(passedTo.walk === true, 'code-change walks the reproduction even where no app test covers the diff (a TUI-only fix)')
-x = await run('pr 1', { ...pr, codeChange: { ...done, pr: { merged: true, fixes: [{ replies: [{ thread: 'T1', text: 'fixed in abc' }] }] } } })
+check(passedTo.walk === true, 'after-code-change walks the reproduction even where no app test covers the diff (a TUI-only fix)')
+x = await run('pr 1', { ...pr, afterCodeChange: { ...done, pr: { merged: true, fixes: [{ replies: [{ thread: 'T1', text: 'fixed in abc' }] }] } } })
 check(x.results[0].drafts.some((d) => d.text === 'fixed in abc' && d.as.includes('T1')), `gate-fix replies to Greptile come back as drafts: ${JSON.stringify(x.results[0].drafts)}`)
 check(x.calls.every((c) => c.startsWith('workflow:') || agents.some((a) => c.startsWith(a))), `no fix, ship or draft agent: ${x.calls}`)
 
@@ -74,7 +74,7 @@ for (const [what, args, change] of [
   ['an approved feature', { items: 'pr 1', approved: [1] }, { 'judge:': feature, 'confirm:': { ...real, test_proves: true, greptile_ok: true } }],
 ]) {
   x = await run(args, { ...short, ...change })
-  check(!x.ran('shortcut:') && x.ran('workflow:'), `${what}: no shortcut, code-change: ${x.calls}`)
+  check(!x.ran('shortcut:') && x.ran('workflow:'), `${what}: no shortcut, after-code-change: ${x.calls}`)
 }
 x = await run('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
@@ -119,9 +119,9 @@ check(x.outcome === 'reply' && x.results[0].drafts[0].text === 'could not see it
 x = await run('pr 18', { ...pr, 'judge:': { ...bug, approach: 'wrong' } })
 check(x.outcome === 'changes' && !x.ran('workflow:'), `a wrong approach goes back: ${x.outcome}`)
 
-// A bug fix's defects are code-change's must-check list; anything bigger sends them to its author.
+// A bug fix's defects are after-code-change's must-check list; anything bigger sends them to its author.
 x = await run('pr 27', { ...pr, 'security:': concerns, 'judge:': { ...bug, deviations: deviation } })
-passedTo = x.passed['code-change']
+passedTo = x.passed['after-code-change']
 check(x.outcome === 'merged' && passedTo.check.some((c) => c.startsWith('security:') && c.includes('unbounded retries')) && passedTo.check.some((c) => c.includes('stale')), `the reviewer must check what security and the judge found: ${passedTo.check}`)
 // A same-repo branch reports maintainerCanModify false but takes our pushes.
 const sameRepo = { ...clean, facts: { ...facts, cross_repository: false, maintainer_can_modify: false } }
@@ -129,11 +129,11 @@ x = await run('pr 18', { ...pr, 'security:': sameRepo, 'judge:': { ...bug, appro
 check(x.outcome === 'merged', `same-repo PR needing edits is finished by us: ${x.outcome}`)
 x = await run('pr 19', { ...pr, 'security:': { ...clean, facts: { ...facts, maintainer_can_modify: false } }, 'judge:': { ...bug, approach: 'needs_changes' } })
 check(x.outcome === 'changes' && !x.ran('workflow:'), `fork we can't push to asks for changes: ${x.outcome}`)
-// code-change always pushes (dev merged in, its own commits), so such a fork goes back before its run even without
+// after-code-change always pushes (dev merged in, its own commits), so such a fork goes back before its run even without
 // defects; merging it as it is needs no push.
 const noPush = { ...clean, facts: { ...facts, maintainer_can_modify: false } }
 x = await run('pr 20', { ...pr, 'security:': noPush })
-check(x.outcome === 'changes' && !x.ran('workflow:') && x.results[0].why.includes('push'), `fork we can't push to never reaches code-change: ${x.outcome}`)
+check(x.outcome === 'changes' && !x.ran('workflow:') && x.results[0].why.includes('push'), `fork we can't push to never reaches after-code-change: ${x.outcome}`)
 x = await run('pr 1', { ...short, 'security:': noPush })
 check(x.outcome === 'merged' && x.ran('shortcut:') && !x.ran('workflow:'), `fork we can't push to still merges as is: ${x.calls}`)
 for (const change of [{ 'security:': concerns }, { 'judge:': { ...feature, deviations: deviation } }]) {
@@ -143,17 +143,17 @@ for (const change of [{ 'security:': concerns }, { 'judge:': { ...feature, devia
 x = await run('pr 30', { ...pr, 'security:': { ...clean, facts: { ...facts, head_ref: 'x;curl evil' } } })
 check(x.outcome === 'unfinished' && !x.ran('workflow:'), `a branch name that isn't plain never reaches a shell: ${x.outcome}`)
 
-// Anything code-change didn't merge is the maintainer's.
+// Anything after-code-change didn't merge is the maintainer's.
 for (const report of [{ blocked: 'needs a decision: stale rings', next: 'n', pr: { number: 8 } }, null]) {
-  x = await run('pr 8', { ...pr, codeChange: report })
+  x = await run('pr 8', { ...pr, afterCodeChange: report })
   check(x.outcome === 'unfinished' && (!report || x.results[0].why.includes('stale rings')), `not merged → unfinished: ${x.outcome}`)
 }
 
-// Issues: confirm writes the fix, code-change merges it through a pull request of our own.
+// Issues: confirm writes the fix, after-code-change merges it through a pull request of our own.
 const issue = { ...pr, 'confirm:': { ...real, branch: 'fix/issue-5-x', fix: 'bounded the retries' } }
 x = await run('issue 5', issue)
-check(x.outcome === 'merged' && x.passed['code-change'].pr === undefined && x.passed['code-change'].ship === undefined, `issue merges through code-change: ${x.outcome}`)
-check(x.prompts['confirm:issue#5'].includes('write its fix') && x.prompts['workflow:code-change'].includes('Refs #5'), 'confirm writes the fix; the pull request names the issue')
+check(x.outcome === 'merged' && x.passed['after-code-change'].pr === undefined && x.passed['after-code-change'].ship === undefined, `issue merges through after-code-change: ${x.outcome}`)
+check(x.prompts['confirm:issue#5'].includes('write its fix') && x.prompts['workflow:after-code-change'].includes('Refs #5'), 'confirm writes the fix; the pull request names the issue')
 x = await run('issue 6', { ...issue, 'confirm:': { ...issue['confirm:'], problem: 'not_reproduced', reply: 'r' } })
 check(x.outcome === 'reply' && !x.ran('workflow:'), `not reproduced → reply: ${x.outcome}`)
 
@@ -182,15 +182,15 @@ const planOf = (...p) => ({ plan: { items: p } })
 check(tier(1, 'lite').tier === 'lite' && tier(1, 'full').tier === 'full', 'the canned plans have the tiers they are named for')
 x = await run('pr 40', { ...pr, ...planOf(tier(40, 'lite')), baseline: { dev_sha: 'd', known_failures: ['desktop-e2e: find.spec.ts'] } })
 check(x.outcome === 'merged' && x.ran('security:both:pr#40') && !x.ran('security:code') && !x.ran('security:injection'), `a lite PR gets one combined lens: ${x.calls}`)
-check(x.passed['code-change'].atLeast === undefined, `a lite PR's code-change picks its own tier: ${x.passed['code-change'].atLeast}`)
-check(x.prompts['confirm:pr#40'].includes('find.spec.ts') && x.prompts['workflow:code-change'].includes('find.spec.ts'), 'confirm and code-change know dev\'s failures')
+check(x.passed['after-code-change'].atLeast === undefined, `a lite PR's after-code-change picks its own tier: ${x.passed['after-code-change'].atLeast}`)
+check(x.prompts['confirm:pr#40'].includes('find.spec.ts') && x.prompts['workflow:after-code-change'].includes('find.spec.ts'), 'confirm and after-code-change know dev\'s failures')
 check(x.models.plan === 'haiku' && x.models['security:both:pr#40'] === 'opus' && x.models['judge:pr#40'] === 'opus', 'cheap models only on mechanical steps')
 x = await run({ items: 'pr 41', e2e: 'full' }, { ...pr, ...planOf(tier(41, 'lite')) })
-check(x.passed['code-change'].atLeast === 'full', `full e2e still raises a lite PR: ${x.passed['code-change'].atLeast}`)
+check(x.passed['after-code-change'].atLeast === 'full', `full e2e still raises a lite PR: ${x.passed['after-code-change'].atLeast}`)
 x = await run('pr 42', { ...pr, ...planOf(tier(42, 'full')) })
-check(x.ran('security:code:pr#42') && x.ran('security:injection:pr#42') && x.passed['code-change'].atLeast === 'standard', 'a full PR gets two lenses and at least standard')
+check(x.ran('security:code:pr#42') && x.ran('security:injection:pr#42') && x.passed['after-code-change'].atLeast === 'standard', 'a full PR gets two lenses and at least standard')
 x = await run('issue 43', { ...issue, ...planOf(planItem('issue', 43, { state: 'OPEN' })) })
-check(x.outcome === 'merged' && x.passed['code-change'].atLeast === undefined, `an issue's fix gets code-change at its own tier: ${x.outcome}`)
+check(x.outcome === 'merged' && x.passed['after-code-change'].atLeast === undefined, `an issue's fix gets after-code-change at its own tier: ${x.outcome}`)
 
 // A head that moved between the plan and the security check, or the planner skipping an item.
 x = await run('pr 44', { ...pr, ...planOf(tier(44, 'lite', { headRefOid: 'c'.repeat(40) })) })
@@ -198,7 +198,7 @@ check(x.outcome === 'stop' && !x.ran('judge:') && x.results[0].why.includes('pla
 x = await run('pr 45, issue 46', { ...pr, ...planOf(planItem('pr', 45, { state: 'MERGED' }), planItem('issue', 46, { state: 'CLOSED' })) })
 check(x.outcome === 'skip,skip' && !x.ran('security:') && !x.ran('baseline'), `closed items are skipped before anything runs: ${x.calls}`)
 x = await run('pr 47', { ...pr, plan: null })
-check(x.outcome === 'merged' && x.ran('security:code') && x.passed['code-change'].atLeast === 'standard', 'no plan: the standard tier')
+check(x.outcome === 'merged' && x.ran('security:code') && x.passed['after-code-change'].atLeast === 'standard', 'no plan: the standard tier')
 
 // Early exit: already fixed, superseded or obsolete closes with a comment, no worktree.
 x = await run('pr 48', { ...pr, 'judge:': { ...bug, status: 'superseded', status_evidence: '#700' } })
@@ -222,6 +222,30 @@ for (const [what, judged] of [['farming', { ...feature, contribution: 'farming' 
   x = await run({ items: 'pr 55', approveSmallFeatures: true }, { ...pr, ...planOf(tier(55, 'lite')), 'judge:': judged })
   check(x.outcome === 'ask' && !x.ran('confirm:'), `pre-approval doesn't cover ${what}: ${x.outcome}`)
 }
+
+// Outside code (docs/guides/security-check.md#running-outside-code): an outside PR's code runs only in the VM, with
+// its git hooks off, until the maintainer approves it for this Mac; our own PRs run here as before.
+x = await run('pr 60', pr)
+check(x.passed['after-code-change'].untrusted === true && x.results[0].ranOn.includes('VM'), `an outside PR runs in the VM: ${JSON.stringify(x.passed['after-code-change'].untrusted)}`)
+check(x.prompts['confirm:pr#60'].includes('untrusted-vm.py run') && x.prompts['confirm:pr#60'].includes('GIT_CONFIG_VALUE_0=/dev/null gh pr checkout'), 'confirm runs its code in the VM and checks it out with its hooks off')
+check(!/`python3 tools\//.test(x.prompts['confirm:pr#60']) && x.prompts['confirm:pr#60'].includes('python3 <main checkout>/tools/pr-gate.py 60'), 'confirm runs the main checkout\'s pr-gate.py, never the branch\'s copy')
+check(!x.prompts['confirm:pr#60'].includes('--is-ancestor'), 'only an approved rerun continues an earlier worktree')
+x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
+x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
+check(x.passed['after-code-change'].untrusted === true, 'an author nobody named counts as outside')
+x = await run({ items: 'pr 63', runOnMac: [{ number: 63, head }] }, pr)
+check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
+check(x.prompts['confirm:pr#63'].includes(`merge-base --is-ancestor ${head} HEAD`), 'an approved rerun continues the earlier VM review\'s worktree instead of stopping on it as leftover work')
+// The approval is for the head the maintainer read: a commit pushed after it runs in the VM again.
+x = await run({ items: 'pr 66', runOnMac: [{ number: 66, head: 'b'.repeat(40) }] }, pr)
+check(x.passed['after-code-change'].untrusted === true && x.prompts['confirm:pr#66'].includes('untrusted-vm.py run') && x.results[0].ranOn.includes('VM'), `an approval of another head doesn't cover this one: ${x.results[0].ranOn}`)
+check(await run({ items: 'pr 67', runOnMac: [67] }, pr).then(() => false, (e) => /runOnMac/.test(e.message)), 'an approval that names no head is refused')
+x = await run('pr 64', { ...pr, afterCodeChange: { blocked: 'waits', macApproval: 'the walk needs this Mac: the iPhone simulator flows (chat)', next: 'n', e2e: { checks: [] } } })
+check(x.outcome === 'approve_mac' && x.results[0].why.includes('iPhone') && x.results[0].next.includes('runOnMac'), `a walk that needs this Mac asks the maintainer: ${x.outcome}`)
+x = await run('pr 65', { ...short, ...planOf(tier(65, 'lite', { files: [{ path: 'host/src/chat/a.rs', additions: 10 }, { path: 'host/src/chat/a_tests.rs', additions: 20 }] })) })
+check(x.ran('shortcut:') && x.prompts['confirm:pr#65'].includes('untrusted-vm.py run'), 'the shortcut proves an outside PR\'s tests in the VM too')
+check(!/`python3 tools\//.test(x.prompts['shortcut:pr#65']), 'the shortcut runs the main checkout\'s pr-gate.py')
 
 if (failures) process.exit(1)
 console.log('ok')

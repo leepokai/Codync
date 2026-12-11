@@ -36,7 +36,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   fresh: () => ChatItem[]
   /** The computer has rows before the loaded ones. */
   canLoadOlder: boolean
-  loadOlder: () => Promise<unknown>
+  /** Whether the page brought any rows (the chat's might all be ones it hides, such as routines' run lines). */
+  loadOlder: () => Promise<boolean>
   /** A loaded entry to bring into the middle, a new object for each asking. One that can't be found leaves the rows
    *  where they were. */
   revealed?: { entryId: string } | null
@@ -97,8 +98,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (el.scrollHeight - el.scrollTop - el.clientHeight >= 8) setFollowing(false)
   }, [revealing])
 
-  const showEarlier = async () => {
+  // A chat too short to scroll pages on its own until it fills the view, as long as each page brings something: one
+  // that brought nothing (failed, or a host that has no more) stops it until the reader asks again.
+  const filling = useRef(true)
+  const showEarlier = async (asked = true) => {
     if (loadingEarlier) return
+    if (asked) filling.current = true
     setLoadingEarlier(true)
     const el = scroller.current
     keepPlace.current = el ? el.scrollHeight - el.scrollTop : null
@@ -106,13 +111,20 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     let at = start
     if (at === 0) {
       const anchor = list[0]?.id
-      await loadOlder()
+      if (!(await loadOlder())) filling.current = false
       list = fresh()
       at = anchor ? Math.max(0, list.findIndex((i) => i.id === anchor)) : 0
     }
     if (at > 0) setFirstShown(list[Math.max(0, at - PAGE)]!.id)
     setLoadingEarlier(false)
   }
+  // Only while it's on screen: a chat kept mounted behind another page has no height, and would page its whole history.
+  const fill = useRef(() => {})
+  fill.current = () => {
+    const el = scroller.current
+    if (el && el.clientHeight > 0 && more && !loadingEarlier && filling.current && el.scrollHeight - el.clientHeight < 200) void showEarlier(false)
+  }
+  useEffect(() => fill.current())
 
   // Earlier messages going in above keep the reader's place; a follower stays at the bottom.
   useLayoutEffect(() => {
@@ -121,7 +133,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (keepPlace.current !== null && !followingRef.current) {
       el.scrollTop = el.scrollHeight - keepPlace.current
       keepPlace.current = null
-    } else if (followingRef.current) toBottom()
+    } else if (followingRef.current) {
+      // A page that came in while following (a short chat filling itself) has no place to keep: one left here would
+      // move the reader later, once they scroll up.
+      keepPlace.current = null
+      toBottom()
+    }
   })
 
   // A message the user sends brings the chat back to the newest.
@@ -136,6 +153,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (!el) return
     const observer = new ResizeObserver(() => {
       if (followingRef.current) toBottom()
+      // Shown again, or grown taller: it may not fill the view any more.
+      fill.current()
     })
     observer.observe(el.firstElementChild!)
     observer.observe(el)

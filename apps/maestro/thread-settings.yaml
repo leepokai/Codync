@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-settings \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 # The iPhone reads a switch row as one element (its title, then its detail), hence the `.*`.
-# maestro-run: not in CI: fails on the CI emulator, "Claude Code · …" never shows (no real agent) (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-settings
@@ -60,14 +59,18 @@ onFlowComplete:
 - tapOn:
     text: "Kimi Code \\(not installed\\) · [^·]*"
     below: "Threads' agent"
-- tapOn: "Claude Code · .*"
+# Claude Code reads "(not installed)" on a computer without it (CI's).
+- scrollUntilVisible:
+    element: "Claude Code( \\(not installed\\))? · [^·]*"
+    centerElement: true
+- tapOn: "Claude Code( \\(not installed\\))? · [^·]*"
 - runScript:
     file: thread-settings.js
     env:
       STEP: picked
 # Closed again, so the threads' + sits right under their agent.
 - tapOn:
-    text: "Claude Code · .*"
+    text: "Claude Code( \\(not installed\\))? · .*"
     below: "Threads' agent"
 - scrollUntilVisible:
     element: "Threads' fallbacks"

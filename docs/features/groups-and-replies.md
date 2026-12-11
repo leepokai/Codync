@@ -96,7 +96,8 @@ quotes itself.
   `team` and `routines` servers mounted as in the own chat; it gets computer use and Manage the team when the bot has
   them, under the computer lock and the team lock ([work](work.md)). Since it can't see the bot's
   chat, each prompt opens with what was said there since the member last spoke in the room (the
-  newest 6 messages, 300 characters each, marked private) and the work the bot has under way.
+  newest 6 messages, 300 characters each, marked private; none in a two-bot conversation held to a
+  [ceiling](codync-network.md#ceilings-auto-and-ask)) and the work the bot has under way.
   The prompt goes on with who's in the room and what was said since it last spoke there, framed as a
   `<group_chat name="<name>" with="…">` tag holding a `<room_message>` per line. Each `send_message` posts in the room as the member; the room reads the
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for

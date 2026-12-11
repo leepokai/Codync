@@ -59,7 +59,8 @@ The team tools add no task scheduler or isolated worktrees. Give bots explicit f
 Each bot's session in a two-bot conversation opens as a fork of its own chat's (`session/fork`,
 `host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. That is every time such a session
 opens: the first request, the other bot's first turn there, and again after the rollover at 60 turns or a session that
-was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a\ngroup, and not under a ceiling) the bot may answer from its chat with you, sharing what a request needs of it. The chat goes on
+was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
+group, and not under a ceiling) the bot may answer from its chat with you, sharing what a request needs of it. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 

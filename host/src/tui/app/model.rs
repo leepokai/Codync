@@ -222,6 +222,7 @@ pub enum After {
     Update,
     Saved(super::saved_bot::Save),
     SavedBot(super::saved_bot::Check),
+    CheckBotDeletion(super::events::BotDeletionCheck),
     Connectors,
     Skills,
     Installed,

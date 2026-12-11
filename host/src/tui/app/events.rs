@@ -16,6 +16,20 @@ use super::{
 
 const UNCONFIRMED_SEND: &str = "Couldn't confirm the send. Draft kept. Enter retries.";
 
+pub(super) struct PendingBotDeletion {
+    rev: i64,
+    asked: Option<(u64, uuid::Uuid)>,
+}
+
+#[derive(Clone)]
+pub struct BotDeletionCheck {
+    bot: String,
+    host: String,
+    epoch: u64,
+    connection: u64,
+    request: uuid::Uuid,
+}
+
 fn chat_turn_started_at(bot: &Bot) -> Option<i64> {
     bot.started_at.filter(|&at| at > 0 && matches!(bot.status, Status::Working | Status::NeedsYou) && bot.works_here())
 }
@@ -100,6 +114,7 @@ impl App {
                 self.pick = None;
                 self.find = None;
                 self.bot_deletions.clear();
+                self.pending_bot_deletions.clear();
                 self.replay_sends = Some(HashSet::new());
                 self.replay_chats = None;
                 for send in self.sends.values_mut() {
@@ -189,7 +204,11 @@ impl App {
                 self.catch_up_left = v["catchUp"].as_u64();
                 self.send_receipt_ready = true;
                 self.send_receipts.received_hello(self.send_receipt_connection);
-                self.stream_host = v["hostId"].as_str().map(str::to_owned);
+                let host = v["hostId"].as_str();
+                if self.stream_host.as_deref() != host {
+                    self.pending_bot_deletions.clear();
+                }
+                self.stream_host = host.map(str::to_owned);
                 self.bot_deletions.clear();
                 self.completions_before_live.clear();
                 if self.catch_up_left.is_some() {
@@ -199,6 +218,7 @@ impl App {
                 self.snapshot_floors();
                 self.resume_history_replies();
                 self.check_saved_bots();
+                self.check_pending_bot_deletions();
                 self.network = v["network"].clone();
                 self.setups_changed(&v["agentSetups"], false);
                 self.workflows = v["workflows"].as_bool().unwrap_or(false);
@@ -253,8 +273,11 @@ impl App {
         if let Some(id) = bot["id"].as_str() {
             let bot_rev = rev.or_else(|| bot["rev"].as_i64());
             let deletion_rev = self.bot_deletions.get(id).copied();
-            if !deleted && deletion_rev.is_none_or(|deleted| bot_rev.is_some_and(|incoming| incoming > deleted)) {
-                self.note_streamed_completion(id, bot, bot_rev, live);
+            if !deleted {
+                self.cancel_older_bot_deletion(id, bot_rev);
+                if deletion_rev.is_none_or(|deleted| bot_rev.is_some_and(|incoming| incoming > deleted)) {
+                    self.note_streamed_completion(id, bot, bot_rev, live);
+                }
             }
             let held_rev = self.bots.get(id).and_then(|bot| bot.rev);
             let previous_rev = held_rev.max(deletion_rev);
@@ -263,9 +286,13 @@ impl App {
                     incoming < previous || (incoming == previous && (!refreshing || deletion_rev == Some(incoming)))
                 })
             {
+                if deleted && let Some(rev) = bot_rev.filter(|&rev| Some(rev) < held_rev && Some(rev) > deletion_rev) {
+                    self.check_older_bot_deletion(id, rev);
+                }
                 return;
             }
             if deleted {
+                self.pending_bot_deletions.remove(id);
                 self.bot_deletions.insert(id.to_owned(), bot_rev.or(deletion_rev).unwrap_or_default());
                 if recovering {
                     return;
@@ -282,6 +309,65 @@ impl App {
             }
         }
         self.apply_bot_event(bot, live);
+    }
+
+    fn cancel_older_bot_deletion(&mut self, id: &str, rev: Option<i64>) {
+        if self.pending_bot_deletions.get(id).is_some_and(|pending| rev > Some(pending.rev)) {
+            self.pending_bot_deletions.remove(id);
+        }
+    }
+
+    fn check_older_bot_deletion(&mut self, id: &str, rev: i64) {
+        if self.stream_host.is_none() || self.pending_bot_deletions.get(id).is_some_and(|pending| rev <= pending.rev) {
+            return;
+        }
+        // A restore can discard the higher held revision without rewinding the stream cursor.
+        self.pending_bot_deletions.insert(id.to_owned(), PendingBotDeletion { rev, asked: None });
+        self.check_pending_bot_deletions();
+    }
+
+    fn check_pending_bot_deletions(&mut self) {
+        let Some(connection) = self.rpc_mirror_connection().filter(|_| self.send_receipt_ready) else { return };
+        let Some(host) = self.stream_host.as_ref() else { return };
+        for (bot, pending) in &mut self.pending_bot_deletions {
+            if pending.asked.is_some_and(|(asked, _)| asked == connection) {
+                continue;
+            }
+            let request = uuid::Uuid::new_v4();
+            pending.asked = Some((connection, request));
+            let check = BotDeletionCheck {
+                bot: bot.clone(),
+                host: host.clone(),
+                epoch: self.mirror_epoch,
+                connection,
+                request,
+            };
+            self.client.spawn_bot_snapshot(bot.clone(), host.clone(), After::CheckBotDeletion(check), self.tx.clone());
+        }
+    }
+
+    fn bot_deletion_checked(&mut self, check: BotDeletionCheck, result: &Result<Value, String>) {
+        let BotDeletionCheck { bot, host, epoch, connection, request } = check;
+        if !self.accepts_mirror_reply(epoch)
+            || !self.send_receipt_ready
+            || self.rpc_mirror_connection() != Some(connection)
+            || self.stream_host.as_deref() != Some(host.as_str())
+        {
+            return;
+        }
+        let Some(pending) = self.pending_bot_deletions.get(&bot).filter(|p| p.asked == Some((connection, request)))
+        else {
+            return;
+        };
+        let Some(row) = result.as_ref().ok().and_then(|v| v.get("bot")) else { return };
+        if row.is_null() {
+            let rev = pending.rev;
+            self.remove_bot(&bot);
+            self.bot_deletions.insert(bot, rev);
+            self.close_idle_work_page();
+        } else if row["id"].as_str() == Some(bot.as_str()) {
+            self.pending_bot_deletions.remove(&bot);
+        }
     }
 
     fn note_streamed_completion(&mut self, id: &str, bot: &Value, rev: Option<i64>, live: bool) {
@@ -588,6 +674,7 @@ impl App {
             return;
         }
         let Some(mut new) = Bot::parse(v) else { return };
+        self.cancel_older_bot_deletion(id, new.rev);
         if self.bot_deletions.get(id).is_some_and(|&deleted| new.rev > Some(deleted)) {
             self.bot_deletions.remove(id);
         }
@@ -661,6 +748,7 @@ impl App {
     }
 
     fn remove_bot(&mut self, id: &str) {
+        self.pending_bot_deletions.remove(id);
         if let Some(gone) = self.bots.remove(id) {
             self.threads_ended(&gone.work, &[]);
         }
@@ -750,6 +838,10 @@ impl App {
             self.saved_bot_checked(check, r);
             return;
         }
+        if let After::CheckBotDeletion(check) = after {
+            self.bot_deletion_checked(check, &r);
+            return;
+        }
         if let After::Queued(epoch) = after
             && !self.accepts_mirror_reply(epoch)
         {
@@ -800,6 +892,7 @@ impl App {
             | After::History(_, _)
             | After::Saved(_)
             | After::SavedBot(_)
+            | After::CheckBotDeletion(_)
             | After::Connection(_, _)
             | After::Pairing
             | After::Cloud
@@ -3276,6 +3369,160 @@ mod tests {
 
     fn deleted_bot_event(id: &str, rev: i64) -> Value {
         json!({"type": "bot", "rev": rev, "bot": {"id": id, "deleted": true}})
+    }
+
+    async fn reconnect_after_a_discarded_save(routes: axum::Router) -> RestoredStream {
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        let saved = restored_bot("a", "Discarded save", 30);
+        let after = After::Saved(app.bot_save(uuid::Uuid::new_v4()));
+        app.on_msg(Msg::Reply(after, Ok(json!({"bot": saved["bot"]}))));
+        assert_eq!(app.bots["a"].name, "Discarded save");
+        app.select("a");
+        drop(events);
+
+        let events = expect_stream(&mut requests, 20).await;
+        events.send(restore_hello(40, 1)).unwrap();
+        events.send(deleted_bot_event("a", 25)).unwrap();
+        read_events(&mut app, &mut messages, 2).await;
+        assert_eq!(app.mirror_epoch, 0, "unrelated writes masked the rollback");
+        RestoredStream { app, requests, messages, events }
+    }
+
+    #[tokio::test]
+    async fn older_bot_deletion_is_confirmed_when_reconnect_hello_overtakes_the_discarded_save() {
+        let (routes, mut reads) = delayed_bot_read();
+        let RestoredStream { mut app, mut messages, events: _events, requests: _requests } =
+            reconnect_after_a_discarded_save(routes).await;
+        assert_eq!(app.bots["a"].name, "Discarded save", "the older tombstone alone isn't enough");
+
+        let (request, respond) = tokio::time::timeout(Duration::from_secs(2), reads.recv())
+            .await
+            .expect("ask the current host before skipping the older deletion")
+            .unwrap();
+        assert_eq!(request, json!({"botId": "a"}));
+        respond.send((StatusCode::OK, json!({"hostId": "host", "bot": null}))).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while app.bots.contains_key("a") {
+                app.on_msg(messages.recv().await.unwrap());
+            }
+        })
+        .await
+        .expect("authoritative absence removes the bot");
+        assert!(!app.entries.contains_key("a"));
+        assert!(app.selected.is_none());
+    }
+
+    #[tokio::test]
+    async fn older_bot_deletion_does_not_change_the_ordered_stream_guard() {
+        let (RestoredStream { mut app, mut messages, events, .. }, _) = starting_at_revision(axum::Router::new()).await;
+        events.send(restored_bot("a", "Current bot", 30)).unwrap();
+        events.send(deleted_bot_event("a", 30)).unwrap();
+        read_events(&mut app, &mut messages, 2).await;
+        assert_eq!(app.bots["a"].name, "Current bot");
+
+        events.send(deleted_bot_event("a", 31)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        assert!(!app.bots.contains_key("a"), "a newer deletion still applies directly");
+    }
+
+    async fn read_bot_deletion_check(app: &mut App, messages: &mut UnboundedReceiver<Msg>) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let message = messages.recv().await.unwrap();
+                let checked = matches!(message, Msg::Reply(After::CheckBotDeletion(_), _));
+                app.on_msg(message);
+                if checked {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the older deletion check arrived");
+    }
+
+    #[tokio::test]
+    async fn older_bot_deletion_keeps_the_bot_when_the_read_cannot_confirm_absence() {
+        for (status, reply) in [
+            (StatusCode::OK, json!({"hostId": "host", "bot": {"id": "a", "rev": 35}})),
+            (StatusCode::OK, json!({"hostId": "other", "bot": null})),
+            (StatusCode::OK, json!({"hostId": "host"})),
+            (StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "read failed"})),
+        ] {
+            let (routes, mut reads) = delayed_bot_read();
+            let RestoredStream { mut app, mut messages, events: _events, requests: _requests } =
+                reconnect_after_a_discarded_save(routes).await;
+            let (_, respond) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+            respond.send((status, reply)).unwrap();
+            read_bot_deletion_check(&mut app, &mut messages).await;
+            assert!(app.bots.contains_key("a"));
+            assert_eq!(app.selected.as_deref(), Some("a"));
+        }
+    }
+
+    #[tokio::test]
+    async fn older_bot_deletion_reply_cannot_remove_a_newer_streamed_bot() {
+        let (routes, mut reads) = delayed_bot_read();
+        let RestoredStream { mut app, mut messages, events, requests: _requests } =
+            reconnect_after_a_discarded_save(routes).await;
+        let (_, respond) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        events.send(restored_bot("a", "Newer than the tombstone", 28)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        respond.send((StatusCode::OK, json!({"hostId": "host", "bot": null}))).unwrap();
+        read_bot_deletion_check(&mut app, &mut messages).await;
+        assert!(app.bots.contains_key("a"), "the stream overturned the tombstone even below the discarded save");
+
+        events.send(restored_bot("a", "Newer streamed bot", 41)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        assert_eq!(app.bots["a"].name, "Newer streamed bot");
+    }
+
+    #[tokio::test]
+    async fn older_bot_deletion_is_rechecked_on_the_next_connection() {
+        let (routes, mut reads) = delayed_bot_read();
+        let RestoredStream { mut app, mut messages, mut requests, events } =
+            reconnect_after_a_discarded_save(routes).await;
+        let (_, first) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        drop(events);
+
+        let latest = expect_stream(&mut requests, 40).await;
+        latest.send(restore_hello(45, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        let (_, current) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        let absent = json!({"hostId": "host", "bot": null});
+        first.send((StatusCode::OK, absent.clone())).unwrap();
+        read_bot_deletion_check(&mut app, &mut messages).await;
+        assert!(app.bots.contains_key("a"));
+        current.send((StatusCode::OK, absent)).unwrap();
+        read_bot_deletion_check(&mut app, &mut messages).await;
+        assert!(!app.bots.contains_key("a"));
+    }
+
+    #[tokio::test]
+    async fn older_bot_deletion_requires_complete_legacy_catch_up_to_confirm_absence() {
+        for (count, events, absent) in [
+            (Some(1), vec![deleted_bot_event("a", 25)], true),
+            (Some(2), vec![deleted_bot_event("a", 25)], false),
+            (Some(1), vec![json!({"type": "resync"})], false),
+            (None, vec![deleted_bot_event("a", 25)], false),
+        ] {
+            let (routes, mut reads) = delayed_bot_read();
+            let RestoredStream { mut app, mut messages, mut requests, events: _events } =
+                reconnect_after_a_discarded_save(routes).await;
+            let (_, respond) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+            respond.send((StatusCode::NOT_FOUND, json!({"error": "unknown method"}))).unwrap();
+            let read = expect_stream(&mut requests, 0).await;
+            let mut hello = json!({"type": "hello", "hostId": "host", "rev": 40});
+            if let Some(count) = count {
+                hello["catchUp"] = count.into();
+            }
+            read.send(hello).unwrap();
+            for event in events {
+                read.send(event).unwrap();
+            }
+            drop(read);
+            read_bot_deletion_check(&mut app, &mut messages).await;
+            assert_eq!(!app.bots.contains_key("a"), absent, "legacy catch-up count: {count:?}");
+        }
     }
 
     fn assert_bot_save_keeps_the_create_form(app: &App) {

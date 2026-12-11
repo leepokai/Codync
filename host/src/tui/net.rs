@@ -154,7 +154,10 @@ impl Client {
         tokio::spawn(async move {
             let read = async {
                 match client.call("getBot", &json!({"botId": id})).await {
-                    Ok(v) if v["hostId"].as_str() == Some(&host) => Ok(v["bot"].clone()),
+                    Ok(mut v) if v["hostId"].as_str() == Some(&host) => v
+                        .get_mut("bot")
+                        .map(Value::take)
+                        .ok_or_else(|| "The host did not send a bot snapshot.".to_owned()),
                     Ok(_) => Err("The host changed.".to_owned()),
                     Err(error) if error == "unknown method" => client.legacy_bot_snapshot(&id, &host).await,
                     Err(error) => Err(error),
@@ -168,6 +171,7 @@ impl Client {
     }
 
     async fn legacy_bot_snapshot(&self, id: &str, host: &str) -> Result<Value, String> {
+        const INCOMPLETE: &str = "The host did not send a complete bot snapshot.";
         let token = self.token().ok_or(NOT_INSTALLED)?;
         let response = crate::http()
             .get(format!("{}/events?since=0&client=tui", self.base))
@@ -183,14 +187,19 @@ impl Client {
         }
         let mut remaining = hello["catchUp"].as_u64();
         while remaining != Some(0) {
-            let Some(Ok(event)) = events.next().await else { break };
-            if event["type"] == "resync" {
-                break;
+            let Some(event) = events.next().await else { return Err(INCOMPLETE.to_owned()) };
+            let mut event = event.map_err(|e| e.to_string())?;
+            match event["type"].as_str() {
+                None | Some("hello" | "resync") => return Err(INCOMPLETE.to_owned()),
+                Some("bot") => {
+                    let found = event["bot"]["id"].as_str().ok_or(INCOMPLETE)?;
+                    if found == id && event["bot"]["deleted"] != true {
+                        return Ok(event["bot"].take());
+                    }
+                }
+                _ => {}
             }
-            if event["type"] == "bot" && event["bot"]["id"].as_str() == Some(id) {
-                return Ok(if event["bot"]["deleted"] == true { Value::Null } else { event["bot"].clone() });
-            }
-            remaining = remaining.map(|count| count.saturating_sub(1));
+            remaining = remaining.map(|count| count - 1);
         }
         Ok(Value::Null)
     }

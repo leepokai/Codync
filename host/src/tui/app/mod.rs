@@ -292,6 +292,7 @@ pub struct App {
     catch_up_left: Option<u64>,
     // The current stream's tombstones, including deletes staged during recovery.
     bot_deletions: HashMap<String, i64>,
+    pending_bot_deletions: HashMap<String, events::PendingBotDeletion>,
     completions_before_live: HashSet<String>,
     streamed_completions: HashMap<String, (Option<i64>, Option<String>)>,
     legacy_replies: HashMap<String, HashMap<i64, completion_history::ObservedReply>>,
@@ -422,6 +423,7 @@ impl App {
             replay_rev: 0,
             catch_up_left: None,
             bot_deletions: HashMap::new(),
+            pending_bot_deletions: HashMap::new(),
             completions_before_live: HashSet::new(),
             streamed_completions: HashMap::new(),
             legacy_replies: HashMap::new(),

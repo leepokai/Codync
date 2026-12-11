@@ -141,9 +141,9 @@ time separator, so an hourly routine's runs stay together). A run's notice is to
 `count`.
 
 **Show routine runs** (Settings › Chat; each device's own choice like Show thinking details, on by default; terminal:
-`^k`, kept in `tui-routine-runs`) off leaves routines' run lines out of the chats: the notices with a `runId` that aren't
-`error` style (`isRoutineStatus` on each client), i.e. "Routine · <name>" and the automatic "Trying again" failure
-lines. A run's reply, an `error` failure (with or without its retry button: it alerts and may wait on the user),
+`^k`, kept in `tui-routine-runs`) off leaves routines' run lines out of the chats: the notices with a `routineId` and a
+`runId` that aren't `error` style (`isRoutineStatus` on each client), i.e. "Routine · <name>" and the automatic "Trying
+again" failure lines. A workflow's lines (a `runId`, no `routineId`), a run's reply, an `error` failure (with or without its retry button: it alerts and may wait on the user),
 "Created/Updated routine" and everything in Threads and the needs-you rows still show; the host still writes every
 notice, so turning it back on brings them back. `routine_runs_shown` (`on`) reports each switch.
 

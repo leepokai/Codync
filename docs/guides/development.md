@@ -152,7 +152,7 @@ The same setting turns on `post-checkout`, which seeds each new worktree's Rust 
 A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
 changes as the index holds them) and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there
 (on the files as they are on disk). `commit-msg` checks the message against
-[the commit rules](../../AGENTS.md#commit--pull-request-guidelines) (`tools/commit-msg.mjs`).
+[the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`).
 
 Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
@@ -208,7 +208,7 @@ For interface catalogs, supported language choices and translation checks, see [
 
 Follow [UI conventions](../design/ui-conventions.md) for native toolbar behavior and [widget design](../design/mobile-widgets.md) for previews. Widget previews live in `apps/ios/Widgets/WidgetPreviews.swift`.
 
-Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the generated Xcode project), `host/Cargo.toml` and `apps/desktop/package.json` (+ their lock files), and must stay equal (the desktop release workflow fails when the app and host differ): change them only with `tools/bump-version.py` (CLAUDE.md "Versioning"); `python3 tools/bump-version-test.py` checks it.
+Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the generated Xcode project), `host/Cargo.toml` and `apps/desktop/package.json` (+ their lock files), and must stay equal (the desktop release workflow fails when the app and host differ): change them only with `tools/bump-version.py` (AGENTS.md "Versioning & releases"); `python3 tools/bump-version-test.py` checks it.
 
 ## GitHub releases
 
@@ -241,7 +241,7 @@ The Windows installers are signed by [SignPath](https://signpath.io) with the Si
 
 Only the URL differs between the channels. `install.sh`, the host's updater and the keeper read `CODYNC_RELEASES_URL` (unset: GitHub), and the cloud reads `HOST_RELEASES_URL` (set for dev in `cloud/wrangler.toml`), installs new cloud computers from that channel and gives them its URL. A manifest names its own channel's download URL and a host takes only manifests for its channel, so a dev build never installs on a host that follows GitHub.
 
-The version is `dev`'s real one, the one `main` will release. A new cloud computer installs the channel's latest; one already running only moves to a higher version (before it sleeps, or *Update* from an app). So bump the patch on `dev` when a host change should reach it (`tools/bump-version.py patch`, CLAUDE.md "Versioning"); without a bump the channel's build of that version is replaced and running computers keep theirs.
+The version is `dev`'s real one, the one `main` will release. A new cloud computer installs the channel's latest; one already running only moves to a higher version (before it sleeps, or *Update* from an app). So bump the patch on `dev` when a host change should reach it (`tools/bump-version.py patch`, AGENTS.md "Versioning & releases"); without a bump the channel's build of that version is replaced and running computers keep theirs.
 
 CI uploads with the R2 key `DEV_RELEASES_R2_KEY_ID` / `DEV_RELEASES_R2_SECRET`, which can write that bucket only ([secrets](../reference/secrets.md)). Objects are `no-cache`, so a new build is served at once.
 

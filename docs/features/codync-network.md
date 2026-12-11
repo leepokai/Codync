@@ -135,11 +135,11 @@ that was off learns of a removal.
   or deleted.
 - `list_bots` lists this computer's bots, then the other computers' (ids `name@computer`, `status` online/away),
   filtered by `query`, `computer`, `online` and `kind`, and paged by `limit` (default 20, at most 50) and `cursor`.
-  Every row says its `kind`: `codync` (a Codync bot), `claude-code`, `codex` (sessions a standalone daemon offers),
-  `terminal`, or `other` (a computer from before kinds). Each computer states the kind in what it offers
-  (`codync_network::AgentKind` on the wire `Agent`: also `gemini`, `cursor`, `copilot`, `opencode`, `pi`, `amp`, `grok`,
-  `antigravity` for coding agents' sessions; a computer that doesn't know a kind reads `other`); for the sessions the network knocks on, the crate takes it from
-  their `Reach`, and the network view's `agents` carry it too. A listing
+  Every row says its `kind`: `codync` (a Codync bot), a coding agent's session ([which agents](#which-agents-work)),
+  `terminal`, or `other` (an agent it doesn't recognize, or a computer from before kinds). Each computer states the
+  kind in what it offers (`codync_network::AgentKind` on the wire `Agent`; `gemini` and `amp` are in the list, but
+  nothing in Codync reports them yet; a computer that doesn't know a kind reads `other`); for the sessions the network
+  knocks on, the crate takes it from their `Reach`, and the network view's `agents` carry it too. A listing
   past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
   in the background; the first listing waits up to 5 s for it.
 - `message_bot` takes a bot id, an address name, or `name@computer`. A request to another computer is a letter; the
@@ -177,8 +177,32 @@ that was off learns of a removal.
 
 ## Coding agents' sessions
 
+### Which agents work
+
+Every one of them can list bots and sessions, send with `message_bot` and read its mail with `check_inbox`. They
+differ in how soon a session hears of new mail and whether it keeps its address. "Tried" is what was run with the
+real agent ([evidence](../plans/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
+agents' calls and hooks.
+
+| Agent (`kind`) | `network setup` adds | Hears of new mail (macOS, Linux) | Address | Tried with the real agent |
+|---|---|---|---|---|
+| Claude Code (`claude-code`) | MCP server (`claude mcp add`) | **push**: an idle session starts a turn | kept; title and working/idle shown | session id; push in an interactive session (mocked model) |
+| Codex (`codex`) | MCP server and hooks (approve once in `/hooks`) | **turn**: after a tool call or when a turn ends | kept; title shown | session id and hooks (mocked model) |
+| Copilot CLI (`copilot`) | MCP server and hooks | **turn** | kept | session id and hooks (mocked model) |
+| Grok (`grok`) | MCP server and hooks | **turn** | kept | session id and hooks (mocked model) |
+| Antigravity (`antigravity`) | MCP server (`agy mcp add`) | **pull**: when it calls `check_inbox` | kept | session id only; hooks and reading mail not tried |
+| pi (`pi`) | MCP server (`pi mcp add`) | **pull** | temporary | that it sends no session id; reading mail not tried |
+| Cursor (`cursor`) | `~/.cursor/mcp.json` | **pull** | temporary | that it sends no session id; reading mail not tried |
+| opencode (`opencode`) | its `opencode.json(c)` | **pull** | temporary (1.19.5 sends no session id) | the MCP handshake only, never a tool call |
+| Any other MCP client, Gemini CLI and Amp included (`other`) | nothing: add `codync-host mcp network` as a stdio server by hand | **pull** | temporary | not tried |
+
+On Windows every agent is **pull**: hooks and push aren't set up there. A temporary address lasts while the agent's
+MCP server runs; the Network page leaves it out, and it can't be offered to other computers.
+
+### How a session is known
+
 `codync-host mcp network` keys each caller by its session id (`host/src/network/sessions.rs`), from
-`codync_network::sessions` (the per-agent facts in [agent sessions](../plans/agent-sessions.md)):
+`codync_network::sessions`:
 
 - **Kind** from the MCP client's `clientInfo.name` (`AgentKind::of_mcp_client`), never from the environment alone:
   an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`.
@@ -280,7 +304,7 @@ that was off learns of a removal.
   (`levels`: Allow and Deny, `sessions::LEVELS`); `setNetworkRules` saves any other level on a session as Deny
   (an older rule, or one from the API), so the rest of the list still saves and nothing gets more access. Each session's
   `tier` is its saved `tier`; every client labels `pull`, `turn` and `push`.
-- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows, and a setup command: [plan](../plans/agent-sessions.md).
+- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [plan](../plans/agent-sessions.md).
 
 ## Who reaches this computer's bots
 
@@ -446,8 +470,8 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
 
 - Shared networks (other people's computers): rules are per network, but which bots are offered is one switch per
   bot for all networks; a per-network list of offered bots comes with networks shared with other people.
-- Bots can't reach Claude Code or Codex sessions on another computer through the host (the standalone daemon can);
-  those sessions reach the bots with `codync-host mcp network`, and the replies wait in their inbox (`check_inbox`).
+- A temporary session (pi, Cursor, opencode, any unrecognized MCP client) can't be reached from another computer:
+  only a session with a lasting address can be named by a rule ([sessions](#coding-agents-sessions)).
 - Each computer's share of the roster is capped (256 entries) and keeps its oldest: an owner or admin that has
   made 256 admissions, promotions and removals can't make more. Hellos sending changes since the last one, instead
   of the whole roster, would lift the cap.

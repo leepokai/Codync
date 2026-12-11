@@ -20,7 +20,7 @@ How this fits with the chat, groups, locks and the rest: [bots, threads and work
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, replace, stop, drop, retry; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs as tasks; `thread.rs`: the user's messages to a task's thread;
-`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `reply.rs`: the answer to `tell_thread`'s `reply`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `peer.rs`: [threads talking to each other](#threads-talking-to-each-other); `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `plan_ring.rs`, `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
+`tools.rs`: the bot's tools and what a thread may not call; `recall.rs`: `recall_task`; `reply.rs`: the answer to `tell_thread`'s `reply`; `ask_chat.rs`: `ask_chat` and `answer_thread`; `peer.rs`: [threads talking to each other](#threads-talking-to-each-other); `overlap.rs`: the [overlap notice](#overlap-notice); `sweep.rs`: the hourly look; `watch.rs`: the [watchdog](#watchdog); `worktree.rs`: a thread's git worktree; `fill.rs`: [filling a new worktree](#filling-a-new-worktree); `pull.rs`: its [pull request](#pull-requests); `plan_ring.rs`, `context_use.rs` and `rename.rs`: [a thread's header](#a-threads-header); `thread_model.rs`: [a thread's model](#a-threads-model); `plain.rs`: [threads without a bot](#threads-without-a-bot); `archive.rs`: [older threads](#older-threads); `external.rs`: threads an outside app starts over [MCP](mcp-access.md);
 `prompts.rs`: the words); the actor's side is in `host/src/agent/bot/` (`session.rs` for its session, `turn.rs` for the box in the prompt, the worktree
 and the report, `queue.rs` for `turn_over`, `updates.rs` for cards, `background_work.rs` and `background_tasks.rs` for [background work](#background-work-left-running)). Git is run through `host/src/git.rs`.
 
@@ -732,8 +732,8 @@ model](#a-threads-model), [its permissions](#a-threads-permissions-fast-mode-and
 
 ## Threads talking to each other
 
-Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's chat in between: when their work
-touches, one says which files it is changing or asks the other. A thread's `chat` server has its own two tools of
+Two threads of one bot talk directly (`chat/work/peer.rs`), without the bot's chat in between: when one changed
+something the other must follow, needs to agree on a conflict Codync told it about, or needs a fact the other has. A thread's `chat` server has its own two tools of
 these names (the chat's are unchanged):
 
 - `work_status {}` → `{working}`: the other threads that are working now, one a line: `<taskId> · <title> · <branch>`
@@ -755,6 +755,31 @@ Only the tasks the bot's chat handed out take part: not a thread the user starte
 and never another bot's threads (a thread reaches another bot through its chat, `ask_chat`).
 **Limit messages between threads** (`limits.threadMessages`, off by default, 20 a task) refuses a task's messages
 past that many. Analytics: `thread_messaged`, `thread_wait_ended`.
+
+When to talk is in the prompts: the chat queues two tasks that will change the same code (`after`), or says in each
+brief what the other is doing; a thread tells the others only when it changed something they must follow. Claude
+Code's own messaging between sessions is closed to threads (they drop what other sessions send and have no
+`ListAgents`; `SendMessage` stays for their own subagents), so talk between threads goes through `tell_thread`,
+which the user sees. Why, and the sources: [thread communication](../design/thread-communication.md).
+
+### Overlap notice
+
+On the [watchdog](#watchdog)'s beat, apart from its look (so git that is slow or never answers holds up nothing
+else, and a check still running skips the next), the host tries to merge the worktrees of a bot's working threads two
+by two (`work/overlap.rs`: `git merge-tree`, in memory, uncommitted changes to tracked files included; no model call). A
+file is worth a word only when all of these hold:
+
+- merging the two now conflicts in it;
+- both threads changed it themselves (what a thread merged in from the project's branch, the one the worktrees'
+  repository has checked out or that branch's upstream, doesn't count);
+- it isn't one that conflicts all the time: a lockfile, a file `.gitattributes` marks `linguist-generated` or binary
+  (`-diff`), or one it marks `-codync-notice` (a file every change appends to, such as release notes).
+
+The thread that started later is told, once per file, as a quiet host message in its thread
+(`<codync_note kind="overlap">`): which thread, which files, and that no answer is needed. It never stops a running
+turn. Always on; only threads with a worktree of their own are compared, and new files git doesn't track yet are not
+seen. Analytics: `thread_overlap_noticed`, `thread_overlap_failed` (once per thread and stage a host run), and
+`thread_messaged`'s `afterOverlap`.
 
 ## Asking and sharing from a thread
 
@@ -1440,6 +1465,9 @@ Two more flags read no steps, so a thread in any phase can raise them:
   wait on someone (the user, a reset, an answer: those hold the clock, however long they take). The budget is soft:
   nothing is stopped, the bot is asked once to close the task out, steer it or pass. Two hours because real tasks
   often take one, so a shorter budget would cry wolf over ordinary work.
+
+On the same beat, apart from the look, the host compares the worktrees of a bot's working threads for conflicts: the
+[overlap notice](#overlap-notice).
 
 Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at for looping, failing, churning and
 quiet: one whose work runs in the

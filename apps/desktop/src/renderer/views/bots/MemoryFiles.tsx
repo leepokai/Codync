@@ -9,7 +9,7 @@ import { useTr } from '../../lib/use-language'
 import type { MemoryFile, MemoryStore } from '../../store/memory-store'
 import { MoreButton } from './MemoryEditors'
 import { EditActions, FileText, useFileEdit, useMemoryFile } from './MemoryFileText'
-import { type NoteFolder, baseName } from './memory-edits'
+import { NOTE_CAP, type NoteFolder, baseName } from './memory-edits'
 
 /** The note a sheet shows. */
 export interface FileTarget { name: string; shared: boolean }
@@ -43,11 +43,15 @@ export function NoteTree({ tree, open, items }: { tree: NoteFolder<MemoryFile>; 
 }
 
 function NoteRow({ file, depth, open, items }: { file: MemoryFile; depth: number; open: () => void; items: Items }) {
+  const tr = useTr()
   const menu = useContextMenu()
   return <HStack align="flex-start" gap={8} className="memory-note-row fade-in">
     <button className="press memory-content" style={{ paddingLeft: depth * 16 }} onClick={open} onContextMenu={items ? menu.onContextMenu : undefined}>
       <Text truncate>{baseName(file.name)}</Text>
       {file.description ? <Text size="caption" tone="secondary" lines={2}>{file.description}</Text> : null}
+      {file.tokens > NOTE_CAP
+        ? <Text size="caption" tone="attention">{tr('{tokens} tokens, over the {cap} cap').replace('{tokens}', String(file.tokens)).replace('{cap}', String(NOTE_CAP))}</Text>
+        : null}
     </button>
     {items && <>
       <MoreButton items={() => items(file)} />

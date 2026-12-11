@@ -1,0 +1,91 @@
+"""Self-check for security-scan.py: python3 tools/security-scan-test.py. Runs without the scanners installed (CI's
+tool tests have none): it checks the diffing, the lockfile source check, the allow markers, a missing tool and the
+outputs on a scratch repository."""
+
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+
+spec = importlib.util.spec_from_file_location("security_scan", pathlib.Path(__file__).with_name("security-scan.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+# A git hook runs this with GIT_DIR and friends pointing at the real repository: clear them for the scratch one.
+for name in [n for n in os.environ if n.startswith("GIT_")]:
+    del os.environ[name]
+
+# Only what the base lacks counts, one for one: line numbers are not part of the key.
+f = lambda where, message: mod.finding("t", mod.HIGH, where, message)  # noqa: E731
+key = lambda x: (x["where"].split(":")[0], x["message"])  # noqa: E731
+new = mod.new_only([f("a:9", "x"), f("a:12", "x"), f("b:1", "y")], [f("a:3", "x")], key)
+assert [x["where"] for x in new] == ["a:12", "b:1"], new
+
+# A config the base doesn't have yet falls back to the tool's defaults.
+assert mod.config_args("--config", pathlib.Path("/nonexistent")) == []
+assert mod.config_args("--config", pathlib.Path("/nonexistent"), "--no-config") == ["--no-config"]
+
+with tempfile.TemporaryDirectory() as repo:
+    repo = pathlib.Path(repo)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def write(path, text):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+
+    git("init", "-q")
+    write("web/package-lock.json", json.dumps({"packages": {"node_modules/a": {"resolved": "https://registry.npmjs.org/a/-/a-1.tgz"}}}, indent=2))
+    write("host/Cargo.lock", 'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+
+    # The change: a git dependency in each lockfile, a marked line, a second commit on top.
+    write("web/package-lock.json", json.dumps({"packages": {
+        "node_modules/a": {"resolved": "https://registry.npmjs.org/a/-/a-1.tgz"},
+        "node_modules/b": {"resolved": "git+ssh://git@github.com/someone/b.git#abc"}}}))
+    write("host/Cargo.lock", 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+          'source = "git+https://github.com/someone/c?rev=1#1234"\n')
+    write("web/fake.ts", 'const key = "x" // secret-scan: allow\n')
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "head")
+    head = git("rev-parse", "HEAD")
+
+    cwd = os.getcwd()
+    os.chdir(repo)
+    mod.shutil.which = lambda name: None  # no scanner installed
+    try:
+        findings, timings, files = mod.scan(base, head, honour_markers=False, config_ref=base)
+        ours, _, _ = mod.scan(base, head, honour_markers=True, config_ref=base)
+    finally:
+        os.chdir(cwd)
+
+    assert files == 3, files
+    missing = sorted(x["tool"] for x in findings if x["rule"] == "missing")
+    assert missing == ["actionlint", "gitleaks", "osv-scanner", "semgrep", "zizmor"], missing
+    sources = sorted((x["where"], x["message"]) for x in findings if x["tool"] == "lockfile")
+    assert sources == [("host/Cargo.lock", "fetches from git+https://github.com/someone/c?rev=1"),
+                       ("web/package-lock.json", "fetches from git+ssh://git@github.com/someone/b.git")], sources
+    assert all(x["level"] == mod.HIGH for x in findings if x["tool"] == "lockfile")
+    marked = [x["where"] for x in findings if x["tool"] == "allow-marker"]
+    assert marked == ["web/fake.ts:1"], marked
+    # Our own branches honour the marker.
+    assert not [x for x in ours if x["tool"] == "allow-marker"], ours
+
+    text = mod.summary(findings, timings, files, base, head)
+    assert text.startswith("## Security scan: 2 high, 6 warning(s)"), text
+    report = mod.sarif(findings)
+    lockfile_run = next(r for r in report["runs"] if r["tool"]["driver"]["name"] == "lockfile")
+    assert lockfile_run["results"][0]["level"] == "error"
+    assert lockfile_run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] in ("host/Cargo.lock", "web/package-lock.json")
+    gitleaks_run = next(r for r in report["runs"] if r["tool"]["driver"]["name"] == "gitleaks")
+    assert "locations" not in gitleaks_run["results"][0], gitleaks_run
+
+print("security-scan: all checks passed")

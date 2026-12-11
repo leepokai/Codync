@@ -1,14 +1,43 @@
 #!/bin/sh
-# Only what takes seconds: the repository rules and the host's formatting. Everything else (clippy, tests, builds)
-# runs in CI on the pull request. Skip with `git commit --no-verify`.
+# Only what takes seconds: the repository rules, the host's formatting and the security checks of the staged changes.
+# Everything else (clippy, tests, builds) runs in CI on the pull request. Skip with `git commit --no-verify`.
 set -eu
 
 repo=$(git rev-parse --show-toplevel)
-# Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a second).
+# Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a
+# second): invisible or bidi Unicode and secret files (.env, keys, tokens) among them.
 node "$repo/tools/repo-lint.mjs" --staged
 
 # Checks the files as they are on disk, unstaged edits included.
 if git diff --cached --name-only | grep -q '^host/.*\.rs$'; then
     # From host/, so rustup picks the toolchain it pins.
     (cd "$repo/host" && cargo fmt --all --check)
+fi
+
+# Security scanners (docs/guides/security-check.md#tools). A missing one is skipped with a warning, not a failure:
+# CI's Security scan runs the same tools on every pull request.
+missing() { echo "pre-commit: $1 is not installed, so it was skipped (brew install $1); CI's Security scan still runs it." >&2; }
+
+# Secrets in the staged lines (tens of milliseconds).
+if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks git --pre-commit --staged --no-banner --redact --log-level warn --config "$repo/.gitleaks.toml" "$repo"
+else
+    missing gitleaks
+fi
+
+# Workflows, only when the commit changes one (well under a second).
+workflows=$(git diff --cached --name-only --diff-filter=d -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
+if [ -n "$workflows" ]; then
+    if command -v actionlint >/dev/null 2>&1; then
+        # shellcheck disable=SC2086 # one argument per file name; workflow names have no spaces.
+        (cd "$repo" && actionlint $workflows)
+    else
+        missing actionlint
+    fi
+    if command -v zizmor >/dev/null 2>&1; then
+        # shellcheck disable=SC2086 # as above.
+        (cd "$repo" && zizmor --offline --quiet --no-progress --min-severity medium --config .github/zizmor.yml $workflows)
+    else
+        missing zizmor
+    fi
 fi

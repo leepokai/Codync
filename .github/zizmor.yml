@@ -1,0 +1,30 @@
+# zizmor (docs/guides/security-check.md#tools). Every ignore says why the finding is safe here.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # GitHub's own actions may float on a major tag; any other action is pinned to a commit (with its tag in a comment).
+        "actions/*": ref-pin
+        "github/*": ref-pin
+        "*": hash-pin
+  dangerous-triggers:
+    ignore:
+      # pull_request_target that never checks out or runs the PR's code: the base branch's script reads the PR
+      # through the API (docs/guides/issue-pr-review.md, the Actions policy names these three files).
+      - pr-validation.yml
+      - issue-triage.yml
+      - contributor.yml
+      # workflow_run after our own release workflows on tags; they check out the tag, never a PR head.
+      - release-gate.yml
+      - ios-dsyms.yml
+  cache-poisoning:
+    ignore:
+      # Tag builds restore caches only rust-cache.yml saves, from pushes to dev and main (merged code); pull
+      # request runs can't write those scopes.
+      - release-desktop.yml
+      - host.yml
+      - android-submit.yml
+  artipacked:
+    ignore:
+      # Pushes the release tag with the job's token, so its checkout keeps the credentials.
+      - auto-tag.yml

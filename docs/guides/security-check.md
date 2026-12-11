@@ -5,9 +5,41 @@ with it: before approving its CI runs, checking it out, building or running it, 
 it, or replying with steps to follow. Record the result in the review (or say "security check: nothing found").
 It is the first step of the [issue and PR review](issue-pr-review.md).
 
+## Tools
+
+Mature scanners do the mechanical part, so the reviewer judges what they report instead of hunting for it by hand.
+Each is pinned and tuned in the repository, every ignore with its reason next to it:
+
+| Tool | Finds | Tuned in | Pre-commit (staged only) | Pull request scan |
+| --- | --- | --- | --- | --- |
+| gitleaks | Secrets: provider key formats and high-entropy strings | `.gitleaks.toml` | Blocks | High |
+| repo-lint `hidden-unicode`, `secret-files` | Invisible and bidi characters (trojan source); `.env`, private keys, keystores, token files | `tools/repo-lint.mjs` | Blocks | `repo-lint.yml`, whole tree |
+| actionlint | Workflow mistakes, untrusted expressions in scripts, ShellCheck on `run:` | `.github/actionlint.yaml` | Blocks, when a workflow is staged | High |
+| zizmor | Workflow security: dangerous triggers, permissions, unpinned actions, template injection, persisted credentials, cache poisoning | `.github/zizmor.yml` | Blocks medium and up | Medium and up high, low a warning |
+| Semgrep (`p/default`) | Code patterns: command and shell injection, disabled TLS checks, insecure sockets, unsafe HTML | `.semgrepignore`, `SEMGREP_EXCLUDED` in the script | No | Warning |
+| osv-scanner | Known vulnerabilities in the lockfiles a PR changes | none | No | CVSS 7 and up high, the rest a warning |
+| Lockfile sources | A dependency fetched from git or a registry other than crates.io or npm | `TRUSTED_SOURCES` in the script | No | High |
+| Allow markers | An outside PR's `gitleaks:allow` / `secret-scan: allow` lines, which silence the secret checks | the script | No | Warning |
+
+`python3 tools/security-scan.py <pr> --head <sha>` runs them on what a pull request adds: only findings its base
+doesn't already have count, so the dependency advisories and audit hits already on `dev` don't drown a review. It
+runs nothing from the PR: it fetches the head without a checkout, exports the changed files with `git archive` into a
+scratch folder, and reads every config from `origin/dev`, so a PR can't tune the scan of itself. Exit 0 is clean, 1
+warnings only, 2 a high finding; a missing or failing tool is a warning that its check didn't run. It takes about 5
+seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). The `review-issue-pr` code lens runs it before
+anything else and judges each finding real or a false positive it can show from the code; a real high finding holds
+the item for the maintainer ([steps](issue-pr-review.md#steps)). CI's *Security scan* (`.github/workflows/security.yml`,
+`pull_request`, read-only token, no secrets) runs the same script on every pull request: a high finding fails it, the
+warnings are in the run's summary and its SARIF in the run's artifacts. On an outside PR that run uses the PR's own copy
+of the script, so it is only a second opinion.
+
+Left out on purpose: `cargo-deny` (it runs cargo on the PR's manifests, and a PR's `.cargo/config.toml` can make cargo
+run commands; the lockfile source check and osv-scanner cover what it would add), GitHub's dependency review (it needs
+the repository's dependency graph, which is off), and CodeQL (slow, and Swift needs macOS runners).
+
 ## Pull requests
 
-Read the whole diff first (`gh pr diff <n>`; a diff GitHub won't serve: `git fetch origin pull/<n>/head:refs/remotes/pr/<n>`
+Run the [scanners](#tools) first (`python3 tools/security-scan.py <n> --head <head sha>`), then read the whole diff (`gh pr diff <n>`; a diff GitHub won't serve: `git fetch origin pull/<n>/head:refs/remotes/pr/<n>`
 and `git diff origin/dev...pr/<n>`). Nothing from the branch runs on this machine before that, and fork CI runs are
 approved only after it (an approved run executes the contributor's code with the repository's CI context).
 

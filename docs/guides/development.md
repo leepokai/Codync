@@ -151,17 +151,21 @@ git config core.hooksPath .githooks
 The same setting turns on `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](build-cache.md)).
 
 A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
-changes as the index holds them) and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there
-(on the files as they are on disk). `commit-msg` checks the message against
+changes as the index holds them, invisible or bidi Unicode and secret files such as `.env` or private keys among
+them) and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
+disk). Then the [security scanners](security-check.md#tools) on the staged changes only: `gitleaks` on the staged
+lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner
+that isn't installed is skipped with a warning naming its `brew install`, since CI's *Security scan* runs it on the
+pull request anyway; install them once (`brew install gitleaks actionlint zizmor`). `commit-msg` checks the message against
 [the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`).
 
 Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
 `host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
 `android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
-`screen-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`), `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](test-stack.md#macos-only-on-release-pull-requests)); `repo-lint.yml` and
+`screen-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`), `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](test-stack.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
-manual) run on every PR. The iPhone's macOS jobs, `kit.yml` (SwiftLint and the Kit tests) and `ios-e2e.yml` (every
+manual) and `security.yml` (the [security scanners](security-check.md#tools) on what the PR adds) run on every PR. The iPhone's macOS jobs, `kit.yml` (SwiftLint and the Kit tests) and `ios-e2e.yml` (every
 Maestro flow on a simulator, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
 requires them ([phones in CI](test-stack.md#phones-in-ci)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements

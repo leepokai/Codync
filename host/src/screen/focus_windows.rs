@@ -1,0 +1,116 @@
+//! The focused control on Windows, read with UI Automation for `type_login`. Windows has one
+//! focus, in the front window, so that's the only app it can read.
+
+use super::login::{Field, Outcome, Refused};
+use anyhow::{Context, Result, anyhow, bail};
+use std::time::Duration;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationValuePattern, UIA_DocumentControlTypeId, UIA_ValuePatternId,
+};
+use windows::core::{Owned, PWSTR};
+
+/// An app that doesn't answer accessibility calls must not hang the bot's turn.
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// Further from the desktop than any real page nests its controls.
+const MAX_DEPTH: usize = 200;
+/// How long a browser gets to build its page's accessibility tree.
+const WAKE: Duration = Duration::from_secs(1);
+
+pub(super) async fn focused_field(pid: Option<i64>) -> Result<Field, Refused> {
+    let read = tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(read_awake));
+    let field = match read.await {
+        Ok(Ok(Ok(field))) => field,
+        Ok(Ok(Err(e))) => return Err(unreadable(e)),
+        Ok(Err(e)) => return Err(unreadable(e.into())),
+        Err(_) => return Err(unreadable(anyhow!("the app didn't answer in time"))),
+    };
+    if pid.is_some() && pid != field.pid {
+        return Err(Outcome::NotFront.refused(anyhow!(
+            "That app isn't in front: the focused field is in {}. Bring its window to the front, click the field, and retry.",
+            field.app
+        )));
+    }
+    Ok(field)
+}
+
+fn unreadable(e: anyhow::Error) -> Refused {
+    Outcome::Unreadable.refused(e.context(
+        "Can't read the focused field. Click it again and retry (a window running as administrator is out of reach)",
+    ))
+}
+
+/// Chromium builds its pages' accessibility tree only once something asks, so the first answer
+/// shows no page: look again after a moment.
+fn read_awake() -> Result<Field> {
+    let first = read()?;
+    if !first.pages.is_empty() {
+        return Ok(first);
+    }
+    std::thread::sleep(WAKE);
+    read()
+}
+
+/// The focused control: its app, whether it's a password field, and the address of every web
+/// page (UI Automation document) around it.
+fn read() -> Result<Field> {
+    // SAFETY: no reserved pointer; a thread already in the multithreaded apartment answers S_FALSE.
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+    // SAFETY: COM is initialized on this thread, and `CUIAutomation` implements `IUIAutomation`.
+    let ui: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a plain COM call on an interface COM just created; the same holds for every call below.
+    let focused = unsafe { ui.GetFocusedElement() }.context("nothing has the keyboard focus")?;
+    // SAFETY: as above.
+    let pid = u32::try_from(unsafe { focused.CurrentProcessId() }?)?;
+    let mut field = Field {
+        app: app_name(pid)?,
+        pid: Some(pid.into()),
+        // SAFETY: as above.
+        secure: unsafe { focused.CurrentIsPassword() }?.as_bool(),
+        pages: Vec::new(),
+    };
+    // SAFETY: as above.
+    let (walker, desktop) = unsafe { (ui.ControlViewWalker()?, ui.GetRootElement()?) };
+    let mut element = focused;
+    for _ in 0..MAX_DEPTH {
+        // SAFETY: as above.
+        if unsafe { ui.CompareElements(&element, &desktop) }?.as_bool() {
+            return Ok(field);
+        }
+        // SAFETY: as above.
+        if unsafe { element.CurrentControlType() }? == UIA_DocumentControlTypeId {
+            // A browser's document holds its address as its value.
+            // SAFETY: as above.
+            let value: IUIAutomationValuePattern = unsafe { element.GetCurrentPatternAs(UIA_ValuePatternId) }
+                // A missing pattern comes back as an error reading "completed successfully".
+                .map_err(|_| anyhow!("the page doesn't say its address"))?;
+            // SAFETY: as above.
+            let page = unsafe { value.CurrentValue() }?.to_string();
+            if page.is_empty() {
+                bail!("the page doesn't say its address");
+            }
+            field.pages.push(page);
+        }
+        // SAFETY: as above.
+        element = unsafe { walker.GetParentElement(&element) }?;
+    }
+    bail!("the focused field is nested too deep to check")
+}
+
+/// `C:\…\msedge.exe` → `msedge`: the program's own name, which no page or window title can set.
+fn app_name(pid: u32) -> Result<String> {
+    // SAFETY: asks only for query access; the handle is closed when `Owned` drops.
+    let process = unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)?) };
+    let mut path = [0u16; 1024];
+    let mut len = u32::try_from(path.len())?;
+    // SAFETY: `len` is the buffer's size going in and the path's length coming out.
+    unsafe { QueryFullProcessImageNameW(*process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &raw mut len) }?;
+    let path = String::from_utf16_lossy(&path[..usize::try_from(len)?]);
+    std::path::Path::new(&path)
+        .file_stem()
+        .map(|name| name.to_string_lossy().into_owned())
+        .context("the app has no program name")
+}

@@ -484,7 +484,8 @@ on a Unix socket, numbers each line it writes and keeps what the app hasn't conf
 an agent under one, `Acp::detach` leaves it running and `Acp::attach` reaches it again from the next process, with
 the lines it missed and the requests no one answered. **Only `Detach` leaves the agent running**: a connection that
 ends any other way stops it, and a detached shim stops its agent after 10 minutes without an app (`UNATTENDED`).
-Without a working shim the agent starts as `spawn` starts it.
+Without a working shim the agent starts as `spawn` starts it. On Linux under systemd each shim gets a scope of its own,
+in `Shim::slice` when the app sets one (a name `shim::valid_slice` takes).
 
 The protocol, what the host leaves running and how the next host takes a turn over:
 [agents that outlive a host restart](../architecture/agent-shim.md).
@@ -495,7 +496,7 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 |---|---|---|---|
 | Command lines | `sh -c` | `sh -c` | `cmd /c`, the line in a variable |
 | Process tree | its own session | its own session | job object, started suspended |
-| Shim | yes | yes; under systemd in a scope of its own | none: agents end with the app (`acp/unshimmed.rs`) |
+| Shim | yes | yes; under systemd in a scope of its own, in `Shim::slice` when set | none: agents end with the app (`acp/unshimmed.rs`) |
 | System proxy passed on | yes | no (Python reads only the environment) | no (its bypass list covers loopback) |
 | Login `PATH` | login shell | login shell | registry |
 | Account folders | symlinks | symlinks | junctions; a file is copied once |

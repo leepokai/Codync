@@ -27,7 +27,8 @@ pub async fn enable(hub: &Hub) {
     match std::env::current_exe().and_then(|exe| program(&exe, &folder)) {
         Ok(program) => {
             warm(program.clone()).await;
-            let _ = SHIM.set(codync_agent::shim::Shim { program, args: vec![SUBCOMMAND.into()], dir: dir() });
+            let shim = codync_agent::shim::Shim { program, args: vec![SUBCOMMAND.into()], dir: dir(), slice: slice() };
+            let _ = SHIM.set(shim);
         }
         Err(error) => {
             tracing::warn!(
@@ -35,6 +36,26 @@ pub async fn enable(hub: &Hub) {
                 "agents won't outlive the host: its executable couldn't be copied"
             );
             report(hub, Keeping::Unavailable(Unavailable::NoCopy), None);
+        }
+    }
+}
+
+/// The systemd slice the operator puts agents in (`CODYNC_AGENT_SLICE`).
+fn slice() -> Option<String> {
+    slice_from(std::env::var_os("CODYNC_AGENT_SLICE"))
+}
+
+/// `value` as a slice; one systemd wouldn't take is ignored with a warning, or every agent would start without a shim.
+fn slice_from(value: Option<std::ffi::OsString>) -> Option<String> {
+    let value = value.filter(|v| !v.is_empty())?;
+    match value.to_str() {
+        Some(name) if codync_agent::shim::valid_slice(name) => Some(name.to_owned()),
+        _ => {
+            tracing::warn!(
+                slice = %value.display(),
+                "CODYNC_AGENT_SLICE isn't a slice name: agents start in the default slice"
+            );
+            None
         }
     }
 }
@@ -128,8 +149,21 @@ pub async fn stop_all() {
 
 #[cfg(test)]
 mod tests {
-    use super::{program, sockets_dir};
+    use super::{program, slice_from, sockets_dir};
     use std::path::Path;
+
+    #[test]
+    fn only_a_slice_name_puts_agents_in_a_slice() {
+        assert_eq!(slice_from(Some("codync-agents.slice".into())).as_deref(), Some("codync-agents.slice"));
+        for ignored in [None, Some(""), Some("codync-agents"), Some("a--b.slice")] {
+            assert_eq!(slice_from(ignored.map(Into::into)), None, "{ignored:?}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt as _;
+            assert_eq!(slice_from(Some(std::ffi::OsString::from_vec(b"\xffa.slice".to_vec()))), None);
+        }
+    }
 
     #[test]
     fn shims_run_one_copy_of_the_latest_build() {

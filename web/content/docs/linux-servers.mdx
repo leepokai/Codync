@@ -108,6 +108,24 @@ codync-host devices                  # devices that can use this computer
 codync-host devices revoke <key>     # removes one; it disconnects at once
 ```
 
+## Give agents a slice of their own
+
+Under systemd, each bot's agent runs in a scope of its own, outside the host's service, so restarting the host leaves it working. These scopes go in your user's default slice (`app.slice`). To give agents memory limits of their own, or let systemd-oomd stop them while the slice is under memory pressure (with `systemd-oomd` running; on Debian and Ubuntu it is the `systemd-oomd` package), put them in a slice you set up:
+
+1. Create the slice, for example `~/.config/systemd/user/codync-agents.slice`:
+
+   ```ini
+   [Slice]
+   MemoryHigh=8G
+   MemoryMax=10G
+   ManagedOOMMemoryPressure=kill
+   ```
+
+2. Run `systemctl --user daemon-reload`.
+3. Run `systemctl --user edit codync-host`, add `[Service]` and `Environment=CODYNC_AGENT_SLICE=codync-agents.slice`, then `systemctl --user restart codync-host`.
+
+Agents that start from then on run in that slice: `systemd-cgls --user-unit codync-agents.slice` lists them. Agents already running stay where they are until they start again. The name must end in `.slice` and use only letters, digits and `-_.:`, with no dash at its start or end and no two in a row; the host ignores any other value and logs a warning. A dash nests slices, as everywhere in systemd: `codync-agents.slice` sits inside `codync.slice`.
+
 ## Limits on a headless server
 
 - **Remote screen and computer use need a display.** They work on a desktop session or a plain X server, a virtual one included (Xvfb, with `DISPLAY` set in the host's service environment). They turn on only while a display runs, so on a server without one they stay off and nothing else is affected. The screen helper needs glibc 2.39 or newer and GStreamer 1.22 or newer with the base, good and bad plugins (plus the ugly plugins for the x264 encoder on a computer without a hardware H.264 encoder, and the libnice plugin: on Debian and Ubuntu, `gstreamer1.0-plugins-ugly` and `gstreamer1.0-nice`); a desktop with a screen-sharing dialog (GNOME, KDE) also needs PipeWire and xdg-desktop-portal. Codync Cloud computers get a display by themselves. See [Computer use](/docs/computer-use).

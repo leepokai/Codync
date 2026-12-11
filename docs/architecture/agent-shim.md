@@ -17,7 +17,9 @@ codync-host serve ──socket──▶ codync-host agent-shim <socket> ──st
   time.
 - The shim runs in a session of its own (`setsid`), so launchd stopping the host's job leaves it running. A Linux host
   started by systemd puts it in a scope of its own (`systemd-run --user --scope`), as stopping the service ends
-  everything in the service's cgroup.
+  everything in the service's cgroup. `CODYNC_AGENT_SLICE=<name>.slice` in the host's environment puts those scopes
+  in that slice (`--slice`), so an operator can give agents memory limits and systemd-oomd rules of their own; a name
+  that isn't a slice is ignored with a warning (`agent/shim.rs`, checked by `codync_agent::shim::valid_slice`).
 - `Acp::spawn_shimmed` / `Acp::attach` / `Acp::detach` (`acp/shimmed.rs`) are the host side: the same `Acp` as
   before, writing to the shim's socket instead of a pipe. Without a working shim (the binary can't start, a socket
   path too long), the agent starts as before.

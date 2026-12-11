@@ -63,7 +63,7 @@ pub use tasks::{
     Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
     wire, working_threads,
 };
-pub use tasks::{task_title, thread_of_task, thread_works};
+pub use tasks::{setups as task_setups, task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,

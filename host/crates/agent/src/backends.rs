@@ -233,6 +233,19 @@ pub fn installed(id: &str) -> bool {
     harness(id).is_some_and(|h| installed_cli(h).is_some())
 }
 
+/// Where `backend`'s CLI is installed (by its harness id or its registry entry's), if it is.
+pub fn cli_path(backend: &str) -> Option<std::path::PathBuf> {
+    harness_of(backend).and_then(installed_cli)
+}
+
+/// `backend`'s ACP registry entry: its harness's, or its own when it has no harness.
+pub fn registry_build(backend: &str) -> Option<Value> {
+    match harness_of(backend) {
+        Some(h) => h.registry.and_then(registry::agent),
+        None => registry::agent(backend),
+    }
+}
+
 // MARK: listing + launching
 
 /// Every harness the phone can pick, installed ones first.

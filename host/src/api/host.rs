@@ -141,6 +141,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
             // the object above is as long as `json!` takes.
             hello["threadAgent"] = true.into();
+            // Agents carry `enabled` and `uninstallable`; `setAgentEnabled`, `agentUsage` and
+            // `uninstallAgent` manage them (`agent::agents`).
+            hello["agentManagement"] = true.into();
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
@@ -166,6 +169,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::agent::refresh_search_path(hub).await?;
             crate::market::agent_sign_in::refresh(hub).await;
             json!({"backends": agents(hub)})
+        }
+        // Whether an agent is offered for new picks (`agent::agents`); bots already set to it keep running.
+        // The new list also broadcasts to this computer's other open clients, so every one follows at once.
+        "setAgentEnabled" => {
+            let enabled = b["enabled"].as_bool().context("enabled must be a boolean")?;
+            crate::agent::agents::set_enabled(&hub.store, str_arg(&b, "backend")?, enabled)?;
+            let backends = agents(hub);
+            let _ = hub.events.send(json!({"type": "backends", "backends": backends}));
+            json!({"backends": backends})
+        }
+        // Who still uses an agent, by name: for the warning before disabling one, and the refusal before
+        // uninstalling it (`uninstallAgent` checks again under its own guard).
+        "agentUsage" => {
+            json!({"users": crate::agent::agents::users(&hub.store, str_arg(&b, "backend")?)})
+        }
+        // Everything Codync installed for an agent comes off this computer; refused while it is still used.
+        // The new list also broadcasts to this computer's other open clients, so every one follows at once.
+        "uninstallAgent" => {
+            crate::agent::agents::uninstall(hub, str_arg(&b, "backend")?).await?;
+            let backends = agents(hub);
+            let _ = hub.events.send(json!({"type": "backends", "backends": backends}));
+            json!({"backends": backends})
         }
         // A new login profile for an agent, not signed in yet: `kind` is `account` (its sign-in follows:
         // `agentSetup` or `agentAuthenticate` with it) or `apiKey` (`setLoginProfileKeys` gives it its keys).
@@ -400,6 +425,7 @@ fn agents(hub: &Hub) -> Vec<Value> {
     let mut agents = backends::list();
     crate::agent::login_profiles::annotate(&hub.store, &mut agents);
     crate::agent::mcp_status::annotate(&mut agents);
+    crate::agent::agents::annotate(&hub.store, &mut agents);
     agents
 }
 

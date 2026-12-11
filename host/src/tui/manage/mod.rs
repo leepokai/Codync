@@ -137,6 +137,10 @@ pub enum Reply {
     LoginProfileAdded(String),
     /// `setLoginProfileKeys` for a login profile of that agent: its key form closes and its sheet shows the answer.
     LoginKeys(String),
+    /// Who still uses an agent (`agentUsage`), asked before turning it off: anyone, and its sheet asks first.
+    AgentUsage(String),
+    /// `setAgentEnabled` / `uninstallAgent` for that agent: its sheet shows the answer, with the new agent list.
+    AgentManaged(String),
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
@@ -247,6 +251,8 @@ pub struct Market {
     pub loading: bool,
     pub cursor: usize,
     pub error: Option<String>,
+    /// Disabled agents show in the Agents list too (hidden by default, as in the pickers).
+    pub show_disabled: bool,
 }
 
 pub enum Row<'a> {
@@ -289,6 +295,13 @@ pub enum SetupRow {
     AddAccount,
     /// Adds an API key login profile; its key form follows.
     AddApiKey,
+    /// Turns the agent on or off for new picks on this computer (`setAgentEnabled`); off asks who still uses it first.
+    Enabled,
+    /// Pins the agent on this terminal, or unpins it: pinned agents list first in Extensions.
+    Pin,
+    /// Uninstalls what Codync installed for the agent on this computer (`uninstallAgent`); only offered where the host
+    /// says it installed some of it.
+    Uninstall,
 }
 
 pub struct Input {

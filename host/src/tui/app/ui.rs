@@ -168,6 +168,10 @@ pub enum ConfirmAct {
     RotateRoutineKey(String, String),
     RemoveConnector(String),
     RemoveSkill(String),
+    /// Turns an agent off on this computer after naming who still uses it (`setAgentEnabled`).
+    DisableAgent(String),
+    /// Uninstalls everything Codync installed for an agent on this computer (`uninstallAgent`).
+    UninstallAgent(String),
     /// Asks again before deleting every credential saved on this computer: it's dangerous and final.
     ResetCredentials,
     /// Deletes them (`resetCredentials`).

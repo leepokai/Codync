@@ -3,7 +3,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Overlay};
+use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::{AgentSetup, Fields, Input, Reply, SetupRow, Shell, Submit, ctrl, s};
 
 impl App {
@@ -66,6 +67,13 @@ impl App {
         }
         rows.push(SetupRow::Check);
         rows.push(SetupRow::Brings);
+        if self.agent_management {
+            rows.push(SetupRow::Enabled);
+        }
+        rows.push(SetupRow::Pin);
+        if self.agent_management && b.is_some_and(|b| b["uninstallable"] == true) {
+            rows.push(SetupRow::Uninstall);
+        }
         if let Some(login_profiles) = self.login_profiles(&a.backend) {
             rows.push(SetupRow::DefaultLoginProfile);
             rows.extend(login_profiles.iter().cloned().map(SetupRow::LoginProfile));
@@ -188,6 +196,45 @@ impl App {
                         self.open_agent_gear(&backend);
                         return None;
                     }
+                    // Turning an agent off is allowed while bots use it (they keep running on it), but says who
+                    // they are first: the answer to `agentUsage` opens the warning.
+                    Some(SetupRow::Enabled) => {
+                        let enabled = self
+                            .backends
+                            .iter()
+                            .find(|b| b["id"] == backend.as_str())
+                            .is_some_and(|b| b["enabled"] != false);
+                        a.busy = true;
+                        a.error = None;
+                        if enabled {
+                            self.sheet("agentUsage", json!({"backend": backend}), Reply::AgentUsage(backend.clone()));
+                        } else {
+                            self.sheet(
+                                "setAgentEnabled",
+                                json!({"backend": backend, "enabled": true}),
+                                Reply::AgentManaged(backend.clone()),
+                            );
+                        }
+                    }
+                    Some(SetupRow::Pin) => self.toggle_pinned_agent(&backend),
+                    Some(SetupRow::Uninstall) => {
+                        let name = self.agent_name(&backend);
+                        let c = Confirm {
+                            title: tr("Uninstall {name}?").replace("{name}", &name),
+                            detail: fill(
+                                &tr(
+                                    "This removes what Codync installed for {name} on {host}. Its sign-ins stay on this computer.",
+                                ),
+                                &[("name", &name), ("host", &self.host.clone())],
+                            ),
+                            note: String::new(),
+                            button: "Uninstall",
+                            act: ConfirmAct::UninstallAgent(backend.clone()),
+                        };
+                        self.overlays.push(Overlay::Agent(a));
+                        self.overlays.push(Overlay::Confirm(c));
+                        return None;
+                    }
                     Some(SetupRow::Check | SetupRow::DefaultLoginProfile) | None => {
                         a.busy = true;
                         a.error = None;
@@ -268,6 +315,20 @@ impl App {
             json!({"backend": backend, "step": "login", "loginProfile": login_profile, "cols": cols, "rows": rows});
         self.sheet("agentSetup", body, Reply::Setup { login_profile: Some(login_profile.to_owned()), install: false });
         self.flash("Opening the terminal…");
+    }
+
+    /// Marks `backend`'s sheet busy (or done) while its management call is on its way.
+    pub(in crate::tui) fn set_agent_busy(&mut self, backend: &str, busy: bool) {
+        for o in &mut self.overlays {
+            if let Overlay::Agent(a) = o
+                && a.backend == backend
+            {
+                a.busy = busy;
+                if busy {
+                    a.error = None;
+                }
+            }
+        }
     }
 
     /// An answer that carries agent `backend`'s login profiles (`backends`): its sheet shows them.
@@ -637,5 +698,26 @@ mod tests {
         assert!(matches!(app.overlays.last(), Some(Overlay::Fields(f))
             if matches!(&f.submit, Submit::LoginProfileKeys { login_profile, .. } if login_profile == "k3")));
         assert!(app.shell.is_none());
+    }
+
+    #[tokio::test]
+    async fn management_rows_follow_the_host_flag_and_uninstallability() {
+        let mut app = crate::tui::app::test_app();
+        app.backends = vec![json!({"id": "claude", "installed": true, "signedIn": true, "uninstallable": true})];
+        let sheet =
+            AgentSetup { backend: "claude".into(), auth: None, busy: false, signing_in: None, cursor: 0, error: None };
+        let has = |app: &App| {
+            let rows = app.agent_rows(&sheet);
+            (
+                rows.iter().any(|r| matches!(r, SetupRow::Enabled)),
+                rows.iter().any(|r| matches!(r, SetupRow::Pin)),
+                rows.iter().any(|r| matches!(r, SetupRow::Uninstall)),
+            )
+        };
+        assert_eq!(has(&app), (false, true, false), "an older host: pinning is this terminal's own, the rest hides");
+        app.agent_management = true;
+        assert_eq!(has(&app), (true, true, true));
+        app.backends = vec![json!({"id": "claude", "installed": true, "signedIn": true, "uninstallable": false})];
+        assert_eq!(has(&app), (true, true, false), "nothing Codync installed: no uninstall");
     }
 }

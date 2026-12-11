@@ -324,6 +324,27 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
                 let what = tr("Runs {name} on keys you type or import from your login shell.");
                 ("+", "Add API key".to_owned(), fill(&what, &[("name", name)]))
             }
+            SetupRow::Enabled => {
+                let on = b.is_some_and(|b| b["enabled"] != false);
+                (
+                    if on { "✓" } else { "○" },
+                    "Enabled".to_owned(),
+                    "When off, it's hidden from the agent pickers. Bots already set to it keep running it.".to_owned(),
+                )
+            }
+            SetupRow::Pin => {
+                let pinned = app.pinned_agents.iter().any(|p| p == &a.backend);
+                (
+                    if pinned { "★" } else { "☆" },
+                    if pinned { "Unpin agent".to_owned() } else { "Pin agent".to_owned() },
+                    "Shown first in Extensions on this device.".to_owned(),
+                )
+            }
+            SetupRow::Uninstall => (
+                "✕",
+                "Uninstall".to_owned(),
+                format!("Removes what Codync installed for it on {}. Sign-ins stay.", app.host),
+            ),
         };
         let title = tr(&title);
         let detail = tr(&detail);
@@ -345,6 +366,15 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
         Some(SetupRow::LoginProfile(_)) => {
             format!("{keys} · r {} · x {}", tr("Rename login profile"), tr("Remove login profile"))
         }
+        Some(SetupRow::Enabled) => {
+            let on = b.is_some_and(|b| b["enabled"] != false);
+            format!("{keys} · ↵ {}", tr(if on { "Disable" } else { "Enable" }))
+        }
+        Some(SetupRow::Pin) => {
+            let pinned = app.pinned_agents.iter().any(|p| p == &a.backend);
+            format!("{keys} · ↵ {}", tr(if pinned { "Unpin agent" } else { "Pin agent" }))
+        }
+        Some(SetupRow::Uninstall) => format!("{keys} · ↵ {}", tr("Uninstall")),
         row if app.failed_setup(&a.backend, row).is_some() => format!("{keys} · t {}", tr("Try again")),
         _ => keys.into_owned(),
     };

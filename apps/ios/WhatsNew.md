@@ -33,11 +33,13 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.60.0
 ### zh-Hant
+- Extensions 的 Agents 可以管理每個 agent 在這台電腦上的狀態：停用後不會出現在新的 agent 選擇裡（已設定的 bot 照常執行，停用前會先告訴你哪些 bot、thread 或備援還在用它）；常用的可以置頂（置頂只留這台裝置）；Codync 自己安裝的 agent 可以直接卸載，仍被使用時會攔下並說明是誰。還沒安裝的 registry agent 照常可用。
 - 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。
 - 登入設定頁（Claude Code、Codex）新增「MCP servers」卡：選一個登入，看它帶進來的帳號連接器和共用設定的連線狀態（已連線、需要驗證、失敗），唯讀。
 - /side 側問不再限 Claude Code：能以唯讀方式執行的 agent 都能回答，不會改動任何東西；無法保持唯讀的 agent 會直接告訴你。
 
 ### en-US
+- Extensions › Agents now manages each agent on that computer: turn one off and it leaves the new pickers (bots already set to it keep running; you'll be told which bots, threads or fallbacks still use it first), pin the ones you use most (pins stay on this device), and uninstall what Codync itself installed — refused, with the reason named, while anything still uses it. Registry agents you haven't installed still work as before.
 - A plan thread's choice card is now always at the bottom, no longer pushed up by what the agent wrote after asking.
 - Login profiles (Claude Code, Codex) gets an MCP servers card: pick a login to see the account connectors it brings and how the shared setup stands (connected, needs auth, failed), read only.
 - /side side questions no longer need Claude Code: any agent that can be held read only answers, changing nothing; one that can't says so.

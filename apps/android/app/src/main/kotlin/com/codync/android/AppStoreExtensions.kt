@@ -211,6 +211,15 @@ suspend fun AppStore.renameLoginProfile(backend: String, loginProfile: String?, 
     showBackends(hostQuery("renameLoginProfile", body("backend" to backend, "loginProfile" to loginProfile, "name" to name)))
 /** The host refuses while a bot still uses the login profile, and says so. */
 suspend fun AppStore.removeLoginProfile(loginProfile: String) = showBackends(hostQuery("removeLoginProfile", body("loginProfile" to loginProfile), 60_000))
+/** Offers an agent for new picks, or hides it from the pickers (bots already set to it keep running). */
+suspend fun AppStore.setAgentEnabled(backend: String, enabled: Boolean) =
+    showBackends(hostQuery("setAgentEnabled", buildJsonObject { put("backend", backend); put("enabled", enabled) }))
+/** Who still uses an agent, by name: the warning before disabling one. */
+suspend fun AppStore.agentUsage(backend: String): List<String> =
+    WireJson.decodeFromJsonElement(hostQuery("agentUsage", body("backend" to backend)).jsonObject.getValue("users"))
+/** Removes everything Codync installed for an agent on this computer; the host refuses while still used, and says so. */
+suspend fun AppStore.uninstallAgent(backend: String) =
+    showBackends(hostQuery("uninstallAgent", body("backend" to backend), 180_000))
 /** An API key profile's variables: [vars] as typed ("" removes one), [import] the names whose values the host copies from the login shell now. */
 suspend fun AppStore.setLoginProfileKeys(loginProfile: String, vars: Map<String, String> = emptyMap(), import: List<String> = emptyList()) =
     showBackends(hostQuery("setLoginProfileKeys", buildJsonObject { put("loginProfile", loginProfile); put("vars", WireJson.encodeToJsonElement(vars))

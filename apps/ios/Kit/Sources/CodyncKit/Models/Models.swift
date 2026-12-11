@@ -310,12 +310,22 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var loginKeys: [String]?
     /// True when the host lists this agent's MCP servers per login (`agentMcp`). Nil on older hosts.
     public var agentMcp: Bool?
+    /// Offered for new picks on this computer (`setAgentEnabled`). Nil from older hosts, which offer every agent.
+    public var enabled: Bool?
+    /// Codync installed part of this agent itself and can uninstall it (`uninstallAgent`). Nil on older hosts.
+    public var uninstallable: Bool?
 
     /// An account login profile's agent signs it in itself, in a browser on the computer: no terminal opens.
     public var loginProfilesSignInInBrowser: Bool { loginProfileSignIn == "browser" }
 
     /// The host lists this agent's MCP servers per login (`agentMcp`).
     public var supportsAgentMcp: Bool { agentMcp == true }
+
+    /// Offered for new picks: a host that doesn't say (an older one) offers every agent.
+    public var isEnabled: Bool { enabled != false }
+
+    /// Codync can uninstall what it installed for this agent on this computer.
+    public var canUninstall: Bool { uninstallable == true }
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
@@ -445,6 +455,9 @@ public struct Hello: Codable, Sendable {
     /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
     /// way in shows.
     public var planThreads: Bool?
+    /// Agents carry `enabled` and `uninstallable`, managed by `setAgentEnabled` and `uninstallAgent`.
+    /// Missing on older hosts: no management shows.
+    public var agentManagement: Bool?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {

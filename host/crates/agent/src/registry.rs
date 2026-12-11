@@ -21,6 +21,9 @@ const REFRESH_EVERY: Duration = Duration::from_hours(24);
 
 static CACHE: Mutex<Option<Value>> = Mutex::new(None);
 
+/// One download (binary or npx cache) at a time, so an uninstall can't race an install side by side.
+static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// How this machine would launch a registry agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Launch {
@@ -240,7 +243,6 @@ fn npx_cmd(npx: &Value) -> Cmd {
 /// found" on every later run. So the download happens here, without the handshake's timeout,
 /// and a half-finished one is started over.
 async fn prepare_npx(package: &str, name: &str, progress: &impl Fn(&str)) -> Result<()> {
-    static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one_at_a_time = INSTALLING.lock().await;
     let dir = npm_cache().await?.join("_npx").join(npx_hash(package));
     if tokio::fs::try_exists(dir.join("package.json")).await.unwrap_or(false) {
@@ -257,7 +259,12 @@ async fn prepare_npx(package: &str, name: &str, progress: &impl Fn(&str)) -> Res
         .kill_on_drop(true)
         .output();
     let failure = match tokio::time::timeout(Duration::from_mins(20), install).await {
-        Ok(Ok(out)) if out.status.success() => return Ok(()),
+        // The marker names it as Codync's download: an entry already in the cache (the user's own npx run)
+        // has none, and an uninstall never removes it.
+        Ok(Ok(out)) if out.status.success() => {
+            let _ = tokio::fs::write(dir.join(".codync"), "").await;
+            return Ok(());
+        }
         Ok(Ok(out)) => npm_error(&String::from_utf8_lossy(&out.stderr)).to_owned(),
         Ok(Err(e)) => format!("{e}"),
         Err(_) => "timed out".to_owned(),
@@ -307,6 +314,99 @@ pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
     }
 }
 
+/// `agent` has a downloaded binary build fully installed (any version's `.installed` marker is there), checked
+/// without asking npm anything, for the agent list.
+pub fn download_installed(agent: &Value) -> bool {
+    if launch_kind(agent) != Some(Launch::Download) {
+        return false;
+    }
+    let Some(id) = agent["id"].as_str().and_then(safe_component) else { return false };
+    let dir = super::setup::get().data_dir.join("agents").join(id);
+    std::fs::read_dir(&dir).is_ok_and(|entries| entries.flatten().any(|e| e.path().join(".installed").is_file()))
+}
+
+/// Removes every downloaded binary build of `agent` (all versions under `~/.codync/agents/<id>`): whether
+/// anything was removed. Takes the install lock, so it can't delete a folder an install is writing.
+pub async fn remove_download(agent: &Value) -> Result<bool> {
+    if launch_kind(agent) != Some(Launch::Download) {
+        return Ok(false);
+    }
+    let id = agent["id"].as_str().and_then(safe_component).ok_or_else(|| anyhow!("registry entry has a bad id"))?;
+    let dir = super::setup::get().data_dir.join("agents").join(id);
+    let _one_at_a_time = INSTALLING.lock().await;
+    let installed =
+        std::fs::read_dir(&dir).is_ok_and(|entries| entries.flatten().any(|e| e.path().join(".installed").is_file()));
+    if !installed {
+        return Ok(false);
+    }
+    let dir2 = dir.clone();
+    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir2)).await??;
+    STARTED_FROM.locked().retain(|p| !p.starts_with(&dir));
+    Ok(true)
+}
+
+/// npm's cache directory without asking npm (asking would run a process on whatever thread builds the agent
+/// list): the `NPM_CONFIG_CACHE` override, then a `cache=` in the user `.npmrc`, else npm's default
+/// (`~/.npm`, `%APPDATA%\npm-cache` on Windows). A project-local `.npmrc` cache is missed here;
+/// [`npm_cache`] still finds the real one when a run actually needs it.
+fn npm_cache_sync() -> Option<&'static Path> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        if let Some(cache) = std::env::var_os("NPM_CONFIG_CACHE").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(cache));
+        }
+        let home = std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
+        if let Some(home) = &home
+            && let Ok(rc) = std::fs::read_to_string(home.join(".npmrc"))
+            && let Some(cache) = rc.lines().filter_map(|line| line.trim().strip_prefix("cache=")).next_back()
+        {
+            let cache = cache.trim().trim_matches('"');
+            let path = if let Some(rest) = cache.strip_prefix("~/") { home.join(rest) } else { PathBuf::from(cache) };
+            if !cache.is_empty() {
+                return Some(path);
+            }
+        }
+        if cfg!(windows) {
+            return std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|v| PathBuf::from(v).join("npm-cache"));
+        }
+        home.map(|h| h.join(".npm"))
+    })
+    .as_deref()
+}
+
+/// Codync has `agent`'s npx package in npm's cache as its own download (the `.codync` marker [`prepare_npx`]
+/// leaves), checked without awaiting, for the agent list. An entry that was already in the cache -- the user's
+/// own npx run -- has no marker, so an uninstall never removes it.
+pub fn npx_cached(agent: &Value) -> bool {
+    if launch_kind(agent) != Some(Launch::Npx) {
+        return false;
+    }
+    let Some(package) = agent["distribution"]["npx"]["package"].as_str() else { return false };
+    npm_cache_sync().is_some_and(|cache| {
+        cache.join("_npx").join(npx_hash(package)).join("package.json").is_file()
+            && cache.join("_npx").join(npx_hash(package)).join(".codync").is_file()
+    })
+}
+
+/// Removes `agent`'s npx package from npm's cache (only its own per-package folder, which npm recreates on
+/// the next run): whether anything was removed.
+pub async fn remove_npx(agent: &Value) -> Result<bool> {
+    if launch_kind(agent) != Some(Launch::Npx) {
+        return Ok(false);
+    }
+    let package = agent["distribution"]["npx"]["package"].as_str().unwrap_or_default();
+    let dir = npm_cache().await?.join("_npx").join(npx_hash(package));
+    if !dir.join("package.json").is_file() {
+        return Ok(false);
+    }
+    let _one_at_a_time = INSTALLING.lock().await;
+    if !dir.join("package.json").is_file() {
+        return Ok(false);
+    }
+    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir)).await??;
+    Ok(true)
+}
+
 /// npx's cache key for one package spec (libnpmexec: the first 16 hex digits of its SHA-512).
 fn npx_hash(package: &str) -> String {
     use std::fmt::Write as _;
@@ -336,7 +436,6 @@ async fn install_binary(agent: &Value, target: &Value, cmd: &Path, progress: &im
     // A sign-in check and a usage reading can start the same agent at once: installing side by side,
     // each would delete the other's files.
     // ponytail: one lock for every agent's install, as npx has. Per agent if one big download holding up another hurts.
-    static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let dir = binary_dir(agent)?;
     // Before the `.installed` check: a removal running now either sees this folder or has already taken `.installed`.
     STARTED_FROM.locked().insert(dir.clone());

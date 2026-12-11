@@ -34,10 +34,13 @@ pub async fn with_defaults(hub: &Arc<Hub>, mut b: Value) -> Result<BotConfig> {
     if b["mode"].is_null() && b["kind"] != "group" {
         b["mode"] = codync_agent::modes::AUTO.into();
     }
-    // And the agent, when the client names none.
-    if b["backend"].as_str().is_none_or(str::is_empty) && b["kind"] != "group" {
+    // And the agent, when the client names none -- or names one turned off for new picks.
+    let named = b["backend"].as_str().unwrap_or("");
+    let disabled = crate::agent::agents::disabled_set(&hub.store);
+    let named_disabled = !named.is_empty() && disabled.contains(codync_agent::backends::agent_id(named));
+    if (named.is_empty() || named_disabled) && b["kind"] != "group" {
         let agents = tokio::task::spawn_blocking(codync_agent::backends::list).await?;
-        b["backend"] = default_backend(&agents).into();
+        b["backend"] = default_backend(&agents, &disabled).into();
     }
     serde_json::from_value(b).context("invalid bot")
 }
@@ -59,9 +62,16 @@ async fn default_connectors(hub: &Arc<Hub>) -> Result<Value> {
 }
 
 /// A new bot's agent (`agents` as `backends::list` gives them): Claude when it runs here, else the
-/// first one Codync knows that does. A registry agent nobody chose is never the default.
-fn default_backend(agents: &[Value]) -> &str {
-    let runnable = || agents.iter().filter(|a| a["available"] == true);
+/// first one Codync knows that does, never one turned off for new picks. A registry agent nobody
+/// chose is never the default; with none eligible the answer stays "claude" for want of a better one
+/// and the launch then fails naming it.
+fn default_backend<'a>(agents: &'a [Value], disabled: &std::collections::BTreeSet<String>) -> &'a str {
+    let runnable = || {
+        agents.iter().filter(|a| {
+            a["available"] == true
+                && a["id"].as_str().is_none_or(|id| !disabled.contains(codync_agent::backends::agent_id(id)))
+        })
+    };
     if runnable().any(|a| a["id"] == "claude") {
         return "claude";
     }
@@ -92,14 +102,17 @@ mod tests {
 
     #[test]
     fn the_default_agent_is_claude_then_the_first_known_one() {
-        assert_eq!(default_backend(&[]), "claude", "nothing installed");
+        let none = std::collections::BTreeSet::new();
+        assert_eq!(default_backend(&[], &none), "claude", "nothing installed");
         let mut agents = vec![
             json!({"id": "goose", "available": true, "curated": false}),
             json!({"id": "codex", "available": true, "curated": true}),
             json!({"id": "claude", "available": false, "curated": true}),
         ];
-        assert_eq!(default_backend(&agents), "codex");
+        assert_eq!(default_backend(&agents, &none), "codex");
         agents[2]["available"] = true.into();
-        assert_eq!(default_backend(&agents), "claude");
+        assert_eq!(default_backend(&agents, &none), "claude");
+        let off: std::collections::BTreeSet<String> = ["claude".to_owned()].into_iter().collect();
+        assert_eq!(default_backend(&agents, &off), "codex", "a disabled Claude is never the default");
     }
 }

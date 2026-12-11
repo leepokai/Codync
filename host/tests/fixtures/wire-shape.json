@@ -338,6 +338,7 @@
     "event:icons.iconsRevision": "number",
     "event:icons.type": "string",
     "hello": "object",
+    "hello.agentManagement": "bool",
     "hello.agentSetups": "array",
     "hello.analytics": "bool",
     "hello.autoOrder": "bool",

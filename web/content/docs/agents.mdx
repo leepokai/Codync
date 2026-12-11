@@ -98,9 +98,16 @@ Agents are set up from **Extensions**, which belongs to one computer:
 
 - **Desktop:** **Extensions** (four squares) in the bar of icons at the left of the window. With several computers, choose the computer at the top of the page, or use the Extensions button on its heading in the bot list.
 - **iPhone:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Extensions** on the computer.
+- **Android:** tap the computer's heading at the top of the Bots list and choose **Extensions**.
 - **Terminal UI:** press `A`.
 
-The **Agents** section shows each agent's status: **Installed**, **Not installed**, **Not signed in**, **Needs Node.js**, or **Sets up on first use** (registry agents). Select an agent to open its setup sheet. It walks through up to three steps.
+The **Agents** section shows each agent's status: **Installed**, **Not installed**, **Not signed in**, **Needs Node.js**, **Disabled**, or **Sets up on first use** (registry agents). Select an agent to open its setup sheet. It walks through up to three steps.
+
+In an agent's sheet you can also manage the agent on that computer:
+
+- **Enabled:** turn it off and it disappears from the agent pickers (a bot's agent, its fallbacks, a chat's agent switch). Bots already set to it keep running on it, and the sheet names them first — including bots that only use it as a fallback or for dreaming — so you can confirm on purpose. Turn it back on in its sheet; it stays findable here behind **Show disabled agents** (in the terminal, `alt+h`).
+- **Pin agent:** pins it to the top of the Agents list. Pins stay on the device you're holding, so each device has its own (in the terminal, `alt+p` on the agent, or ↵ on its sheet's Pin row).
+- **Uninstall:** when Codync itself installed (part of) the agent on this computer, its sheet offers to remove exactly that — its downloaded build, npm package or installer CLI. What you installed yourself is never offered. While a bot, a routine (through its bot), a fallback or a dreaming pick, or a saved task still uses it, uninstalling is refused and says who. Your sign-ins stay, so installing it again later signs in at once.
 
 ### Install
 

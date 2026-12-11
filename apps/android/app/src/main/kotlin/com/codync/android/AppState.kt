@@ -194,6 +194,8 @@ data class AppState(
     internal val botProjects: Boolean get() = hello?.get("projects")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's git projects can list shared folders, linked into each new worktree (`hello.worktreeFill`). */
     internal val worktreeFill: Boolean get() = hello?.get("worktreeFill")?.jsonPrimitive?.booleanOrNull == true
+    /** Agents can be turned on or off and uninstalled (`hello.agentManagement`). */
+    internal val offersAgentManagement: Boolean get() = hello?.get("agentManagement")?.jsonPrimitive?.booleanOrNull == true
     /** Outside apps can be given MCP access here; phones list and revoke them (`hello.mcpAccess`). */
     internal val mcpAccess: Boolean get() = hello?.get("mcpAccess")?.jsonPrimitive?.booleanOrNull == true
     /** The host opens plan threads (`hello.planThreads`): `/plan` and the + menu's Plan. */

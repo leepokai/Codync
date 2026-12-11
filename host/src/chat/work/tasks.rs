@@ -661,6 +661,18 @@ fn decode(json: &str) -> Vec<Task> {
         .collect()
 }
 
+/// Every task's own agent pick (`(bot, backend)`): the setups saved in the boxes, for checks that ask which
+/// agent a saved thread would start on (an agent uninstall must still see them).
+pub fn setups(store: &Store) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for bot in bots(store) {
+        for backend in load(store, &bot).into_iter().filter_map(|task| task.setup.backend) {
+            out.push((bot.clone(), backend));
+        }
+    }
+    out
+}
+
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {

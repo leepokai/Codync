@@ -84,6 +84,11 @@ import kotlinx.coroutines.launch
     var agent by remember { mutableStateOf<AgentTarget?>(null) }
     var addingNode by remember { mutableStateOf(false) }
     var showCredentials by remember { mutableStateOf(false) }
+    /// Disabled agents stay out of Extensions too, until asked for (a search always finds them).
+    var showDisabled by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pinnedIds by remember(state.computer.id) { mutableStateOf(AgentPins.load(context, state.computer.id)) }
+    fun togglePin(backend: AgentBackend) { pinnedIds = AgentPins.toggle(context, state.computer.id, backend.id) }
     var section by remember { mutableStateOf(ExtensionSection.Agents) }
     val query = search.trim()
     fun submit() { scope.launch { connectors.load(query) } }
@@ -96,12 +101,15 @@ import kotlinx.coroutines.launch
         finally { loadingSkills = false }
     }
     val backends = agentBackends(state)
-    val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
+    val allAgents = backends.filter { it.available || it.installed || it.curated }
+    val disabledCount = allAgents.count { !(it.installed && it.isEnabled) }
+    val agents = (if (showDisabled || query.isNotEmpty()) allAgents else allAgents.filter { it.installed && it.isEnabled })
+        .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }
     val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
-        (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
+        (section == ExtensionSection.Agents && (needsNode || disabledCount > 0 || state.setupNotices.isNotEmpty()))
     // Each section opens at its top.
     val listState = remember(section) { LazyListState() }
     @Composable fun Pins() {
@@ -109,25 +117,40 @@ import kotlinx.coroutines.launch
             if (b != null) { agent = AgentTarget(b, opensInstall = true) } else { addingNode = true }
         }
         if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
+        if (section == ExtensionSection.Agents && disabledCount > 0) {
+            SwitchRow("Show disabled and not installed agents", null, showDisabled, { showDisabled = it })
+        }
         if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New",
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }
         if (section == ExtensionSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New",
             icon = { TileIcon("square.and.pencil") }) { writingSkill = true }
     }
+    @Composable fun AgentRow(row: List<AgentBackend>) {
+        Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f),
+                pinned = backend.id in pinnedIds, onPin = { togglePin(backend) }) { agent = AgentTarget(backend) }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+
     /** The open section's list as lazy items, two agent tiles to a row, so a long list composes only the rows near view. */
     fun LazyListScope.lists() {
         when (section) {
             ExtensionSection.Agents -> if (agents.isEmpty()) item {
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
-            } else items(agents.chunked(2)) { row ->
-                Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (backend in row) AgentCard(backend, state.agentSetups.latest("install", backend.id), Modifier.weight(1f)) { agent = AgentTarget(backend) }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+            } else {
+                val pinnedAgents = pinnedIds.mapNotNull { id -> agents.firstOrNull { it.id == id } }
+                if (pinnedAgents.isNotEmpty()) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr("Pinned"), style = Type.subheadline.semibold, color = Palette.text)
+                        for (row in pinnedAgents.chunked(2)) AgentRow(row)
+                    }
                 }
+                items(agents.filter { it.id !in pinnedIds }.chunked(2)) { row -> AgentRow(row) }
             }
             // One item: each agent's card keeps its state (a browser sign-in under way) while the list scrolls.
             ExtensionSection.Logins -> item {
-                val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
+                val shown = allAgents.filter { it.loginProfiles != null }
                 if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
                     style = Type.body, color = Palette.secondary)
                 else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -212,7 +235,7 @@ import kotlinx.coroutines.launch
     CodyncSheet(addingConnector, { addingConnector = false }) { CustomConnectorSheet(state, store) }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
     CodyncSheet(writingSkill, { writingSkill = false }) { NewSkillSheet(store) }
-    CodyncSheet(agent, { agent = null }) { AgentSheet(it.backend, state, store, opensInstall = it.opensInstall) }
+    CodyncSheet(agent, { agent = null; pinnedIds = AgentPins.load(context, state.computer.id) }) { AgentSheet(it.backend, state, store, opensInstall = it.opensInstall) }
     CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
 

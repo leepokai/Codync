@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { rebase } from '@shared/draft-rebase'
 import { AUTO_MODE } from '@shared/agent-mode'
-import { draftOf, type Bot, type BotDraft } from '@shared/models'
+import { agentEnabled, draftOf, type Bot, type BotDraft } from '@shared/models'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import type { BotStore } from '../../store/bot-store'
 
@@ -52,8 +52,9 @@ export const normalized = (d: BotDraft, saved: Pick<Bot, 'backend' | 'command'> 
 export function fillDefaults(store: BotStore, draft: BotDraft): BotDraft {
   const next = { ...draft }
   const backends = store.hello?.backends ?? []
-  const first = backends.find((b) => b.available && b.curated === true)
-  if (backends.find((b) => b.id === next.backend)?.available !== true && first) next.backend = first.id
+  const first = backends.find((b) => b.available && b.curated === true && agentEnabled(b))
+  const current = backends.find((b) => b.id === next.backend)
+  if (current?.available !== true || (current && !agentEnabled(current))) next.backend = first?.id ?? ''
   return next
 }
 

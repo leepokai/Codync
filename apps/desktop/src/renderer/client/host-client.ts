@@ -135,6 +135,8 @@ export type HostEvent =
   /** One entry of a thread's transcript (never a chat's); the catch-up has none. */
   | { type: 'threadEntry'; thread: string; entry: Entry }
   | { type: 'usage'; usage: Usage }
+  /** The computer's agent list changed (an agent enabled, disabled or uninstalled on any device): live only, no rev. */
+  | { type: 'backends'; backends: Hello['backends'] }
   /** An agent's model list the computer just read (`loginProfile` null: the default login); no rev. */
   | { type: 'models'; backend: string; loginProfile: string | null; models: AgentModels }
   /** An artifact was published, updated or renamed (the catch-up replays it too). */
@@ -208,6 +210,8 @@ export function parseEvent(line: string): HostEvent | null {
     }
     case 'usage':
       return raw.usage ? { type, usage: raw.usage as Usage } : null
+    case 'backends':
+      return Array.isArray(raw.backends) ? { type, backends: raw.backends as Hello['backends'] } : null
     case 'models': {
       const models = raw.models as AgentModels | undefined
       if (typeof raw.backend !== 'string' || !Array.isArray(models?.models)) return null

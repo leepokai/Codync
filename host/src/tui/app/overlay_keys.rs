@@ -136,6 +136,22 @@ impl App {
                         ),
                         ConfirmAct::RemoveConnector(id) => self.call("removeConnector", json!({"id": id}), changed),
                         ConfirmAct::RemoveSkill(id) => self.call("removeSkill", json!({"id": id}), changed),
+                        ConfirmAct::DisableAgent(backend) => {
+                            self.set_agent_busy(backend, true);
+                            self.call(
+                                "setAgentEnabled",
+                                json!({"backend": backend, "enabled": false}),
+                                After::Sheet(Reply::AgentManaged(backend.clone())),
+                            );
+                        }
+                        ConfirmAct::UninstallAgent(backend) => {
+                            self.set_agent_busy(backend, true);
+                            self.call(
+                                "uninstallAgent",
+                                json!({"backend": backend}),
+                                After::Sheet(Reply::AgentManaged(backend.clone())),
+                            );
+                        }
                         ConfirmAct::ResetCredentials => self.ask_delete_credentials(),
                         ConfirmAct::DeleteCredentials => {
                             self.call("resetCredentials", json!({}), After::CredentialsReset);

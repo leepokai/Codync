@@ -51,19 +51,36 @@ extension MarketplaceView {
         if model.hello?.backends.contains(where: \.needsNode) == true {
             NodeNotice { addingNode = true }
         }
+        if disabledCount > 0 {
+            HStack(spacing: 12) {
+                Text(L10n.tr("Show disabled and not installed agents")).foregroundStyle(Palette.text)
+                Spacer(minLength: 8)
+                Toggle(L10n.tr("Show disabled and not installed agents"), isOn: $showDisabled)
+                    .labelsHidden()
+                    .toggleStyle(.codync)
+            }
+            .transition(.opacity)
+        }
         if agents.isEmpty {
             Text(query.isEmpty ? L10n.tr("No agents yet.") : L10n.tr("No agents match “{query}”.").replacingOccurrences(of: "{query}", with: query))
                 .foregroundStyle(Palette.secondary)
         } else {
+            let pinnedAgents = pinnedIds.compactMap { id in agents.first { $0.id == id } }
+            if !pinnedAgents.isEmpty {
+                Text(L10n.tr("Pinned")).font(.headline).foregroundStyle(Palette.text)
+                LazyVGrid(columns: agentColumns, spacing: 10) {
+                    ForEach(pinnedAgents) { b in agentCard(b) }
+                }
+            }
             LazyVGrid(columns: agentColumns, spacing: 10) {
-                ForEach(agents) { b in agentCard(b) }
+                ForEach(agents.filter { !pinnedIds.contains($0.id) }) { b in agentCard(b) }
             }
         }
     }
 
     /// Every agent here that takes login profiles, each with its default login and its others.
     @ViewBuilder private var loginsTab: some View {
-        let shown = agents.filter { $0.loginProfiles != nil && ($0.installed == true || $0.available) }
+        let shown = allAgents.filter { $0.loginProfiles != nil }
         if shown.isEmpty {
             Text(query.isEmpty ? L10n.tr("No agent here takes login profiles yet.") : L10n.tr("No agents match “{query}”.").replacingOccurrences(of: "{query}", with: query))
                 .foregroundStyle(Palette.secondary)

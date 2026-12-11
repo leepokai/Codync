@@ -1,5 +1,5 @@
 import { clockTime } from './clock-time.ts'
-import { isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
+import { agentEnabled, isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
 
 /** The host refuses more. */
 export const MAX_FALLBACKS = 3
@@ -77,7 +77,7 @@ export function addChoices(backends: Backend[], head: Step & { modelOptions?: Re
   const logins = own ? freeLogins(own, taken).filter((p) => p !== null || own.signedIn !== false) : []
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
   const again = own && head.backend !== 'custom' ? [{ step: { backend: head.backend, loginProfile: head.loginProfile ?? null, model: null, modelOptions: {} }, suggested: false }] : []
-  const others = backends.filter((b) => b.id !== head.backend && b.available).map((b) => ({ step: stepOn(b, taken), suggested: false }))
+  const others = backends.filter((b) => b.id !== head.backend && b.available && agentEnabled(b)).map((b) => ({ step: stepOn(b, taken), suggested: false }))
   // A step the chain has already (the head's own login on its own model, an agent with no login left) the host would drop.
   return [...suggested, ...again, ...others].filter((c) => !taken.some((t) => sameStep(t, c.step)))
 }

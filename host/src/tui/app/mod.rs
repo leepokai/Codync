@@ -257,8 +257,31 @@ pub struct App {
     pub thread_options: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
+    /// `hello.agentManagement`: agents carry `enabled` and `uninstallable`, managed by `setAgentEnabled` and
+    /// `uninstallAgent`.
+    pub agent_management: bool,
+    /// This terminal's pinned agents, newest first (saved per host url, like drafts; the phones keep their own).
+    pub pinned_agents: Vec<String>,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
     seen: analytics::Seen,
+}
+
+/// The saved-choice file of this terminal's pinned agents for the host at `url` (its digest names it, as for drafts).
+pub(super) fn pinned_agents_file(url: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let digest = Sha256::digest(url.as_bytes()).iter().fold(String::with_capacity(64), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    });
+    format!("tui-pinned-agents-{digest}.json")
+}
+
+/// This terminal's pinned agents for the host at `url`, newest first; none saved yet is empty.
+pub(super) fn load_pinned_agents(url: &str) -> Vec<String> {
+    super::choice::read(&pinned_agents_file(url))
+        .and_then(|saved| serde_json::from_str(&saved).ok())
+        .unwrap_or_default()
 }
 
 impl App {
@@ -268,6 +291,7 @@ impl App {
             artifact_titles: super::manage::ArtifactTitles::default(),
             client,
             tx,
+            pinned_agents: load_pinned_agents(&url),
             url,
             on_this_computer: true,
             port: crate::service::DEFAULT_PORT,
@@ -354,6 +378,7 @@ impl App {
             plan_threads: false,
             thread_options: false,
             keeps_work: false,
+            agent_management: false,
             seen: analytics::Seen::default(),
         }
     }

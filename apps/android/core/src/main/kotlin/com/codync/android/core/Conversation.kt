@@ -236,6 +236,8 @@ sealed interface MirrorEvent {
     data class Network(val view: NetworkView) : MirrorEvent
     /** Where the computer's installs stand, after any of them changed (started, asked something, ended): live only, no rev. */
     data class AgentSetups(val setups: List<AgentSetup>) : MirrorEvent
+    /** The computer's agent list changed (an agent enabled, disabled or uninstalled on any device): live only, no rev. */
+    data class Backends(val backends: List<AgentBackend>) : MirrorEvent
     /** The computer took a new name (a cloud computer renamed from any device): live only, its `hello` says it from now on. */
     data class Name(val name: String) : MirrorEvent
     /** The computer's automatic bot order was switched (from any device): live only, its `hello` says it from now on. */
@@ -278,6 +280,8 @@ sealed interface MirrorEvent {
             "network" -> runCatching { Network(NetworkView.decode(value.getValue("network"))) }.getOrDefault(Ignored)
             // Not worth a rewind: what this app can't read is left out, and the next stream's hello carries them again.
             "agentSetups" -> AgentSetups(AgentSetup.list(value["setups"]))
+            // Not worth a rewind: the next stream's hello carries the list again.
+            "backends" -> runCatching { Backends(WireJson.decodeFromJsonElement(value.getValue("backends"))) }.getOrDefault(Ignored)
             "name" -> value.text("name")?.let(::Name) ?: Ignored
             "autoOrder" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoOrder) ?: Ignored
             "botThreadStatus" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::BotThreadStatus) ?: Ignored

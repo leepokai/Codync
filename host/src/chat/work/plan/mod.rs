@@ -319,18 +319,18 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
 }
 
 /// A message the user writes to plan `task_id` of `bot` (`thread::message`): `/start` starts work from the latest plan
-/// without reaching the agent. An ordinary message answers the card that was open when it arrived, once per nonce.
-pub fn on_message(
+/// without reaching the agent. Pass the card open on arrival to `send`, and handle a named choice after the send.
+pub(super) fn on_message(
     hub: &Arc<Hub>,
     bot: &str,
     task_id: &str,
     expected: Option<&str>,
     text: &str,
     nonce: &str,
-    send: impl FnOnce() -> Result<Value>,
+    send: impl FnOnce(Option<&str>) -> Result<Value>,
 ) -> Result<Value> {
     let Some(task) = plan_task(&hub.store, bot, task_id) else {
-        return send();
+        return send(None);
     };
     if expected.is_some() {
         super::thread::write_target(&task, expected)?;
@@ -345,11 +345,11 @@ pub fn on_message(
         start::by_command(hub, bot, &task);
         return Ok(json!({"entry": entry, "reopened": false, "queued": false}));
     }
-    let sent = send()?;
+    let sent = send(task.start_card.as_deref())?;
     if !sent["queued"].is_null()
         && let Some(card) = task.start_card.as_deref()
     {
-        start::typed(hub, bot, task_id, card, text);
+        start::typed_choice(hub, bot, task_id, card, text);
     }
     Ok(sent)
 }

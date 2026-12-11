@@ -1,9 +1,9 @@
 //! The `entries` table: the transcript of every chat.
 
 use super::model::{Entry, EntryKind, Lane, side_ids};
-use super::{Store, logged, next_rev, now_ms};
+use super::{Store, logged, next_rev, now_ms, write_kv};
 use crate::LockExt;
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::fmt::Write as _;
@@ -87,6 +87,35 @@ fn entry_by_nonce(c: &Connection, bot_id: &str, nonce: &str) -> rusqlite::Result
     .optional()
 }
 
+fn insert_user_entry(
+    c: &Connection,
+    lane: &Lane,
+    turn: i64,
+    data: &Value,
+    received_since: Option<i64>,
+) -> Result<(Entry, bool)> {
+    if let Some(nonce) = data["clientNonce"].as_str().filter(|nonce| !nonce.is_empty())
+        && let Some(entry) = entry_by_nonce(c, &lane.chat, nonce)?
+        && received_since.is_none_or(|since| entry.created_at >= since)
+    {
+        return Ok((entry, false));
+    }
+    Ok((insert_entry(c, lane, EntryKind::User, turn, data)?, true))
+}
+
+fn read_entry(c: &Connection, id: &str) -> rusqlite::Result<Option<Entry>> {
+    c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()
+}
+
+fn update_entry_turn(c: &Connection, id: &str, turn: Option<i64>, data: &Value) -> Result<Option<Entry>> {
+    let rev = next_rev(c)?;
+    c.execute(
+        "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn) WHERE id = ?1",
+        params![id, rev, data.to_string(), now_ms(), turn],
+    )?;
+    Ok(read_entry(c, id)?)
+}
+
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
         insert_entry(&self.db.locked(), lane, kind, turn, data)
@@ -99,14 +128,33 @@ impl Store {
         data: &Value,
         received_since: Option<i64>,
     ) -> Result<(Entry, bool)> {
-        let c = self.db.locked();
-        if let Some(nonce) = data["clientNonce"].as_str().filter(|nonce| !nonce.is_empty())
-            && let Some(entry) = entry_by_nonce(&c, &lane.chat, nonce)?
-            && received_since.is_none_or(|since| entry.created_at >= since)
-        {
-            return Ok((entry, false));
-        }
-        Ok((insert_entry(&c, lane, EntryKind::User, turn, data)?, true))
+        insert_user_entry(&self.db.locked(), lane, turn, data, received_since)
+    }
+
+    /// Saves new plan feedback with the expired card and cleared work-box pointer; a duplicate updates neither.
+    pub(crate) fn insert_plan_feedback(
+        &self,
+        lane: &Lane,
+        turn: i64,
+        data: &Value,
+        card: &Entry,
+        work_box: (&str, &str),
+    ) -> Result<(Entry, Option<Entry>)> {
+        self.with_immediate(|tx| {
+            let (entry, added) = insert_user_entry(tx, lane, turn, data, None)?;
+            if !added {
+                return Ok((entry, None));
+            }
+            ensure!(
+                read_entry(tx, &card.id)?.is_some_and(|current| current.rev == card.rev),
+                "the plan's start card changed; retry the message"
+            );
+            let closed = update_entry_turn(tx, &card.id, None, &card.data)
+                .context("couldn't expire the start card")?
+                .context("the plan's start card is gone")?;
+            write_kv(tx, work_box.0, work_box.1).context("couldn't clear the start card from the plan")?;
+            Ok((entry, Some(closed)))
+        })
     }
 
     /// Deterministic IDs make routine transcript publication retryable after a crash.
@@ -141,13 +189,7 @@ impl Store {
 
     /// [`Self::update_entry`] that also moves the entry into `turn` when given (a queued message on its way out).
     pub fn update_entry_turn(&self, id: &str, turn: Option<i64>, data: &Value) -> Result<Option<Entry>> {
-        let c = self.db.locked();
-        let rev = next_rev(&c)?;
-        c.execute(
-            "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn) WHERE id = ?1",
-            params![id, rev, data.to_string(), now_ms(), turn],
-        )?;
-        Ok(c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()?)
+        update_entry_turn(&self.db.locked(), id, turn, data)
     }
 
     /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows and saves the `set` ones in one
@@ -175,7 +217,7 @@ impl Store {
             tx.execute("DELETE FROM kv WHERE k = ?1", [k])?;
         }
         for (k, v) in set {
-            tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
+            write_kv(&tx, k, v)?;
         }
         tx.commit()?;
         Ok(updated)
@@ -215,9 +257,11 @@ impl Store {
     }
 
     pub fn entry(&self, id: &str) -> Option<Entry> {
-        let c = self.db.locked();
-        let row = c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry);
-        logged("entry", row.optional()).flatten()
+        logged("entry", read_entry(&self.db.locked(), id)).flatten()
+    }
+
+    pub(crate) fn read_entry(&self, id: &str) -> Result<Option<Entry>> {
+        Ok(read_entry(&self.db.locked(), id)?)
     }
 
     /// Whether `bot_id`'s chat holds a card of artifact `artifact` (`chat::artifacts`).

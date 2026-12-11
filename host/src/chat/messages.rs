@@ -23,7 +23,7 @@ pub fn save(hub: &Hub, cfg: &BotConfig, data: Value) -> Result<Entry> {
     save_once(hub, cfg, data).map(|(entry, _)| entry)
 }
 
-fn save_once(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<(Entry, bool)> {
+pub(super) fn save_once(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<(Entry, bool)> {
     // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
     // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
     // messages (its brief, words that reopen it) are never a command.

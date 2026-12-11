@@ -8,10 +8,11 @@ use super::{Opening, Setup, Task, Via, tasks};
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Answers};
+use crate::chat::messages;
 use crate::hub::Hub;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -240,31 +241,68 @@ pub fn stopped(hub: &Hub, bot: &str, task_id: &str, card: &str) {
 
 /// Plan `task_id`'s start card `card` ends unanswered, if it is still open (`outcome`: why).
 fn expire(hub: &Hub, bot: &str, task_id: &str, card: &str, outcome: Answer) {
-    if let Some(card) =
-        hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
-    {
+    if let Some(card) = pending(hub, card) {
         close(hub, bot, task_id, &card, None);
         captured(hub, outcome);
     }
 }
 
-/// The user wrote `text` to plan `task_id` while its start card `card` was open: the option it names answers the card;
-/// anything else ends it (the user wants changes, and their message goes to the agent).
-pub(super) fn typed(hub: &Arc<Hub>, bot: &str, task_id: &str, card: &str, text: &str) {
-    let Some(card) = hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
-    else {
-        return;
-    };
-    if let Some(choice) = decision::pick(&decision::choices(&card), text, true) {
-        if let Some(task) = super::plan_task(&hub.store, bot, task_id)
-            && let Err(error) = answer_start(hub, bot, &task, &card, &choice)
-        {
-            not_started(hub, &task, &error);
-        }
-        return;
+fn pending(hub: &Hub, card: &str) -> Option<Entry> {
+    hub.store.entry(card).filter(|c| decision::Status::of(&c.data) == Some(decision::Status::Pending))
+}
+
+/// Under the box lock, save feedback and close the exact card it superseded in one write.
+pub(in crate::chat::work) fn save_feedback(
+    hub: &Hub,
+    bot: &str,
+    tasks: &mut [Task],
+    task_id: &str,
+    thread: &BotConfig,
+    card: &str,
+    mut data: Value,
+) -> Result<(Entry, bool)> {
+    let task = tasks::find(tasks, task_id)?;
+    if task.start_card.as_deref() != Some(card) {
+        return messages::save_once(hub, thread, data);
     }
-    close(hub, bot, task_id, &card, None);
-    captured(hub, Answer::Changes);
+    let text = data["text"].as_str().unwrap_or_default();
+    let Some(mut card) = hub.store.read_entry(card)?.filter(|c| {
+        c.bot_id == thread.id
+            && decision::Status::of(&c.data) == Some(decision::Status::Pending)
+            && decision::pick(&decision::choices(c), text, true).is_none()
+    }) else {
+        return messages::save_once(hub, thread, data);
+    };
+    decision::mark_expired(&mut card.data, "the plan moved on");
+    task.start_card = None;
+    data["status"] = "queued".into();
+    let (entry, added) = hub
+        .add_plan_feedback(
+            &Lane::main(&thread.id),
+            hub.store.max_turn(&thread.id) + 1,
+            &data,
+            &card,
+            (&tasks::key(bot), &serde_json::to_string(tasks)?),
+        )
+        .context("couldn't save the feedback and close the plan's start card")?;
+    if added {
+        captured(hub, Answer::Changes);
+        hub.emit_bot(bot);
+    } else {
+        tasks::find(tasks, task_id)?.start_card = Some(card.id);
+    }
+    Ok((entry, added))
+}
+
+/// The user typed a choice on `card`; starting the work can take the box lock again.
+pub(super) fn typed_choice(hub: &Arc<Hub>, bot: &str, task_id: &str, card: &str, text: &str) {
+    if let Some(card) = pending(hub, card)
+        && let Some(choice) = decision::pick(&decision::choices(&card), text, true)
+        && let Some(task) = super::plan_task(&hub.store, bot, task_id)
+        && let Err(error) = answer_start(hub, bot, &task, &card, &choice)
+    {
+        not_started(hub, &task, &error);
+    }
 }
 
 /// `/start` in plan `task`'s thread: work starts from its latest saved plan now (an open start card closes as

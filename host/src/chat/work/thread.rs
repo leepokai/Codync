@@ -6,9 +6,9 @@
 
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
-use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Entry, Store, now_ms};
+use crate::{LockExt, chat::messages};
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -177,16 +177,16 @@ pub fn message(
     uploads: &[String],
     nonce: &str,
 ) -> Result<Value> {
-    super::plan::on_message(hub, bot, id, expected, text, nonce, || {
-        send(hub, bot, id, text, nonce, Author::User { uploads, expected }, |_, _| Ok(()))
+    super::plan::on_message(hub, bot, id, expected, text, nonce, |start_card| {
+        send(hub, bot, id, text, nonce, Author::User { uploads, expected, start_card }, |_, _| Ok(()))
     })
 }
 
 /// Who writes a message to a task's thread.
 #[derive(Clone, Copy)]
 pub(super) enum Author<'a> {
-    /// The user, with the files they uploaded and the thread they were writing to.
-    User { uploads: &'a [String], expected: Option<&'a str> },
+    /// The user, with their files, expected thread and the plan card open when the message arrived.
+    User { uploads: &'a [String], expected: Option<&'a str>, start_card: Option<&'a str> },
     /// An outside app (`external`), with no files: its words are marked as its own.
     App(&'a super::external::StartedBy),
 }
@@ -229,16 +229,13 @@ pub(super) fn send(
         let ended = task.status.ended();
         // Its thread may be on a task that followed it by now: the message is for that session all the same.
         let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
-        if reopened {
-            let task = tasks::find(tasks, id)?;
-            reopen(hub, &owner, task, &mut thread)?;
-            // A thread the user started takes no seat.
-            let seated = task.source.seated();
-            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
-            if let Some(over) = over.filter(|_| seated) {
-                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
-            }
-        }
+        let reopening = if reopened {
+            let mut task = tasks::find(tasks, id)?.clone();
+            reopen(hub, &owner, &mut task, &mut thread)?;
+            Some(task)
+        } else {
+            None
+        };
         let uploads = match author {
             Author::User { uploads, .. } => uploads,
             Author::App(_) => &[],
@@ -249,7 +246,28 @@ pub(super) fn send(
         if let Author::App(by) = author {
             by.mark(&mut data, text);
         }
-        let (entry, queued) = post_to(hub, &thread, data)?;
+        let queued = ready_to_post(hub, &thread);
+        let (entry, added) = match author {
+            Author::User { start_card: Some(card), .. } => {
+                super::plan::start::save_feedback(hub, bot, tasks, id, &thread, card, data)?
+            }
+            _ => messages::save_once(hub, &thread, data)?,
+        };
+        if !added {
+            return Ok((entry, None, None));
+        }
+        messages::hand_on(hub, &thread, &entry)?;
+        if let Some(mut reopening) = reopening {
+            let seated = reopening.source.seated();
+            let task = tasks::find(tasks, id)?;
+            // The reopen is written only if delivery succeeds; keep the already-saved card state.
+            reopening.start_card.clone_from(&task.start_card);
+            *task = reopening;
+            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+            if let Some(over) = over.filter(|_| seated) {
+                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+            }
+        }
         Ok((entry, Some(reopened), Some(queued)))
     })?;
     if reopened == Some(true) {
@@ -262,11 +280,15 @@ pub(super) fn send(
 /// Posts `data` to `thread`'s chat as a message, its actor started again if it ended. Answers the entry, and whether
 /// it waits behind a running turn.
 pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<(Entry, bool)> {
+    let queued = ready_to_post(hub, thread);
+    Ok((messages::post(hub, thread, data)?, queued))
+}
+
+fn ready_to_post(hub: &Arc<Hub>, thread: &BotConfig) -> bool {
     if !hub.has_actor(&thread.id) {
         hub.spawn_bot(thread.clone());
     }
-    let queued = matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou);
-    Ok((crate::chat::messages::post(hub, thread, data)?, queued))
+    matches!(hub.runtime(&thread.id).status, BotStatus::Working | BotStatus::NeedsYou)
 }
 
 /// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers

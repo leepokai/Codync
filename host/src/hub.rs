@@ -135,6 +135,9 @@ impl AgentStep {
     }
 }
 
+#[cfg(test)]
+type SendObserver = Box<dyn Fn(&Hub, &str, &Cmd) + Send + Sync>;
+
 pub struct Hub {
     pub analytics: crate::analytics::Analytics,
     pub routines: crate::routines::Routines,
@@ -169,6 +172,8 @@ pub struct Hub {
     /// (`hub::bots`): the two never cross, so a deleted bot is never started again.
     actors: Mutex<()>,
     bots: Mutex<HashMap<String, BotHandle>>,
+    #[cfg(test)]
+    before_send_for_test: Mutex<Option<SendObserver>>,
     /// `shutdown` began: no actor starts any more (a group's room turn would start one's agent as the host stops).
     stopping: AtomicBool,
     /// Turns the last host left running in their agents' shims, until each bot takes its own.
@@ -260,6 +265,8 @@ impl Hub {
             emit_lock: Mutex::new(()),
             actors: Mutex::new(()),
             bots: Mutex::default(),
+            #[cfg(test)]
+            before_send_for_test: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),
             phone_clients: AtomicUsize::new(0),
@@ -381,6 +388,10 @@ impl Hub {
     }
 
     pub fn send_cmd(&self, bot_id: &str, cmd: Cmd) -> Result<()> {
+        #[cfg(test)]
+        if let Some(observe) = self.before_send_for_test.locked().as_ref() {
+            observe(self, bot_id, &cmd);
+        }
         let bots = self.bots.locked();
         let h = bots.get(bot_id).ok_or_else(|| anyhow!("unknown bot"))?;
         h.tx.send(cmd).map_err(|_| anyhow!("bot stopped"))
@@ -430,6 +441,11 @@ impl Hub {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         self.bots.locked().insert(id.into(), BotHandle { tx, task: tokio::spawn(async {}) });
         rx
+    }
+
+    #[cfg(test)]
+    pub fn observe_send_for_test(&self, observe: impl Fn(&Self, &str, &Cmd) + Send + Sync + 'static) {
+        *self.before_send_for_test.locked() = Some(Box::new(observe));
     }
 
     /// This hub, while it lives.
@@ -590,6 +606,26 @@ impl Hub {
         received_since: Option<i64>,
     ) -> Result<(Entry, bool)> {
         self.add_entry_with(|store| store.insert_user_entry(lane, turn, data, received_since))
+    }
+
+    pub(crate) fn add_plan_feedback(
+        &self,
+        lane: &Lane,
+        turn: i64,
+        data: &Value,
+        card: &Entry,
+        work_box: (&str, &str),
+    ) -> Result<(Entry, bool)> {
+        let entry = {
+            let _g = self.emit_lock.locked();
+            let (entry, closed) = self.store.insert_plan_feedback(lane, turn, data, card, work_box)?;
+            let Some(closed) = closed else { return Ok((entry, false)) };
+            let _ = self.events.send(entry_event(&entry));
+            let _ = self.events.send(entry_event(&closed));
+            entry
+        };
+        self.order_on_message(&entry);
+        Ok((entry, true))
     }
 
     pub(crate) fn emit_workflow(&self, body: Value) {

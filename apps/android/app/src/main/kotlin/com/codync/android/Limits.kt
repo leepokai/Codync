@@ -88,7 +88,7 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
                 { if (it != specific) change(draft.copy(maxThreads = if (it) DEFAULT_MAX_THREADS.coerceAtMost(state.maxThreadsLimit) else UNLIMITED_THREADS)) })
             AnimatedVisibility(specific, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                ValueRow("At most", Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once")) {
+                ValueRow("At most") {
                     ThreadsNumber(count.coerceAtLeast(1), state.maxThreadsLimit) { change(draft.copy(maxThreads = it)) }
                 }
             }
@@ -103,7 +103,7 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
     val apply = { if (typed() == null) text = count.toString() }
     // Save doesn't end the typing, so a number that fits counts as it is typed.
     PlainTextField(text, { text = it.filter(Char::isDigit).take(2); typed()?.let(set) },
-        Modifier.width(64.dp).pill(Palette.background).onFocusChanged { if (!it.isFocused) apply() },
+        Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once").width(64.dp).pill(Palette.background).onFocusChanged { if (!it.isFocused) apply() },
         "$count", singleLine = true, style = Type.body.copy(textAlign = TextAlign.Center),
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         actions = KeyboardActions(onDone = { apply() }))

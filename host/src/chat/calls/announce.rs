@@ -101,8 +101,13 @@ impl Cue {
             Self::Choice { from, task, question, options } => {
                 let (question, work) = (spoken(question, LINE_CHARS), for_task(task.as_deref()));
                 let text = if relayed {
-                    // A card of work in the background takes a press only: what the user says goes to the chat.
-                    let how = if task.is_some() { " It is answered by pressing an option in the chat." } else { "" };
+                    // A card of work in the background takes a press, or a message in its thread: what the user says
+                    // on the call goes to the chat.
+                    let how = if task.is_some() {
+                        " It is answered by pressing an option in the chat, or by writing in its thread."
+                    } else {
+                        ""
+                    };
                     format!("{from} asks the user to choose{work}: {question} (options: {}).{how}", options.join(", "))
                 } else {
                     format!("{from} asks you to choose in the chat{work}: {question}")
@@ -615,7 +620,7 @@ mod tests {
             Some((
                 Kind::Notice,
                 "Mika asks the user to choose for \"Work\" in the background: Which branch? (options: main, dev). It \
-                 is answered by pressing an option in the chat."
+                 is answered by pressing an option in the chat, or by writing in its thread."
                     .into()
             ))
         );

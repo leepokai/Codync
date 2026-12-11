@@ -217,7 +217,12 @@ async fn a_typed_number_selects_the_twelfth_option_and_reaches_the_bot_with_it()
     host.status(&bot, "idle").await;
     let prompts = host.prompts();
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].contains("[Selected: Choice 12]") && prompts[1].contains("Choose?"), "{}", prompts[1]);
+    assert!(
+        prompts[1].contains(r"<decision_answer>\nSelected:\nChoice 12\n</decision_answer>")
+            && prompts[1].contains("Choose?"),
+        "{}",
+        prompts[1]
+    );
 }
 
 #[tokio::test]
@@ -266,16 +271,35 @@ async fn the_users_own_words_answer_the_open_card() {
 }
 
 #[tokio::test]
-async fn a_quoted_message_expires_the_open_card_and_runs_only_the_new_message() {
+async fn a_quoted_message_answers_the_open_card_and_keeps_its_quote() {
     let host = Host::start().await;
     let bot = host.bot().await;
     let card = open_card(&host, &bot, "ASK Which?|Left|Right").await;
     let asked = host.wait_for(&bot, "user", |e| e["data"]["text"] == "ASK Which?|Left|Right").await;
     host.call("send", json!({"botId":bot,"text":"Left","replyTo":asked["id"]})).await;
-    host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "expired").await;
+    let answered = host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "answered").await;
+    assert_eq!(answered["data"]["selected"], "Left");
+    let said = host.wait_for(&bot, "user", |e| e["data"]["decisionId"] == card["id"]).await;
+    assert_eq!(said["data"]["replyTo"]["id"], asked["id"], "the user's own quote stays");
     host.status(&bot, "idle").await;
-    assert_eq!(host.prompts().len(), 2);
+    let prompts = host.prompts();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[1].contains("Answers your card:") && prompts[1].contains("Which?"), "{}", prompts[1]);
     assert!(!host.post("respondDecision", json!({"entryId":card["id"],"option":"Left"})).await.status().is_success());
+}
+
+#[tokio::test]
+async fn a_message_with_only_files_answers_the_open_card_with_their_names() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let card = open_card(&host, &bot, "ASK Which?|Left|Right").await;
+    let upload = "11111111-2222-4333-8444-555555555555";
+    let chunk = json!({"botId":bot,"uploadId":upload,"name":"plan.txt","offset":0,"data":"aGk=","done":true});
+    host.call("upload", chunk).await;
+    host.call("send", json!({"botId":bot,"text":"","attachments":[upload]})).await;
+    let answered = host.wait_for(&bot, "notice", |e| e["id"] == card["id"] && e["data"]["status"] == "answered").await;
+    assert_eq!(answered["data"]["selected"], "plan.txt");
+    host.status(&bot, "idle").await;
 }
 
 #[tokio::test]

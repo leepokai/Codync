@@ -159,6 +159,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello["autoResend"] = hub.auto_resend().into();
             hello["chatModel"] = true.into();
             hello["threadFollow"] = true.into();
+            // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
+            // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
+            hello["threadOptions"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -288,6 +291,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                         .await?;
                 model_options_verdict(&catalog, model, &options)
             }
+        }
+        // What an agent brings on one login: the account's MCP servers and the shared ones, each with its state.
+        "agentMcp" => {
+            let backend = str_arg(&b, "backend")?;
+            crate::agent::mcp_status::agent_mcp(hub, backend, login_profile_arg(&b)?, b["refresh"] == true).await?
         }
         // A login profile's own sign-in state: `{signedIn, loginProfile}`, and the agent list it changed.
         "agentAuth" if b["loginProfile"].is_string() => {
@@ -435,6 +443,7 @@ fn model_options_verdict(catalog: &Value, model: Option<&str>, options: &[(&str,
 fn agents(hub: &Hub) -> Vec<Value> {
     let mut agents = backends::list();
     crate::agent::login_profiles::annotate(&hub.store, &mut agents);
+    crate::agent::mcp_status::annotate(&mut agents);
     agents
 }
 

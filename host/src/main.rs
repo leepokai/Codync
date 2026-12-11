@@ -9,6 +9,7 @@ mod agent;
 mod analytics;
 mod analytics_cli;
 mod api;
+mod ask;
 mod background;
 mod chat;
 mod cloud_cli;

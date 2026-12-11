@@ -174,11 +174,10 @@ def run(worktree, command, do_sync=True):
         return subprocess.run(as_pr(f"cd {shlex.quote(dest)} && {command}")).returncode
 
 
+# `npm run dev` builds the Linux host itself (apps/desktop/tools/dev.mjs).
 DESKTOP_E2E = """set -e
-node apps/desktop/tools/native-host.mjs dev
 cd apps/desktop
 npm ci
-export CODYNC_HOST_BIN="$PWD/build/native/codync-host"
 log=$(mktemp)
 # Its own process group, so the whole sandbox (Vite, Electron, the host) stops with it below.
 setsid xvfb-run -a npm run dev -- --sandbox --cdp < /dev/null > "$log" 2>&1 &

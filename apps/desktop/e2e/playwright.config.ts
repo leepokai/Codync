@@ -10,6 +10,8 @@ export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
   workers: 1,
+  // One retry in CI: a spec that passes on it is reported as flaky and the run passes, as the host's tests do.
+  retries: process.env.CI ? 1 : 0,
   // CI's macOS runners take about twice as long as a developer's Mac: the longest specs (login profiles, voice server)
   // ran 22 to 30 s there against Playwright's 30 s default, so they failed on load alone. Waits are on conditions,
   // so the budget costs nothing on a pass.

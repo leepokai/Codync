@@ -418,7 +418,11 @@ pub(crate) mod tests {
         let (home, slot) = (root.join(".gemini"), root.join("slot"));
         fs::create_dir_all(home.join("skills")).expect("skills");
         fs::create_dir_all(home.join("antigravity-acp/conversations")).expect("conversations");
-        fs::write(home.join("antigravity-acp/acp_token.json"), "secret").expect("login");
+        fs::create_dir_all(home.join("antigravity-acp/cache")).expect("cache");
+        fs::write(home.join("antigravity-acp/acp_token.json"), "secret").expect("legacy login");
+        fs::write(home.join("antigravity-acp/antigravity-oauth-token"), "secret").expect("agy login");
+        fs::write(home.join("antigravity-acp/cache/acp-auth-state.json"), r#"{"methodId":"oauth-personal"}"#)
+            .expect("auth state");
         fs::write(home.join("antigravity-acp/settings.json"), "{}").expect("which sign-in");
         share(Shared::Antigravity, &root, &home, &slot).expect("share");
         assert!(shares(&slot.join("skills"), &home.join("skills")));
@@ -427,7 +431,12 @@ pub(crate) mod tests {
         let theirs = home.join("antigravity-acp");
         assert!(shares(&server.join("conversations"), &theirs.join("conversations")));
         assert!(shares(&server.join("brain"), &theirs.join("brain")));
-        assert!(!server.join("acp_token.json").exists() && !server.join("settings.json").exists());
+        assert!(
+            !server.join("acp_token.json").exists()
+                && !server.join("antigravity-oauth-token").exists()
+                && !server.join("cache/acp-auth-state.json").exists()
+                && !server.join("settings.json").exists()
+        );
     }
 
     #[test]

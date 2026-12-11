@@ -2,32 +2,66 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Entry } from '../../../shared/models.ts'
+import type { Entry } from '@shared/models'
 import { buildChat, rowIdentity } from './chat-items.ts'
 import { entryIdsOf } from '../../lib/shown-window.ts'
 
-/** A bot-to-bot notice the transcript groups with its neighbours from the same peer. */
-const exchange = (id: string, seq: number): Entry => ({
+let seq = 0
+const notice = (text: string, routineId: string, data: object = {}, after = 0) => {
+  seq += 1
+  return { id: `e${seq}`, seq, kind: 'notice', createdAt: seq * 1000 + after, data: { text, routineId, ...data } } as unknown as Entry
+}
+const run = (routineId: string, name: string, after = 0) => notice(`Routine · ${name}`, routineId, { runId: 'r' }, after)
+const lines = (entries: Entry[]) =>
+  buildChat(entries).map((item) => (item.kind === 'separator' ? '—' : item.kind === 'routineRuns' ? `${item.entry.data.text} (${item.count})` : item.entry.data.text))
+
+test("a routine's runs in a row are one counted line under its latest name", () => {
+  const scouts = [...Array.from({ length: 12 }, () => run('a', 'Scout')), run('a', 'Scout triage')]
+  assert.deepEqual(lines(scouts), ['—', 'Routine · Scout triage (13)'])
+  assert.equal(buildChat(scouts).at(-1)!.id, scouts[0]!.id)
+})
+
+test('anything between them, and a gap over an hour, starts a new line', () => {
+  const entries = [
+    run('a', 'A'), run('a', 'A'), run('b', 'B'), run('a', 'A'),
+    notice('Routine could not finish: no', 'a', { runId: 'r', retry: false }), run('a', 'A'),
+    notice('Updated routine: A', 'a'), run('a', 'A'),
+    run('a', 'A', 4_000_000),
+  ]
+  assert.deepEqual(lines(entries), ['—', 'Routine · A (2)', 'Routine · B', 'Routine · A', 'Routine could not finish: no', 'Routine · A', 'Updated routine: A', 'Routine · A', '—', 'Routine · A'])
+})
+
+test("an hourly routine's runs, a moment over an hour apart, stay on one line", () => {
+  assert.deepEqual(lines([run('a', 'A'), run('a', 'A', 3_599_500)]), ['—', 'Routine · A (2)'])
+})
+
+test("an older host's failure notice, which has no retry key, stays its own line", () => {
+  const failed = notice('Routine could not finish: old', 'a', { runId: 'r', style: 'error' })
+  assert.deepEqual(lines([run('a', 'A'), failed]), ['—', 'Routine · A', 'Routine could not finish: old'])
+})
+
+/** An answered approval, which the transcript folds into its neighbours that settled alike. */
+const approval = (id: string, seq: number): Entry => ({
   id,
   seq,
   botId: 'egan',
   rev: 1,
-  kind: 'notice',
+  kind: 'permission',
   turn: 0,
   createdAt: 1_000 + seq,
   updatedAt: 1_000 + seq,
-  data: { status: 'completed', botMessage: { sourceBotId: 'egan', targetBotId: 'owen', text: `message ${id}` } },
+  data: { status: 'completed', selected: 'allow', options: [{ optionId: 'allow', name: 'Always allow `create_issue`', kind: 'allow_always' }] },
 })
 
-test('an older exchange fetched into a group leaves every member id on the rendered row', () => {
-  // The reader's row was x1 on its own. The older page adds x0, and buildChat merges both into a group whose primary
-  // entry is now x0. The DOM row must still name x1 for the saved place and a quote's reveal to find it.
-  const before = buildChat([exchange('x1', 1)]).find((item) => item.kind === 'exchanges')!
-  assert.deepEqual(entryIdsOf(before), ['x1'])
-  assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(before))), '<div data-entry-id="x1" data-entry-ids="x1"></div>')
+test('an older approval fetched into a group leaves every member id on the rendered row', () => {
+  // The reader's row was a1 on its own. The older page adds a0, and buildChat folds both into a group whose primary
+  // entry is now a0. The DOM row must still name a1 for the saved place and a quote's reveal to find it.
+  const before = buildChat([approval('a1', 1)]).find((item) => item.kind === 'entry')!
+  assert.deepEqual(entryIdsOf(before), ['a1'])
+  assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(before))), '<div data-entry-id="a1" data-entry-ids="a1"></div>')
 
-  const after = buildChat([exchange('x0', 0), exchange('x1', 1)]).find((item) => item.kind === 'exchanges')!
-  assert.equal(after.entry.id, 'x0')
-  assert.deepEqual(entryIdsOf(after), ['x0', 'x1'])
-  assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(after))), '<div data-entry-id="x0" data-entry-ids="x0 x1"></div>')
+  const after = buildChat([approval('a0', 0), approval('a1', 1)]).find((item) => item.kind === 'requests')!
+  assert.equal(after.entry.id, 'a0')
+  assert.deepEqual(entryIdsOf(after), ['a0', 'a1'])
+  assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(after))), '<div data-entry-id="a0" data-entry-ids="a0 a1"></div>')
 })

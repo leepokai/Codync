@@ -43,7 +43,7 @@ documentation gives for several accounts.
 | Codex | `CODEX_HOME` | its CLI | `auth.json` in the slot | A new slot reads as signed out beside a signed-in computer login (macOS, 0.167.0) |
 | OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI | `opencode/auth.json` in the data folder (its database in 2.x) | The same (macOS, 1.19.5) |
 | Pi | `PI_CODING_AGENT_DIR` | its CLI (`/login`) | `auth.json` in the slot | The slot lists only what its own logins offer (macOS) |
-| Google Antigravity | `GEMINI_HOME`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/acp_token.json` in the slot; without the second variable, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); no second Google account signed in yet |
+| Google Antigravity | `GEMINI_HOME`, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/antigravity-oauth-token` or `jetski-cli-oauth-token` for `agy`, and `antigravity-acp/acp_token.json` or `acp_business_token.json` for the legacy `.par`; without the storage variables, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); no second Google account signed in yet |
 | Devin | `XDG_DATA_HOME`, `XDG_STATE_HOME` | its CLI | `devin/credentials.toml` in the data folder | Not run: the CLI isn't installed here |
 | Gemini CLI | `GEMINI_CLI_HOME`; `GEMINI_FORCE_ENCRYPTED_FILE_STORAGE=false` | its CLI | `.gemini/oauth_creds.json` under the slot | Read from its source (0.66.0), not run |
 
@@ -124,6 +124,44 @@ Known limits: a setup folder the slot already filled stays its own, and a Codex 
 (`config.toml`) is the slot's own copy from then on. In Codex's keyring mode the sign-ins of MCP servers are shared
 by every slot (its keyring names them by server, not by home).
 
+## The MCP servers a login brings (`agentMcp`)
+
+A login's account decides some MCP servers that no file on the computer lists: Claude Code's `claude.ai *` connectors,
+Codex's ChatGPT apps. `agentGear` only scans the user's home, so it can't show them. `agentMcp {backend, loginProfile?,
+refresh?}` asks the agent run on that login (`agent/mcp_status/`), in the environment a bot's agent would start with
+(`auth::launch_env`, so keys and homes saved for the agent count): Claude Code through `claude mcp list` (the
+`CLAUDE_CONFIG_DIR` of the slot; about 9 s), Codex through its `app-server` (`app/list`, the apps the account connected
+that are reachable, OpenAI's own `connector_openai_*` tools left out, and `mcpServerStatus/list` with `detail:
+toolsAndAuthOnly`; the apps list takes about 45 s on a login with many apps). It answers `{supported, checkedAt,
+servers: [{name, group, state, detail, reason?}]}`: `group` is `account` or `shared` (the user's setup and plugins),
+`state` is `connected`, `needsAuth`, `failed`, `unchecked` (Claude didn't try it: a folder it doesn't trust) or
+`disabled` (a Codex app switched off). `detail` is a URL's origin or a command with credentials removed, the same rule
+as `agentGear`. Other agents answer `supported: false` and keep the static connectors row.
+
+The last answer is kept per agent and login (`kv` `mcp.<backend>/<profile>`): a kept answer comes at once, one older
+than 5 minutes is read again behind it, `refresh: true` and no kept answer wait for a read, and a failed read keeps the
+old answer and is an error to the client. When only Codex's `app/list` fails, the read answers the new shared servers
+with the kept account ones, under the kept `checkedAt`. Asks for the same login that come meanwhile share one read
+(`Hub::mcp_views`); signing in to a login or removing it drops its answer. Every read reports `agent_mcp_read` (`agent`,
+`outcome`, `reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
+
+`hello.backends` marks each supported agent with `agentMcp: true` (absent on older hosts, which keep the static
+Connectors row). Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
+by default* (skills, rules, plugins: `agentGear`, the same for every login); its connectors row is left out there, since
+the card replaces it. The card's title row has a login picker like the computer's (Default login, then the agent's login
+profiles; an API key profile is marked *Shared setup only* and has no account servers). It opens on Default login from
+Extensions, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
+show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason on
+tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
+pick drops an earlier answer), *No account connectors on this login*, *Sign in to see this login's connectors* for a
+signed-out login, and *Couldn't load this login's connectors.* with Refresh. The terminal sheet (`What the agent brings`)
+has the same two groups under its counts, ←/→ steps the login, Enter/Space expands a server's reason, and `r` reads
+again.
+
+Checked against two signed-in Claude Code accounts on one computer: `claude mcp list` with each slot's
+`CLAUDE_CONFIG_DIR` listed 20 `claude.ai *` connectors for one account and a single one (Claude Docs) for the other, and
+none for an empty slot, so they really come with the account. Codex was read on the default login only.
+
 ## Bots, limits and removal
 
 - `loginProfile` on a bot is the id, or absent for the default one. A bot moved to another agent, or given a
@@ -181,7 +219,7 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Not built
 
-- **Limits of an account** of an agent other than Claude Code and Codex: its row says **No reading yet**.
+- **Limits of an account** of an agent other than Claude Code, Codex and Google Antigravity: its row says **No reading yet**.
 - **A second real account on each agent.** Only Claude Code has had two accounts signed in at once here. The
   others are checked as far as the table says.
 - **Adopting a folder the user already has** (`~/.claude-work`) without a new sign-in.

@@ -5,7 +5,9 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::super::app::{App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Threads, tilde};
+use super::super::app::{
+    App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads, tilde,
+};
 use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
 use super::super::md::{truncate, width as w, wrap};
@@ -67,6 +69,13 @@ pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
         LimitKey::WaitingTasks => {
             ("Limit waiting tasks", "The bot can't add more tasks to its box while this many wait to start.")
         }
+        LimitKey::BotRounds => {
+            ("Limit bot-to-bot rounds", "How many times bots can pass a request back and forth before it stops.")
+        }
+        LimitKey::ThreadMessages => (
+            "Limit messages between threads",
+            "One task's thread can't send the bot's other threads more than this many messages.",
+        ),
         LimitKey::FollowUpChain => (
             "Limit follow-ups in a row",
             "After this many follow-ups in a row without a word from you, the bot stops and asks you.",
@@ -113,7 +122,7 @@ pub(super) fn limit_value(key: LimitKey, l: Limit) -> String {
 
 /// A compaction threshold as the apps name it: a choice, or the size as "120K"; Auto with `own`, the size the agent
 /// compacts at by the user's settings, after it ("Default · 400K").
-fn compaction_label(at: Threshold, own: Option<u64>) -> String {
+pub(in crate::tui) fn compaction_label(at: Threshold, own: Option<u64>) -> String {
     match at {
         Threshold::Off => {
             own.map_or_else(|| tr("Auto (default)").into_owned(), |n| format!("{} · {}K", tr("Default"), n / 1000))
@@ -158,7 +167,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let using = app.bots.get(&f.bot_id).and_then(|b| super::fallbacks::using_line(app, b))?;
             return Some((format!("{using} · b switches back"), t.amber));
         }
-        Field::Fast => match app.bots.get(&f.bot_id).and_then(Bot::fast_refusal) {
+        Field::Fast(scope) => match app.bots.get(&f.bot_id).and_then(Bot::fast_refusal).filter(|_| scope == Scope::Chat) {
             Some(why) => return Some((why, t.amber)),
             None => tr("Faster replies for more usage, on models that offer it (Claude Code, Codex)").into_owned(),
         },
@@ -175,17 +184,21 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let agent = f.thread_agent.as_ref().map(|a| app.agent_name(&a.backend)).unwrap_or_default();
             tr("If {agent} runs out of usage or can't answer, threads carry on with the next one.").replace("{agent}", &agent)
         }
-        Field::Permissions => app.mode_choice(f).note.unwrap_or_default(),
-        Field::Compaction if f.compaction.is_none() => tr("Claude Code and Codex bots only").into_owned(),
-        Field::Compaction => {
+        Field::Permissions(scope) => app.mode_choice(f, scope).note.unwrap_or_default(),
+        Field::Compaction(scope) if f.runs(scope).compaction.is_none() => {
+            tr("Shows once the agent reports how full the chat is").into_owned()
+        }
+        Field::Compaction(scope) => {
             let about = tr(
                 "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.",
             );
-            let sizes = f.compaction_sizes.as_ref().map_or_else(
-                || tr("Sizes show after the bot's next reply").into_owned(),
-                |s| format!("{} {}K–{}K", tr("Or type a size in K:"), s.min / 1000, s.max / 1000),
-            );
-            [about.into_owned(), sizes].join(" ")
+            // The threads' on another agent than the chat's take the three choices alone.
+            let sizes = match f.sizes(scope) {
+                Some(s) => format!("{} {}K–{}K", tr("Or type a size in K:"), s.min / 1000, s.max / 1000),
+                None if scope == Scope::Threads && f.agent_of(scope).0 != f.backend => String::new(),
+                None => tr("Sizes show after the bot's next reply").into_owned(),
+            };
+            [about.into_owned(), sizes].join(" ").trim_end().to_owned()
         }
         Field::ThreadWorktrees => {
             tr("Threads that work at once in this repository each get their own branch.").into_owned()
@@ -270,7 +283,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::LoginProfile => "Login profile",
             Field::Model => "Model",
             Field::ModelOptions => "Options",
-            Field::Fast => "Fast mode",
+            Field::Fast(Scope::Chat) => "Fast mode",
+            Field::Fast(Scope::Threads) => "Threads' Fast mode",
             Field::Fallbacks => "Fallbacks",
             Field::SelfFallbacks => "Bot edits",
             Field::ThreadSettings => "Thread settings",
@@ -287,8 +301,10 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::SlowNearLimit => "Slow down near usage limit",
             Field::PauseNearLimit => "Pause bot-to-bot work near usage limit",
             Field::Limit(key) => limit_text(*key).0,
-            Field::Permissions => "Permissions",
-            Field::Compaction => "Summarize",
+            Field::Permissions(Scope::Chat) => "Permissions",
+            Field::Permissions(Scope::Threads) => "Threads' permissions",
+            Field::Compaction(Scope::Chat) => "Summarize",
+            Field::Compaction(Scope::Threads) => "Threads' summarize",
             Field::Notify => "Notify",
             Field::Computer => "Use computer",
             Field::Team => "Manage team",
@@ -352,15 +368,14 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     rput(buf, inner.right(), y, &hint, t.dim.patch(base));
                 }
             }
-            Field::Fast => {
-                let s = switch(f.fast);
-                // Known once the agent's model list loads, or once the bot's own sessions say.
-                let saved = app.bots.get(&f.bot_id).filter(|b| b.backend == f.backend);
-                let offered = match app.models_for(&f.backend, f.login_profile.as_deref()) {
+            Field::Fast(scope) => {
+                let s = switch(f.runs(*scope).fast);
+                let (backend, login_profile) = f.agent_of(*scope);
+                // Known once the agent's model list loads, or once the bot's own sessions say (the chat's).
+                let saved = app.bots.get(&f.bot_id).filter(|b| *scope == Scope::Chat && b.backend == f.backend);
+                let offered = match app.models_for(backend, login_profile) {
                     _ if saved.is_some_and(Bot::fast_shown) => "",
-                    Some(Some(_)) if !app.has_fast_mode(&f.backend, f.login_profile.as_deref()) => {
-                        "  · not offered by this agent"
-                    }
+                    Some(Some(_)) if !app.has_fast_mode(backend, login_profile) => "  · not offered by this agent",
                     _ => "",
                 };
                 put(buf, vx, y, vw, &format!("{s}{offered}"), t.text.patch(base));
@@ -593,12 +608,12 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::ThreadWorktrees => {
                 put(buf, vx, y, vw, switch(f.thread_worktrees == Some(true)), t.text.patch(base));
             }
-            Field::Permissions => {
-                put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f).label), t.text.patch(base));
+            Field::Permissions(scope) => {
+                put(buf, vx, y, vw, &format!("‹ {} ›", app.mode_choice(f, *scope).label), t.text.patch(base));
             }
-            Field::Compaction => {
-                let (value, style) = match f.compaction {
-                    Some(at) => (format!("‹ {} ›", compaction_label(at, f.agent_compact_size)), t.text),
+            Field::Compaction(scope) => {
+                let (value, style) = match f.runs(*scope).compaction {
+                    Some(at) => (format!("‹ {} ›", compaction_label(at, f.own_size(*scope))), t.text),
                     None => ("—".to_owned(), t.dim),
                 };
                 put(buf, vx, y, vw, &value, style.patch(base));
@@ -697,7 +712,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             "←→ pick · space add / model · a agent · c login profile · [ ] move · x remove"
         }
         Field::ThreadAgent => "←→ agent · space model · c login profile · tab next",
-        Field::Fast
+        Field::Fast(_)
         | Field::SelfFallbacks
         | Field::ThreadSettings
         | Field::MaxThreads
@@ -705,8 +720,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::WorktreeMode
         | Field::Color
         | Field::Shape
-        | Field::Permissions
-        | Field::Compaction
+        | Field::Permissions(_)
+        | Field::Compaction(_)
         | Field::Notify
         | Field::Computer
         | Field::Team

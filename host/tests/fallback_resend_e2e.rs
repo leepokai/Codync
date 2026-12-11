@@ -103,7 +103,10 @@ async fn a_turn_its_only_agent_rested_for_goes_out_again_once_the_limit_resets()
     assert!(!all.iter().any(resend("pending")), "{all:?}");
     let prompts = prompts(&host, &bot, "primary");
     let resent = &prompts[prompts.len() - 2..];
-    assert!(resent[0].ends_with("Hello") && resent[1].ends_with("And this"), "{prompts:?}");
+    assert!(
+        resent[0].ends_with("Hello\n</user_message>") && resent[1].ends_with("And this\n</user_message>"),
+        "{prompts:?}"
+    );
 }
 
 #[tokio::test]
@@ -121,7 +124,7 @@ async fn a_message_rewound_while_it_waits_never_goes_out_again() {
     time_passes(&mut host, "rest.custom%").await;
     host.reply(&bot, "Later").await;
     let prompts = prompts(&host, &bot, "primary");
-    assert!(!prompts.iter().skip(1).any(|p| p.ends_with("Take me back")), "{prompts:?}");
+    assert!(!prompts.iter().skip(1).any(|p| p.ends_with("Take me back\n</user_message>")), "{prompts:?}");
 }
 
 #[tokio::test]
@@ -143,8 +146,8 @@ async fn a_rewind_to_the_second_waiting_message_resends_only_the_first() {
     host.reply(&bot, "Later").await;
     let prompts = prompts(&host, &bot, "primary");
     let resent = &prompts[before..];
-    assert_eq!(resent.iter().filter(|p| p.ends_with("Hello")).count(), 1, "{prompts:?}");
-    assert!(!resent.iter().any(|p| p.ends_with("And this")), "{prompts:?}");
+    assert_eq!(resent.iter().filter(|p| p.ends_with("Hello\n</user_message>")).count(), 1, "{prompts:?}");
+    assert!(!resent.iter().any(|p| p.ends_with("And this\n</user_message>")), "{prompts:?}");
 }
 
 #[tokio::test]
@@ -189,7 +192,7 @@ async fn a_fallback_that_needs_a_sign_in_waits_for_the_agent_above_it_not_for_th
     time_passes(&mut host, "rest.custom%").await;
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
     wait_for(&host, &bot, "the back line", |e| e["data"]["text"] == "Back on Custom command.").await;
-    assert!(prompts(&host, &bot, "primary").last().unwrap().ends_with("Fix the build"));
+    assert!(prompts(&host, &bot, "primary").last().unwrap().ends_with("Fix the build\n</user_message>"));
 }
 
 #[tokio::test]

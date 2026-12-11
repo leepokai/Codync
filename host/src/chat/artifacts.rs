@@ -307,15 +307,16 @@ fn read(path: &Path, size: u64, offset: u64) -> Result<Vec<u8>> {
 }
 
 /// The note a bot reads before a message about one of its artifacts (a reply to the artifact's card).
-pub fn note(store: &Store, bot: &str, id: &str) -> Option<String> {
+pub fn note(store: &Store, bot: &str, id: &str) -> Option<crate::prompt::Element> {
     let artifact = get(store, bot, id)?;
     let path = html_path(bot, id).ok()?;
-    Some(format!(
-        "[Codync: this is about your artifact \"{}\" (id {id}). Its current HTML is {}; to change the artifact, edit a copy \
-         and publish_artifact with artifact: \"{id}\".]",
+    // Its title is the bot's words: the sentence goes in as outside words.
+    Some(crate::prompt::NoteKind::Artifact.element().data(&format!(
+        "This is about your artifact \"{}\" (id {id}). Its current HTML is {}; to change the artifact, edit a copy \
+         and publish_artifact with artifact: \"{id}\".",
         artifact.title,
         path.display()
-    ))
+    )))
 }
 
 #[cfg(test)]

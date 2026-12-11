@@ -1,15 +1,15 @@
 name: Desktop e2e
 
-# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `after-change` runs it
+# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `code-change` runs it
 # (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
-# the screen. Nightly on dev, by hand, and on PRs that change the desktop app, so a UI change that breaks a spec shows
-# on its own PR instead of rotting until someone runs the suite.
+# the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: code-change runs only a change's own specs
+# locally, so the whole suite has to meet it here.
 on:
   schedule:
     - cron: "0 19 * * *" # 03:00 in Taiwan; schedules run from the default branch, so the job checks out dev
   workflow_dispatch:
   pull_request:
-    paths: ["apps/desktop/**", "host/tests/fixtures/**", ".github/workflows/desktop-e2e.yml"]
+    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml"]
 
 # A newer push to the same PR supersedes the run in progress.
 concurrency:
@@ -64,18 +64,26 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    env:
+      # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run, attempt and shard,
+      # so a re-run never takes over an old account that --prune may delete.
+      CHECKOUT: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+      # Fork and Dependabot runs get no secrets: their sandbox is in no account, and the specs that need one skip
+      # themselves. The key itself goes only to the two steps that use it.
+      ACCOUNT: ${{ secrets.CODYNC_CLERK_SECRET_KEY != '' }}
     defaults:
       run:
-        working-directory: apps/desktop
+        working-directory: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}/apps/desktop
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.host.outputs.sha }}
+          path: ${{ env.CHECKOUT }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
+          cache-dependency-path: ${{ env.CHECKOUT }}/apps/desktop/package-lock.json
       # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
       - run: npm ci || npm ci
       - uses: actions/download-artifact@v4
@@ -86,17 +94,26 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/host/codync-host"
           echo "CODYNC_HOST_BIN=$RUNNER_TEMP/host/codync-host" >> "$GITHUB_ENV"
-      # The checkout is a main checkout, so --sandbox; no --cloud and no Clerk key, so the sandbox is in no account.
+      # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
       - name: Start the sandbox
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
-          npm run dev -- --sandbox --cdp > "$RUNNER_TEMP/sandbox.log" 2>&1 &
+          npm run dev -- --sandbox --cdp ${CODYNC_CLERK_SECRET_KEY:+--cloud} > "$RUNNER_TEMP/sandbox.log" 2>&1 &
           for _ in $(seq 1 150); do
             cdp=$(grep -o 'DevTools protocol *127.0.0.1:[0-9]*' "$RUNNER_TEMP/sandbox.log" | grep -o '[0-9]*$' || true)
-            if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then exit 0; fi
+            if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then
+              exit 0
+            fi
             sleep 2
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
+      - name: The app is signed into the test account
+        if: env.ACCOUNT == 'true'
+        run: npm run e2e -- signed-in.spec.ts
+        env:
+          CODYNC_E2E_ACCOUNT: 1
       - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
@@ -106,11 +123,18 @@ jobs:
         run: |
           mkdir -p test-results; cp "$RUNNER_TEMP/sandbox.log" ~/.codync-dev-*/host.log test-results/ || true
           cat "$RUNNER_TEMP/sandbox.log"; tail -200 ~/.codync-dev-*/host.log
+      # Also when a spec only passed on its retry: its failed attempt left a trace (retain-on-failure).
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || hashFiles(format('{0}/apps/desktop/test-results/**/trace.zip', env.CHECKOUT)) != ''
         with:
           name: desktop-e2e-report-${{ matrix.shard }}
           path: |
-            apps/desktop/playwright-report
-            apps/desktop/test-results
+            ${{ env.CHECKOUT }}/apps/desktop/playwright-report
+            ${{ env.CHECKOUT }}/apps/desktop/test-results
           retention-days: 14
+      - name: Delete the test account
+        if: always() && env.ACCOUNT == 'true'
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+        run: |
+          node -e "import('./tools/dev-account.mjs').then((m) => m.deleteTestAccount(process.env.CHECKOUT)).then((had) => console.log(had ? 'Deleted.' : 'No account.'))"

@@ -283,11 +283,9 @@ public extension HostClient {
         let _: Empty = try await call("stopWork", Body(botId: botId, taskId: taskId))
     }
 
-    /// The newest 200 bot-to-bot notices between a bot's chat and a peer, oldest first.
-    func botConversation(botId: String, peerId: String) async throws -> [Entry] {
-        struct Res: Decodable { var entries: [Entry] }
-        let res: Res = try await call("botConversation", ["botId": botId, "peerId": peerId])
-        return res.entries
+    /// Continue on a bot chain paused near its usage limit: the bot gets "Continue" from the user, once.
+    func continueChain(entryId: String) async throws {
+        let _: Empty = try await call("continueChain", ["entryId": entryId])
     }
 
     /// Creates a group chat (or returns the one these bots already share).
@@ -374,6 +372,23 @@ public extension HostClient {
         let _: Empty = try await call("setThreadModel", req)
     }
 
+    /// Changes `botId`'s task `taskId`'s permissions, Fast mode or compaction as `options` name them (`ThreadOptions`).
+    func setThreadOptions(botId: String, taskId: String, options: ThreadOptions) async throws {
+        struct Req: Encodable {
+            var botId: String
+            var taskId: String
+            var options: ThreadOptions
+            func encode(to encoder: Encoder) throws {
+                try options.encode(to: encoder)
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(botId, forKey: .botId)
+                try c.encode(taskId, forKey: .taskId)
+            }
+            private enum CodingKeys: String, CodingKey { case botId, taskId }
+        }
+        let _: Empty = try await call("setThreadOptions", Req(botId: botId, taskId: taskId, options: options))
+    }
+
     func renameWork(botId: String, taskId: String, title: String) async throws {
         struct Req: Encodable { var botId: String; var taskId: String; var title: String }
         let _: Empty = try await call("renameWork", Req(botId: botId, taskId: taskId, title: title))
@@ -427,6 +442,11 @@ public extension HostClient {
         var ids: [String] = []
         var done = 0
         for file in files {
+            // A recalled message's file is on the computer already.
+            if file.uploaded {
+                ids.append(file.id.uuidString.lowercased())
+                continue
+            }
             let id = UUID().uuidString
             let before = done
             try await upload(botId: botId, taskId: taskId, id: id, name: file.name, data: file.data) { sent(before + $0) }
@@ -588,6 +608,13 @@ public extension HostClient {
     /// A queued message taken back: it never goes out (host 2.39.0).
     func unqueue(botId: String, entryId: String, taskId: String? = nil) async throws {
         let _: Empty = try await call("unqueue", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+    }
+
+    /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
+    /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
+    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool) async throws -> RecallAnswer {
+        struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
+        return try await call("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged))
     }
 
     private struct QueuedMessage: Encodable {

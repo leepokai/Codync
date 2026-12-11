@@ -75,7 +75,7 @@ function sourceOf(command: AgentCommand): AgentCommandSource {
 function builtIn(bot: Bot, hostVersion: string | undefined, planThreads: boolean): SlashCommand[] {
   // `/side` is a host command: one read-only question from the chat so far. Only a bot's own chat, never a group.
   const side = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, SIDE_HOST))
-  const sideCommand = side ? [{ name: 'side', icon: 'questionmark.circle', title: 'Side question', detail: 'Ask one question about the chat so far, without tools or a new turn (Claude Code bots)', action: { kind: 'side' as const } }] : []
+  const sideCommand = side ? [{ name: 'side', icon: 'questionmark.circle', title: 'Side question', detail: 'Ask one question about the chat so far, without tools or a new turn', action: { kind: 'side' as const } }] : []
   // `/new`: the bot menu's New session, typed. Only a bot's own chat, as the menu.
   const newSession = bot.kind !== 'group' && (!hostVersion || !isBelow(hostVersion, NEW_SESSION_HOST))
   const newCommand = newSession ? [{ name: 'new', icon: 'arrow.counterclockwise', title: 'New session', detail: 'Start over with a fresh context; the messages above stay in the chat', action: { kind: 'new' as const } }] : []

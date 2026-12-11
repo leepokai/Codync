@@ -24,8 +24,8 @@ its own context and compacts it itself.
   a task's brief, the user's win, and the steps they require are part of the work; it covers how the work is done, never where the
   bot may work, its permissions or its Codync settings; a session whose snapshot predates it hears it with each
   message instead, in its own chat, groups and threads alike: `context::precedence_reminder`), other conversations, workspace, skills, plus the memory section. The bot's chat in a group gets the same instructions (`context::render_bot`) with the `GROUP` paragraph in place of "Other conversations" (`OWN_CHAT`): what that chat is, what it sees, and what to keep in memory there (**From a group chat** below). How to use each tool
-  lives with the tool (MCP server instructions, tool descriptions), not here. They're stored as a snapshot in `kv` under `context.<bot>`, keyed by **session + compaction
-  epoch**, and don't change until one of those changes. This keeps the prompt byte-identical so the prompt
+  lives with the tool (MCP server instructions, tool descriptions), not here. They're stored as a snapshot in `kv` under `context.<bot>`, one per **session**,
+  and don't change for as long as it lasts, compactions included. This keeps the prompt byte-identical so the prompt
   cache stays warm.
 - How the snapshot reaches the agent (`Instructions` in `agent/bot`):
   - **Claude** (`agentCapabilities._meta.claudeCode` present) receives it as a real system prompt:
@@ -37,24 +37,28 @@ its own context and compacts it itself.
 - A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
   snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
-  started, a routine's run and another bot's request are told who the bot is, without the chat's own paragraphs. Its
+  started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
   snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).
-- **Compaction epoch:** Codync advertises `clientCapabilities.session.compaction`. Each completed
-  `compaction_update` (deduplicated by `compactionId`) increments `context.epoch.<bot>`; for an agent that has
-  never sent one, so does its `usage_update.used` falling below half of a previous value of at least 20k (a
-  stream's start reports zero use before the model has answered, which is not a reading, issue #496). The
-  next turn re-renders the snapshot, and Claude's session is loaded again with the new system prompt. The adapter
-  rebuilds its query and resumes the same conversation.
+- **Compaction** summarizes the conversation and nothing else: the instructions aren't rendered again, and a session
+  the agent holds is never loaded again for them (loading it would stop Claude Code and whatever it runs in the
+  background, [work](work.md#background-work-its-agent-reports)). Codync advertises
+  `clientCapabilities.session.compaction`. Each completed `compaction_update` (deduplicated by `compactionId`)
+  increments `context.epoch.<bot>`; for an agent that has never sent one, so does its `usage_update.used` falling
+  below half of a previous value of at least 20k (a stream's start reports zero use before the model has answered,
+  which is not a reading, issue #496). The summary may drop what the conversation was told since the instructions, so
+  that goes with the next message again: profile updates, the paragraphs the instructions predate, the memory files
+  changed since, and memory switches. A harness that got its instructions in a message gets them again too.
 - **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as an
   `<agent_profile_update>` block appended to the next message, holding only the parts that changed. After that turn
-  reaches the agent, the change is recorded in `snapshot.announced`. The next compaction folds it into the snapshot.
+  reaches the agent, the change is recorded in `snapshot.announced`; a compaction sets that back to what the
+  instructions say, so the change is sent once more.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
-  heard since stands; only the first application of a re-rendered prompt (`snapshot.applied`) resets `announced`.
+  heard since stands; only the first application of a re-rendered prompt (`snapshot.applied`: instructions are rendered again only after
+  the move from the old memory) resets `announced`.
 - **Paragraphs a frozen prompt predates.** A session whose instructions were rendered before a host update added a
   paragraph or changed it (`context::Missing`: that the user's settings come first; in the bot's own chat also the
   Messages paragraph, follow-ups, the box) is told each missing paragraph once, appended to its next message, and
-  `snapshot.told` records it once that turn went through; a re-render (a compaction) starts the list over, as its
-  instructions then hold them. The box's one line (`work::EACH_TURN`) still goes with every message in the bot's own chat on a known
+  `snapshot.told` records it once that turn went through; a compaction starts the list over, so it is told once more. The box's one line (`work::EACH_TURN`) still goes with every message in the bot's own chat on a known
   harness. `turn_finished` reports `context_bytes` and `reminders` for each turn.
 - **Said once.** The `chat` server of a bot's own sessions and of its chats in groups only points to the Messages
   paragraph of its instructions (`outbox::BOT_SERVER`); a thread's, whose instructions have no such paragraph,
@@ -125,8 +129,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   the shared memory on or off for a bot, each of its sessions is told so in one line on its next message
   (`memory::shared_switched`), as its instructions still say otherwise. The session whose
   own change it was isn't told. A ledger in `kv` keeps, per session, the revision its opening holds and the one it
-  has heard; after a compaction the second falls back to the first, so whatever is newer is told again, and the
-  re-rendered instructions carry the whole memory. Taking a session up again never moves what it heard back: its
+  has heard; after a compaction the second falls back to the first, so whatever is newer is told again, and so are the
+  switches (`memory.switched.<bot>.<session>`). Taking a session up again never moves what it heard back: its
   conversation still holds the notices (until 2.57.1 it did, so a Claude session frozen before memory had a
   revision got the whole memory again each time its idle agent was started again; `memory_notice` `outcome: held`
   counts each time the fix keeps it from happening).
@@ -227,7 +231,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   Codync's memory is on whenever the harness's is off, so turning the harness's on (or Codync's back on beside it)
   leaves both on: every client asks first in a dialog ("Turn on <harness>'s own memory?" / "Turn on Codync's
   memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
-  reach the harness's), Cancel changes nothing, and while both stay on a line under "Codync's memory" says so
+  reach the harness's), Cancel (on the phones a tap outside the question) changes nothing, and while both stay on a line under "Codync's memory" says so
   (the terminal UI: the section's note; `memory_both_on_answered`).
   Changing it restarts the agent, which resumes its session where it can, and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section
@@ -357,18 +361,20 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     of idle (a failed one isn't tried again), in the agent still running: a bot's agent waits past its idle stop for
     it, and a stopped agent is never started again just to compact ([idle stop](../architecture/conversation-runtime.md)).
 
-  It runs as a hidden turn: dreaming first, then the opening rendered again (a Claude session reloads only when
-  it changed), then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose keep-list is its
-  `CODEX_CONFIG` `compact_prompt`. Other harnesses compact on their own. The keep-list is also in the opening.
+  It runs as a hidden turn: dreaming first, then `/compact <keep-list>` for Claude, or `/compact` for Codex, whose
+  keep-list is its
+  `CODEX_CONFIG` `compact_prompt`; another agent gets the command it lists for compacting (`/compact`, `/compress`;
+  `codync_agent::compaction::command`), and one that lists none a handoff card instead (reason `long`). The
+  keep-list is also in the opening.
   A compaction queued behind another turn runs only if it is still due when its turn comes.
-- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a Claude Code or Codex
-  bot, its only place; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
+- **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
+  reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no compaction or rollover from the host, the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps idle compaction and
   the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
-  (`null` for other agents, or a custom command until it turns out to run Claude's or Codex's adapter) and
-  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept in
-  `context.window.<bot>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
+  (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
+  `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
+  `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag
@@ -413,11 +419,19 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory, a fallback's retry). An agent that then ends that turn `cancelled` on its own, before writing anything
   after the message, has dropped it (Codex, on a refused card): it goes back to `queued`, first in line
   (`requeue_unheard`, [Codex's row](../upstream-agents/codex.md)). The turn's end waits for the agent's answer,
-  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Another agent's turn in the user's chat stops for it,
-  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine or another bot's request it goes first in line. *Remove* (`unqueue`) takes it back: it
-  never goes out, its files are deleted and the chat hides it (`removed`).
+  at most 15 seconds, so a late `injected` still counts as joined and the bot stays working until then. Until the agent answers, the entry carries `steering`, and
+  the clients grey that message's Edit, Send now and Remove. Another agent's turn in the user's chat stops for it,
+  with no `Stopped.` line (drawn under the message it would read as the message's), and behind a routine it goes first in line. *Remove* (`unqueue`) takes it back: it
+  never goes out, its files are deleted and the chat hides it (`removed`). *Edit* (`recallQueued {botId, entryId,
+  taskId?}`) takes it out the same way for the user's message box but keeps its files for the message sent again: the
+  bot's actor decides (a message in `steers_in_flight` answers `refused: sending`, one already sent `sent`, one not
+  there `gone`), so a message is never both sent and recalled. It answers the text the user wrote (not the
+  `/skill`-expanded prompt), `attachments`, `replyTo` and `pasted`, and marks the entry `recalled` (when); asked again it
+  answers `gone`, so no client replays it after reconnecting. Every hour
+  the host deletes the files of messages recalled over a day ago that no message still shown, nor one recalled since,
+  names (`agent::bot::recall::sweep`). *New session* leaves a message Send now handed to the agent where it is. The box: [composer](../guides/composer.md#queued-messages).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
-- A request turn (the recipient's) doesn't set the restart marker: its pending notices become interrupted errors instead of automatically replaying work. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
+- A request's turn (the recipient's, in [their conversation](bot-collaboration.md#how-a-message-runs)) isn't resumed after a restart: the request fails or, if it hadn't started, is sent again. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
   the next turn). `session/new`, `session/load` and `session/resume` get three minutes before the agent is
   stopped. Connector or computer changes restart an agent that can resume sessions before its next turn; one

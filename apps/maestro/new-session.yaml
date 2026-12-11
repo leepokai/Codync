@@ -1,4 +1,4 @@
-# New session on the phones, from a bot's touch-and-hold menu and as `/new` in its chat: the menu asks first (Cancel keeps
+# New session on the phones, from a bot's touch-and-hold menu and as `/new` in its chat: the menu asks first (a tap outside keeps
 # the session), `/new` runs with no confirm and sends no message; either way the chat shows the New session divider, keeps
 # its messages, and the bot's next turn runs in a fresh agent session; a group's menu has no such row. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run
@@ -37,7 +37,9 @@ onFlowComplete:
 - longPressOn: ${output.bot.name}
 - tapOn: "New session"
 - assertVisible: "Start a new session?"
-- tapOn: "Cancel"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
 - assertNotVisible: "Start a new session?"
 - runScript:
     file: new-session.js

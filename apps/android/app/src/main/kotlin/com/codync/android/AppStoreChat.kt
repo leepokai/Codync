@@ -21,12 +21,17 @@ fun AppStore.openBot(id: String?) {
         windows.remove(left)
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
     }
-    mutableState.update { it.copy(selectedBot = id, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
     if (leaving) contextScope.launch { refresh() }
 }
+/** Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list. */
+private fun AppState.backFrom(id: String?): String? =
+    if (bots.none { it.id == id && it.conversation != null }) null
+    else if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot
+
 fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
 /**
@@ -193,7 +198,7 @@ internal fun AppStore.forgetSeenThreads(events: List<MirrorEvent>) {
     for (event in events) if (event is MirrorEvent.BotChanged) event.bot.work.mapNotNull { it.thread }.forEach(seenThreads::remove)
 }
 
-/** The entries of a host reply (`callEntries`, `botConversation`). */
+/** The entries of a host reply (`callEntries`). */
 internal fun entriesOf(response: JsonElement): List<Entry> =
     response.jsonObject["entries"]?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
 
@@ -369,7 +374,8 @@ internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: Pe
     progress: (Long) -> Unit = {}): List<String> {
     var completed = 0L
     return send.files.map { file ->
-        UUID.randomUUID().toString().also { id ->
+        // A recalled message's file is on the computer already.
+        file.upload ?: UUID.randomUUID().toString().also { id ->
             HostFiles(connection).upload(send.botId, id, file, taskId) { offset -> progress(completed + offset) }
             completed += file.size
             withContext(Dispatchers.IO) { attachments.cache(id, file) }
@@ -411,7 +417,7 @@ fun AppStore.decide(entry: Entry, option: String) = action("decision:" + entry.i
 }
 
 /** A queued message goes now: into the running turn when the agent can take it, else as the next turn (the host decides). */
-internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), "steer:" + entry.id)
+internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), queuedKey(entry))
 
 /** A queued message never goes out: gone at once, back if the computer refuses (its error shows). */
 internal fun AppStore.unqueue(entry: Entry) {

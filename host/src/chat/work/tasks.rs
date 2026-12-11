@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// An ended task shows on the wire and in `work_status` this long.
@@ -57,11 +57,6 @@ pub enum Source {
     User,
     /// A run of one of the bot's routines: `id` is the routine.
     Routine { id: String, run: String },
-    /// Another bot's `message_bot` request: `id` is the asking bot, when it is one of this computer's.
-    Request {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-    },
 }
 
 /// What a task is (`work[].kind`, absent for work): work, as every task before plan threads, or a plan thread
@@ -124,7 +119,7 @@ impl TaskChat {
         }
     }
 
-    fn is_own(&self) -> bool {
+    pub(super) fn is_own(&self) -> bool {
         *self == Self::Own
     }
 }
@@ -174,7 +169,6 @@ impl Source {
             Self::Bot => "bot",
             Self::User => "user",
             Self::Routine { .. } => "routine",
-            Self::Request { .. } => "request",
         }
     }
 
@@ -184,10 +178,6 @@ impl Source {
         match self {
             Self::Bot | Self::User => None,
             Self::Routine { id, .. } => Some(json!({"kind": self.kind(), "id": id})),
-            Self::Request { id } => Some(match id {
-                Some(id) => json!({"kind": self.kind(), "id": id}),
-                None => json!({"kind": self.kind()}),
-            }),
         }
     }
 }
@@ -209,6 +199,12 @@ pub struct Setup {
     pub model: Option<Model>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
+    /// Fast mode of its own, picked in its thread's model panel (`setThreadOptions`); none: its bot's threads'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast_mode: Option<bool>,
+    /// When its thread's conversation is summarized, picked in its model panel; none: its bot's threads'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<codync_mem::compaction::Threshold>,
     /// A thread opened beside a workflow to build it by talking (`BotConfig::workflow`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
@@ -290,6 +286,12 @@ impl Setup {
         if let Some(approval) = &self.approval {
             cfg.mode.clone_from(&approval.mode);
         }
+        if let Some(fast) = self.fast_mode {
+            cfg.fast_mode = fast;
+        }
+        if let Some(compaction) = self.compaction {
+            cfg.compaction = compaction;
+        }
         if self.workflow.is_some() {
             cfg.workflow.clone_from(&self.workflow);
         }
@@ -308,13 +310,54 @@ impl Setup {
     }
 }
 
-/// How `thread`, one of bot `cfg`'s, is approved now: as the setup of a task of its says when the user started it
-/// with approvals of its own (a task that went on there after it has none), else as its bot is (its mode, on the
-/// agent the thread runs on). Every thread follows its bot's mode, set before it started or since
-/// (`work::bot_changed`).
+/// What a thread keeps of its own rather than following its bot's threads: approvals, Fast mode and compaction, each
+/// from the first of its tasks whose setup has it (the user started it with them, or picked them in its model panel
+/// since, `setThreadOptions`, which gives them to every task of the thread).
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct Own {
+    pub approval: Option<Approval>,
+    pub fast_mode: Option<bool>,
+    pub compaction: Option<codync_mem::compaction::Threshold>,
+}
+
+impl Setup {
+    /// Whether it keeps approvals, Fast mode or compaction of its own ([`Own`]).
+    pub fn has_own(&self) -> bool {
+        self.approval.is_some() || self.fast_mode.is_some() || self.compaction.is_some()
+    }
+
+    /// Keeps `own` as its own approvals, Fast mode and compaction, in place of what it kept.
+    pub(super) fn keep_own(&mut self, own: Own) {
+        (self.approval, self.fast_mode, self.compaction) = (own.approval, own.fast_mode, own.compaction);
+    }
+}
+
+/// What thread `thread` keeps of its own ([`Own`]).
+pub(super) fn own_of(tasks: &[Task], thread: &str) -> Own {
+    let ours = || tasks.iter().filter(|t| t.thread.as_deref() == Some(thread));
+    Own {
+        approval: ours().find_map(|t| t.setup.approval.clone()),
+        fast_mode: ours().find_map(|t| t.setup.fast_mode),
+        compaction: ours().find_map(|t| t.setup.compaction),
+    }
+}
+
+/// How `thread`, one of bot `cfg`'s, is approved now: as its own approvals say ([`own_of`]), else as its bot's threads
+/// are (`fallback::threads`: Thread settings' mode, else the bot's, on the agent the thread runs on). Every thread
+/// follows them, set before it started or since (`work::bot_changed`).
 pub(super) fn approval_of(cfg: &BotConfig, tasks: &[Task], thread: &BotConfig) -> Approval {
-    let own = tasks.iter().filter(|t| t.thread.as_deref() == Some(&thread.id)).find_map(|t| t.setup.approval.clone());
-    own.unwrap_or_else(|| Approval { mode: cfg.mode.clone() })
+    own_of(tasks, &thread.id).approval.unwrap_or_else(|| Approval { mode: crate::agent::fallback::threads(cfg).mode })
+}
+
+/// The threads of `tasks` that keep settings of their own ([`Own`]).
+pub(super) fn own_approvals<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> HashSet<String> {
+    tasks.into_iter().filter(|t| t.setup.has_own()).filter_map(|t| t.thread.clone()).collect()
+}
+
+/// Whether `task`'s thread keeps settings of its own (`own`: [`own_approvals`]); a task waiting for its thread, its
+/// own setup's.
+pub(super) fn keeps_own(task: &Task, own: &HashSet<String>) -> bool {
+    task.thread.as_ref().map_or(task.setup.has_own(), |thread| own.contains(thread))
 }
 
 /// One piece of work in a bot's box.
@@ -444,6 +487,14 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
+    /// Messages its thread sent to other threads (`peer`), which the user's limit counts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub messaged: u32,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if takes a reference")]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -547,6 +598,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
+            messaged: 0,
         }
     }
 
@@ -592,7 +644,21 @@ pub fn task_title(store: &Store, bot: &str, task: &str) -> Option<String> {
 }
 
 pub(super) fn load(store: &Store, bot: &str) -> Vec<Task> {
-    store.kv_get(&key(bot)).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+    store.kv_get(&key(bot)).map(|json| decode(&json)).unwrap_or_default()
+}
+
+/// One task at a time: one this host can't read (a source it no longer has) goes, not the whole box with it.
+fn decode(json: &str) -> Vec<Task> {
+    let all: Vec<Value> = serde_json::from_str(json)
+        .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a bot's box"))
+        .unwrap_or_default();
+    all.into_iter()
+        .filter_map(|task| {
+            serde_json::from_value(task)
+                .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a task"))
+                .ok()
+        })
+        .collect()
 }
 
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
@@ -795,11 +861,14 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     };
     // The agent whose limit tasks wait on, for "Waiting: Claude Code usage near limit".
     let guarded = shown.iter().any(|s| s.wait == Some(Wait::Usage)).then(|| guarded_name(hub, cfg));
+    // As `approval_of` reads it: from the whole box, a thread's first task ended long ago included.
+    let own = if shown.is_empty() { HashSet::new() } else { own_approvals(&load(&hub.store, &cfg.id)) };
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
         .map(|Shown { task, status, activity, wait, background, dot, phase }| {
             let task_id = task.id.clone();
+            let own_approval = keeps_own(&task, &own);
             // It takes one of the bot's seats, waiting on the user too.
             let seat = task.source.seated() && status.live();
             let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
@@ -811,12 +880,13 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 // A task waiting for its thread already knows the agent and model that thread will start on.
                 planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
-                Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan, fallback: None }
+                let mode = mode_in_effect(&hub.store, &planned);
+                Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan, fallback: None, mode }
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
             let status = super::plan::needs_you(&task, status);
-            let plan = super::plan::row_fields(&hub.store, &task);
+            let plan = super::plan::row_fields(&hub.store, &task, status);
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
@@ -827,7 +897,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             if let Some(dot) = dot {
                 row["dot"] = json!(dot);
             }
-            on.put(&mut row);
+            on.put(&mut row, own_approval);
             if let Some(phase) = phase {
                 phase.put(&mut row);
             }
@@ -863,13 +933,24 @@ pub(super) struct Runs<'a> {
     pub plan: super::plan_ring::Key,
     /// While it runs on a fallback step: that step and the head it fell back from (`fallback` on its row).
     pub fallback: Option<Value>,
+    /// The permission mode it works in on the agent it runs on ([`mode_in_effect`]); none: that agent's default.
+    pub mode: Option<String>,
 }
 
 impl Runs<'_> {
     /// Puts on a work `row` what its model panel shows and changes (`setThreadModel`): the model it runs with its
-    /// settings and the login of its agent (left out for the default one), a fallback's while it is on one.
-    pub fn put(&self, row: &mut Value) {
+    /// settings and the login of its agent (left out for the default one), a fallback's while it is on one; and the mode
+    /// it works in, shown read only (`own`: the approvals the user started it with, else its bot's, `approval_of`).
+    pub fn put(&self, row: &mut Value, own: bool) {
         row["model"] = json!({"id": self.on.model, "options": self.on.model_options});
+        // None: the agent's default.
+        row["permissions"] = json!({"mode": self.mode});
+        if own {
+            row["permissions"]["own"] = true.into();
+        }
+        // The rest of its model panel's footer, as it works now.
+        row["fastMode"] = self.on.fast_mode.into();
+        row["compaction"] = json!(self.on.compaction);
         if let Some(profile) = &self.on.login_profile {
             row["loginProfile"] = profile.clone().into();
         }
@@ -885,7 +966,17 @@ pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
     let on =
         if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
     let fallback = (step > 0).then(|| on_fallback(store, thread, &on, step));
-    Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback }
+    let mode = mode_in_effect(store, &on);
+    Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback, mode }
+}
+
+/// The mode `on` (a thread as the agent it runs on runs it) works in: its own (`BotConfig::mode`), or on an agent that
+/// lacks it, the agent's stand-in as its last read model list names it (`codync_agent::modes::in_effect`).
+fn mode_in_effect(store: &Store, on: &BotConfig) -> Option<String> {
+    // The agent's default needs no list.
+    let wanted = on.mode.as_deref()?;
+    let list = crate::agent::auth::kept_models(store, &on.backend, on.login_profile.as_deref()).unwrap_or_default();
+    codync_agent::modes::in_effect(&list["modes"], &on.backend, Some(wanted))
 }
 
 /// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
@@ -1023,9 +1114,10 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
     at_work.collect()
 }
 
-/// Whether `task` works and its thread waits on the user (a card, a sign-in): it needs them.
+/// Whether `task` works (or is a plan resting between turns) and its thread waits on the user (a card, a sign-in): it
+/// needs them.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
-    task.status == Status::Working
+    (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
         && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsYou)
 }
 
@@ -1037,7 +1129,7 @@ pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotSt
     let tasks = load(&hub.store, &cfg.id);
     let open: Vec<&Task> =
         tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.report.is_some())).collect();
-    let status = if chat.status == BotStatus::NeedsYou || open.iter().any(|i| asks_user(hub, i)) {
+    let status = if chat.status == BotStatus::NeedsYou || tasks.iter().any(|i| asks_user(hub, i)) {
         BotStatus::NeedsYou
     } else if open.is_empty() {
         chat.status
@@ -1156,11 +1248,6 @@ mod tests {
         assert_eq!(task(Source::Bot, None).folder(&bot), "/p1");
         assert_eq!(task(Source::User, None).folder(&bot), "/p1");
         assert_eq!(task(Source::Bot, Some("/p2")).folder(&bot), "/p2");
-        assert_eq!(
-            task(Source::Request { id: None }, None).folder(&bot),
-            "/home",
-            "a request works where the bot lives"
-        );
         let alone = BotConfig { projects: Vec::new(), ..bot.clone() };
         assert_eq!(task(Source::Bot, None).folder(&alone), "/home");
 
@@ -1339,13 +1426,28 @@ mod tests {
         assert_eq!(folder_of(&task, None), None);
     }
 
+    /// A box an older host saved with another bot's request in it (a source this one no longer has) keeps its other
+    /// tasks: read as a whole it would come out empty, and the next change would save it that way.
+    #[test]
+    fn a_task_this_host_cant_read_leaves_the_rest_of_the_box() {
+        let task = |id: &str, source: Value| {
+            json!({"id": id, "title": id, "brief": "b", "status": "waiting", "order": 1, "createdAt": 0,
+                "source": source})
+        };
+        let saved = json!([
+            task("a", json!({"kind": "bot"})),
+            task("old", json!({"kind": "request", "id": "x"})),
+            task("c", json!({"kind": "user"}))
+        ]);
+        let kept: Vec<String> = decode(&saved.to_string()).into_iter().map(|t| t.id).collect();
+        assert_eq!(kept, ["a", "c"]);
+    }
+
     #[test]
     fn a_task_says_where_it_came_from_unless_the_bot_added_it() {
         assert_eq!(Source::Bot.wire(), None, "absent: an older client shows the row as the bot's own");
         let routine = Source::Routine { id: "r1".into(), run: "run1".into() };
         assert_eq!(routine.wire(), Some(json!({"kind": "routine", "id": "r1"})));
-        assert_eq!(Source::Request { id: Some("b2".into()) }.wire(), Some(json!({"kind": "request", "id": "b2"})));
-        assert_eq!(Source::Request { id: None }.wire(), Some(json!({"kind": "request"})), "asked from elsewhere");
         // A task saved before sources is the bot's own.
         let old: Task = serde_json::from_value(json!({
             "id": "i", "title": "t", "brief": "b", "status": "waiting", "order": 1, "createdAt": 0,
@@ -1462,6 +1564,48 @@ mod tests {
     }
 
     #[test]
+    fn a_row_says_the_mode_its_thread_works_in_on_the_agent_it_runs_on() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = crate::chat::calls::context::tests::bot("b-mode", "Mika", "/tmp");
+        let mut thread = crate::chat::calls::context::tests::bot("thread-m", "Mika", "/tmp");
+        thread.thread_of = Some(cfg.id.clone());
+        thread.backend = "claude".into();
+        thread.mode = Some("bypassPermissions".into());
+        thread.fallbacks = vec![crate::store::Fallback { backend: "codex".into(), ..Default::default() }];
+        hub.store.save_bot(&cfg).expect("saved");
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "m", "title": "m", "brief": "x", "status": "working", "order": 1, "createdAt": 1,
+            "startedAt": 1, "thread": "thread-m"}]);
+        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
+        let mode = || wire(&hub, &cfg)[0]["permissions"]["mode"].clone();
+        assert_eq!(mode(), "bypassPermissions", "its own agent works in it");
+        // On Codex, which lacks it: the mode standing in for it there, as Codex's last read list names it.
+        hub.store.kv_set("fallback.on.thread-m", &crate::agent::fallback::key(&thread, 1)).expect("saved");
+        assert_eq!(mode(), "bypassPermissions", "no list read yet: the mode it asks for");
+        let list = json!({"models": [], "modes": [{"id": "read-only", "name": "Read-only"},
+            {"id": "auto", "name": "Auto review"}, {"id": "agent-full-access", "name": "Full access"}]});
+        hub.store.kv_set("models.codex/", &json!({"at": 1, "list": list}).to_string()).expect("saved");
+        assert_eq!(mode(), "agent-full-access");
+        thread.mode = None;
+        hub.store.save_bot(&thread).expect("saved");
+        assert_eq!(mode(), Value::Null, "the agent's default");
+        assert!(wire(&hub, &cfg)[0]["permissions"].get("own").is_none(), "its bot's");
+        let tasks = json!([{"id": "m", "title": "m", "brief": "x", "status": "working", "order": 1, "createdAt": 1,
+            "startedAt": 1, "thread": "thread-m", "setup": {"approval": {"mode": "plan"}}}]);
+        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
+        assert_eq!(wire(&hub, &cfg)[0]["permissions"]["own"], true, "the approvals the user started it with");
+        // A task that went on there after it, with a model of its own, keeps the thread's approvals.
+        let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "done", "order": 1, "createdAt": 1,
+            "startedAt": 1, "endedAt": 2, "thread": "thread-m", "setup": {"approval": {"mode": "plan"}}},
+            {"id": "b", "title": "b", "brief": "x", "status": "working", "order": 2, "createdAt": 3, "startedAt": 3,
+            "thread": "thread-m", "setup": {"model": {"id": "gpt-5", "options": {}}}}]);
+        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
+        let rows = wire(&hub, &cfg);
+        let b = rows.as_array().and_then(|rows| rows.iter().find(|r| r["id"] == "b")).expect("its row");
+        assert_eq!(b["permissions"]["own"], true, "the thread's, not the task's own setup");
+    }
+
+    #[test]
     fn between_turns_a_task_shows_and_does_what_its_agent_runs_in_the_background() {
         let hub = crate::chat::calls::context::tests::hub();
         let cfg = crate::chat::calls::context::tests::bot("b-bg", "Mika", "/tmp");
@@ -1472,17 +1616,14 @@ mod tests {
         let workflow = crate::hub::BackgroundTask {
             id: "w1".into(),
             kind: crate::hub::BackgroundKind::Workflow,
-            name: "after-change".into(),
+            name: "code-change".into(),
             activity: None,
             started_at: 5,
         };
         hub.set_runtime("thread-bg", |r| r.background = vec![workflow.clone()]);
         let row = wire(&hub, &cfg)[0].clone();
-        assert_eq!(
-            row["background"],
-            json!([{"id": "w1", "kind": "workflow", "name": "after-change", "startedAt": 5}])
-        );
-        assert_eq!(row["activity"], "after-change", "no turn runs: the workflow is what it does");
+        assert_eq!(row["background"], json!([{"id": "w1", "kind": "workflow", "name": "code-change", "startedAt": 5}]));
+        assert_eq!(row["activity"], "code-change", "no turn runs: the workflow is what it does");
         hub.set_runtime("thread-bg", |r| r.background[0].activity = Some("Review: diff".into()));
         assert_eq!(wire(&hub, &cfg)[0]["activity"], "Review: diff");
         // A turn's own activity comes first.

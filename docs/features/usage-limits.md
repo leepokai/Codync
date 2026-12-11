@@ -38,7 +38,8 @@ first, each with its own windows. An agent on one login looks as it always did.
   has no reading yet. The default logins' names follow each sign-in refresh.
 - **How they're read:** the same local reading as the default login, with the agent's own variable pointing its CLI at
   the profile's folder (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under
-  `CODEX_HOME`. The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
+  `CODEX_HOME`, and for Antigravity `agy usage --json` on a copy of the profile's CLI token, or the registry build's
+  `/usage` under `GEMINI_HOME` for a login only that build signed in ([Antigravity](#an-agents-own-slash-command)). The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
   status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). No provider API is called. The other agents'
   accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
@@ -102,7 +103,9 @@ only what changed; `hub::validate` refuses a number off its scale (min to max in
 | --- | --- | --- | --- | --- | --- |
 | **Hold background work near usage limit** (`backgroundNearLimit`) | bot | off, 75%; 50–95% by 5 | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups spending the last of the plan: past the percent they wait for a later turn | `usage::background_waits`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | `background_waited` (`work`: `dream`, `check_in`); `watchdog_flagged` `reason: near_limit` |
 | **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `message_bot` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
-| **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (requests and routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
+| **Limit bot-to-bot rounds** (`botRounds`) | bot | off, 8; 2–50 by 2 | Two bots answering each other without end: `message_bot` is refused once its chain has gone this many rounds without the user | `team::reserve` | `bot_rounds_limited` (`limit`) |
+| **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
+| **Limit messages between threads** (`threadMessages`) | bot | off, 20; 5–100 by 5 | Two threads writing back and forth without end: a task's `tell_thread` to [another thread](work.md#threads-talking-to-each-other) is refused once it sent this many | `work::peer` | `thread_messaged` `error: limit` |
 | **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
 | **Limit waiting follow-ups** (`waitingFollowUps`) | bot | off, 10; 2–50 by 2 | `follow_up` is refused while this many of the bot's wait | `routines::follow_up` | `follow_up_set` `outcome: limit` |
 | **Limit queued routine runs** (`routineQueue`) | bot | off, 16; 4–100 by 4 | A routine piling up runs: a delivery or retry is refused (`409`, the cloud queue retries) while this many of its runs wait to start | `routines::queue_cap`, `busy` | `routine_webhook_refused` `reason: busy` |
@@ -147,7 +150,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 |---|---|---|
 | Claude | `claude -p /usage`, the status line, ACP rate-limit events | a real login |
 | Codex | the CLI's `account/rateLimits/read` ([Codex usage](marketplace.md#codex-usage)) | a real login |
-| Google Antigravity | its ACP server's `/usage`, or the running app's language server | a real login (ACP) |
+| Google Antigravity | `agy usage --json` (agy 1.5.22 or later) for a login `agy` signed in: a CLI token file, or the default login's OS keychain; the registry build's (`antigravity-acp`) `/usage` for a login only that build signed in, once it is downloaded (`agy acp` has none); else, for the default login, the running app's language server. Login profiles read the same way from their own folder, never from the app | a real login (default login: `agy usage` and ACP) |
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
@@ -168,7 +171,7 @@ On a computer where Claude runs on a `claude setup-token` token (`CLAUDE_CODE_OA
 
 ### An agent's own slash command
 
-`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login.
+`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login. With `agy` 1.5.22 or later installed, a login `agy` signed in reads `agy usage --json` instead (`agy acp` has no `/usage`), and a login only the registry build signed in (`acp_token.json`) keeps that build's report, so installing `agy` doesn't take its reading away. The default login with no token file is in the OS keychain: `agy usage` runs with the real home (not on Windows, and not when a `GEMINI_HOME` is set for the agent). A login profile keeps its tokens in files in its own folder, but `agy usage` has no `--gemini-dir` and with `GEMINI_HOME` alone answers for the keychain's default login ([upstream bug](../upstream-agents/antigravity.md)). So the host copies only that profile's CLI token files into a private folder under its data folder (`agy-usage/`, owner-only) and runs `agy usage` with `HOME` there and file token storage forced; the folder is deleted when the reading ends, and the first reading after a start sweeps any a killed host left. The token is copied, never read, logged or sent anywhere by the host: `agy` asks Google with it. Each profile reads under its own guard and failure key (`<agent>:<profile>`, `usage::profile_key`) and keeps its own `/usage` session (`usage.session.<backend>.<profile>`), so one busy or failing profile doesn't hold up or misreport another.
 
 - **Only when advertised.** The command is sent only after the session lists it in `available_commands_update`. Sent to an agent that doesn't know it, it would reach the model and spend the plan it was meant to read.
 - **One session per agent,** resumed for every reading (`usage.session.<id>` in the host's kv): each new Antigravity session leaves a conversation database behind, about 400 KB.
@@ -180,7 +183,7 @@ The report is Markdown meant for people, so an update can change it; `parse` is 
 
 ### Failures
 
-`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity, Grok Build, Copilot) or read a CLI's JSON report (Hermes, Auggie, Kilo): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
+`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
 
 ### Copilot's log files
 

@@ -45,10 +45,13 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     let prompts = host.prompts(&claude);
     let compact = prompts.iter().find(|p| p.starts_with("/compact")).unwrap();
     assert!(compact.starts_with("/compact When your context is summarized"), "Claude gets the keep-list: {compact}");
-    // Memory changed since the session opened, so the compaction keeps an opening rendered just before it.
-    let loads = host.requests(&claude, "session/load");
-    let opening = loads.last().unwrap()["params"]["_meta"]["systemPrompt"]["append"].as_str().unwrap();
-    assert!(opening.contains("Allergic to peanuts"), "{opening}");
+    // The compaction leaves the instructions and the session as they are: the next message only names again the memory
+    // that changed since the session opened, which the summary may have dropped.
+    host.reply(&claude, "thanks").await;
+    let prompts = host.prompts(&claude);
+    let next = prompts.last().unwrap();
+    assert!(next.contains("Memory updated: your MEMORY.md") && !next.contains("<bot-profile>"), "{next}");
+    assert_eq!(host.requests(&claude, "session/load"), [] as [Value; 0]);
 
     let codex = early_bot(&host, "Codex-like", "codex").await;
     host.reply(&codex, "USAGE 150000 SIZE 200000").await;
@@ -104,6 +107,60 @@ async fn the_users_threshold_decides_when_the_host_compacts() {
     host.reply(&auto, "next").await;
     assert!(!host.prompts(&auto).iter().any(|p| p == "/compact"), "by default left to the agent's own compaction");
     assert!(host.refused("updateBot", json!({"id": auto, "compaction": 123_456})).await.contains("multiple of"));
+}
+
+/// Waits until the bot offers Summarize long chats, which an ACP agent gets once it reported its window.
+async fn offered(host: &Host, bot: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while common::bot(&host.snapshot().await, bot)["compaction"].is_null() {
+        assert!(Instant::now() < deadline, "the setting never showed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Any ACP agent that reports its context use gets the setting: one that lists a command for it (Qwen Code's
+/// `/compress`) is compacted with that, one that lists none starts a new conversation from a handoff instead.
+#[tokio::test]
+async fn an_acp_agent_is_compacted_with_its_own_command_or_rolled_over() {
+    let host = Host::start().await;
+    let qwen = host.fixture_bot("Qwen-like", "instructions_agent.py", "listing").await;
+    assert!(common::bot(&host.snapshot().await, &qwen)["compaction"].is_null(), "not before it tells its window");
+    host.reply(&qwen, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &qwen).await;
+    host.call("updateBot", json!({"id": qwen, "compaction": "early"})).await;
+    host.reply(&qwen, "USAGE 210000 SIZE 1000000").await;
+    let line = notice(&host, &qwen, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    assert!(host.prompts(&qwen).iter().any(|p| p == "/compress"), "its own command: {:?}", host.prompts(&qwen));
+
+    let plain = host.fixture_bot("Plain", "instructions_agent.py", "silent").await;
+    host.reply(&plain, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &plain).await;
+    host.call("updateBot", json!({"id": plain, "compaction": "early"})).await;
+    host.reply(&plain, "USAGE 210000 SIZE 1000000").await;
+    let card = notice(&host, &plain, "handoff").await;
+    assert_eq!(card["data"]["handoff"]["reason"], "long");
+    assert!(!host.prompts(&plain).iter().any(|p| p.starts_with('/')), "nothing to compact with");
+}
+
+/// An agent whose compaction shows neither in a `compaction_update` nor in its usage during the command's turn still
+/// compacted: that counts once, and the lower usage it reports on the next prompt settles it instead of counting again.
+#[tokio::test]
+async fn an_unconfirmed_compaction_counts_once() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Quiet", "instructions_agent.py", "quiet").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    host.reply(&bot, "USAGE 30000 SIZE 1000000").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let notices = entries.iter().filter(|e| e["data"]["compaction"].is_object()).count();
+    assert_eq!(notices, 1, "one compaction, one notice: {history}");
+    assert_eq!(host.prompts(&bot).iter().filter(|p| *p == "/compress").count(), 1, "{:?}", host.prompts(&bot));
 }
 
 #[tokio::test]

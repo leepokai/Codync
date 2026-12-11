@@ -191,7 +191,7 @@ internal object SlashCommands {
         // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
         val side = if (hostVersion != null && AppVersion.isBelow(hostVersion, SIDE_HOST)) emptyList()
         else listOf(SlashCommand("side", "questionmark.circle", "Side question",
-            "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)"))
+            "Ask one question about the chat so far, without tools or a new turn"))
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         val newSession = if (hostVersion != null && AppVersion.isBelow(hostVersion, NEW_SESSION_HOST)) emptyList()
         else listOf(SlashCommand("new", "arrow.counterclockwise", "New session",

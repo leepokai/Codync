@@ -46,7 +46,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
-    if b.group {
+    // A conversation is named by its two sides already.
+    if b.conversation {
+    } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
         put(buf, x, r.y, room, &truncate(&format!("group · {}", names.join(", ")), usize::from(room)), t.secondary);
     } else if !narrow {
@@ -94,8 +96,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // The message it replies to, then attached files: a row each above the text.
     let quote = app.replying_to().map(Entry::quoted);
     let qh = u16::from(quote.is_some());
-    let files = app.draft_files();
-    let fh = u16::from(!files.is_empty());
+    let (files, uploaded) = (app.draft_files(), app.draft_uploaded());
+    let fh = u16::from(!files.is_empty() || !uploaded.is_empty());
     let box_top = r.bottom().saturating_sub(ch + qh + fh + 2);
     let typing = app.typing && app.overlays.is_empty();
     let rule = if typing { t.text } else { t.line };
@@ -118,7 +120,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if fh > 0 {
         let hint = if draft.text.is_empty() { "⌫ removes" } else { "" };
         let row = box_top + qh + 1;
-        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(hint)) + 6), &file_names(files), t.secondary);
+        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(hint)) + 6), &file_names(files, uploaded), t.secondary);
         rput(buf, r.right() - 1, row, hint, t.dim);
     }
     let comp_top = box_top + qh + fh;
@@ -411,10 +413,11 @@ pub(super) fn with_bg(lines: Vec<Line<'static>>, width: usize, bg: Style) -> Vec
 }
 
 /// The files going with the next message, as the row over a composer shows them.
-pub(super) fn file_names(files: &[std::path::PathBuf]) -> String {
-    let names: Vec<String> =
-        files.iter().map(|p| format!("▤ {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())).collect();
-    names.join("  ")
+/// The draft's files: those already on the computer (a recalled message's `uploaded`), then those dropped on it.
+pub(super) fn file_names(files: &[std::path::PathBuf], uploaded: &[serde_json::Value]) -> String {
+    let on_computer = uploaded.iter().map(|f| f["name"].as_str().unwrap_or_default().to_owned());
+    let dropped = files.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    on_computer.chain(dropped).map(|name| format!("▤ {name}")).collect::<Vec<_>>().join("  ")
 }
 
 #[cfg(test)]

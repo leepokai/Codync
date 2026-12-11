@@ -23,6 +23,23 @@ struct ModeMenu: View {
         .accessibilityLabel(L10n.tr("Permissions"))
         .accessibilityValue(selected.shownLabel)
         .help(L10n.tr("Permissions"))
+        .accessibilityIdentifier("permissions-menu")
+    }
+}
+
+/// The bot's mode shown, not chosen (`PanelMenus` while a fallback runs), named as its own agent's list has it.
+struct ModeValue: View {
+    let mode: String?
+    /// The bot's own agent's model list; nil while it loads.
+    let catalog: AgentModels?
+
+    var body: some View {
+        let selected = ModeChoice.choices(mode: mode, catalog: catalog).selected
+        PanelChipLabel(icon: selected.icon, value: selected.shownLabel, chevron: false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L10n.tr("Permissions"))
+            .accessibilityValue(selected.shownLabel)
+            .accessibilityIdentifier("locked-permissions")
     }
 }
 
@@ -30,12 +47,14 @@ struct ModeMenu: View {
 struct PanelChipLabel: View {
     let icon: String
     let value: String
+    /// False for a value shown, not chosen.
+    var chevron = true
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: icon).font(.caption)
             Text(verbatim: value).lineLimit(1)
-            Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary)
+            if chevron { Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary) }
         }
         .font(.subheadline)
         .foregroundStyle(Palette.secondary)

@@ -43,7 +43,7 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 - **Model:** **Default** or one of the models the agent lists. Some models have their own options, such as reasoning effort, each with its own row.
 - **Fast mode:** shown when the agent offers it for the model (Claude Code and Codex do). Faster replies for more usage.
 - **Fallbacks:** other agents that carry on when this one runs out of usage or can't answer. See [Agent fallbacks](/docs/agent-fallbacks).
-- **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
+- **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. The **Threads' agent** card has its own **Permissions**, **Standard / Fast** and **Summarize long chats**, as the chat's agent card does. Turning it on starts the threads on the bot's own agent, model, fallbacks and those settings. Changing them inside a thread, or picking a model there, updates Thread settings too (the model becomes the threads' agent, as a pick in the chat becomes the bot's); the chat's settings never change.
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 
@@ -59,7 +59,7 @@ Every bot lives in a folder of its own, and sends work to your folders, its proj
 
 **Bot's folder** shows where the bot lives: a folder Codync makes for it inside its data folder, `~/.codync/bots/`. Its chat, routines and files live there. You can't change it; the button beside it copies its path (**Copy path**). It stays when you rename the bot, change its model, restart the computer or start a new session. When Git is installed, Codync keeps a version of it before and after each turn, so you can ask the bot to show or undo what a turn changed: see [versions of its own folder](/docs/working-folders#versions-of-a-bots-own-folder). Terminal UI: the field is **Own folder**; press `c` to copy its path.
 
-The chat always works in this folder, and so do routine runs (unless the routine names a folder), group chats, calls and other bots' requests. The bot keeps your projects' files apart from its own: what it writes for itself, and the files you send it, stay here.
+The chat always works in this folder, and so do routine runs (unless the routine names a folder), group chats, calls and conversations with other bots. The bot keeps your projects' files apart from its own: what it writes for itself, and the files you send it, stay here.
 
 ### Projects
 
@@ -84,7 +84,7 @@ A project in a Git repository shows a branch icon on its row, others a folder ic
 - **Side by side** (the default): a thread gets its own worktree when another thread works in the same repository. The first one works in the project itself.
 - **Always:** every thread works in a worktree of its own, the first one included, so your checkout is never touched.
 
-A task can name its place over the mode: the bot chooses, for each task it hands out, the project itself or a worktree, and on the desktop you choose for a thread you start. **Shared folders** on a Git project's row lists folders, such as `node_modules`, linked into each new worktree so a thread doesn't install them again; a `.worktreeinclude` file at the top of the repository lists ignored files, such as `.env`, copied in: see [Filling a new copy](/docs/working-folders#filling-a-new-copy). Terminal UI: ←/→ on the **Worktree mode** field, and the **Shared folders** field for the project picked on **Projects**. Routine runs, other bots' requests and threads in the bot's own folder never get a worktree. Codync never merges or deletes a branch that has work on it. What it keeps and removes, and what to do without Git, is in [Working folders and git](/docs/working-folders).
+A task can name its place over the mode: the bot chooses, for each task it hands out, the project itself or a worktree, and on the desktop you choose for a thread you start. **Shared folders** on a Git project's row lists folders, such as `node_modules`, linked into each new worktree so a thread doesn't install them again; a `.worktreeinclude` file at the top of the repository lists ignored files, such as `.env`, copied in: see [Filling a new copy](/docs/working-folders#filling-a-new-copy). Terminal UI: ←/→ on the **Worktree mode** field, and the **Shared folders** field for the project picked on **Projects**. Routine runs and threads in the bot's own folder never get a worktree. Codync never merges or deletes a branch that has work on it. What it keeps and removes, and what to do without Git, is in [Working folders and git](/docs/working-folders).
 
 ### Project agent settings in the chat
 
@@ -114,7 +114,7 @@ Before this version a bot could live in a project folder. The first time Codync 
 
 ## Permissions
 
-**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel (**Standard | Fast** at the left and, for a Claude Code or Codex bot, **Summarize long chats** in the middle): open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
+**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel (**Standard | Fast** at the left and, once the bot's agent has told Codync how full its chat is, **Summarize long chats** in the middle): open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
 
 | Setting | What happens |
 | --- | --- |
@@ -155,7 +155,9 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 | Limit | What it does when on | Default | Range |
 | --- | --- | --- | --- |
 | **Limit waiting requests to bots** | The bot can't send another bot a request while this many of its requests wait to start. | 16 | 4–100 |
+| **Limit bot-to-bot rounds** | A chain of messages between bots stops after this many rounds without you ([details](/docs/teamwork#stopping-limits-and-restarts)). | 8 | 2–50 |
 | **Limit waiting tasks** | The bot can't add a task to its event box while this many wait. | 20 | 5–100 |
+| **Limit messages between threads** | One task's thread can't send the bot's other [threads](/docs/conversations#work) more than this many messages. | 20 | 5–100 |
 | **Limit follow-ups in a row** | After this many [follow-ups](/docs/conversations#follow-ups) in a row without a word from you, the bot stops and asks you. | 24 | 4–100 |
 | **Limit waiting follow-ups** | The bot can't set another follow-up while this many wait. | 10 | 2–50 |
 | **Limit queued routine runs** | A [routine](/docs/routines) of the bot's turns away new runs while this many wait; a webhook's sender tries again later. | 16 | 4–100 |
@@ -167,7 +169,7 @@ Two limits belong to no single bot, so they sit with what they hold: a [group](/
 
 ## Summarize long chats
 
-For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the middle of the model panel's bottom bar, between **Standard | Fast** and the permissions, as its size (or **Auto**) with a menu: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel). Its menu on the phones, and hovering it on the desktop, says what the choices do. A thread follows the bot's choice; its own model panel doesn't have it.
+For a bot whose agent tells Codync how full its chat is, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the middle of the model panel's bottom bar, between **Standard | Fast** and the permissions, as its size (or **Auto**) with a menu: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel). Its menu on the phones, and hovering it on the desktop, says what the choices do. A thread follows the bot's choice; its own model panel doesn't have it.
 
 | Setting | When Codync summarizes |
 | --- | --- |
@@ -177,6 +179,8 @@ For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes 
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 
 With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A size of 100K or more is also where the agent itself summarizes, in every conversation the bot runs, its threads included. The bot's size wins over your own agent setting, the way the panel's Effort wins over your `effortLevel`: it replaces Claude Code's `autoCompactWindow` (your `settings.json`, the `modelSettings` entry for the model too) or Codex's `model_auto_compact_token_limit` for this bot, whether it is smaller or larger, so a size above your own setting lets the chat grow past it. Auto and the other choices leave the agent's own setting as you set it; for Claude Code, once the bot has replied, Auto shows as the size your own setting gives the model (**400K**; hovering it on the desktop says **Default · 400K**), and as **Auto** when your setting is `"auto"` or unset. A change takes effect with the bot's next message, which restarts its agent in the same conversation. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits between Fast mode and Permissions in the bot's agent fields: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
+
+Other agents get the setting after their first reply, once they tell Codync how full the chat is: OpenCode, Qwen Code, Copilot CLI, Goose, Mistral Vibe, pi, CodeBuddy, Hermes, Kilo, Gemini CLI, Antigravity and Droid among them. Codync has them summarize with their own command (**/compact** or **/compress**). Gemini CLI, Antigravity and Droid have no such command Codync can send, so when the chat reaches your setting they get a [fresh conversation](/docs/conversations#fresh-conversations) card instead. For these agents a size only sets when Codync steps in; their own automatic summarizing keeps the setting you gave it in the agent. Agents that don't report how full the chat is (Cursor, Grok Build, Auggie) don't have the setting: they summarize on their own.
 
 ## Activity
 
@@ -234,7 +238,7 @@ A bot's chat and its agent's session are two different things. The chat is the p
 
 From the menu Codync asks you to confirm first; `/new` starts it right away, since typing it is the ask. Either way the chat shows a **New session** divider where it began: the messages above it stay where they are, but the agent hears none of them. A reply the bot is writing stops, and so does a routine run going on in the chat. Messages and follow-ups waiting their turn run in the new session; waiting routine runs still run, each in a session of its own. [Work away from the chat](/docs/conversations#work) keeps going and reports into the new session; tasks the bot added in the reply you cut short are dropped, as with Stop. A group chat has no session of its own, so it has no New session.
 
-For a Claude Code or Codex bot whose [Summarize long chats](#summarize-long-chats) isn't Auto, Codync also starts a fresh one on its own when a long conversation needs one; the chat then shows a card with a summary you can edit or skip. See [Fresh conversations](/docs/conversations#fresh-conversations). A new session also starts when you change the bot's agent, model or folder. Either way the chat history stays where it is, and so do the bot's memory, settings and files.
+For a bot whose [Summarize long chats](#summarize-long-chats) isn't Auto, Codync also starts a fresh one on its own when a long conversation needs one; the chat then shows a card with a summary you can edit or skip. See [Fresh conversations](/docs/conversations#fresh-conversations). A new session also starts when you change the bot's agent, model or folder. Either way the chat history stays where it is, and so do the bot's memory, settings and files.
 
 ## Delete a bot
 

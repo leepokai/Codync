@@ -35,6 +35,7 @@ mod lifecycle;
 mod modes;
 mod opencode_logins;
 mod queue;
+mod recall;
 mod rewind;
 mod session;
 mod sign_in;
@@ -52,11 +53,16 @@ pub use commands::{
     CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
     remark_saved as remark_agent_skills,
 };
-pub use compaction::{agents_own_size, context_window, offers_threshold};
-pub(crate) use fallback::{kept_step, leave_fallback, owe_move, owe_switch};
+pub use compaction::{agents_own_size, offers_threshold};
+pub(crate) use fallback::{context_window, kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
-pub(crate) use launch::{Background, launch_commands, select_model, start_agent, start_first, system_prompt};
+pub(crate) use launch::{
+    Background, launch_commands, resolve_candidate, select_model, start_agent, start_first, system_prompt,
+};
+pub(crate) use modes::mode_request;
+pub(crate) use recall::sweep_loop as recall_sweep_loop;
+pub use recall::{RecallAsk, RecallRefused, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
 
 use crate::agent::shim::{Kept, Unkept};
@@ -126,7 +132,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
-        applied_system: HashMap::new(),
         dreamer,
         turn_text: None,
         versions,
@@ -155,6 +160,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         done_tx: None,
         plan_entry: None,
         last_text: None,
+        turn_notes: Vec::new(),
         sent: Vec::new(),
         reacted: Reacted::No,
         joined: false,
@@ -168,6 +174,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         plan_mode: None,
         stopped_for_message: false,
         cancel_deadline: None,
+        heard: Instant::now(),
         exit_tail: None,
         agent_error: None,
         agent_text: String::new(),
@@ -294,6 +301,16 @@ pub(crate) enum SegKind {
     Thought,
 }
 
+impl SegKind {
+    /// Its name in analytics (`stop_forced`'s `streaming`).
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Thought => "thought",
+        }
+    }
+}
+
 enum Seg {
     None,
     Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
@@ -338,8 +355,6 @@ struct Actor {
     handoff: Option<String>,
     /// The chat line of the last compaction, which a late summary fills in.
     compaction_notice: Option<String>,
-    /// Session -> the instructions this process last handed Claude as its system prompt.
-    applied_system: HashMap<String, String>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
     turn_text: Option<String>,
@@ -391,6 +406,8 @@ struct Actor {
     plan_entry: Option<String>,
     /// What it wrote last this turn, since its last `send_message` or `react`.
     last_text: Option<String>,
+    /// Streamed narration entries of this attempt, oldest first: read by `Actor::so_far` on a mid-turn takeover.
+    turn_notes: Vec<String>,
     /// Messages the bot sent the user this turn (`send_message`); none: its last text is the reply.
     sent: Vec<String>,
     /// The bot's `react` this turn; with no message sent, it is the reply.
@@ -423,6 +440,8 @@ struct Actor {
     stopped_for_message: bool,
     /// A cancelled turn still running past this stops its agent process.
     cancel_deadline: Option<Instant>,
+    /// When the agent last sent an update, or the turn began.
+    heard: Instant,
     /// Last stderr lines of an agent process that just exited.
     exit_tail: Option<String>,
     /// The error the agent said its turn ended in while answering it as a success (pi, `codync_agent::pi::turn_result`).
@@ -460,6 +479,11 @@ struct Actor {
 type Done = Result<Value>;
 
 impl Actor {
+    /// The connected adapter's `agentInfo.name`, as analytics events name it.
+    fn adapter_name(&self) -> Option<&str> {
+        self.conn.as_ref().and_then(|c| c.sessions.name.as_deref())
+    }
+
     /// The running turn is over, with every steer answered (`turn_ended`): it finishes or goes on with the next agent.
     async fn on_turn_done(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
         // Updates sent before the prompt response are already queued; apply them first.
@@ -543,6 +567,7 @@ impl Actor {
                     // The agent ignored the cancel: stop its process so the bot is free again.
                     if self.turn.is_some() && self.cancel_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                         self.cancel_deadline = None;
+                        self.report_stop_forced();
                         self.kill_agent().await;
                     }
                     self.tend_own_turn();
@@ -622,7 +647,7 @@ impl Actor {
 }
 
 /// Told to a bot whose turn the previous host process cut off (Grok Bot's upgrade resume).
-const RESUME_PROMPT: &str = "[Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.]";
+const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
 
 /// How long a cancelled turn may take to wind down before its agent process is stopped.
 const CANCEL_GRACE: Duration = Duration::from_secs(15);

@@ -71,8 +71,8 @@ quotes itself.
   and the room turn ends after the round: a member brings a teammate in by naming it, and a
   `(pass)` costs no extra rounds. Members speak one at a time; each round starts one member later.
 - A member's chat in the group lists every tool of its own chat. `message_bot` is refused there
-  (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead, since the answer
-  would land away from the room. `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
+  (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead (a
+  [two-bot conversation](#two-bots-conversations) takes it). `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
   `follow_up` works and comes back to the group ([follow-ups](follow-ups.md)); `add_task` and the rest of the box's
   tools work as in its own chat ([starting work from a group](#starting-work-from-a-group)).
 - A group's `description` ("About") tells its members what the room is for.
@@ -96,14 +96,14 @@ quotes itself.
   them, under the computer lock and the team lock ([work](work.md)). Since it can't see the bot's
   chat, each prompt opens with what was said there since the member last spoke in the room (the
   newest 6 messages, 300 characters each, marked private) and the work the bot has under way.
-  The prompt goes on with who's in the room and what was said since it last spoke there, framed as
-  `[Group chat: "<name>" - with …]`. Each `send_message` posts in the room as the member; the room reads the
+  The prompt goes on with who's in the room and what was said since it last spoke there, framed as a
+  `<group_chat name="<name>" with="…">` tag holding a `<room_message>` per line. Each `send_message` posts in the room as the member; the room reads the
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for
   @-mentions). Replying `(pass)` says nothing. A round where nobody speaks ends the room turn. A member can also
   react to someone's message (`react(emoji, to?)`), so it can agree with a reaction and pass.
-  Each room line leads with its message's id, which `reply_to` takes (`group::line`), and carries its reactions:
-  `[<id>] Ann: Shipped. (reactions: User 👍, Ben 🎉)`, and a reply its quote:
-  `[<id>] User: [Codync: this replies to Ann's message: "…"] text`.
+  Each room line is a `<room_message id from>` with its message's id, which `reply_to` takes (`group::line`), and
+  carries its reactions (`<room_message id="…" from="Ann">` then `Shipped. (reactions: User 👍, Ben 🎉)`), and a
+  reply its quote (a `<replying_to>` inside the user's line).
 - A member that runs longer than 10 minutes counts as a pass and the room moves on; its answer
   still lands in the room when it's done. Such a late answer that @-mentions teammates gets a
   *late room turn*: it asks the members named from that answer on who haven't spoken or been asked
@@ -129,6 +129,27 @@ quotes itself.
 - Voice calls work in a group: each final reply is read with its speaker's name, a member's
   pending permission card is announced (a group has no status of its own), and the realtime
   operator is told the room's members.
+
+## Two bots' conversations
+
+When one bot messages another ([bot collaboration](bot-collaboration.md)), the host opens a group of just the two: bot
+record `kind: "group"` with `conversation: {peer?: {id, name}}`, a field no other bot has. `members` is both bots, or
+only this computer's one when the other side is elsewhere (then `peer`, which authors its entries with `peer.id`).
+`name` is "A ⇄ B" with their current names; clients show it as is, and the user can't rename it or change its members.
+It isn't `hidden`; its unread doesn't count toward badge totals, its waiting cards do. It is never returned for
+`createBot` with the same two members: the user's own group of them is another chat.
+
+Everything a group does works in it (composer, attachments, reply, reactions, `@`, cards), with these differences:
+
+- A request wakes only its recipient. @-mentions between the bots call no one.
+- Your message is answered in one round: those you @-mention, otherwise both in turn. With a `peer`, only this
+  computer's bot reads it.
+- Nothing waiting is dropped when you write: whoever is speaking finishes, your turn is next, then the requests and
+  reports that hadn't started.
+- **Stop** also cancels its open requests, and each asker is told.
+- A bot answers with `message_bot`, and the host sends its last words when it doesn't.
+
+Deleting either bot deletes the conversation.
 
 ## Starting work from a group
 
@@ -195,15 +216,15 @@ due.
 
 ## How a reply reaches the agent (`host/src/chat/prompt.rs` `of_entry`)
 
-In a bot's own chat a reply is an ordinary message in the same session. A note before its text
-says which message it answers: `[Codync: this replies to your message: "…"]`, `… to the user's
-earlier message: "…"]` or `… to Ann's message: "…"]`. It speaks as Codync, so the agent trusts the
+In a bot's own chat a reply is an ordinary message in the same session. A `<replying_to>` inside its
+`<user_message>`, before its text, says which message it answers (`This replies to your message:`, `… to the user's
+earlier message:` or `… to Ann's message:`) and quotes it on the next line. It speaks as Codync, so the agent trusts the
 quote even when the quoted message is no longer in its session. Memory never takes the
 quote as the user's words: it stays in `data.replyTo`, apart from `data.text`.
 
 A reply can answer one part of a message: `send` takes `replyPart`, the text the user selected in
 the message `replyTo` names. The quote's `text` is then that part (up to 4,000 bytes, with
-`part: true`) and the note reads `[Codync: this replies to this part of your message: "…"]`.
+`part: true`) and the note reads `This replies to this part of your message:`.
 The host takes the part as the client sent it: what is selected in a rendered message isn't a
 substring of its Markdown source, and it comes from the user's own app. An artifact card is
 always quoted whole. A host before 2.48.1 ignores `replyPart` and would quote the whole
@@ -214,9 +235,9 @@ message, so with one the phones offer no Select Text and the desktop's Reply quo
 `send_message` and `send_file` take an optional `reply_to`: the id of a message in the chat the bot's message lands
 in (the user's, its own, an artifact card), built into `data.replyTo` by the same
 `replies::quote`, so a late answer shows what it answers (issue #402). The bot learns ids from
-the note that leads every user message in its own chat, `[Codync: message <id>]`
+the tag every user message in its own chat comes in, `<user_message id="<id>">`
 (`prompt::of_entry`; left out of a message that is the agent's own `/command`, which only runs
-while it starts the prompt, and of what the host wrote, a task's brief), from the `[<id>]` that leads each room line in
+while it starts the prompt, and of what the host wrote, a task's brief), from the `id` of each `<room_message>` in
 a group chat (`group::line`), and from `search_history`.
 A [thread](work.md)'s file shows in its bot's chat, so its `send_file` quotes
 a message of that chat. An id it can't quote (unknown, deleted, another

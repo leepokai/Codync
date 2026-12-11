@@ -157,6 +157,8 @@ impl App {
             self.floors.remove(id);
             self.drafts.remove(id);
             self.files.remove(id);
+            self.uploaded.remove(id);
+            self.recalled_text.remove(id);
             if self.selected.as_deref() == Some(id) {
                 self.close_find();
                 self.selected = None;
@@ -244,6 +246,12 @@ impl App {
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
+                    After::Recalled(to) => {
+                        if let Some(id) = to["entryId"].as_str() {
+                            self.answering.remove(id);
+                        }
+                        self.flash(&e);
+                    }
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
@@ -281,6 +289,7 @@ impl App {
         match after {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
+            After::Recalled(to) => self.recalled(&to, &v),
             After::Nothing
             | After::Read(_)
             | After::Tracked
@@ -320,6 +329,7 @@ impl App {
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
+                self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
@@ -453,6 +463,8 @@ impl App {
                 {
                     self.drafts.remove(key);
                     self.files.remove(key);
+                    self.uploaded.remove(key);
+                    self.recalled_text.remove(key);
                     self.pasted.remove(key);
                 }
                 self.sends.remove(key);
@@ -600,7 +612,7 @@ mod tests {
         let mut app = test_app();
         app.upsert_bot(&json!({"id":"b", "fastMode":true}));
         assert!(app.bots["b"].fast_mode);
-        assert!(FIELDS.contains(&Field::Fast));
+        assert!(FIELDS.contains(&Field::Fast(crate::tui::app::Scope::Chat)));
     }
 
     #[test]

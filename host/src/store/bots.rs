@@ -388,6 +388,18 @@ mod tests {
         s.expire_pending().unwrap();
         assert!(s.bot("b1").unwrap().unwrap().rev > rev, "resynced");
         assert_eq!(s.badge("b1", r), Badge::default(), "expired");
+        // A plan thread's card waits on its bot, since the card is in the thread's own chat; a restart that expires
+        // it resyncs the bot. A work thread's cards are in the bot's chat already.
+        let plan = BotConfig { id: "p1".into(), thread_of: Some("b1".into()), plan: true, ..cfg.clone() };
+        s.save_bots(&[plan.clone(), BotConfig { id: "t1".into(), plan: false, ..plan }]).unwrap();
+        let choice = serde_json::json!({"decision": true, "status": "pending"});
+        s.insert_entry(&Lane::main("p1"), EntryKind::Notice, 1, &choice).unwrap();
+        s.insert_entry(&Lane::main("t1"), EntryKind::Notice, 1, &choice).unwrap();
+        assert_eq!(s.badge("b1", r).waiting, 1, "the plan thread's card, not the work thread's");
+        let rev = s.bot("b1").unwrap().unwrap().rev;
+        s.expire_pending().unwrap();
+        assert!(s.bot("b1").unwrap().unwrap().rev > rev, "the bot is resynced for its thread's card");
+        assert_eq!(s.badge("b1", r), Badge::default(), "expired");
 
         let reply = serde_json::json!({"text": "done", "final": true});
         // A deleted bot stays deleted, and its winding-down actor leaves no lines behind.

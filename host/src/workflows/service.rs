@@ -118,11 +118,15 @@ impl Workflows {
         triggers: Option<&Graph>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
+        let before = if script.is_some() { store::load(&hub.store, id)? } else { None };
         match store::save_script(&hub.store, id, base, script, triggers)? {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
             }
             Saved::Ok { revision } => {
+                if let Some((summary, graph)) = &before {
+                    left_canvas(hub, id, summary, graph)?;
+                }
                 self.changed();
                 emit(hub, "graph", id, &json!({}));
                 Ok(json!({"ok": true, "revision": revision, "workflow": detail(hub, id, false)?["workflow"]}))
@@ -448,6 +452,21 @@ fn emit_run(hub: &Hub, workflow: &str, run_id: &str) {
 fn summary(hub: &Hub, id: &str) -> Result<Value> {
     let Some((summary, _)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
     Ok(summary)
+}
+
+/// A script save that took a canvas workflow off the canvas. Content-free: only whether it had a condition.
+fn left_canvas(hub: &Hub, id: &str, before: &Value, graph: &Graph) -> Result<()> {
+    if before["source"].as_str() != Some("graph") {
+        return Ok(());
+    }
+    let Some((after, _)) = store::load(&hub.store, id)? else { return Ok(()) };
+    if after["source"].as_str() == Some("script") {
+        let condition = graph.nodes.iter().any(|n| n.kind == super::model::NodeKind::Condition);
+        let mut props = serde_json::Map::new();
+        props.insert("condition".into(), condition.into());
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowLeftCanvas, props);
+    }
+    Ok(())
 }
 
 fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {

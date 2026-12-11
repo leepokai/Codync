@@ -54,6 +54,7 @@ class MessageMenuTest {
         fun host(version: String?) = AppState(Computer("fixture", "Studio", "fixture"), hello = version?.let { buildJsonObject { put("version", it) } })
         assertTrue(host(VersionMismatch.MIN_HOST).supportsReplyPart)
         assertFalse(host(null).supportsReplyPart)
+        assertFalse("a host below MIN_HOST would drop the part", host("2.48.0").supportsReplyPart)
     }
 
     @Test fun `a sent message has no Show what it did`() {

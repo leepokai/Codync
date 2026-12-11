@@ -37,9 +37,9 @@ internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)
     }
 }
 
-/** Select Text replies to a part of a message (`send`'s `replyPart`) once the computer answers; not before its `hello`. */
+/** Select Text replies to a part of a message (`send`'s `replyPart`) on a computer that works with this app ([hostSupported]). */
 internal val AppState.supportsReplyPart: Boolean
-    get() = hello != null
+    get() = hostSupported
 
 /** Copy, for a message's text. */
 internal fun textCopyItem(context: Context, text: String) = MenuItem("Copy", icon = "square.on.square") {

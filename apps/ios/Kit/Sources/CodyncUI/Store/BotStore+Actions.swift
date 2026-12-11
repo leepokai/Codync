@@ -80,8 +80,8 @@ extension BotStore {
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
     public func newSession(_ botId: String, via: NewSessionVia = .menu) { perform { try await $0.newSession(botId, via: via) } }
 
-    /// Whether a chat can be rewound (`rewind`, `rewindPoint`): once the host answers, false before hello.
-    public var rewinds: Bool { hostVersion != nil }
+    /// Whether a chat can be rewound (`rewind`, `rewindPoint`): on a supported host.
+    public var rewinds: Bool { hostSupported }
     /// Whether the computer's host takes memory edits (`memoryEditHost`); false before hello.
     public var editsMemory: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, memoryEditHost) } ?? false }
 
@@ -490,7 +490,7 @@ extension BotStore {
 
     /// Whether the user names this computer here: a cloud computer is named in Codync Cloud.
     public var canRename: Bool {
-        connection == .online && hello.map { $0.device != "cloud" } == true
+        connection == .online && hostSupported && hello.map { $0.device != "cloud" } == true
     }
 
     /// The user's name for this computer, empty for its hostname.

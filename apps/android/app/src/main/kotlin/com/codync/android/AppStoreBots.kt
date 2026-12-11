@@ -301,7 +301,7 @@ internal fun AppStore.setComputerName(name: String) = command("setComputerName",
 /** Whether the user names this computer here: a cloud computer is named in Codync Cloud (iOS `canRename`). */
 internal fun canRename(state: AppState): Boolean {
     val hello = state.hello ?: return false
-    return state.connection is LinkState.Ready && hello.text("device") != "cloud"
+    return state.hostSupported && state.connection is LinkState.Ready && hello.text("device") != "cloud"
 }
 
 /** Turns automatic roster order on or off, shown at once and put back if the computer refuses (iOS `setAutoOrder`). */

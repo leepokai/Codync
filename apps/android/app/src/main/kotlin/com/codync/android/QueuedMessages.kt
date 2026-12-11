@@ -38,9 +38,9 @@ import com.kyant.shapes.RoundedRectangle
 internal fun queuedMessages(chat: List<Entry>, working: Boolean): List<Entry> =
     if (working) chat.filter(Entry::isQueued).sortedBy(Entry::seq) else emptyList()
 
-/** A queued message is sent now (`steer`) or taken back (`unqueue`) once the computer answers; before its `hello` (offline) it only shows. */
+/** A queued message is sent now (`steer`) or taken back (`unqueue`) on a computer that works with this app ([hostSupported]); before its `hello` (offline) it only shows. */
 internal val AppState.supportsQueueActions: Boolean
-    get() = hello != null
+    get() = hostSupported
 
 /**
  * The user's messages waiting behind the bot's work, as iOS `QueuedMessages`: each one line, brought back to the box to

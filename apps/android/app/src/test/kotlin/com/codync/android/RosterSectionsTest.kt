@@ -2,6 +2,8 @@ package com.codync.android
 
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
+import com.codync.android.core.HostRoute
+import com.codync.android.core.LinkState
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.StatusGroup
 import com.codync.android.core.VersionMismatch
@@ -194,5 +196,17 @@ class RosterSectionsTest {
         assertTrue(host(VersionMismatch.MIN_HOST).supportsLeadChoice)
         assertFalse(host(null).supportsSections)
         assertFalse(host(null).supportsLeadChoice)
+    }
+
+    @Test fun aHostBelowMinHostOffersNoControlThatWouldFail() {
+        val old = AppState(Computer("fixture", "Studio", "fixture"), hello = buildJsonObject { put("version", "2.31.0") })
+        assertFalse(old.hostSupported)
+        assertFalse(old.supportsSections)
+        assertFalse(old.supportsLeadChoice)
+        assertFalse(old.supportsQueueActions)
+        assertFalse(old.supportsReplyPart)
+        assertFalse(old.rewinds)
+        assertFalse(canRename(old.copy(connection = LinkState.Ready(HostRoute.Direct))))
+        assertTrue(canRename(old.copy(hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) }, connection = LinkState.Ready(HostRoute.Direct))))
     }
 }

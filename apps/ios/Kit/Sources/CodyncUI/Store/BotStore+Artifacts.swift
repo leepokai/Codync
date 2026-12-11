@@ -5,8 +5,8 @@ import os
 private let log = Logger(subsystem: "com.pokai.Codync", category: "Artifacts")
 
 extension BotStore {
-    /// The Library shows once the host answers.
-    var hasLibrary: Bool { hostVersion != nil }
+    /// The Library shows on a supported host.
+    var hasLibrary: Bool { hostSupported }
 
     /// The chat's Library as the computer lists it now: its artifacts go to `artifacts` (where their events land too),
     /// the files shared in the chat come back.

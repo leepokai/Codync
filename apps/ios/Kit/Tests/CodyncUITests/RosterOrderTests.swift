@@ -197,6 +197,16 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(store.rewinds && store.hasLibrary)
 }
 
+@MainActor @Test func aHostBelowMinHostOffersNoControlThatWouldFail() throws {
+    let (store, done) = rosterStore([])
+    defer { done() }
+    store.hostVersion = HostVersion(version: "2.31.0")
+    #expect(store.mismatch != nil)
+    #expect(!store.hostSupported)
+    #expect(!store.supportsSections && !store.supportsLeadChoice && !store.supportsQueueActions && !store.supportsReplyPart)
+    #expect(!store.rewinds && !store.hasLibrary && !store.canRename)
+}
+
 @MainActor @Test func aQueuedMessageTakenBackGoesAtOnceAndComesBackWhenRefused() async throws {
     let (store, done) = rosterStore([])
     defer { done() }

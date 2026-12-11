@@ -88,13 +88,13 @@ internal fun sectionNames(bots: List<Bot>): List<String> = bots.mapNotNull(Bot::
 /** The sections a row's "Move to section" offers: hidden bots' too, though the roster leaves those out (iOS `BotStore.sections`). */
 internal fun menuSections(bots: List<Bot>): List<String> = sectionNames(bots.filterNot(Bot::deleted))
 
-/** Section controls (`section` on bots, `renameSection`) show once the computer answers; before its `hello` (offline) they stay hidden. */
+/** Section controls (`section` on bots, `renameSection`) show on a computer that works with this app ([hostSupported]); offline they stay hidden. */
 internal val AppState.supportsSections: Boolean
-    get() = hello != null
+    get() = hostSupported
 
-/** "Make lead agent" (`setLead`) and the lead's Delete wait for the computer's `hello`. */
+/** "Make lead agent" (`setLead`) and the lead's Delete wait for a computer that works with this app ([hostSupported]). */
 internal val AppState.supportsLeadChoice: Boolean
-    get() = hello != null
+    get() = hostSupported
 
 /** `updateBot`'s section patch: null goes as JSON null, which clears it (a missing key keeps it). */
 internal fun sectionUpdate(id: String, section: String?): JsonObject = buildJsonObject { put("id", id); put("section", section) }

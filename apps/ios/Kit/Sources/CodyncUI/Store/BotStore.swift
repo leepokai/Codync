@@ -324,22 +324,27 @@ public final class BotStore {
     /// Every section on this computer by name, hidden and pinned bots' too (a row's "Move to section").
     public var sections: [String] { RosterSection.sorted(Set(bots.values.compactMap(\.section))) }
 
-    /// Section controls (a bot's `section`, `renameSection`, "Move to section") show once the host answers.
-    public var supportsSections: Bool { hostVersion != nil }
+    /// The host has answered and works with this app (`mismatch` nil): the controls that call it (sections, the lead,
+    /// a queued message's actions, Select Text, rewind, the Library, renaming the computer) wait for this, so a host
+    /// below `minHost` offers nothing that would fail.
+    public var hostSupported: Bool { hostVersion != nil && mismatch == nil }
 
-    /// "Make lead agent" (`setLead`) and the lead's Delete wait for the host's answer.
-    public var supportsLeadChoice: Bool { hostVersion != nil }
+    /// Section controls (a bot's `section`, `renameSection`, "Move to section") show on a supported host.
+    public var supportsSections: Bool { hostSupported }
 
-    /// A queued message is sent now (`steer`) or taken back (`unqueue`) once the host answers; before that it only shows.
-    public var supportsQueueActions: Bool { hostVersion != nil }
+    /// "Make lead agent" (`setLead`) and the lead's Delete wait for a supported host.
+    public var supportsLeadChoice: Bool { hostSupported }
+
+    /// A queued message is sent now (`steer`) or taken back (`unqueue`) on a supported host; before that it only shows.
+    public var supportsQueueActions: Bool { hostSupported }
 
     /// From host 2.59.1 a queued message comes back to the message box to edit (`recallQueued`); an older host shows no Edit.
     public var supportsRecall: Bool {
         hostVersion.map { !AppVersion.isBelow($0.version, recallHost) } ?? false
     }
 
-    /// Select Text replies to a part of a message (`send`'s `replyPart`) once the host answers.
-    public var supportsReplyPart: Bool { hostVersion != nil }
+    /// Select Text replies to a part of a message (`send`'s `replyPart`) on a supported host.
+    public var supportsReplyPart: Bool { hostSupported }
 
     /// Display name for a harness id, as the host reports it (falls back to the built-in list).
     public func backendName(_ id: String) -> String {

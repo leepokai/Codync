@@ -1,22 +1,15 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { canRewind } from '../src/shared/rewind.ts'
 import { animationsDone, api, attach, echoBot, steerBot } from './sandbox.ts'
 
 type History = { entries: { kind: string; data: { text?: string; status?: string } }[] }
-
-async function skipOnOlderHost(page: Page) {
-  const { version } = await api<{ version: string }>(page, 'hello', {})
-  test.skip(!canRewind(version), `the sandbox host (${version}) can't rewind yet`)
-}
 
 test('Rewind to here takes the message and what followed out of the chat, refills the box, and the next message goes on from there', async () => {
   const { browser, page } = await attach()
   const name = `Rewind e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    await skipOnOlderHost(page)
     const bot = await echoBot(page, name)
     botId = bot.id
     // The scripted agent logs each session it opens to calls.jsonl in the bot's own folder.
@@ -74,7 +67,6 @@ test('Esc twice stops a running turn; Esc once does not', async () => {
   const name = `Double Esc e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    await skipOnOlderHost(page)
     const bot = await steerBot(page, name, 60)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()

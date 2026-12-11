@@ -74,7 +74,6 @@ top bot where no computer has one.
 ## Compatibility
 
 Additive: `lead`, `callStarted` and `setLead` are new. An older app keeps the lead on top of its list and gets an error
-if it tries to hide it; where the user dragged it shows from the next app. The apps offer Make lead agent, and Delete on the lead, only for a host from 2.33.0, which
-has `setLead` and lets the lead go; an older host refused both (the terminal UI's `*`, and `x` on the lead, say to
+if it tries to hide it; where the user dragged it shows from the next app. The desktop, iPhone and Android offer Make lead agent, and Delete on the lead, once the host's `hello` came (their `minHost` is 2.58.1, past 2.33.0, the host that has `setLead` and lets the lead go); an older host refused both (the terminal UI's `*`, and `x` on the lead, say to
 update it). Every app sends `callStarted` only for a bot marked
 lead, so an older host (which has none) never gets it. No `minApp` / `minHost` change.

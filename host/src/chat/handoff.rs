@@ -4,6 +4,7 @@
 //! so an app that doesn't know it still shows the text.
 
 use crate::hub::Hub;
+use crate::prompt::escape;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_mem::compaction::{Handoff, Request};
@@ -98,7 +99,7 @@ fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
         .filter(|e| e.kind == user)
         .rev()
         .take(REQUESTS)
-        .map(|e| (crate::chat::memory::ymd(e.created_at), crate::chat::calls::words_of(&e.data)))
+        .map(|e| (crate::chat::memory::ymd(e.created_at), escape(&crate::chat::calls::words_of(&e.data)).into_owned()))
         .collect::<Vec<_>>()
         .into_iter()
         .rev()
@@ -106,12 +107,14 @@ fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
     let requests: Vec<Request> = requests.iter().map(|(date, text)| Request { date, text }).collect();
     let reply = entries.iter().rev().find(|e| e.kind == "agent" && e.data["final"] == true);
     let plan = entries.iter().rev().find(|e| e.kind == "plan").map(|e| plan_text(&e.data));
-    let summary = store.kv_get(&summary_key(bot, session));
+    let summary = store.kv_get(&summary_key(bot, session)).map(|s| escape(&s).into_owned());
+    let reply = reply.and_then(|e| e.data["text"].as_str()).map(escape);
+    let plan = plan.map(|p| escape(&p).into_owned());
     let bookmark = entries.iter().rev().find(|e| e.kind == user || (e.kind == "agent" && e.data["final"] == true));
     Ok(Handoff {
         summary: summary.as_deref(),
         requests: &requests,
-        reply: reply.and_then(|e| e.data["text"].as_str()),
+        reply: reply.as_deref(),
         plan: plan.as_deref(),
         bookmark: bookmark.map(|e| e.id.as_str()),
     }

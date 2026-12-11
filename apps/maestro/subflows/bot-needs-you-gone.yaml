@@ -12,4 +12,5 @@ appId: com.pokai.Codync.ios.dev
     commands:
       - assertNotVisible:
           id: "dot-needsYou"
-          childOf: "${BOT}.*"
+          childOf:
+            containsChild: "${BOT}"

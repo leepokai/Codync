@@ -87,8 +87,14 @@ onFlowComplete:
 - inputText: "Nightly notes"
 - tapOn: "Descrivi cosa deve fare questo bot ogni volta che viene eseguito."
 - inputText: "Write the notes"
-- extendedWaitUntil:
-    visible: "Prossima esecuzione: .*"
+# Android leaves out of its tree what the keyboard covers, the schedule's sentence included.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element: "Prossima esecuzione: .*"
     timeout: 10000
 - takeScreenshot: routines-new
 - tapOn: "Crea routine"

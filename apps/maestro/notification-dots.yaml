@@ -41,17 +41,17 @@ onFlowComplete:
     timeout: 20000
 # One mark per row, at its end: the dot while unseen.
 - runFlow:
-    file: subflows/row-mark.yaml
+    file: subflows/row-dot.yaml
     env:
       ID: "dot-unread"
       TITLE: "${output.dots.reply.title}"
 - runFlow:
-    file: subflows/row-mark.yaml
+    file: subflows/row-dot.yaml
     env:
       ID: "dot-failed"
       TITLE: "${output.dots.fail.title}"
 - runFlow:
-    file: subflows/row-mark.yaml
+    file: subflows/row-dot.yaml
     env:
       ID: "dot-needsYou"
       TITLE: "${output.dots.ask.title}"
@@ -72,7 +72,7 @@ onFlowComplete:
     visible: ".*${output.dots.reply.title}.*"
     timeout: 10000
 - runFlow:
-    file: subflows/row-mark-gone.yaml
+    file: subflows/row-dot-gone.yaml
     env:
       ID: "dot-unread"
       TITLE: "${output.dots.reply.title}"
@@ -102,7 +102,7 @@ onFlowComplete:
     timeout: 30000
 - runFlow: subflows/thread-back.yaml
 - runFlow:
-    file: subflows/row-mark.yaml
+    file: subflows/row-dot.yaml
     env:
       ID: "dot-needsYou"
       TITLE: "${output.dots.ask.title}"

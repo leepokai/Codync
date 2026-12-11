@@ -176,6 +176,8 @@ def run(worktree, command, do_sync=True):
 
 # `npm run dev` builds the Linux host itself (apps/desktop/tools/dev.mjs).
 DESKTOP_E2E = """set -e
+# rustup picks the toolchain by the folder it runs in, and npm runs cargo from apps/desktop: name the host's pin.
+export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\\(.*\\)"/\\1/p' host/rust-toolchain.toml)
 cd apps/desktop
 npm ci
 log=$(mktemp)

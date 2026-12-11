@@ -119,7 +119,7 @@ struct ThreadChatView: View {
     @State private var linked: WorkTask?
     @State private var details: DetailsRequest?
     @State private var artifact: ArtifactTarget?
-    @State private var botChat: BotChatTarget?
+    @State private var pushedChat: PushedChat?
     @State private var viewingImage: ImageViewing?
     /// What the last look at its pull request answered (`refreshThreadPr`), with the task's own `pr` when asked.
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
@@ -180,7 +180,7 @@ struct ThreadChatView: View {
             .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
-            .codyncSheet(item: $botChat) { BotConversationView(botId: botId, peerId: $0.id) }
+            .conversationDestination($pushedChat, model: model)
             .codyncSheet(item: $details) { request in
                 BotDetailsView(botId: botId, request: request) { picked in
                     details = nil
@@ -234,7 +234,7 @@ struct ThreadChatView: View {
     private func menu(_ task: WorkTask) -> [MenuItem] {
         guard let bot else { return [] }
         return ThreadMenu(
-            task: task, bot: bot, enabled: !model.isOffline,
+            task: task, bot: bot, home: model.hello?.home ?? "", enabled: !model.isOffline,
             details: showsDetails ? { details = DetailsRequest() } : nil,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
@@ -334,8 +334,6 @@ struct ThreadChatView: View {
         switch item.kind {
         case .separator(let date):
             TimeSeparator(date: date)
-        case .exchanges(let group):
-            BotMessageRow(group: group) { botChat = BotChatTarget(id: group.peerId) }
         case .requests(let entries):
             RequestRun(entries: entries) { e in
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
@@ -363,7 +361,11 @@ struct ThreadChatView: View {
                     ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
-                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
+                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) },
+                            openConversation: { id in
+                                Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
+                                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
+                            })
                 }
             }
         }
@@ -441,6 +443,8 @@ private struct ThreadStatusLine: View {
     let task: WorkTask
     let showsWhere: Bool
 
+    @Environment(BotStore.self) private var model
+
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
@@ -453,7 +457,7 @@ private struct ThreadStatusLine: View {
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
-            if let group = task.groupLine() {
+            if let group = task.groupLine(conversation: task.group.flatMap { model.bots[$0.id] }?.isConversation == true) {
                 Text(group).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
             if showsWhere { WhereCopy(task: task) }
@@ -462,8 +466,7 @@ private struct ThreadStatusLine: View {
 }
 
 /// What a thread runs on, in its composer's row: the agent, or where the computer can switch it its model
-/// (`ThreadModelChip`), then where it works unless that is its bot's own folder, which goes without saying (the
-/// desktop's).
+/// (`ThreadModelChip`). Where it works is the ⋯ menu's (`ThreadMenu`), which a narrow row has no room for.
 struct ThreadComposerChips: View {
     let bot: Bot
     let task: WorkTask
@@ -482,9 +485,6 @@ struct ThreadComposerChips: View {
                 }
                 .foregroundStyle(Palette.secondary)
                 .accessibilityElement(children: .combine)
-            }
-            if !(bot.managedWorkspace && task.worktree == nil && task.folder == bot.cwd) {
-                WhereCopy(task: task).layoutPriority(-1)
             }
         }
     }

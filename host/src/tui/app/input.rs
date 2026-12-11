@@ -305,6 +305,7 @@ impl App {
                     self.focus = Focus::Chat;
                 } else if self.reply.is_some() {
                     self.reply = None;
+                } else if self.leave_conversation() {
                 } else if narrow && self.chat_page {
                     self.chat_page = false;
                     self.focus = Focus::Roster;
@@ -409,6 +410,8 @@ impl App {
             KeyCode::Char('D') => self.unqueue_last(),
             KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
+            // A conversation of two bots can't be deleted, pinned or made the lead from here.
+            KeyCode::Char('*' | 'x' | 'p') if self.bot().is_some_and(|b| b.conversation) => {}
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.
@@ -495,7 +498,7 @@ impl App {
                     }
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
-                    Some(Click::BotChat(entry)) => self.open_bot_chat(&entry),
+                    Some(Click::Conversation(id)) => self.open_conversation(&id),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);

@@ -96,7 +96,7 @@ import com.codync.android.design.*
         }
     }
     val group = state.bots.firstOrNull { it.id == draft.id }
-    CodyncDialog("Delete ${group?.name ?: "group chat"}?", confirmDelete, { confirmDelete = false }, "Its bots and their own chats stay.") {
+    ConfirmationDialog("Delete ${group?.name ?: "group chat"}?", confirmDelete, { confirmDelete = false }, "Its bots and their own chats stay.") {
         listOf(DialogAction("Delete group chat", destructive = true) { group?.let { store.deleteBot(it) { dismiss() } } })
     }
 }

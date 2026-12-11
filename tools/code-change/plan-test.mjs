@@ -270,6 +270,19 @@ check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 3, `waiting use
 w = await go({ 'gate:1': { ...ready, status: 'head_moved' } })
 check(!w.calls.includes('merge') && w.r.blocked.includes('head_moved'), `a moved head stops: ${w.r.blocked}`)
 
+// Someone else's pull request (review-issue-pr): pushed to its branch, squash-merged, no second pull request.
+const theirs = { number: 9, headRef: 'fix/theirs', head: 'b'.repeat(40) }
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { 'gate:1': red })
+const all = Object.values(w.prompts).join('\n')
+check(!all.includes('gh pr create') && !all.includes('--delete <branch>') && !all.includes('push -u origin'), 'their pull request gets no second one, and their branch is never deleted')
+for (const label of ['gate:1', 'gate-fix:1']) check(w.prompts[label].includes('HEAD:fix/theirs'), `${label} pushes to their branch`)
+check(w.prompts['gate:1'].includes(`--is-ancestor ${theirs.head} FETCH_HEAD`) && w.prompts.merge.includes('--squash'), 'only the checked head is built on, and it squash-merges')
+const found = ['security: a.rs:1: unbounded retries']
+w = await flow({ change: 'x', check: found }, bigger)
+check(w.prompts.review.includes('MUST CHECK') && w.prompts.review.includes('unbounded retries'), 'the reviewer gets the must-check list')
+w = await flow({ change: 'x', ship: true, check: found }, run(['docs/a.md']))
+check(!w.calls.includes('merge') && w.r.blocked.includes('unbounded retries'), `docs alone have no reviewer, so a must-check list holds the merge: ${w.calls}`)
+
 w = await flow({ change: 'x' }, bigger, { docs: null })
 for (const [label, prompt] of Object.entries(w.prompts)) {
   if (label === 'plan') continue

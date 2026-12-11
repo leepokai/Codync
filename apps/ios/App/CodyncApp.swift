@@ -358,7 +358,8 @@ final class AppStore {
             // The snapshot the widgets and the icon badge read: the active context's roster only.
             if storage.id == SharedStore.activeContext.id {
                 // With each computer's box of threads without a bot: the icon badge counts the cards waiting there too.
-                storage.bots = (roster + (accounts?.plainBoxes ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
+                // Its conversations between bots too, for their waiting cards and a notification's name.
+                storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
                 BotsWidgetFeed.update(roster, scope: storage.id)
                 if let accounts { showIconBadge(accounts) }
             }

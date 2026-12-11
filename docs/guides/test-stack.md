@@ -28,7 +28,7 @@ A test that gives its host a stub CLI (a fake `ps`, `gh` or agent) puts the stub
 
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
-`tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs only when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
+`tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs at night in CI ([phones in CI](#phones-in-ci)) or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
 ## Real agents
 
@@ -103,7 +103,7 @@ What made specs fail on CI and pass here, and what now stands in its way (counts
 - **Reloading before a save is written.** `page.reload()` drops an IndexedDB write still in flight, so a chip removed just before "reopening" came back (`draft-files.spec.ts`). Wait until the saved state holds what the screen shows (its `savedFiles`) before reloading.
 - **Typing into a sheet still opening.** A key pressed in the stand-in's sign-in terminal as its prompt first showed was lost while the sheet still opened. `finishStandInSignIn` waits for the sheet to settle with the terminal focused (`animationsDone`, which counts an animation cancelled on the way as done).
 
-A retry is never the fix. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then `gh run view <id> --log-failed` and count the `✘` lines per spec; the failing shard's uploaded `desktop-e2e-report-<shard>` holds each failure's trace.
+A retry is never the fix: CI runs a failed spec once more (`retries` in `playwright.config.ts`) so one hiccup doesn't hold a pull request, and the run's summary lists a spec that passed then as `flaky`. To see whether a spec is still flaky on CI, rank the failures of the recent runs: `gh run list -w desktop-e2e.yml -L 100`, then count the `✘` lines per spec in `gh run view <id> --log`; a failing shard's uploaded `desktop-e2e-report-<shard>` holds each failure's trace.
 
 ### In CI
 
@@ -117,6 +117,17 @@ A shard that fails prints the sandbox log and the host log's last 200 lines and 
 - nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`): it catches what pull requests that skip it (the phones, Cloudflare Workers) or two merges together broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`.
 
 The runner's screen (about 1024 × 768) is smaller than the app's default window: `window-minimum.spec.ts` leaves the window at the size the screen allows, so the specs after it in its shard run in a 1024 × 674 window; the other shard keeps the size the sandbox opens with.
+
+#### Phones in CI
+
+`.github/workflows/mobile-e2e.yml` runs the Maestro flows, each job with a debug host of its own (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads). `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`), then runs the flows that need that computer; a flow that fails runs once more.
+
+| When | Android emulator (Linux, for KVM) | macOS |
+| --- | --- | --- |
+| PR touching the phone apps, `apps/maestro`, `host/` or the runner | `smoke` plus the tags `tools/code-change/plan.mjs` picks, on 6 emulators | `dev` → `main` only: `smoke` and three `tasks` flows on an iPhone simulator |
+| Every night, on `dev` (once the workflow is on `main`) | every flow CI can run, on 6 emulators | the same iPhone job, and the [reconnect test](#host-tests) (`iphone_reconnect_e2e`) |
+
+A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`): it needs a real cloud computer, a provider key, an account with a computer or a person restarting the host, or it failed on the CI emulator when the suite first ran there (2026-12-11, 30 flows, still to be fixed: `grep -l "fails on the CI emulator" apps/maestro/*.yaml`). Fixing one means deleting its line. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR.
 
 ### Stand-in agents
 
@@ -157,7 +168,7 @@ node tools/maestro-run.mjs --tags smoke,<area>   # --dry-run prints the runs wit
 node tools/maestro-run.mjs --flows new-session.yaml   # those flows only, to rerun a failure
 ```
 
-It finds the worktree's sandbox (port, token), its booted simulator and the emulator, takes the Maestro lock, and passes each flow the stand-in agents its header names (`-e TASK_AGENT="$PWD/…"`). One `-e` holds one value for a whole Maestro run, so flows naming one variable for different scripts go in runs of their own, and flows that clear the app's state (`clearState: true`: `welcome`, `continue-without-account`, `sign-in-cancel`, …) run last in a run of their own: mixed into one `--include-tags` run they signed the phones out under the others (85 failures in one run, Dec 2026). Both phones share the sandbox's one host, so a flow that reads state of the host's that the other phone's flows change (Claude Code's usage: `usage-guard`, `thread-header`, `usage-logins`) says `# maestro-run: alone` in its header, and the runner gives it each phone in turn with nothing beside it: run beside the other phone, the iPhone's cleanup set Claude back to 5% while Android's `usage-guard` still needed 91%, and `usage-chooser` hid Claude under `thread-header`. Don't run a plain `maestro test --include-tags` over several tags.
+It finds the worktree's sandbox (port, token), its booted simulator and the emulator, takes the Maestro lock, and passes each flow the stand-in agents its header names (`-e TASK_AGENT="$PWD/…"`). One `-e` holds one value for a whole Maestro run, so flows naming one variable for different scripts go in runs of their own, and flows that clear the app's state (`clearState: true`: `welcome`, `continue-without-account`, `sign-in-cancel`, …) run last in a run of their own: mixed into one `--include-tags` run they signed the phones out under the others (85 failures in one run, Dec 2026). Both phones share the sandbox's one host, so a flow that reads state of the host's that the other phone's flows change (Claude Code's usage: `usage-guard`, `thread-header`, `usage-logins`; the apps with MCP access, which the other phone's run adds to: `mcp-access`) says `# maestro-run: alone` in its header, and the runner gives it each phone in turn with nothing beside it: run beside the other phone, the iPhone's cleanup set Claude back to 5% while Android's `usage-guard` still needed 91%, and `usage-chooser` hid Claude under `thread-header`. Don't run a plain `maestro test --include-tags` over several tags.
 
 The devices are the worktree's own simulator `Codync <sandbox name>` and the shared `codync_worktree` emulator, under its lock ([worktree sandboxes](dev-app.md#worktree-sandboxes)). Install the worktree's builds first: `tools/xcodebuild.sh … -scheme "iOS Dev" -configuration DevDebug -derivedDataPath build/dd` for the simulator, `./gradlew :app:assembleDebug` for the emulator.
 
@@ -188,7 +199,7 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 | --- | --- | --- |
 | Playwright | The specs [the plan](code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app or the host, and nightly on `dev`. |
 | Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `node tools/maestro-run.mjs --tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
-| Maestro, whole suite | Not run anywhere for now | Decided on 2026-11-03 (see [Decisions](#decisions)). |
+| Maestro, whole suite | CI, every night on `dev`, on Android | Every flow CI can run ([phones in CI](#phones-in-ci)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
 
 Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/code-change/plan.mjs` picks the area tags from the diff ([how](code-change.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
@@ -203,7 +214,7 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 
 ## Decisions
 
-- **2026-11-03: no full Maestro suite for now.** Every `code-change` runs only the `smoke` and changed-area Maestro flows (and, since 2026-12-03, only the picked Playwright specs below the full tier: [code change tiers](code-change.md#tiers)); no other step (release, nightly) runs every Maestro flow yet. The cost is that a phone regression outside the tagged areas can go unnoticed until someone walks that flow. Decide again with the maintainer before adding a full run, for example at the `dev` → `main` release once the suite has grown.
+- **2026-12-11: the full Maestro suite runs at night, in CI** (replaces 2026-11-03's "no full suite for now"). It costs no one's machine there, and a phone regression outside a change's tags shows up within a day. `code-change` still runs only `smoke` and the changed areas locally.
 
 ## Why these tools
 

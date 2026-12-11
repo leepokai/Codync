@@ -64,9 +64,9 @@ struct BotDetailsView: View {
             .navigationDestination(item: $thread) { ThreadChatView(botId: botId, task: $0, showsDetails: false) }
         // What the computer refused here (a message to a thread, a row's action) shows over this sheet, not under it
         // at the root, where the same error clears with this one.
-        .codyncDialog("Something went wrong", isPresented: Binding(
+        .notice("Something went wrong", isPresented: Binding(
             get: { model.lastError != nil }, set: { if !$0 { model.lastError = nil } }
-        ), message: model.lastError, cancel: "OK", inPlace: true) { [] }
+        ), message: model.lastError)
     }
 
     private var pages: some View {

@@ -42,7 +42,9 @@ mod sweep;
 mod tasks;
 mod tell;
 mod thread;
+mod thread_chain;
 mod thread_model;
+mod thread_options;
 mod tools;
 mod watch;
 mod worktree;
@@ -52,7 +54,7 @@ pub use prompts::Writer;
 pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
-pub use sources::{access_of, add_request, add_routine, add_thread, routines_changed, source_of};
+pub use sources::{access_of, add_routine, add_thread, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
@@ -67,6 +69,7 @@ pub use thread::{
     written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
+pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
@@ -206,9 +209,6 @@ pub struct Work {
     boxes: Mutex<()>,
     /// Bot → its box's next hourly look (`sweep`), while the box holds work.
     sweeps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
-    /// Task → the request of another bot it answers (`sources`), which owns the exchange's notices and the reply.
-    /// Gone with the host process: a request is never replayed.
-    requests: Mutex<HashMap<String, crate::chat::team::BotRequest>>,
     /// What the watchdog remembers of the threads it looks at (`watch`).
     watch: Mutex<watch::Memory>,
     /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
@@ -247,6 +247,16 @@ fn next_hop(hub: &Hub, bot: &BotConfig, chat: &str, turn: &str) -> Result<u8, &'
     Ok(hops.saturating_add(1))
 }
 
+/// Whether a task `bot` added from group `group` hasn't ended.
+pub fn unfinished_from(store: &Store, bot: &str, group: &str) -> bool {
+    tasks::load(store, bot).iter().any(|t| !t.status.ended() && t.chat.group().is_some_and(|g| g.id == group))
+}
+
+/// Whether a task `bot` added from group `group` ended and its report hasn't reached the room yet.
+pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
+    tasks::load(store, bot).iter().any(|t| t.report.is_some() && t.chat.group().is_some_and(|g| g.id == group))
+}
+
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
     let rows = store.thread_bots().unwrap_or_else(|error| {
@@ -260,16 +270,20 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 }
 
 /// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, when its chats are summarized, and its mode (`tasks::approval_of`; `tasks`: the bot's box).
+/// bot has them, and its memory switches; and, unless the thread keeps its own (`tasks::own_of`), its threads' mode,
+/// Fast mode (on the agent they run on only) and when its chats are summarized (`fallback::threads`: Thread settings'
+/// where set, else the bot's; `tasks`: the bot's box).
 fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
-    thread.compaction = cfg.compaction;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
-    let approval = tasks::approval_of(cfg, tasks, thread);
-    thread.mode = approval.mode;
+    let chain = crate::agent::fallback::threads(cfg);
+    let own = tasks::own_of(tasks, &thread.id);
+    thread.compaction = own.compaction.unwrap_or(chain.compaction);
+    thread.fast_mode = own.fast_mode.unwrap_or(chain.fast_mode && thread.backend == chain.backend);
+    thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
 /// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way
@@ -783,8 +797,8 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
 
 /// Sends what `task` came to where its source reads it: the bot's own work, as a turn in the chat it was started
 /// from (its own, or its chat in a group, `chat::group::speak`); a routine run, as the routine's message there; a
-/// request, as the asking bot's reply; a thread the user started, nowhere (they read it there). A report that can't be
-/// handed on stays on its task for the next host start.
+/// thread the user started, nowhere (they read it there). A report that can't be handed on stays on its task for the
+/// next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
     if task.source.is_bot() {
         // With where its work is, as its worktree stands now.
@@ -829,13 +843,14 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     {
         let result = task.result.as_deref();
         crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
+        let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
+        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped);
     }
 }
 
-/// A deleted bot's box goes with it, and so do the requests it hadn't answered.
+/// A deleted bot's box goes with it.
 pub fn forget(hub: &Hub, bot: &str) {
     let tasks = tasks::load(&hub.store, bot);
-    sources::forget_requests(hub, &tasks);
     worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
     plan::forget(&tasks);
@@ -865,7 +880,7 @@ fn age(hub: &Hub, bot: &str) {
 }
 
 /// The reports of these tasks of `bot` arrived: the bot's turn for them is over (they reached the user, from the
-/// bot or as the chat's own notice), or they went where a routine's or a request's go.
+/// bot or as the chat's own notice), or they went where a routine's go.
 pub fn reported(hub: &Hub, bot: &str, delivered: &[String]) {
     let cleared = tasks::change(hub, bot, |tasks| {
         for task in tasks.iter_mut().filter(|i| delivered.contains(&i.id)) {
@@ -916,8 +931,6 @@ fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
     age(hub, bot);
     let (resumed, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
-        // A request lived in the last process (its notices already say it was interrupted): it is never replayed.
-        tasks.retain(|i| i.status.ended() || !matches!(i.source, Source::Request { .. }));
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
         // the background, which the task waits on); when it won't, nothing of the thread runs.
         let (resumed, cut_off): (Vec<String>, Vec<String>) =
@@ -1322,11 +1335,11 @@ mod tests {
     }
 
     #[test]
-    fn a_routine_run_or_a_request_is_never_done_twice_and_a_silent_run_is_no_failure() {
+    fn a_routine_run_is_never_done_twice_and_a_silent_run_is_no_failure() {
         let routine = Source::Routine { id: "r".into(), run: "run".into() };
         let mut tasks = [
             Task { source: routine.clone(), ..working("a", "t1") },
-            Task { source: Source::Request { id: None }, ..working("b", "t2") },
+            Task { source: routine.clone(), ..working("b", "t2") },
             Task { source: routine, ..working("c", "t3") },
         ];
         for thread in ["t1", "t2"] {

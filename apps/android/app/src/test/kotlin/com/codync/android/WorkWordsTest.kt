@@ -160,6 +160,8 @@ class WorkWordsTest {
         val own = task(WorkStatus.Working)
         assertEquals("From group Crew", groupLine(own.copy(group = FromGroup("g", "Crew")), english))
         assertNull("a task not from a group says nothing", groupLine(own, english))
+        val conversation = com.codync.android.core.Bot("c", "A ⇄ B", kind = "group", conversation = com.codync.android.core.BotConversation())
+        assertEquals("From conversation A ⇄ B", groupLine(own.copy(group = FromGroup("c", "A ⇄ B")), english, listOf(conversation)))
     }
 
     @Test fun `a member's line about its task in a group is worded from its status, the title filled in after`() {

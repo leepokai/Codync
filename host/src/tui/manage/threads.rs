@@ -335,6 +335,10 @@ impl App {
     pub(in crate::tui) fn open_thread(&mut self, bot: &str, task: &WorkTask) {
         let Some(thread) = task.thread.clone() else { return };
         self.fetch_thread(bot, &thread);
+        // Its header names its permissions as its agent lists them.
+        if let Some(p) = &task.permissions {
+            self.want_models(&p.agent, p.login_profile.as_deref());
+        }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
         let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
         if let Some((text, files)) = self.thread_recalls.remove(&task.id) {
@@ -930,6 +934,18 @@ impl App {
             }
             // `F`: it drops the agent picked for it and follows the bot's.
             KeyCode::Char('F') if task.as_ref().is_some_and(|t| t.pinned) => self.follow_bot(&s.bot, &s.task),
+            // `m` / `v` / `c`: its permissions, Fast mode and summarize setting; `U`: the bot's settings again.
+            KeyCode::Char(c @ ('m' | 'v' | 'c' | 'U'))
+                if let Some(p) = task.as_ref().and_then(|t| self.thread_options_of(t)).cloned() =>
+            {
+                match c {
+                    'm' => self.next_thread_mode(&s.bot, &s.task, &p),
+                    'v' => self.toggle_thread_fast(&s.bot, &s.task, &p),
+                    'c' => self.next_thread_compaction(&s.bot, &s.task, &p),
+                    _ if p.own => self.thread_follows_bot(&s.bot, &s.task),
+                    _ => {}
+                }
+            }
             // `X` on a task that waits for a limit to reset: it doesn't go out again.
             KeyCode::Char('X') if task.as_ref().is_some_and(|t| t.limit_reset().is_some()) => {
                 self.cancel_thread_resend(&s.bot, &s.task);

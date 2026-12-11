@@ -128,6 +128,12 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         questions.insert(thread.to_owned(), Waiting { task: task.id.clone(), on: On::Chat });
     }
     let prompt = prompts::question(&task.title, &task.id, question);
+    // A task from a conversation asks there: that is where the bot knows what it was for.
+    let conversation = task.chat.group().filter(|g| crate::chat::team::conversation::get(&hub.store, &g.id).is_some());
+    if let Some(group) = conversation {
+        crate::chat::group::speak::question(hub, &group.id, cfg.owner(), prompt, task.hops);
+        return Ok(());
+    }
     hub.send_cmd(cfg.owner(), Cmd::TaskAnswer { prompt, hops: task.hops })
         .inspect_err(|_| drop(hub.work.questions.locked().remove(thread)))?;
     Ok(())

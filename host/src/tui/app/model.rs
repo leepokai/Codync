@@ -438,11 +438,13 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
-    /// A notice for a bot-to-bot message or request (`chat::team`).
-    pub fn is_bot_message(&self) -> bool {
-        self.kind == Kind::Notice
-            && self.data["botMessage"].is_object()
-            && ["sourceBotId", "targetBotId", "text"].iter().all(|k| self.data["botMessage"][k].is_string())
+    /// The line linking this chat to a conversation of two bots: the conversation's id, the other side's name and
+    /// how the request stands.
+    pub fn conversation_link(&self) -> Option<(&str, &str, &str)> {
+        let link = &self.data["conversation"];
+        (self.kind == Kind::Notice)
+            .then(|| Some((link["id"].as_str()?, link["name"].as_str()?, link["status"].as_str()?)))
+            .flatten()
     }
 
     /// A sign-in card an agent's turn waits on (a background thread's, in its bot's chat).

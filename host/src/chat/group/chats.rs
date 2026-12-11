@@ -1,5 +1,5 @@
 //! A member's chat in a group: another chat of the bot's, with the tools, rules and instructions of its own chat
-//! (`message_bot` aside: the room talks by @-mention), so the room never waits on the bot's own chat and the chat
+//! (`message_bot` aside, outside two bots' conversation: the room talks by @-mention), so the room never waits on the bot's own chat and the chat
 //! never waits on the room. One per (member, group), with its own actor, agent process and session, kept across room
 //! turns so it remembers the room, and started over after [`MAX_TURNS`] of them. It is a side row of the bot's
 //! (`BotConfig::is_group_chat`) outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's
@@ -24,6 +24,11 @@ const SNAPSHOT_CHARS: usize = 300;
 /// The group chat's id for `member` in `group`: known without a lookup, so one per pair.
 pub fn id(group: &str, member: &str) -> String {
     format!("{GROUP_CHAT_PREFIX}{group}.{member}")
+}
+
+/// The group a group chat's id names.
+pub fn group_id(chat: &str) -> Option<&str> {
+    chat.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.').map(|(group, _)| group)
 }
 
 /// The group `chat` (a member's group chat, `cfg`) answers in `lane`, the lane of its running room turn: its own

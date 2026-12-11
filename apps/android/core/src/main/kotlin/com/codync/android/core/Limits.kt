@@ -39,6 +39,8 @@ val WORK_LIMITS = listOf(
         LimitUnit.Count, 5, 100, 5, 20),
     LimitSpec("threadMessages", "Limit messages between threads",
         "One task's thread can't send the bot's other threads more than this many messages.", LimitUnit.Count, 5, 100, 5, 20),
+    LimitSpec("botRounds", "Limit bot-to-bot rounds",
+        "How many times bots can pass a request back and forth before it stops.", LimitUnit.Count, 2, 50, 2, 8),
     LimitSpec("followUpChain", "Limit follow-ups in a row",
         "After this many follow-ups in a row without a word from you, the bot stops and asks you.", LimitUnit.Count, 4, 100, 4, 24),
     LimitSpec("waitingFollowUps", "Limit waiting follow-ups", "The bot can't set more follow-ups while this many wait.",

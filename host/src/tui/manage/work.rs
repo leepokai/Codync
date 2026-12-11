@@ -614,12 +614,9 @@ pub(in crate::tui) mod tests {
         assert_eq!(acts(&DetailRow::Recent(&done), true), [Open, Drop]);
         assert_eq!(acts(&DetailRow::Recent(&failed), true), [Drop, Retry], "no thread took it: nothing to open");
         assert_eq!(acts(&DetailRow::Recent(&stopped), true), [Open, Drop, Retry]);
-        // Another bot's request isn't tried again (that bot has its answer); a routine's run is.
-        let asked = WorkTask { source: Some(Source::Request(None)), ..failed.clone() };
+        // A routine's run is tried again too.
         let run = WorkTask { source: Some(Source::Routine), ..failed.clone() };
-        assert_eq!(acts(&DetailRow::Recent(&asked), true), [Drop], "A isn't offered on a request");
         assert_eq!(acts(&DetailRow::Recent(&run), true), [Drop, Retry]);
-        assert_eq!(WorkAct::keys(&DetailRow::Recent(&asked), Offers { cut_in: true, usage_guard: true }), ["D Drop"]);
         // Only work the bot added gives way to a task that cuts in.
         let live = [
             WorkTask { id: "w".into(), ..working.clone() },

@@ -278,8 +278,8 @@ struct Composer: View {
         }
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: dictation.busy)
         .codyncSheet(isPresented: $dictation.needsKey) { VoiceChatSettingsView() }
-        .codyncDialog("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
-                      message: dictation.failure, cancel: "OK") { [] }
+        .notice("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
+                      message: dictation.failure)
     }
 
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and

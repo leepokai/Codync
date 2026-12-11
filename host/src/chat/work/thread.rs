@@ -26,7 +26,6 @@ pub(super) fn writable(task: &Task) -> Result<()> {
     let whose = match &task.source {
         Source::Bot | Source::User => return Ok(()),
         Source::Routine { .. } => "a routine's run",
-        Source::Request { .. } => "another bot's request",
     };
     let why = format!("\"{}\" is {whose}: it can be read and stopped, not written to", task.title);
     Err(Refused::error("read_only", why))
@@ -369,7 +368,7 @@ mod tests {
         let refused = |task: &Task| refusal(task).to_string();
         let category = |task: &Task| refusal(task).downcast_ref::<Refused>().map(|refused| refused.category);
         assert_eq!(category(&task(&json!({}))), Some("gone"));
-        assert_eq!(category(&task(&json!({"source": {"kind": "request"}}))), Some("read_only"));
+        assert_eq!(category(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))), Some("read_only"));
         assert_eq!(category(&task(&json!({"status": "waiting", "thread": null}))), Some("not_started"));
         assert_eq!(refused(&task(&json!({}))), "\"Fix login\" ended too long ago to write to: add new work instead");
         hub.store.save_bot(&thread).expect("saved");
@@ -377,10 +376,6 @@ mod tests {
         assert_eq!(
             refused(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))),
             "\"Fix login\" is a routine's run: it can be read and stopped, not written to"
-        );
-        assert_eq!(
-            refused(&task(&json!({"source": {"kind": "request"}}))),
-            "\"Fix login\" is another bot's request: it can be read and stopped, not written to"
         );
         assert_eq!(
             refused(&task(&json!({"status": "waiting", "thread": null}))),

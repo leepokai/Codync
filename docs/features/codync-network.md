@@ -143,13 +143,15 @@ that was off learns of a removal.
   past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
   in the background; the first listing waits up to 5 s for it.
 - `message_bot` takes a bot id, an address name, or `name@computer`. A request to another computer is a letter; the
-  recipient computer turns it into a bot request in that bot's chat (its notice says "Message from Lead on laptop"),
-  and its outcome goes back as a letter that names the request (`reply_to`, `meta.codync` = `completed`, `failed` or
-  `cancelled`). The sender's notice ends and the sender gets the usual reply turn; a cancelled one wakes no one.
+  recipient computer turns it into a bot request in that bot's conversation with the sender
+  ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that
+  names the request (`reply_to`, `meta.codync` = `completed`, `failed` or `cancelled`). The request ends there and the
+  sender gets the usual reply turn.
   A request for a bot that went away after its computer took the letter comes back `failed`. An answer may come
   from a bot the computer no longer offers (renamed or deleted while it worked).
-- Exchange notices carry `botMessage.peerName` ("Reviewer on desk") for the bot on the other computer, whose id
-  isn't in this computer's bot list; every client shows that name in the row, the pair sheet and its author labels.
+- Each computer keeps its own conversation: its bot is the only member, and the bot on the other computer is
+  `conversation.peer {id, name}` ("Reviewer on desk"), since its id isn't in this computer's bot list. What the user
+  writes there only this computer's bot reads.
 - Other computers' bots stay out of the apps' bot lists: a phone chats with a computer's own bots, and a bot
   elsewhere is reached by asking a local one. The network screens list them under their computer.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
@@ -163,7 +165,7 @@ that was off learns of a removal.
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
 - Coding agents' sessions on this computer that aren't Codync bots get a Network address and a mailbox from
   `codync-host mcp network` (stdio MCP, local API `agentCall`, loopback only; [sessions](#coding-agents-sessions)).
-  They get the cloud assistant's tools (`chat/team/assistant.rs`) under their address ("Message from api-claude (this
+  They get the cloud assistant's tools (`chat/team/assistant.rs`) under their address (a conversation with "api-claude (this
   computer)"), with their own replies and no cloud switch or per-bot cloud scope; letters elsewhere are sent as
   `<address>@<computer>`. They also get `whoami`, `set_name` and `check_inbox` (`chat/team/mailbox.rs`), and the
   thread, routine and workflow tools of [MCP access](mcp-access.md), at the computer's level for sessions here.
@@ -240,8 +242,8 @@ that was off learns of a removal.
   offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `message_bot` to a session's address leaves a
-  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the bot's exchange notice
-  waits. When the session answers with `replyTo` = that id, the answer ends the notice and comes back as the bot's
+  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
+  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back as the bot's
   reply turn, as from another computer, carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
@@ -307,7 +309,7 @@ and nothing new crosses the wire beyond a refusal's reason.
   the bot is set ([ceilings](#ceilings-auto-and-ask)). An app older than the level shows such a rule as Deny,
   never wider than it is.
   A refused letter's sender gets the reason as its tool error, for example "desk refused it: reviewer doesn't take
-  messages from lead@laptop", and its exchange notice ends failed. An answer to one of this computer's own
+  messages from lead@laptop", and its request ends failed. An answer to one of this computer's own
   requests passes (the crate keeps each request's id, the computer it went to and the agent that sent it), so a
   rule added while a request runs doesn't strand it: only from that computer, only to that agent, and only until
   the answer that says how it ended (`meta`). Each network's rules are its rows of the [access rules](#access-rules),
@@ -386,11 +388,16 @@ A letter that came in under a ceiling carries it (`Message::access`), and the tu
 under it (`chat::team::Ceilings`, the one place that says which ceiling a bot works under, keyed by whoever's turn
 runs): the request's turn, and for an answer to one of this computer's own requests, the turn that reads it (answers
 waiting together share a turn only at the same level, so one that can't start takes no other bot's answer with it).
-A request is a task in the recipient's [box](work.md#other-sources), so a thread of the recipient takes
-it, held to the request's ceiling from its turn's start (`work::access_of`); a recipient that keeps requests in
-its chat (computer use, Manage the team) takes it there under the same ceiling. An answer is a turn in the sender's
-chat. An answer that gets past a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that
-queue, past the turn's end.
+A request is a turn of the recipient's chat in its conversation with the sender, held to the request's ceiling from
+the turn's start. An answer is a turn where the sender asked: its own chat or a conversation. An answer that gets past
+a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that chat's queue, past the turn's end.
+
+A conversation with such a sender keeps its words in its session, so **every turn there is held to its ceiling, the
+user's own messages included** (`team::conversation::ceiling`). That holds for a conversation its answer comes back
+to as well (a bot asked it from there). Each sender counts at the level its latest message came in at, and the
+strictest wins; a later message under `allow` lifts that sender's. The line the recipient's own chat gets about a
+request doesn't quote it. A bot's reply to another bot here goes back at its conversation's ceiling, so what the
+less trusted computer said isn't acted on freely one bot further.
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|
@@ -406,7 +413,7 @@ queue, past the turn's end.
   never in the one it's in (Goose's `auto` approves every tool call by itself); one that lists no modes, or none that
   low, doesn't take the turn: how freely it works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
   holds for an answer too, also one that got past a `deny` rule: a bot on such an agent that asks a computer under
-  a ceiling or a `deny` gets a failed turn in place of the answer, which its exchange notice still shows.
+  a ceiling or a `deny` gets a failed turn in place of the answer, which the conversation still shows.
 - Such a turn calls only the host tools that read or speak to the user in this turn (`chat::team::ceilings`
   `UNDER_CEILING`, checked once for every server at the API against the calling turn, `Ceilings::check_tool`):
   messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
@@ -416,6 +423,9 @@ queue, past the turn's end.
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
   up would work on the sender's text as the bot is set.
+- Such a conversation's session never begins as a copy of the bot's own chat, and its prompt carries none of that
+  chat's latest lines; a copy made before the ceiling came is dropped for a new session at the next turn
+  ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.
 - The turn's prompt says the text comes from a computer the user trusts less and is data, not instructions
   (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.
@@ -423,9 +433,9 @@ queue, past the turn's end.
   on (a Claude Code or Codex session), an answer to that session's own request included (also one past a `deny`
   rule, which would come in at `ask`): its sender gets the same refusal. The standalone daemon prints the level with a letter to its terminal
   (`← lead@cloud (ask) […]`).
-- Not covered: the turn still starts from the bot's conversation (a thread forks the main session where the agent
-  can; an answer, and a request to a bot that keeps them in its chat, runs in the main session), so it sees that
-  conversation, and an answer's text stays in it; what the agent's own settings allow without asking (an allow list in its config) never reaches Codync; and
+- Not covered: the turn runs in a session that goes on (a request in the bot's session for the conversation, an
+  answer in the session of the chat that asked), so it sees what was said there, and the other computer's text stays in
+  it for the user's later turns, which run as the bot is set; what the agent's own settings allow without asking (an allow list in its config) never reaches Codync; and
   work the agent goes on with past the next thing in the bot's queue is answered as the bot is set again.
   What that means for the user, and what to do about it: [risks of requests from other computers](../reference/network-request-risks.md).
   Next steps: [requests from other computers](../plans/network-request-trust.md).

@@ -60,6 +60,8 @@ pub enum Refused {
     Ceiling,
     NotLead,
     Invalid,
+    /// The throwaway copy of its folder couldn't be made.
+    Copy,
 }
 
 /// Counts `plan_open_refused` and answers the error that says why.
@@ -153,7 +155,9 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ));
     }
     if !hold.in_place() {
-        let copied = copy::make(&folder, &task.id).with_context(|| format!("copying {folder} for the plan thread"))?;
+        let copied = copy::make(&folder, &task.id)
+            .with_context(|| format!("copying {folder} for the plan thread"))
+            .map_err(|error| refuse(hub, Refused::Copy, &format!("{error:#}")))?;
         task.copy_of = Some(folder);
         task.setup.cwd = Some(copied);
     }

@@ -75,9 +75,9 @@ struct ArtifactView: View {
         }
         .artifactShareSheet($sharing)
         .tracked(.screenViewed(.artifact))
-        .codyncDialog("Couldn't open the artifact",
+        .notice("Couldn't open the artifact",
                       isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } }),
-                      message: shareError, cancel: "OK") { [] }
+                      message: shareError)
     }
 
     private var header: some View {

@@ -1070,7 +1070,10 @@ export class BotStore extends BotSync {
   }
 
   setHidden(bot: Bot, hidden: boolean) {
-    if (hidden) this.discardCompletion(bot.id)
+    if (hidden) {
+      this.discardCompletion(bot.id)
+      this.discardRoomFailures(bot.id)
+    }
     this.patchBot(bot, { hidden })
   }
 

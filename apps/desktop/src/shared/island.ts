@@ -18,6 +18,13 @@ export interface IslandReply {
   text: string
 }
 
+export interface IslandRoomFailure {
+  id: string
+  rev: number
+  roomRef: string
+  text: string
+}
+
 /** One bot as the island shows it (`ref` = computerId/botId). */
 export interface IslandBot {
   customIcon?: import('./custom-icons').CustomIcon
@@ -35,7 +42,7 @@ export interface IslandBot {
   away?: boolean
   /** Live replies since the last summary. Older hosts use the transcript fallback. */
   completions?: IslandReply[]
-  roomFailure?: IslandReply & { roomRef: string }
+  roomFailures?: IslandRoomFailure[]
   /** The newest final reply on a host that doesn't report completions. */
   reply?: IslandReply | null
   legacyStreamRev?: number
@@ -120,7 +127,7 @@ export interface BotTurnState {
   chat: string
   away: boolean
   completionIds?: ReadonlySet<string>
-  roomFailureId?: string
+  roomFailureIds?: ReadonlySet<string>
   legacyStreamRev?: number
   baselineReplyId: string | null
   baselineErrorId: string | null
@@ -223,7 +230,7 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
       chat: b.chat,
       away: active && Boolean(b.away),
       completionIds: b.completions?.length ? new Set(b.completions.map((reply) => reply.id)) : prev?.completionIds,
-      roomFailureId: b.roomFailure?.id ?? prev?.roomFailureId,
+      roomFailureIds: b.roomFailures?.length ? new Set(b.roomFailures.map((failure) => failure.id)) : prev?.roomFailureIds,
       legacyStreamRev: b.legacyStreamRev,
       baselineReplyId: active && prev && prev.legacyStreamRev === b.legacyStreamRev ? prev.baselineReplyId : (b.reply?.id ?? null),
       baselineErrorId: active && prev ? prev.baselineErrorId : (b.errorId ?? null),
@@ -239,19 +246,19 @@ export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: Isl
     const replies = b.completions?.filter((reply) => !prev?.completionIds?.has(reply.id)) ?? []
     const ownTurn = prev && inTurn(prev.chat) && !prev.away
     const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
-    const failure = b.roomFailure
-    const room: IslandNotice[] = prev && failure && failure.id !== prev.roomFailureId
-      ? [{ kind: 'failed', ref: b.ref, roomRef: failure.roomRef, text: failure.text }] : []
+    const room = prev ? b.roomFailures?.filter(({ id }) => !prev.roomFailureIds?.has(id)) ?? [] : []
+    const failed = ({ roomRef, text }: IslandRoomFailure): IslandNotice => ({ kind: 'failed', ref: b.ref, roomRef, text })
     if (b.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
-      return [...room, { kind: 'failed', ref: b.ref, text: freshError ? b.error : null }]
+      return [...room.sort((a, b) => a.rev - b.rev).map(failed), { kind: 'failed', ref: b.ref, text: freshError ? b.error : null }]
     }
     if (b.completions === undefined && ownTurn && b.chat === 'idle' && b.legacyStreamRev === prev.legacyStreamRev
       && b.reply && b.reply.id !== prev.baselineReplyId) replies.push(b.reply)
     const finished = (reply: IslandReply): IslandNotice => ({ kind: 'finished', ref: b.ref, text: reply.text || null })
     if (!room.length) return replies.map(finished)
-    const rev = failure?.rev ?? 0
-    return [...replies.filter((r) => (r.rev ?? 0) < rev).map(finished), ...room,
-      ...replies.filter((r) => (r.rev ?? 0) >= rev).map(finished)]
+    return [
+      ...room.map((failure) => ({ rev: failure.rev, notice: failed(failure) })),
+      ...replies.map((reply) => ({ rev: reply.rev ?? 0, notice: finished(reply) })),
+    ].sort((a, b) => a.rev - b.rev).map(({ notice }) => notice)
   })
 }
 

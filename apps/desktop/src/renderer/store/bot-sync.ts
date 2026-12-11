@@ -97,7 +97,7 @@ export class BotSync extends BotMirror {
   private readonly completionsBeforeLive = new Set<string>()
   private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
   private readonly liveLegacyBots = new Set<string>()
-  readonly roomFailures = new Map<string, Entry>()
+  private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
   /** A live completion stays available through a queued start for one notice window. */
   private readonly pendingCompletionReplies = new Map<string, Map<string, PendingCompletion>>()
   private readingViews = new Map<string, string>()
@@ -147,8 +147,29 @@ export class BotSync extends BotMirror {
   }
 
   protected override putHostBot(bot: Bot): Bot {
-    if (bot.hidden) this.discardCompletion(bot.id)
+    if (bot.hidden) {
+      this.discardCompletion(bot.id)
+      this.discardRoomFailures(bot.id)
+    }
     return super.putHostBot(bot)
+  }
+
+  roomFailuresFor(botId: string): Entry[] {
+    return [...(this.pendingRoomFailures.get(botId)?.values() ?? [])]
+  }
+
+  consumeRoomFailure(botId: string, entryId: string) {
+    const pending = this.pendingRoomFailures.get(botId)
+    if (pending?.delete(entryId) && !pending.size) this.pendingRoomFailures.delete(botId)
+  }
+
+  protected discardRoomFailures(botId: string) {
+    this.pendingRoomFailures.delete(botId)
+    for (const [author, failures] of this.pendingRoomFailures) {
+      for (const [id, entry] of failures) {
+        if (entry.botId === botId) this.consumeRoomFailure(author, id)
+      }
+    }
   }
 
   private noteRoomFailure(entry: Entry, live: boolean) {
@@ -156,10 +177,11 @@ export class BotSync extends BotMirror {
     if (!live || entry.kind !== 'notice' || style !== 'error' || !author || entry.data.removed) return
     if (stopReason !== 'error' && stopReason !== 'start_failed') return
     const room = this.bots.get(entry.botId)
-    if (room?.kind === 'group' && !room.conversation && !room.hidden && room.members.includes(author)
-      && !this.entries.get(room.id)?.some((row) => row.id === entry.id)) {
-      this.roomFailures.set(author, entry)
-    }
+    if (room?.kind !== 'group' || room.conversation || room.hidden || !room.members.includes(author)
+      || this.bots.get(author)?.hidden !== false || this.entries.get(room.id)?.some((row) => row.id === entry.id)) return
+    let pending = this.pendingRoomFailures.get(author)
+    if (!pending) this.pendingRoomFailures.set(author, pending = new Map())
+    if (!pending.has(entry.id)) pending.set(entry.id, entry)
   }
 
   private noteCompletion(bot: Bot, live: boolean, wasHidden: boolean) {
@@ -488,7 +510,7 @@ export class BotSync extends BotMirror {
         this.replaySendReceipts.clear()
         this.deletedBotRevisions.clear()
         this.completionsBeforeLive.clear()
-        this.roomFailures.clear()
+        this.pendingRoomFailures.clear()
         this.streamedCompletions.clear()
         this.liveLegacyBots.clear()
         this.pendingCompletionReplies.clear()
@@ -551,6 +573,7 @@ export class BotSync extends BotMirror {
         this.discardCompletion(id)
         this.floors.delete(id)
         if (recoveringReplay) {
+          this.discardRoomFailures(id)
           const local = this.entries.get(id)?.filter((e) => e.id.startsWith('local-'))
           if (local?.length) this.entries.set(id, local)
           else this.entries.delete(id)
@@ -673,6 +696,7 @@ export class BotSync extends BotMirror {
   }
 
   protected clearDeletedBot(id: string) {
+    this.discardRoomFailures(id)
     this.forgetDrafts(id)
     this.entries.delete(id)
     if (this.selection === id) this.selection = null

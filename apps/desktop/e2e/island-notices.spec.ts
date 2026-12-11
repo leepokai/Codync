@@ -168,7 +168,7 @@ test('a failed room turn opens the room from the member’s island notice', asyn
       const roomRef = bot.ref.slice(0, -member.length) + room
       const pair = {
         ...bot, completions: [{ id: 'reply-' + newest, rev: newest === 'direct' ? 12 : 10, text: 'Direct reply ' + newest }],
-        roomFailure: { id: 'error-' + newest, rev: 11, roomRef, text: 'Room error ' + newest },
+        roomFailures: [{ id: 'error-' + newest, rev: 11, roomRef, text: 'Room error ' + newest }],
       }
       window.codync.island.setSummary({ ...summary, bots: summary.bots.map((b) => b === bot ? pair : b) })
     }, { member, room, newest })

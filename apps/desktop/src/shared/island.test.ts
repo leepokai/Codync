@@ -73,8 +73,8 @@ test('a bot that stops working is done only with a fresh own-chat reply, or fail
 
 test('a live room failure names the member and opens the room once, even while their own chat is idle', () => {
   const before = nextTurnStates(null, [bot('host/member', 'idle')])
-  const roomFailure = { id: 'room-error', roomRef: 'host/room', text: 'Member failed in Room' }
-  const failed = [bot('host/member', 'idle', false, { roomFailure })]
+  const roomFailure = { id: 'room-error', rev: 3, roomRef: 'host/room', text: 'Member failed in Room' }
+  const failed = [bot('host/member', 'idle', false, { roomFailures: [roomFailure] })]
   assert.deepEqual(transitions(before, failed), [{ kind: 'failed', ref: 'host/member', roomRef: 'host/room', text: roomFailure.text }])
   assert.deepEqual(transitions(nextTurnStates(before, failed), failed), [])
 })
@@ -85,21 +85,24 @@ test('one summary retains a direct reply and a room error in order of revision',
   const room = { kind: 'failed', ref: 'host/member', roomRef: 'host/room', text: 'Room error' }
   const own = { kind: 'finished', ref: 'host/member', text: 'Own reply' }
   for (const rev of [9, 11]) {
-    const after = [bot('host/member', 'idle', false, { roomFailure, completions: [{ id: 'reply', text: 'Own reply', rev }] })]
+    const after = [bot('host/member', 'idle', false, { roomFailures: [roomFailure], completions: [{ id: 'reply', text: 'Own reply', rev }] })]
     assert.deepEqual(transitions(before, after), rev < roomFailure.rev ? [own, room] : [room, own])
     assert.deepEqual(transitions(nextTurnStates(before, after), after), [])
   }
 })
 
-test('two direct replies and a room failure in a single summary keep their order and are delivered once', () => {
+test('room failures and direct replies in a single summary keep their order and are delivered once', () => {
   const before = nextTurnStates(null, [bot('a', 'idle')])
-  const replies = [{ id: 'first', rev: 1, text: 'First' }, { id: 'second', rev: 3, text: 'Second' }]
-  const roomFailure = { id: 'room-error', roomRef: 'room', rev: 2, text: 'Room' }
-  const after = [bot('a', 'idle', false, { completions: replies, roomFailure })]
-  assert.deepEqual(transitions(before, after).map((notice) => notice.text), ['First', 'Room', 'Second'])
+  const replies = [{ id: 'first', rev: 2, text: 'First reply' }, { id: 'second', rev: 4, text: 'Second reply' }]
+  const roomFailures = [
+    { id: 'later', roomRef: 'second-room', rev: 3, text: 'Second room' },
+    { id: 'earlier', roomRef: 'first-room', rev: 1, text: 'First room' },
+  ]
+  const after = [bot('a', 'idle', false, { completions: replies, roomFailures })]
+  assert.deepEqual(transitions(before, after).map((notice) => notice.text), ['First room', 'First reply', 'Second room', 'Second reply'])
   const seen = nextTurnStates(before, after)
   assert.deepEqual(transitions(seen, after), [])
-  const withThird = [bot('a', 'idle', false, { completions: [...replies, { id: 'third', rev: 4, text: 'Third' }], roomFailure })]
+  const withThird = [bot('a', 'idle', false, { completions: [...replies, { id: 'third', rev: 5, text: 'Third' }], roomFailures })]
   assert.deepEqual(transitions(seen, withThird).map((notice) => notice.text), ['Third'])
 })
 

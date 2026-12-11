@@ -2742,7 +2742,8 @@ test('the transcript fallback uses the count when present and the hello revision
 
 test('room failures reach the island only for a new live member failure', async (t) => {
   const { store, connect, send } = storeWithStream(t)
-  await connect(100, 2)
+  await connect(100, 3)
+  send({ type: 'bot', bot: { id: 'member', rev: 89 } })
   send({ type: 'bot', bot: { id: 'room', kind: 'group', members: ['member'], rev: 90 } })
   const notice = (id: string, rev: number, data: Entry['data'], kind = 'notice', botId = 'room') =>
     send({ type: 'entry', entry: { id, seq: rev, rev, botId, kind, turn: 1, createdAt: rev, updatedAt: rev, data } })
@@ -2752,20 +2753,91 @@ test('room failures reach the island only for a new live member failure', async 
   notice('other-error', 102, { ...error, stopReason: undefined })
   notice('complete', 103, { author: 'member', final: true }, 'agent')
   notice('direct', 104, error, 'notice', 'member')
-  assert.equal(store.roomFailures.get('member'), undefined)
+  const pending = () => store.roomFailuresFor('member').map(({ id }) => id)
+  assert.deepEqual(pending(), [])
   notice('live', 105, error)
-  assert.equal(store.roomFailures.get('member')?.id, 'live')
+  assert.deepEqual(pending(), ['live'])
   await connect(106, 1)
   notice('live', 105, error)
   notice('live', 107, error)
-  assert.equal(store.roomFailures.get('member'), undefined, 'replayed and updated entries stay quiet')
+  assert.deepEqual(pending(), [], 'replayed and updated entries stay quiet')
   notice('new', 108, { ...error, stopReason: 'start_failed' })
-  assert.equal(store.roomFailures.get('member')?.id, 'new')
+  assert.deepEqual(pending(), ['new'])
 
   const pair = { id: 'pair', kind: 'group', members: ['member', 'peer'], conversation: { peer: null }, rev: 109 }
   send({ type: 'bot', bot: pair })
   notice('pair-failure', 110, error, 'notice', 'pair')
-  assert.equal(store.roomFailures.get('member')?.id, 'new', 'a bot conversation cannot replace a visible room notice')
+  assert.deepEqual(pending(), ['new'], 'a bot conversation cannot add a room notice')
+})
+
+test('two live failures in different rooms reach the same member’s Island update', async (t) => {
+  const { AppModel } = await import('./app-model.ts')
+  const { publishIslandSummary } = await import('../views/island-summary.ts')
+  const { IslandModel } = await import('../views/island/island-model.ts')
+  const { store, connect, send } = storeWithStream(t)
+  const app = new AppModel(false)
+  app.computers = [store.computer]
+  app.stores.set(store.computer.id, store)
+  let receiveSummary: (summary: IslandSummary) => void
+  let latest: IslandSummary = { bots: [], permissions: [], usage: [] }
+  const oldWindow = globalThis.window
+  Object.assign(globalThis, { window: { addEventListener: () => {}, innerWidth: 720, codync: {
+    platform: 'darwin',
+    speech: { available: false },
+    island: {
+      onScreen: () => {}, onHover: () => {}, onKey: () => {}, onVoiceKey: () => {}, setShape: () => {},
+      onSummary: (cb: typeof receiveSummary) => { receiveSummary = cb },
+      state: async () => ({ screen: { notch: null }, summary: latest }),
+      setSummary: (summary: IslandSummary) => { latest = summary; receiveSummary(summary) },
+    },
+  } } })
+  t.after(() => { globalThis.window = oldWindow })
+  const island = new IslandModel()
+  const notice = () => island.notice
+  island.start()
+  await connect(100, 3)
+  send({ type: 'bot', bot: { id: 'member', status: 'idle', rev: 90 } })
+  for (const [id, rev] of [['first-room', 91], ['second-room', 92]] as const) {
+    send({ type: 'bot', bot: { id, rev, kind: 'group', members: ['member'] } })
+  }
+  publishIslandSummary(app)
+  const fail = (botId: string, id: string, rev: number, reason = 'error') =>
+    send({ type: 'entry', entry: { id, seq: rev, rev, botId, kind: 'notice', turn: 1, createdAt: rev, updatedAt: rev,
+      data: { author: 'member', style: 'error', stopReason: reason, text: id } } })
+  fail('first-room', 'first failure', 101)
+  fail('second-room', 'second failure', 102, 'start_failed')
+  publishIslandSummary(app)
+
+  assert.equal(notice()?.roomRef, 'stream/second-room')
+  assert.equal(notice()?.text, 'second failure')
+  island.dismissNotice()
+  assert.equal(notice()?.roomRef, 'stream/first-room')
+  assert.equal(notice()?.text, 'first failure')
+  island.dismissNotice()
+  assert.equal(notice(), null)
+  assert.deepEqual(store.roomFailuresFor('member'), [], 'publishing consumes both failure entries')
+
+  fail('first-room', 'first failure', 103)
+  publishIslandSummary(app)
+  assert.equal(notice(), null, 'a new revision of the same error does not reopen its banner')
+
+  fail('first-room', 'hidden failure', 104)
+  fail('second-room', 'remaining failure', 105)
+  send({ type: 'bot', bot: { id: 'first-room', rev: 106, kind: 'group', members: ['member'], hidden: true } })
+  publishIslandSummary(app)
+  assert.equal(notice()?.text, 'remaining failure')
+  island.dismissNotice()
+  assert.equal(notice(), null, 'the hidden room has no queued banner')
+  send({ type: 'bot', bot: { id: 'first-room', rev: 107, kind: 'group', members: ['member'] } })
+  publishIslandSummary(app)
+  assert.equal(notice(), null, 'showing the room again does not bring back its error')
+
+  fail('second-room', 'another failure', 108)
+  publishIslandSummary(app)
+  assert.equal(notice()?.text, 'another failure')
+  send({ type: 'bot', bot: { id: 'member', rev: 109, deleted: true } })
+  publishIslandSummary(app)
+  assert.equal(notice(), null, 'removing the member clears its current banner')
 })
 
 test('the Island advances to the room after a direct reply fades and ignores a removed target', async (t) => {
@@ -2786,7 +2858,7 @@ test('the Island advances to the room after a direct reply fades and ignores a r
     (island as unknown as { apply(summary: IslandSummary): void }).apply({ bots, roomRefs, permissions: [], usage: [] })
   summary([member], [room])
   const both = { ...member, completions: [{ id: 'reply', rev: 12, text: 'Direct' }],
-    roomFailure: { id: 'error', rev: 11, roomRef: room, text: 'Room' } }
+    roomFailures: [{ id: 'error', rev: 11, roomRef: room, text: 'Room' }] }
   summary([both], [room])
   assert.equal(island.notice?.text, 'Direct')
   t.mock.timers.tick(FINISHED_MS)

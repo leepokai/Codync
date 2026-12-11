@@ -1,15 +1,13 @@
 import { useEffect } from 'react'
 import { islandLastError, islandReply, islandTurnSteps, type IslandBot, type IslandPermission, type IslandSummary } from '@shared/island'
 import { folderName, isGroup, isWorking, type Bot } from '@shared/models'
-import { outsideStatus } from '@shared/work'
+import { outsideStatus, summaryLine } from '@shared/work'
 import { parseRef, refKey } from '../lib/bot-ref'
 import { messagePreview } from '../lib/message-preview'
 import { useModels } from '../lib/observable'
 import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
-import { botDetail } from './tray-summary'
-import { permissionHeadline, sortedOptions } from './chat/PermissionCard'
-import { permissionOptionLabel } from './chat/requests'
+import { permissionHeadline, permissionOptionLabel, sortedOptions } from './chat/requests'
 import { toolTitle } from './chat/tool-labels'
 import { trNow } from '../lib/tr-now.ts'
 
@@ -29,19 +27,25 @@ export function useIslandSummary(app: AppModel) {
     if (pending) return
     pending = setTimeout(() => {
       pending = null
-      const summary = islandSummary(app)
-      const json = JSON.stringify(summary)
-      if (json === sent) return
-      window.codync.island.setSummary(summary)
-      sent = json
-      for (const { ref, completions } of summary.bots) {
-        if (!completions?.length) continue
-        const bot = parseRef(ref)
-        const store = bot && app.store(bot.computerId)
-        if (store) for (const reply of completions) store.consumeCompletion(bot.botId, reply.id)
-      }
+      publishIslandSummary(app)
     }, 150)
   })
+}
+
+export function publishIslandSummary(app: AppModel) {
+  const summary = islandSummary(app)
+  const json = JSON.stringify(summary)
+  if (json === sent) return
+  window.codync.island.setSummary(summary)
+  sent = json
+  for (const { ref, completions, roomFailures } of summary.bots) {
+    if (!completions?.length && !roomFailures?.length) continue
+    const bot = parseRef(ref)
+    const store = bot && app.store(bot.computerId)
+    if (!store) continue
+    for (const reply of completions ?? []) store.consumeCompletion(bot.botId, reply.id)
+    for (const failure of roomFailures ?? []) store.consumeRoomFailure(bot.botId, failure.id)
+  }
 }
 
 function islandSummary(app: AppModel): IslandSummary {
@@ -62,12 +66,14 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
   const away = isWorking(bot) && Boolean(bot.workingChat && bot.workingChat !== bot.id)
   const workingEntries = away && bot.workingChat ? store.allEntries(bot.workingChat) : entries
   const lastErr = islandLastError(entries)
-  const roomError = store.roomFailures.get(bot.id)
+  const roomFailures = store.roomFailuresFor(bot.id).map(({ id, rev, botId, data }) =>
+    ({ id, rev, text: data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId }) }))
   const completions = store.completionIdsFor(bot)?.flatMap((id) => {
     const entry = store.completionEntry(bot.id, id)
     const reply = entry && islandReply([entry], messagePreview)
     return reply ? [reply] : []
   })
+  const folder = folderName(bot, trNow)
   return {
     ref,
     name,
@@ -81,14 +87,12 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
     legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,
     backend: store.backendName(bot.backend),
-    folder: folderName(bot, trNow),
-    detail: botDetail(bot),
+    folder,
+    detail: summaryLine(bot, trNow) ?? folder,
     steps: islandTurnSteps(bot, entries, workingEntries, STEPS, (data) => toolTitle(data, trNow) ?? (data.title || trNow('Use a tool'))),
     error: bot.status === 'failed' ? (lastErr?.text || null) : null,
     errorId: lastErr?.id ?? null,
-    roomFailure: roomError && store.bots.get(roomError.botId)?.hidden === false
-      ? { id: roomError.id, rev: roomError.rev, text: roomError.data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId: roomError.botId }) }
-      : undefined,
+    roomFailures,
   }
 }
 
@@ -103,7 +107,7 @@ function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
         ref: refKey(ref),
         entryId: e.id,
         bot: { customIcon: author.customIcon, name: author.name, shape: author.avatarShape, color: author.avatarColor, backend: store.backendName(author.backend) },
-        headline: permissionHeadline(e.data.toolKind),
+        headline: permissionHeadline(e.data.toolKind, trNow),
         title: toolTitle(e.data, trNow) ?? e.data.title ?? '',
         options: sortedOptions(e.data.options ?? []).map((o) => ({ id: o.optionId, label: permissionOptionLabel(o, trNow), kind: o.kind })),
         answering: store.answering.get(e.id) ?? null,

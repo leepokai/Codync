@@ -2,6 +2,28 @@ import type { Entry, PermissionOption } from '@shared/models'
 
 const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
 
+export function permissionHeadline(toolKind: string | undefined, tr: (text: string) => string) {
+  switch (toolKind) {
+    case 'execute':
+      return tr('Wants to run a command')
+    case 'edit':
+    case 'delete':
+    case 'move':
+      return tr('Wants to change files')
+    case 'fetch':
+      return tr('Wants to access the web')
+    case 'read':
+    case 'search':
+      return tr('Wants to read files')
+    default:
+      return tr('Wants to use a tool')
+  }
+}
+
+const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 }
+
+export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
+
 /**
  * Label for a permission option: the agent's own words for it, since only they say its real scope ("Always allow
  * `create_issue`"); Codync's standard label for its kind only when the agent sent no name.

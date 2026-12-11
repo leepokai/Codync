@@ -208,7 +208,7 @@ export class IslandModel extends Observable {
   private available(notice: IslandNotice) {
     const bot = this.bot(notice.ref)
     if (!bot) return false
-    if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? (bot.roomFailure?.roomRef === notice.roomRef)
+    if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? bot.roomFailures?.some((failure) => failure.roomRef === notice.roomRef) ?? false
     return notice.kind === 'finished' || !inTurn(bot.chat)
   }
 

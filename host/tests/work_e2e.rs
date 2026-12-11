@@ -3628,7 +3628,11 @@ async fn retry_task_after_reopen_bookkeeping_error(reopen: Reopen, close: Reopen
         &db.query_row("SELECT v FROM kv WHERE k = ?1", [&snapshot_key], |r| r.get::<_, String>(0)).unwrap(),
     )
     .unwrap();
-    assert!(stored_before_retry["pendingTaskSkills"].is_null(), "first snapshot write was not rolled back");
+    assert!(
+        stored_before_retry["pendingTaskSkills"].is_null(),
+        "the failed post-response write did not credit delivery"
+    );
+    assert_eq!(stored_before_retry["taskSkillsUncertain"], true, "the reopen reached the agent");
     assert!(thread_prompts(&host, &bot).is_empty(), "queued retry prompted before the retry gate opened");
     assert_eq!(db.execute("UPDATE fixture_reopen_failure SET armed = 0 WHERE k = ?1", [&snapshot_key]).unwrap(), 1);
     std::fs::remove_file(retry_gate).unwrap();

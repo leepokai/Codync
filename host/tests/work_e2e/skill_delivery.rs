@@ -537,6 +537,117 @@ async fn a_compacted_task_gets_a_skill_reenabled_after_its_opening_was_rendered(
 }
 
 #[tokio::test]
+async fn a_task_revokes_a_skill_delivered_by_an_unanswered_load_after_a_host_crash() {
+    revoke_skill_after_unanswered_reopen("standard defer-system", "session/load").await;
+}
+
+#[tokio::test]
+async fn a_task_revokes_a_skill_delivered_by_an_unanswered_resume_after_a_host_crash() {
+    revoke_skill_after_unanswered_reopen("standard resume-only defer-system", "session/resume").await;
+}
+
+async fn revoke_skill_after_unanswered_reopen(options: &str, method: &str) {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", options).await;
+    host.call(
+        "chatCall",
+        json!({"botId": bot, "name": "save_skill",
+            "arguments": {"name": "A", "description": "Old steps.", "instructions": "1. Check."}}),
+    )
+    .await;
+    host.reply(&bot, "ADD Ship it|Finish the release").await;
+    let done = task(&host, &bot, TITLE, "done").await;
+    let [initial] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    let session = initial["session"].as_str().unwrap();
+    let db =
+        rusqlite::Connection::open_with_flags(host.home.join("codync.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let snapshot = || -> Value {
+        let raw: String =
+            db.query_row("SELECT v FROM kv WHERE k = ?1", [format!("context.{bot}.{session}")], |r| r.get(0)).unwrap();
+        serde_json::from_str(&raw).unwrap()
+    };
+    let frozen = snapshot();
+    let frozen_skills = frozen["systemIdentity"]["skills_brief"].as_str().unwrap();
+    assert!(frozen_skills.contains("- A: Old steps."));
+    let (before_skills, after_skills) =
+        frozen["system"].as_str().unwrap().split_once(&format!("\n\n{frozen_skills}")).unwrap();
+
+    disable_skills(&host, &bot).await;
+    assert_eq!(tell(&host, &bot, &done, "withdraw A").await["reopened"], true);
+    let done = result(&host, &bot, TITLE, "Thread withdraw A:").await;
+    let settled = snapshot();
+    assert_eq!(settled["announced"]["skills_brief"], "");
+    assert_eq!(settled["confirmedTaskSkills"], "");
+    assert!(settled.get("pendingTaskSkills").is_none());
+
+    enable_skill(&host, &bot).await;
+    let apply = flag(&host, &bot, &format!("apply-system-{session}"));
+    let gate = flag(&host, &bot, &format!("hold-load-{session}"));
+    assert_eq!(tell(&host, &bot, &done, "try to use B").await["reopened"], true);
+    let delivered = wait("the fixture to save B before replying to reopen", async || {
+        host.log(&bot, "standard_sessions.jsonl")
+            .into_iter()
+            .find(|event| event["session"] == session && event["method"] == method && event["gate"] == "initial")
+    })
+    .await;
+    let system = delivered["system"].as_str().unwrap();
+    assert_eq!(delivered["activeSystem"], system, "the agent saved this opening before it replied");
+    let wire_skills = system.strip_prefix(before_skills).unwrap().strip_suffix(after_skills).unwrap();
+    let [heading, entry]: [&str; 2] = wire_skills.trim().lines().collect::<Vec<_>>().try_into().unwrap();
+    assert_eq!(heading, frozen_skills.lines().next().unwrap());
+    assert!(entry.starts_with(SKILL), "{entry}");
+    assert!(!thread_prompts(&host, &bot).iter().any(|p| text(p).contains("try to use B")));
+    let interrupted = snapshot();
+
+    disable_skills(&host, &bot).await;
+    host.crash();
+    host.restart(|_| {
+        std::fs::remove_file(apply).unwrap();
+        std::fs::remove_file(gate).unwrap();
+    })
+    .await;
+
+    let resumed = prompt(&host, &bot, "Codync restarted on this computer").await;
+    assert_eq!(resumed["session"], session);
+    assert_ne!(resumed["pid"], delivered["pid"]);
+    let reopened = host
+        .log(&bot, "standard_sessions.jsonl")
+        .into_iter()
+        .find(|e| e["session"] == session && e["method"] == method && e["pid"] == resumed["pid"])
+        .unwrap();
+    assert_eq!(reopened["system"], format!("{before_skills}{after_skills}"));
+    assert_eq!(reopened["activeSystem"], delivered["system"], "the adapter still has B after the restart");
+    assert!(
+        text(&resumed).contains("\nSkills: none.\n</skills_update>"),
+        "the agent kept B in the session opening, but got no withdrawal on {method}: {resumed}"
+    );
+    assert_eq!(interrupted["system"], frozen["system"]);
+    assert_eq!(interrupted["announced"], settled["announced"]);
+    assert_eq!(interrupted["confirmedTaskSkills"], "");
+    assert!(interrupted.get("pendingTaskSkills").is_none(), "no ACP response yet");
+    assert_eq!(
+        interrupted["taskSkillsUncertain"], true,
+        "uncertainty must already be durable when B reaches the agent"
+    );
+
+    let finished = task(&host, &bot, TITLE, "done").await;
+    let again = "check after revoking B";
+    assert_eq!(tell(&host, &bot, &finished, again).await["reopened"], true);
+    result(&host, &bot, TITLE, &format!("Thread {again}:")).await;
+    let repeated = prompt(&host, &bot, again).await;
+    assert_eq!(repeated["session"], session);
+    assert!(!text(&repeated).contains("<skills_update>"), "don't repeat an acknowledged withdrawal");
+    let confirmed = snapshot();
+    assert_eq!(confirmed["system"], frozen["system"]);
+    assert_eq!(confirmed["systemIdentity"], frozen["systemIdentity"]);
+    assert_eq!(confirmed["confirmedTaskSkills"], "");
+    assert!(confirmed.get("pendingTaskSkills").is_none());
+    assert!(confirmed.get("taskSkillsUncertain").is_none());
+}
+
+#[tokio::test]
 async fn a_task_revokes_an_unacknowledged_skill_after_a_host_crash() {
     let mut host = Host::start().await;
     let (bot, done, opening) = setup_task(&host).await;

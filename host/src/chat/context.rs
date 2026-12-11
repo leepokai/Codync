@@ -454,7 +454,7 @@ pub fn standard_reopen_prompt<'a>(
         (before, "")
     };
     let skills = current_skills(store, cfg);
-    if !opening.lines().skip(1).any(|entry| !skills.lines().any(|enabled| enabled == entry)) {
+    if !has_unlisted_skills(opening, &skills) {
         return (Cow::Borrowed(system), Some(opening.to_owned()));
     }
     let system = if skills.is_empty() {
@@ -463,6 +463,10 @@ pub fn standard_reopen_prompt<'a>(
         Cow::Owned(format!("{before}\n\n{skills}{after}"))
     };
     (system, Some(skills))
+}
+
+fn has_unlisted_skills(skills: &str, listed: &str) -> bool {
+    skills.lines().skip(1).any(|entry| !listed.lines().any(|known| known == entry))
 }
 
 /// Who the bot is: its name and description.
@@ -749,6 +753,33 @@ pub enum SystemSkillsDelivery<'a> {
     MayDefer(Option<&'a str>),
 }
 
+fn opening_skills_need_confirmation(snapshot: &Snapshot, skills: Option<&str>) -> bool {
+    skills.is_none_or(|skills| {
+        snapshot
+            .confirmed_opening_skills
+            .as_deref()
+            .is_none_or(|confirmed| confirmed != skills && snapshot.announced.skills_brief != skills)
+    })
+}
+
+/// A standard adapter can save the opening before answering: remember the risk without crediting delivery.
+pub fn mark_standard_reopen_uncertain(
+    store: &Store,
+    bot_id: &str,
+    sent: &Snapshot,
+    skills: Option<&str>,
+) -> Result<()> {
+    let matched = update_if_current(store, bot_id, sent, |_, current| {
+        let may_change = opening_skills_need_confirmation(current, skills)
+            || skills.is_some_and(|list| has_unlisted_skills(list, &current.announced.skills_brief));
+        Ok(may_change
+            && current.pending_reopen_skills.is_none()
+            && !std::mem::replace(&mut current.skills_uncertain, true))
+    })?;
+    ensure!(matched, "session context changed before reopening it");
+    Ok(())
+}
+
 /// Accounts for the skills sent on reopen; standard ACP may still need to confirm them in a prompt.
 pub fn system_skills_reopened(
     store: &Store,
@@ -770,9 +801,7 @@ pub fn system_skills_reopened(
         let differs_from_announced = current.announced.skills_brief != skills;
         let previous = current.confirmed_opening_skills.as_deref();
         if deferred
-            && (previous.is_none()
-                || (previous != Some(skills) && differs_from_announced)
-                || current.pending_reopen_skills.is_some())
+            && (opening_skills_need_confirmation(current, Some(skills)) || current.pending_reopen_skills.is_some())
         {
             if current.pending_reopen_skills.as_deref() == Some(skills) {
                 return Ok(false);
@@ -891,7 +920,7 @@ pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missin
 }
 
 /// Applies `change` to the stored snapshot of `sent`'s session unless it moved on meanwhile (a re-render);
-/// saves only when `change` returns true.
+/// returns whether it matched and saves only when `change` returns true.
 fn update_if_current(
     store: &Store,
     bot_id: &str,
@@ -901,14 +930,12 @@ fn update_if_current(
     let snapshot_key = key(bot_id, &sent.session);
     store.with_immediate(|tx| {
         let Some(mut current) = read_snapshot(tx, &snapshot_key)? else { return Ok(false) };
-        if current.session != sent.session
-            || current.epoch != sent.epoch
-            || current.system != sent.system
-            || !change(tx, &mut current)?
-        {
+        if current.session != sent.session || current.epoch != sent.epoch || current.system != sent.system {
             return Ok(false);
         }
-        write_snapshot(tx, &snapshot_key, &current)?;
+        if change(tx, &mut current)? {
+            write_snapshot(tx, &snapshot_key, &current)?;
+        }
         Ok(true)
     })
 }
@@ -1214,12 +1241,44 @@ mod tests {
         assert_eq!(wire, system);
         assert_eq!(skills, None);
 
-        system_skills_reopened(&store, &bot.id, &snapshot, SystemSkillsDelivery::MayDefer(None))
-            .expect("record uncertainty");
+        mark_standard_reopen_uncertain(&store, &bot.id, &snapshot, skills.as_deref()).expect("record uncertainty");
         let saved = resolve(&store, &bot, "old", false).expect("read snapshot");
         assert_eq!(saved.system, system);
+        assert!(saved.skills_uncertain && saved.pending_reopen_skills.is_none());
+        assert_eq!(saved.confirmed_opening_skills, snapshot.confirmed_opening_skills);
         let (update, _) = profile_update(&store, &saved, &bot, false).expect("refresh deferred skills");
         assert!(update.unwrap().contains("Skills: none."));
+    }
+
+    #[test]
+    fn a_reopen_keeps_known_skills_confirmed_but_cannot_send_a_stale_snapshot() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let (system, identity) = render_with_identity(&store, &bot);
+        let snapshot = adopt(&store, &bot, "s1", system, identity, String::new()).expect("save opening");
+        mark_standard_reopen_uncertain(&store, &bot.id, &snapshot, Some("")).expect("same skills");
+        let saved = resolve(&store, &bot, "s1", false).expect("read snapshot");
+        assert!(!saved.skills_uncertain && saved.pending_reopen_skills.is_none());
+
+        invalidate(&store, &bot.id).expect("invalidate the old opening");
+        assert!(mark_standard_reopen_uncertain(&store, &bot.id, &snapshot, Some("new skills")).is_err());
+    }
+
+    #[test]
+    fn a_reopen_can_restore_a_withdrawn_skill_from_a_known_opening() {
+        let store = store();
+        let bot = cfg("Fixer", "");
+        let identity = Identity::of(&store, &bot);
+        let skills = "Skills you can use when they fit the request:\n- B: Release steps.";
+        let initial = Identity { skills_brief: skills.into(), ..identity.clone() };
+        let snapshot =
+            adopt(&store, &bot, "s1", "Opening with B".into(), initial, String::new()).expect("save opening");
+        mark_announced(&store, &bot.id, &snapshot, identity).expect("withdraw B in a prompt");
+        mark_standard_reopen_uncertain(&store, &bot.id, &snapshot, Some(skills))
+            .expect("try applying the opening again");
+        let saved = resolve(&store, &bot, "s1", false).expect("read snapshot");
+        assert!(saved.skills_uncertain);
+        assert_eq!(saved.announced.skills_brief, "");
     }
 
     #[test]

@@ -351,6 +351,7 @@ impl Actor {
             let reopen_skills = if let Some(s) = &snapshot {
                 if instructions == Instructions::SystemPrompt {
                     let (system, skills) = context::standard_reopen_prompt(&self.hub.store, &self.cfg, s);
+                    context::mark_standard_reopen_uncertain(&self.hub.store, self.cfg.owner(), s, skills.as_deref())?;
                     skills_repaired = matches!(system, std::borrow::Cow::Owned(_));
                     self.instruct(&mut params, instructions, &system);
                     Some(skills)
@@ -373,7 +374,7 @@ impl Actor {
                         analytics::capture(
                             &self.hub,
                             analytics::Event::SessionReopenSkillsRepaired,
-                            Default::default(),
+                            serde_json::Map::new(),
                         );
                     }
                     let conn = self.conn.as_mut().context("agent not running")?;

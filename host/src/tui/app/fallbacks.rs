@@ -8,7 +8,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::{App, Bot, Entry, FIELDS, Field, Form, Overlay, cycle};
+use super::{App, Bot, Entry, FIELDS, Field, Form, Overlay, Scope, cycle};
 use crate::agent::fallback::MAX_FALLBACKS;
 use crate::store::Fallback;
 
@@ -82,12 +82,15 @@ impl App {
         true
     }
 
-    /// Thread settings on: its threads start on the bot's own agent, model and fallbacks (on a custom command, which a
-    /// step can't be, on the first agent one can); off: no threads' agent or chain.
+    /// Thread settings on: its threads start on the bot's own agent, model, fallbacks, permissions, Fast mode and
+    /// summarize setting (on a custom command, which a step can't be, on the first agent one can); off: no threads'
+    /// agent or chain, and the chat's settings.
     pub(super) fn toggle_thread_settings(&mut self, f: &mut Form) {
         if f.thread_agent.take().is_some() {
             f.thread_fallbacks.clear();
-        } else if f.backend != "custom" {
+            return;
+        }
+        if f.backend != "custom" {
             let model = f.model.text.trim();
             f.thread_agent = Some(Fallback {
                 backend: f.backend.clone(),
@@ -101,6 +104,8 @@ impl App {
             self.want_models(&backend, None);
             f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
         }
+        let same = f.agent_of(Scope::Threads).0 == f.backend;
+        f.threads = f.chat.for_threads(same);
     }
 
     /// ←/→ on Threads' agent: the next agent a step can be on, on its default login; a threads' fallback there goes.

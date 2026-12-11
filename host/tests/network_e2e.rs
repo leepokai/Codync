@@ -117,13 +117,60 @@ impl Host {
     }
 }
 
+impl Host {
+    /// The first approval card waiting anywhere on this computer: a request's is in the two bots' conversation.
+    async fn card(&self) -> Value {
+        tokio::time::timeout(Duration::from_secs(40), async {
+            loop {
+                let sync = common::snapshot(&self.base, &self.token).await;
+                let entries = sync["entries"].as_array().expect("entries is a list");
+                if let Some(card) =
+                    entries.iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+                {
+                    return card.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("no approval card")
+    }
+
+    /// The messages of the conversation `link` (a row of a bot's own chat) leads to, oldest first.
+    async fn conversation(&self, link: &Value) -> Vec<Value> {
+        let history = self.call("history", json!({"botId": link["data"]["conversation"]["id"]})).await;
+        history["entries"].as_array().expect("entries is a list").clone()
+    }
+
+    /// Why the newest request in `link`'s conversation ended as it did.
+    async fn detail(&self, link: &Value) -> String {
+        let said = self.conversation(link).await;
+        let request = said.iter().rev().find(|e| e["data"]["request"].is_object()).expect("the request");
+        request["data"]["request"]["detail"].as_str().expect("why it ended").to_owned()
+    }
+
+    /// The newest answer in `link`'s conversation.
+    async fn answer(&self, link: &Value) -> String {
+        let said = self.conversation(link).await;
+        let answer = said.iter().rev().find(|e| is_final(e) && !e["data"]["request"].is_object());
+        answer.expect("an answer")["data"]["text"].as_str().expect("text is a string").to_owned()
+    }
+
+    /// The bot record of `link`'s conversation.
+    async fn row(&self, link: &Value) -> Value {
+        let sync = common::snapshot(&self.base, &self.token).await;
+        let bots = sync["bots"].as_array().expect("bots is a list");
+        bots.iter().find(|b| b["id"] == link["data"]["conversation"]["id"]).expect("the conversation").clone()
+    }
+}
+
 fn is_final(e: &Value) -> bool {
     e["kind"] == "agent" && e["data"]["final"] == true
 }
 
-/// An exchange notice that ended with `status`.
+/// A bot's own chat's row for a request, once it reads `status`.
 fn exchange(status: &'static str) -> impl Fn(&Value) -> bool {
-    move |e| e["kind"] == "notice" && e["data"]["botMessage"].is_object() && e["data"]["status"] == status
+    move |e| e["kind"] == "notice" && e["data"]["conversation"]["status"] == status
 }
 
 /// Two hosts in one network: desk (the owner) with a Reviewer bot, laptop with a Lead bot.
@@ -179,7 +226,7 @@ async fn a_bot_messages_a_bot_on_another_computer_and_relays_its_reply() {
 
     // The lead lists the reviewer by its address and messages it; its turn ends at once.
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk"})).await;
-    let permission = desk.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let permission = desk.card().await;
     let queued = laptop.wait_for(&lead, is_final).await;
     assert_eq!(queued["data"]["text"], "Message queued");
     // The desk's user approves the reviewer's tool call; the reply travels back.
@@ -187,32 +234,34 @@ async fn a_bot_messages_a_bot_on_another_computer_and_relays_its_reply() {
     let relayed = laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"] != "Message queued").await;
     assert_eq!(relayed["data"]["text"], "Relayed: reply: PERMISSION review the changes");
 
-    // Each side's exchange notice ends completed, naming the bot on the other computer.
+    // Each side's row ends completed, naming the bot on the other computer, and leads to its own copy of the
+    // conversation: that computer's bot a member, the other its peer.
     let sent = laptop.wait_for(&lead, exchange("completed")).await;
-    assert_eq!(sent["data"]["botMessage"]["targetBotId"], "reviewer@desk");
-    assert_eq!(sent["data"]["botMessage"]["peerName"], "Reviewer on desk");
-    assert_eq!(sent["data"]["botMessage"]["reply"], "reply: PERMISSION review the changes");
+    assert_eq!(sent["data"]["conversation"]["name"], "Reviewer on desk");
+    let here = laptop.row(&sent).await;
+    assert_eq!(here["members"], json!([lead]));
+    assert_eq!(here["conversation"]["peer"], json!({"id": "reviewer@desk", "name": "Reviewer on desk"}));
+    assert_eq!(laptop.answer(&sent).await, "reply: PERMISSION review the changes");
     let taken = desk.wait_for(&reviewer, exchange("completed")).await;
-    assert_eq!(taken["data"]["botMessage"]["sourceBotId"], "lead@laptop");
-    assert_eq!(taken["data"]["botMessage"]["peerName"], "Lead on laptop");
-
-    // The pair's history is there for the conversation sheet on either side.
-    let history = laptop.call("botConversation", json!({"botId": lead, "peerId": "reviewer@desk"})).await;
-    assert_eq!(history["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(taken["data"]["conversation"]["name"], "Lead on laptop");
+    let there = desk.row(&taken).await;
+    assert_eq!(there["members"], json!([reviewer]));
+    assert_eq!(there["conversation"]["peer"], json!({"id": "lead@laptop", "name": "Lead on laptop"}));
     let status = laptop.call("networkStatus", json!({})).await;
     assert_eq!(status["networks"][0]["computers"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
 async fn a_stopped_or_failed_request_ends_the_senders_notice() {
-    let (desk, laptop, reviewer, lead) = two_computers().await;
+    let (desk, laptop, _, lead) = two_computers().await;
     // The desk's user stops the reviewer while it waits for approval: the lead's notice ends
     // cancelled, and the lead hears so in a reply turn.
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION then stop"})).await;
-    desk.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
-    desk.call("stopWork", json!({"botId": reviewer})).await;
+    let card = desk.card().await;
+    desk.call("stop", json!({"botId": card["botId"]})).await;
     let stopped = laptop.wait_for(&lead, exchange("cancelled")).await;
-    assert!(stopped["data"]["botMessage"]["detail"].as_str().unwrap().starts_with("Reviewer on desk was stopped"));
+    let detail = laptop.detail(&stopped).await;
+    assert!(detail.starts_with("Reviewer on desk was stopped"), "{detail}");
     laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"] == "Relayed: failed").await;
 
     // A turn that fails comes back as a failure, in a reply turn too.
@@ -335,14 +384,14 @@ async fn a_bot_kept_off_the_network_and_a_deny_rule_keep_letters_out() {
         "{text}"
     );
     let failed = laptop.wait_for(&lead, exchange("failed")).await;
-    assert!(failed["data"]["botMessage"]["detail"].as_str().unwrap().contains("doesn't take messages"), "{failed}");
+    assert!(laptop.detail(&failed).await.contains("doesn't take messages"), "{failed}");
     let history = desk.call("history", json!({"botId": reviewer})).await;
     assert!(!history.to_string().contains("review this"), "nothing reached the reviewer");
 
     // Kept off the network, Secret still asks the laptop's lead; the answer gets past the deny rule.
     desk.call("send", json!({"botId": secret, "text": "TRY lead@laptop status?"})).await;
     let answered = desk.wait_for(&secret, exchange("completed")).await;
-    assert_eq!(answered["data"]["botMessage"]["reply"], "reply: status?", "{answered}");
+    assert_eq!(desk.answer(&answered).await, "reply: status?");
 }
 
 /// The session modes a bot's agent lists from its next session on, the first the one it opens in.
@@ -365,7 +414,6 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
     list_modes(&laptop, "Lead", &["bypassPermissions", "default"]);
     desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
-    let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
     let relayed = |text: &'static str| move |e: &Value| is_final(e) && e["data"]["text"] == text;
 
     // At allow the laptop's request runs as the reviewer is set, so its tool call is approved for it.
@@ -378,15 +426,15 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
     assert_eq!(view["networks"][0]["rules"][0]["access"], "ask");
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION second"})).await;
-    let card = desk.wait_for(&reviewer, pending).await;
+    let card = desk.card().await;
     assert_eq!(switched(&desk, "Reviewer"), ["default"]);
     let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
     let told = prompts.lines().last().unwrap();
     assert!(told.contains("a computer the user trusts less than this one"), "{told}");
 
-    // A thread of the reviewer answers it: only reading and answering the user are left to that thread.
-    let thread = card["data"]["thread"]["id"].as_str().expect("a thread's card").to_owned();
-    let tool = |name: &str, arguments: Value| json!({"botId": thread, "name": name, "arguments": arguments});
+    // The reviewer's chat in the conversation answers it: only reading and answering the user are left to it.
+    let session = format!("groupchat-{}.{reviewer}", card["botId"].as_str().expect("the conversation's card"));
+    let tool = |name: &str, arguments: Value| json!({"botId": session, "name": name, "arguments": arguments});
     let command = format!("{} -c \"import time; time.sleep(300)\"", common::python());
     let server = desk.refused("chatCall", tool("start_dev_server", json!({"command": command}))).await;
     assert!(server.contains("start_dev_server isn't available in this turn"), "{server}");
@@ -395,7 +443,7 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     laptop.wait_for(&lead, relayed("Relayed: reply: PERMISSION second")).await;
 
-    // The user's own message runs in the chat as the bot is set: only the thread's session was held.
+    // The user's own message runs in the chat as the bot is set: only the conversation's session was held.
     desk.call("send", json!({"botId": reviewer, "text": "PERMISSION mine"})).await;
     desk.wait_for(&reviewer, relayed("reply: PERMISSION mine")).await;
     assert_eq!(switched(&desk, "Reviewer"), ["default"]);
@@ -427,6 +475,44 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert!(text.contains("a computer the user trusts less"), "{text}");
 }
 
+/// The `session/fork` and `session/new` requests the agent of `bot` on `host` got, oldest first.
+fn opened(host: &Host, bot: &str) -> Vec<String> {
+    let log = std::fs::read_to_string(common::folder(&host.home, bot).join("sessions.jsonl")).unwrap_or_default();
+    let requests = log.lines().map(|line| serde_json::from_str::<Value>(line).expect("valid JSON"));
+    requests.filter_map(|r| r["method"].as_str().map(str::to_owned)).filter(|m| m != "session/load").collect()
+}
+
+#[tokio::test]
+async fn a_computer_trusted_less_never_reaches_a_copy_of_the_bots_chat() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+    let command = format!("{} --fork", common::python_agent(&agent));
+    desk.call("updateBot", json!({"id": reviewer, "command": command})).await;
+    let relayed = |text: &'static str| move |e: &Value| is_final(e) && e["data"]["text"] == text;
+    desk.call("send", json!({"botId": reviewer, "text": "the user's own business"})).await;
+    desk.wait_for(&reviewer, is_final).await;
+
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk first"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: first")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork"]);
+
+    // Trusted less from now on: the fork is left, and the conversation goes on in a session without the chat.
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk second"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: second")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork", "session/new"]);
+    let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
+    let told = prompts.lines().last().unwrap();
+    assert!(!told.contains("the user's own business"), "{told}");
+
+    // That session never held the chat, so it goes on.
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk third"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: third")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork", "session/new"]);
+}
+
 #[tokio::test]
 async fn a_computer_no_rule_matches_works_under_auto() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
@@ -436,7 +522,7 @@ async fn a_computer_no_rule_matches_works_under_auto() {
     assert_eq!(view["networks"][0]["defaultAccess"], "auto");
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION review"})).await;
     // Not approved by itself, in a mode no freer than Auto: the fixture's `auto` isn't Claude's, so `default`.
-    let card = desk.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let card = desk.card().await;
     assert_eq!(switched(&desk, "Reviewer"), ["default"]);
     desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let relayed = |e: &Value| is_final(e) && e["data"]["text"] == "Relayed: reply: PERMISSION review";
@@ -477,10 +563,12 @@ async fn an_agent_that_cant_be_held_to_a_ceiling_doesnt_work_on_the_request() {
     desk.call("setNetworkRules", json!({"rules": rules})).await;
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk review this"})).await;
     let failed = laptop.wait_for(&lead, exchange("failed")).await;
-    let detail = failed["data"]["botMessage"]["detail"].as_str().unwrap();
+    let detail = laptop.detail(&failed).await;
     assert!(detail.contains("no mode careful enough"), "{detail}");
-    let history = desk.call("history", json!({"botId": reviewer})).await;
-    assert!(!history["entries"].as_array().unwrap().iter().any(is_final), "the reviewer never answered");
+    let taken = desk.wait_for(&reviewer, exchange("failed")).await;
+    let said = desk.conversation(&taken).await;
+    let answered = said.iter().any(|e| e["kind"] == "agent" && e["data"]["author"] == reviewer.as_str());
+    assert!(!answered, "the reviewer never answered: {said:?}");
 }
 
 #[tokio::test]
@@ -498,12 +586,12 @@ async fn an_agent_that_cant_be_held_to_auto_works_under_its_asking_mode_or_not_a
     desk.call("setNetworkRules", json!({"rules": rules})).await;
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE careful@desk review this"})).await;
     let done = laptop.wait_for(&lead, exchange("completed")).await;
-    let reply = done["data"]["botMessage"]["reply"].as_str().unwrap();
-    assert!(reply.starts_with("mode read-only"), "{done}");
+    let reply = laptop.answer(&done).await;
+    assert!(reply.starts_with("mode read-only"), "{reply}");
     // One that lists no modes, so how freely it works can't be told, doesn't take it.
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk review this"})).await;
     let failed = laptop.wait_for(&lead, exchange("failed")).await;
-    assert!(failed["data"]["botMessage"]["detail"].as_str().unwrap().contains("no mode careful enough"), "{failed}");
+    assert!(laptop.detail(&failed).await.contains("no mode careful enough"), "{failed}");
 }
 
 #[tokio::test]
@@ -580,8 +668,8 @@ async fn a_computer_in_two_networks_keeps_them_apart() {
     desk.call("send", json!({"botId": desk_lead, "text": "TRY tester@server.work hello"})).await;
     let sent = desk.wait_for(&desk_lead, is_final).await;
     assert!(sent["data"]["text"].as_str().unwrap().starts_with("Sent: "), "{sent}");
-    let exchange = desk.wait_for(&desk_lead, |e| e["kind"] == "notice" && e["data"]["botMessage"].is_object()).await;
-    assert_eq!(exchange["data"]["botMessage"]["targetBotId"], "tester@server.work");
+    let link = desk.wait_for(&desk_lead, |e| e["data"]["conversation"].is_object()).await;
+    assert_eq!(desk.row(&link).await["conversation"]["peer"]["id"], "tester@server.work");
 
     // Leaving work forgets it here; home stays.
     let left = desk.call("networkLeave", json!({"network": "work"})).await;

@@ -41,7 +41,9 @@ the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE
 does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
-session can't be picked up again. By default it advertises `session/fork`, which no thread may take.
+session can't be picked up again. `claude` uses the native system prompt; `session/load` writes to
+`loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. By default the agent advertises
+`session/fork`, which no thread may take.
 `standard` advertises ACP `systemPrompt` without the usual close and fork capabilities.
 `resume-only` exchanges load for resume in that mode. `defer-system` keeps the original system across reopens.
 In that mode, `apply-system-<session>` permits replacing the active opening and `COMPACT_AGAIN` emits a second compaction.
@@ -432,7 +434,7 @@ def send_updates(session, updates, after=0):
         send({"method": "session/update", "params": {"sessionId": session, "update": update}})
 
 
-def thread(text):
+def thread(text, session):
     """A thread's turn on what the user wrote to its thread."""
     # An outside app's message (MCP) opens with a line naming the app, before its words.
     # A choice on its card quotes the card's question first.
@@ -443,6 +445,9 @@ def thread(text):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
     if any("ASK" in word for word in words):
         notes.append(ask())
+    if "COMPACT" in words:
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"}}})
     hold(" ".join(words))
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
@@ -557,7 +562,7 @@ def answer(text, session):
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
         return "Heard " + words_of(text)[-1]
     if note(text, "in_thread") is not None:
-        return thread(text)
+        return thread(text, session)
     if has(text, "task_brief"):
         return work(text, session)
     if has(text, "routine"):
@@ -733,6 +738,8 @@ for line in sys.stdin:
         reopened = method in ("session/load", "session/resume")
         session = params["sessionId"] if reopened else new_session()
         opened = {} if reopened else {"sessionId": session}
+        if method == "session/load":
+            log("loads.jsonl", {"session": session})
         if HAS_MODES:
             modes.setdefault(session, MODES["currentModeId"])
             opened["modes"] = {**MODES, "currentModeId": modes[session]}

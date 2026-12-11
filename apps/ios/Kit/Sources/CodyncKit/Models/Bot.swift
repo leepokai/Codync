@@ -40,6 +40,11 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var threadAgent: BotFallback?
     /// With Thread settings on, the threads' fallbacks. Nil from an older host: no Thread settings there.
     public var threadFallbacks: [BotFallback]?
+    /// With Thread settings on, the threads' permissions (a mode id), Fast mode and compaction; nil: the chat's (Fast
+    /// mode only on the chat's agent), and from an older host.
+    public var threadMode: String?
+    public var threadFastMode: Bool?
+    public var threadCompaction: CompactionThreshold?
     public var pinned: Bool
     /// The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it.
     /// Placed in the list like any bot, never hidden, and the one a call or shortcut that names no bot talks to.
@@ -49,6 +54,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The user's section in the roster ("Work"); nil in none.
     public var section: String?
     public var hidden: Bool
+    /// A group that is a conversation between two bots, opened from a bot's chat: in no list of bots. Nil for any other.
+    public var conversation: Conversation?
     public var notify: Bool?
     /// Installed connector / skill ids this bot uses (see `Market.swift`).
     public var connectors: [String]
@@ -177,6 +184,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var lastAt: Int64
 
     public var isGroup: Bool { kind == "group" }
+    public var isConversation: Bool { conversation != nil }
     /// Counted and listed by the widgets and the Control Center control: a group room isn't a bot.
     public var showsInWidgets: Bool { !hidden && !isGroup }
     public var isWorking: Bool { status == "working" || status == "needsYou" }
@@ -203,6 +211,25 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// project folder's name.
     public var folderName: String {
         projects?.first?.folderName ?? (managedWorkspace ? L10n.tr("Own folder") : (cwd as NSString).lastPathComponent)
+    }
+}
+
+public extension Bot {
+    struct Conversation: Codable, Hashable, Sendable {
+        /// The other side when it isn't a bot of this computer (another computer's bot, a coding agent session).
+        public var peer: Peer?
+
+        public init(peer: Peer? = nil) { self.peer = peer }
+    }
+
+    struct Peer: Codable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
+        }
     }
 }
 
@@ -264,11 +291,15 @@ extension Bot {
             threadAgent = nil
             threadFallbacks = nil
         }
+        threadMode = (try? c.decodeIfPresent(String.self, forKey: .threadMode)).flatMap { $0 }
+        threadFastMode = (try? c.decodeIfPresent(Bool.self, forKey: .threadFastMode)).flatMap { $0 }
+        threadCompaction = (try? c.decodeIfPresent(CompactionThreshold.self, forKey: .threadCompaction)).flatMap { $0 }
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         lead = try c.decodeIfPresent(Bool.self, forKey: .lead) ?? false
         position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
         section = try c.decodeIfPresent(String.self, forKey: .section)
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+        conversation = try? c.decodeIfPresent(Conversation.self, forKey: .conversation)
         notify = try c.decodeIfPresent(Bool.self, forKey: .notify)
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []

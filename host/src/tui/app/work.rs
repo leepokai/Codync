@@ -34,8 +34,36 @@ pub fn word(status: WorkStatus) -> &'static str {
 pub enum Source {
     /// A run of one of the bot's routines.
     Routine,
-    /// Another bot asked for it: that bot's id, when it is one of this computer's.
-    Request(Option<String>),
+}
+
+/// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
+/// bot's, or that agent's stand-in for it; none: the agent's default), its Fast mode and summarize setting, and whether
+/// it keeps any of them of its own rather than its bot's threads'.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Permissions {
+    pub mode: Option<String>,
+    pub own: bool,
+    pub fast: bool,
+    /// `None`: a host before it, or none to show.
+    pub compaction: Option<codync_mem::compaction::Threshold>,
+    pub agent: String,
+    pub login_profile: Option<String>,
+}
+
+impl Permissions {
+    /// From a work row `v`; none from a host before them.
+    fn parse(v: &Value) -> Option<Self> {
+        let p = v["permissions"].as_object()?;
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        Some(Self {
+            mode: p.get("mode").and_then(text),
+            own: p.get("own").is_some_and(|own| own == true),
+            fast: v["fastMode"] == true,
+            compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
+            agent: text(&v["runsOn"]).unwrap_or_default(),
+            login_profile: text(&v["loginProfile"]),
+        })
+    }
 }
 
 /// One piece of work in a bot's box (`bot.work`).
@@ -74,7 +102,7 @@ pub struct WorkTask {
     /// The outside app that started it over MCP, by the name the user gave it.
     pub started_by: Option<String>,
     /// The name of the group chat its bot started it from (`add_task` there).
-    pub from_group: Option<String>,
+    pub from_group: Option<(String, String)>,
     /// What its thread's agent runs in the background, as the capsule says it, and since when the first piece runs.
     pub background: Option<(String, i64)>,
     /// The pull request its thread is tied to, as its host last looked it up; none from an older host, and for one
@@ -92,6 +120,8 @@ pub struct WorkTask {
     pub origin: Origin,
     /// Its thread runs on an agent, login or model the user picked for it (`pinned`): `F` follows the bot again.
     pub pinned: bool,
+    /// How its thread is approved, shown in its page's header; none from an older host.
+    pub permissions: Option<Permissions>,
     /// The fallback step its thread runs on now; none on its own.
     pub fallback: Option<ThreadFallback>,
     /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
@@ -252,7 +282,6 @@ impl WorkTask {
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
                 Some("routine") => Some(Source::Routine),
-                Some("request") => Some(Source::Request(v["source"]["id"].as_str().map(str::to_owned))),
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
@@ -264,7 +293,10 @@ impl WorkTask {
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
             started_by: v["startedBy"]["label"].as_str().filter(|l| !l.is_empty()).map(str::to_owned),
-            from_group: v["group"]["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
+            from_group: v["group"]["name"]
+                .as_str()
+                .filter(|n| !n.is_empty())
+                .map(|name| (v["group"]["id"].as_str().unwrap_or_default().to_owned(), name.to_owned())),
             background: background(&v["background"]),
             pr: Pull::deserialize(&v["pr"]).ok().filter(|pr| pr.url.starts_with("https://")),
             context: v["context"]["used"].as_u64().zip(v["context"]["size"].as_u64().filter(|&size| size > 0)),
@@ -273,6 +305,7 @@ impl WorkTask {
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
             pinned: v["pinned"] == true,
+            permissions: Permissions::parse(v),
             fallback: ThreadFallback::parse(&v["fallback"]),
             phase: phase_words(&v["phase"], &v["awaiting"]),
             kind: TaskKind::deserialize(&v["kind"]).unwrap_or_default(),
@@ -376,7 +409,6 @@ impl WorkTask {
     /// its answer already. A routine's task runs the routine again.
     pub fn can_retry(&self) -> bool {
         matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped)
-            && !matches!(self.source, Some(Source::Request(_)))
     }
 
     /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
@@ -722,8 +754,6 @@ mod tests {
         };
         let source = |source: Value| with("working", json!({"source": source})).source;
         assert_eq!(source(json!({"kind": "routine", "id": "r1"})), Some(Source::Routine));
-        assert_eq!(source(json!({"kind": "request", "id": "mika"})), Some(Source::Request(Some("mika".into()))));
-        assert_eq!(source(json!({"kind": "request"})), Some(Source::Request(None)), "a bot elsewhere");
         assert_eq!(
             (source(Value::Null), source(json!({"kind": "webhook"}))),
             (None, None),
@@ -734,14 +764,12 @@ mod tests {
         assert_eq!(branch(Value::Null), None);
 
         let routine = json!({"source": {"kind": "routine", "id": "r1"}});
-        let request = json!({"source": {"kind": "request", "id": "mika"}});
         let retries = |status: &str, more: &Value| with(status, more.clone()).can_retry();
         assert!(retries("failed", &Value::Null) && retries("stopped", &routine), "a routine's task runs it again");
-        assert!(!retries("failed", &request) && !retries("stopped", &request), "the asking bot has its answer");
         assert!(!retries("done", &Value::Null) && !retries("working", &Value::Null));
         let gives = |status: &str, more: &Value| with(status, more.clone()).gives_way();
         assert!(gives("working", &Value::Null) && gives("needsYou", &Value::Null));
-        assert!(!gives("working", &routine) && !gives("needsYou", &request) && !gives("waiting", &Value::Null));
+        assert!(!gives("working", &routine) && !gives("waiting", &Value::Null));
 
         // Cutting in needs every thread busy, a task that gives way, and a first in line a freed thread would start.
         let boxed = |tasks: Vec<Value>| WorkTask::list(&Value::Array(tasks));

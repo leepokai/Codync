@@ -14,7 +14,6 @@ import { Bubble } from '../chat/ChatRows'
 import { callLength, relativeTime } from '../chat/chat-items'
 import { MarkdownText } from '../chat/Markdown'
 import { textCopyItem } from '../chat/use-image-actions'
-import '../chat/bot-conversation.css'
 import './call.css'
 
 /** A voice call's line in the chat: its title (written once the call ends) and length; it opens the call. */

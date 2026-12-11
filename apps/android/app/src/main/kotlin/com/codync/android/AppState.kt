@@ -111,6 +111,8 @@ data class AppState(
     val actualConnection: LinkState = LinkState.Connecting,
     /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
     val selectedBot: String? = null,
+    /** The chat a conversation between bots was opened from: where back goes. */
+    val backTo: String? = null,
     /** A call to start in this bot's chat once it shows ("Talk to Codync"). */
     val callRequest: String? = null,
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
@@ -211,6 +213,9 @@ data class AppState(
     internal val picksChatModel: Boolean get() = hello?.get("chatModel")?.jsonPrimitive?.booleanOrNull == true
     /** A thread on its own pick can follow its bot again (`setThreadModel` with `follow`, `hello.threadFollow`); false on older hosts. */
     internal val followsBot: Boolean get() = hello?.get("threadFollow")?.jsonPrimitive?.booleanOrNull == true
+    /** A thread's permissions, Fast mode and summarizing change in its model panel (`setThreadOptions`), and Thread
+     *  settings have their own (`hello.threadOptions`); false on older hosts, which show none of them there. */
+    internal val threadOptions: Boolean get() = hello?.get("threadOptions")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()

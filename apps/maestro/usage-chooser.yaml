@@ -3,6 +3,7 @@
 # (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), and the computer must list four agents:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags usage \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+# maestro-run: not in CI: fails on the CI emulator, it fails at once (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - usage

@@ -404,8 +404,8 @@ carries audio and talks to these methods:
   when what its thread does changed (`Mika, in the background on "Fix login": Running tests`, the chat's own turn
   first, each said once per change, within the same 15 s), the "still working" names the task when only the box
   works, and an approval or choice card a thread raised in the chat names its task (`Mika needs the user's approval
-  for "Fix login" in the background: …`); a thread's choice card adds that it takes a press in the chat, since what
-  the user says goes to the bot there. `bot_status` names the task with a pending approval (`approval.work`). It sends each as a `call` event `{call, owner, kind: reply | notice | progress, text, seq}`, worded for the
+  for "Fix login" in the background: …`); a thread's choice card adds that it takes a press in the chat or a message in its
+  thread, since what the user says on the call goes to the bot in the chat. `bot_status` names the task with a pending approval (`approval.work`). It sends each as a `call` event `{call, owner, kind: reply | notice | progress, text, seq}`, worded for the
   call's mode as `startCall` last gave it: a realtime voice gets replies shortened for speech, approvals with their
   options ("Mika needs the user's approval: … (options: …)") and progress; an on-device or speech-to-text call gets
   replies as written (its engine shortens them), approvals for the listener ("Mika needs your approval in the chat:

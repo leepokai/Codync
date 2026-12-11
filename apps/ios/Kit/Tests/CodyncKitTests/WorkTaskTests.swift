@@ -114,6 +114,7 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(work.map(\.id) == ["a", "b", "c", "d"], "a group that doesn't read never loses the task")
         #expect(work.map(\.group?.name) == ["Crew", nil, nil, nil])
         #expect(work[0].groupLine(english) == "From group Crew")
+        #expect(work[0].groupLine(conversation: true, english) == "From conversation Crew")
         #expect(work[0].groupLine(traditional)?.contains("Crew") == true)
         #expect(work[3].groupLine(english) == nil, "a task not from a group says nothing")
         let copy = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(work[0]))

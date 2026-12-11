@@ -1,0 +1,75 @@
+# A request between two bots (docs/architecture/conversation-runtime.md): the sender's chat gets the receiver's answer
+# ("Relayed: …") and a row "Conversation with <receiver>" (Replied) that opens their conversation; the user writes in it
+# and the members answer; Back returns to the sender's chat; the bot list has no row for the conversation. The phone must
+# already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags conversation \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e TEAM_AGENT="$PWD/host/tests/fixtures/team_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: bot-conversation.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: bot-conversation.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.sender}
+    timeout: 20000
+- assertNotVisible: ".*⇄.*"
+- tapOn: ${output.sender}
+- extendedWaitUntil:
+    visible: "Relayed: ${output.answer}"
+    timeout: 30000
+- assertVisible: ".*Conversation with ${output.receiver}.*"
+- assertVisible: ".*Replied.*"
+- takeScreenshot: bot-conversation-row
+- tapOn: ".*Conversation with ${output.receiver}.*"
+- extendedWaitUntil:
+    visible: ".*ANSWER ${output.answer}.*"
+    timeout: 15000
+- tapOn: "Ask everyone.*"
+- inputText: "anything else?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "anything else?"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "reply: group"
+    timeout: 30000
+- takeScreenshot: bot-conversation-open
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Relayed: ${output.answer}"
+    timeout: 15000
+# The receiver's chat has the row too, named for the sender.
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.receiver}
+- extendedWaitUntil:
+    visible: ".*Conversation with ${output.sender}.*"
+    timeout: 15000
+- runFlow: subflows/bot-list.yaml
+# Searching the list finds the receiver, not the conversation (named "<sender> ⇄ <receiver>").
+- tapOn: "Search"
+- inputText: ${output.receiver}
+- extendedWaitUntil:
+    visible: ${output.receiver}
+    timeout: 15000
+- assertNotVisible: ".*⇄.*"
+- tapOn: "(Close|Cancel)"

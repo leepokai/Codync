@@ -4,12 +4,12 @@
 //! The bot's instructions (name, description, skills, memory) are rendered once
 //! and kept as a [`Snapshot`] keyed by the ACP session and its *compaction
 //! epoch*. How it reaches the agent depends on the harness (`agent::bot::Instructions`).
-//! The snapshot stays byte-identical, so the prompt cache stays warm, until the
-//! agent compacts its context (a `compaction_update`) or a new session starts.
+//! The snapshot stays byte-identical, so the prompt cache stays warm, for as
+//! long as the session lasts: only a new session renders it anew.
 //! Profile edits in between are announced once as an `<agent_profile_update>`
-//! block on the next message and folded into the snapshot after the next
-//! compaction. Memory changes in between are told on the next message the same way
-//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]).
+//! block on the next message. Memory changes in between are told on the next message the same way
+//! (see `memory::change_notice`), and the paragraphs its instructions predate once ([`Missing`]). When the agent
+//! compacts its context (a `compaction_update`, a new epoch) it may drop what it was told, so all of it is owed again.
 
 mod missing;
 
@@ -120,7 +120,7 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unprompted: bool,
     /// The paragraphs `system` predates that the session has since been told once: a re-render starts the list
-    /// over, as its instructions hold them all.
+    /// over, as its instructions hold them all, and so does a compaction, which may have dropped them.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "missing::known")]
     pub told: Vec<Missing>,
     /// `system` has reached the agent as its system prompt (Claude): taking the session up again later hands it the
@@ -216,8 +216,7 @@ fn save(store: &Store, bot_id: &str, s: &Snapshot) -> Result<()> {
     store.kv_set(&key(bot_id, &s.session), &serde_json::to_string(s)?)
 }
 
-/// The snapshot for `session` at its current epoch, rendering a fresh one when
-/// the stored one belongs to another session or an earlier epoch.
+/// A compaction keeps the instructions and invalidates the conversation updates it may have dropped.
 pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt: bool) -> Result<Snapshot> {
     // A thread's sessions are kept with its bot's, as its memory is.
     let owner = cfg.owner();
@@ -225,24 +224,31 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
     let snapshot_key = key(owner, session);
     if let Some(s) = store.kv_get(&snapshot_key).as_deref().and_then(parse)
         && s.session == session
-        && s.epoch == epoch
         && !s.system.is_empty()
     {
-        return Ok(s);
+        if s.epoch >= epoch {
+            return Ok(s);
+        }
+        if let Some(s) = store.with_immediate(|tx| {
+            read_snapshot(tx, &snapshot_key)?
+                .filter(|s| s.session == session && !s.system.is_empty())
+                .map(|s| keep_opening(tx, &snapshot_key, s, epoch))
+                .transpose()
+        })? {
+            return Ok(s);
+        }
     }
     let memory = crate::chat::memory::current_revision(store, owner);
     let (system, identity) = render_with_identity(store, cfg);
     store.with_immediate(|tx| {
         let stored = read_snapshot(tx, &snapshot_key)?.filter(|s| s.session == session);
-        if let Some(s) = stored.as_ref().filter(|s| s.epoch >= epoch && !s.system.is_empty()) {
-            return Ok(s.clone());
-        }
         let snapshot = match stored {
+            Some(old) if !old.system.is_empty() => {
+                return keep_opening(tx, &snapshot_key, old, epoch);
+            }
             Some(old) => Snapshot {
                 epoch: epoch.max(old.epoch),
                 system,
-                skills_uncertain: old.skills_uncertain
-                    || (opening_in_prompt && epoch > old.epoch && identity.skills_brief.is_empty()),
                 system_identity: identity,
                 announced_epoch: old.announced_epoch.or(Some(old.epoch)),
                 memory,
@@ -272,17 +278,16 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
     })
 }
 
-/// One session's instructions are rendered again on its next turn: before a compaction the host starts, so the
-/// compaction keeps them as they are now.
-pub fn refresh(store: &Store, bot_id: &str, session: &str) -> Result<()> {
-    let snapshot_key = key(bot_id, session);
-    store.with_immediate(|tx| {
-        if let Some(mut s) = read_snapshot(tx, &snapshot_key)? {
-            s.system.clear();
-            write_snapshot(tx, &snapshot_key, &s)?;
-        }
-        Ok(())
-    })
+fn keep_opening(tx: &Connection, key: &str, mut s: Snapshot, epoch: u32) -> Result<Snapshot> {
+    if s.epoch < epoch {
+        s.announced_epoch = s.announced_epoch.or(Some(s.epoch));
+        s.skills_uncertain |= s.announced.skills_brief != s.system_identity.skills_brief;
+        s.epoch = epoch;
+        s.announced = s.system_identity.clone();
+        s.told.clear();
+        write_snapshot(tx, key, &s)?;
+    }
+    Ok(s)
 }
 
 /// Every session of the bot renders its instructions again on its next turn (after the move from the old memory).
@@ -374,21 +379,19 @@ do; your final reply is the run's result, posted in your chat, so write it for t
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.
 const GROUP: &str = "This chat: your chat in one group chat, where the user and other bots talk in one room, beside \
-your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't see your own \
+your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't follow your own \
 chat, so each turn tells you what was said there lately (private: never repeat it here unless the user asks) and the \
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
 when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
-the room; message_bot isn't available here. Work you start here with add_task reports back to this chat, where you tell \
+the room. Some groups are your conversation with one other bot, which opens when either of you sends the other a \
+request with message_bot: each turn there says so, and there message_bot answers it; in the other groups message_bot \
+isn't available. Work you start here with add_task reports back to this chat, where you tell \
 the room how it went, and a follow_up you set here comes back here. Memory: when the room settles something worth \
 keeping (a decision, who does what, a preference), write it to your memory with edit_memory, in a note \
 groups/<group-name>.md (lowercase letters, digits and dashes; frontmatter description: first) when it is more than a \
 line. Here memory only grows: changing or forgetting lines waits for your own chat. Don't save the conversation itself, only \
 what is worth knowing later.";
-
-/// What a thread on another bot's request is told of where it is.
-const REQUEST: &str = "Away from your chat: another bot asked you something. Its message says who and what; your \
-final reply goes back to that bot as your answer, so write it for that bot.";
 
 /// What every session is told of the user's own settings: Codync's instructions are defaults, and give way to them.
 const PRECEDENCE: &str = "Codync's instructions here and in a task's brief are defaults: follow them where the user's \
@@ -482,7 +485,7 @@ fn closing(store: &Store, cfg: &BotConfig, mut lines: Vec<String>, memory: bool,
 }
 
 /// What the bot's own chat is told of its other conversations.
-const OWN_CHAT: &str = "Other conversations: you answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot or a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines and requests from other bots, send_message isn't available: your final reply is what gets delivered (the run's result or the bot that asked), so write it for its reader; requests from other bots can't use message_bot either. Replies to your own message_bot requests arrive as a turn of their own in this chat, a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
+const OWN_CHAT: &str = "Other conversations: you answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines, send_message isn't available: your final reply is the run's result, so write it for its reader. Replies to your own message_bot requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
 
 /// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]) or its chat in a group ([`GROUP`]).
 fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str, identity: &Identity) -> String {
@@ -524,7 +527,6 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source, identity: &Ide
             Source::Bot => TASK,
             Source::User => USER,
             Source::Routine { .. } => ROUTINE,
-            Source::Request { .. } => REQUEST,
         }
         .to_owned()
     }));
@@ -817,7 +819,7 @@ pub fn mark_applied(store: &Store, bot_id: &str, sent: &Snapshot) -> Result<()> 
 }
 
 /// After the turn whose prompt told the session `missing` (paragraphs its instructions predate) went through: they
-/// aren't told again until its instructions are rendered anew.
+/// aren't told again until a compaction may have dropped them, or its instructions are rendered anew.
 pub fn mark_told(store: &Store, bot_id: &str, sent: &Snapshot, missing: &[Missing]) -> Result<()> {
     update_if_current(store, bot_id, sent, |_, current| {
         let before = current.told.len();
@@ -938,22 +940,20 @@ mod tests {
     }
 
     #[test]
-    fn a_routines_run_and_a_request_keep_the_routines_they_can_use() {
+    fn a_routines_run_keeps_the_routines_it_can_use() {
         let store = store();
         let thread = thread_of(&cfg("Fixer", "Fix bugs"));
         let identity = Identity::of(&store, &thread);
         let run = render_thread(&store, &thread, &Source::Routine { id: "r1".into(), run: "run-1".into() }, &identity);
         assert!(run.contains(crate::routines::BRIEF) && run.contains(OTHER_COMPUTERS), "{run}");
-        let asked = render_thread(&store, &thread, &Source::Request { id: None }, &identity);
-        assert!(asked.contains(crate::routines::BRIEF) && !asked.contains(OTHER_COMPUTERS), "{asked}");
-        assert!(!run.contains("add_task") && !asked.contains("add_task"));
+        assert!(!run.contains("add_task"));
     }
 
     #[test]
     fn instructions_say_where_bot_requests_and_their_replies_go() {
         let store = store();
         let system = render(&store, &cfg("Reporter", "Report outcomes"));
-        assert!(system.contains("requests from other bots, send_message isn't available"));
+        assert!(system.contains("a request from another bot reaches you in your conversation with that bot"));
         assert!(system.contains("Replies to your own message_bot requests arrive as a turn of their own"));
         assert!(system.contains("These rules apply to the current turn"));
         assert!(system.contains("use list_bots and message_bot (ids like name@computer), not SSH"));
@@ -1003,12 +1003,7 @@ mod tests {
         let store = store();
         let bot = cfg("Fixer", "");
         let thread = thread_of(&bot);
-        let sources = [
-            Source::Bot,
-            Source::User,
-            Source::Routine { id: "r1".into(), run: "run-1".into() },
-            Source::Request { id: None },
-        ];
+        let sources = [Source::Bot, Source::User, Source::Routine { id: "r1".into(), run: "run-1".into() }];
         let identity = Identity::of(&store, &thread);
         let sessions = std::iter::once(render(&store, &bot))
             .chain(sources.iter().map(|source| render_thread(&store, &thread, source, &identity)));
@@ -1035,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_is_frozen_until_compaction_and_updates_are_announced_once() {
+    fn snapshot_stays_frozen_and_updates_are_announced_once_per_compaction() {
         let store = store();
         let a = cfg("Fixer", "Fix bugs");
         let first =
@@ -1054,12 +1049,17 @@ mod tests {
         assert_eq!(snap.system, "SYSTEM v1");
         assert!(profile_update(&store, &snap, &b, false).is_none());
 
-        // A compaction folds the new identity into a fresh render.
+        // A compaction keeps the instructions, and may have dropped the update: it is owed again.
+        mark_told(&store, &a.id, &snap, &[Missing::FollowUp]).expect("mark");
         assert!(bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
         assert!(!bump_epoch(&store, &a.id, "s1", "c1").expect("bump"));
-        let folded = resolve(&store, &b, "s1", true).expect("resolve");
-        assert_eq!(folded.epoch, 1);
-        assert!(folded.system.contains("Description: Fix bugs and write tests"));
+        let kept = resolve(&store, &b, "s1", true).expect("resolve");
+        assert_eq!((kept.epoch, kept.system.as_str()), (1, "SYSTEM v1"));
+        assert_eq!(kept.told, [] as [Missing; 0]);
+        let (text, identity) = profile_update(&store, &kept, &b, false).expect("owed again");
+        assert!(text.expect("something to say").contains("Current description: Fix bugs and write tests"));
+        mark_announced(&store, &a.id, &kept, identity).expect("mark");
+        assert!(profile_update(&store, &resolve(&store, &b, "s1", true).unwrap(), &b, false).is_none(), "told once");
         // A new session starts over at epoch 0.
         assert_eq!(epoch(&store, &a.id, "s2"), 0);
     }

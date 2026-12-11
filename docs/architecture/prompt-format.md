@@ -68,7 +68,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 | Tag | Holds | Trust |
 |---|---|---|
-| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes | ours |
+| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
@@ -76,7 +76,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question`, `thread_answer` `task title` | A thread asking its chat, or answering it | data |
 | `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot | data |
-| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request (`via="workflow"` through a workflow) | data |
+| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |

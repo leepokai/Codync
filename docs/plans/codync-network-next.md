@@ -9,8 +9,8 @@ networks of 8, 9 and 10. 2.28.0 shipped the network (`host/crates/network`, crat
 (how it behaves today), [cloud assistants](../features/cloud-assistants.md), [relay §7.9](../reference/remote-relay.md).
 
 Today every network and assistant setting is a command on the computer (`codync-host network …`,
-`codync-host cloud --assistants on|off`). The apps only show the result: an exchange with a bot on another
-computer reads "Messaged Reviewer on laptop". And there are no access rules: any agent on any member computer can
+`codync-host cloud --assistants on|off`). The apps only show the result: a conversation with a bot on another
+computer reads "Talking with Reviewer on laptop". And there are no access rules: any agent on any member computer can
 message any visible bot on any other.
 
 The work is split into packages, in the order to build them. Each one ships on its own.

@@ -60,12 +60,20 @@ pub fn on(cfg: &BotConfig, f: &Fallback) -> BotConfig {
 }
 
 /// The bot as its threads run it: with Thread settings on on its threads' agent (`thread_agent`) and their fallbacks, as a
-/// step on that agent runs, everything else the bot's; otherwise the bot as it is. The picked mode carries as it is (an
-/// agent without it runs its stand-in, `Modes::stand_in`), and the chat's Fast mode (a model option) stays with it.
+/// step on that agent runs, with the threads' own mode, Fast mode and compaction where set (`thread_mode`,
+/// `thread_fast_mode`, `thread_compaction`), everything else the bot's; otherwise the bot as it is. The picked mode
+/// carries as it is (an agent without it runs its stand-in, `Modes::stand_in`), and the chat's Fast mode (a model
+/// option) stays with it on the chat's agent only.
 pub fn threads(cfg: &BotConfig) -> BotConfig {
     let Some(agent) = &cfg.thread_agent else { return cfg.clone() };
     let other = agent.backend != cfg.backend;
-    BotConfig { fast_mode: cfg.fast_mode && !other, fallbacks: cfg.thread_fallbacks.clone(), ..on(cfg, agent) }
+    BotConfig {
+        fast_mode: cfg.thread_fast_mode.unwrap_or(cfg.fast_mode && !other),
+        mode: cfg.thread_mode.clone().or_else(|| cfg.mode.clone()),
+        compaction: cfg.thread_compaction.unwrap_or(cfg.compaction),
+        fallbacks: cfg.thread_fallbacks.clone(),
+        ..on(cfg, agent)
+    }
 }
 
 /// The bot as dreaming runs it, and on which model: the agent the user fixed for it (`dream_agent`) on its login and
@@ -183,6 +191,7 @@ pub fn tidy(cfg: &mut BotConfig) {
     // Thread settings: the threads' chain starts at their own agent, and there is none without it.
     let Some(threads) = cfg.thread_agent.as_ref().map(fallback_key) else {
         cfg.thread_fallbacks.clear();
+        (cfg.thread_mode, cfg.thread_fast_mode, cfg.thread_compaction) = (None, None, None);
         return;
     };
     let mut seen = HashSet::from([threads]);

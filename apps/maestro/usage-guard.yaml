@@ -110,6 +110,14 @@ onFlowComplete:
     id: "limit-threadMessages"
 - tapOn: "Limit messages between threads.*"
 - scrollUntilVisible:
+    element: "Limit bot-to-bot rounds.*"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Limit bot-to-bot rounds.*"
+- assertVisible:
+    id: "limit-botRounds"
+- tapOn: "Limit bot-to-bot rounds.*"
+- scrollUntilVisible:
     element: "Details"
     direction: UP
     timeout: 60000

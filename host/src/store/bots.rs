@@ -224,7 +224,8 @@ impl Store {
         let mut totals = Badge::default();
         for b in rows.iter().filter(|b| !b.deleted && (!b.config.hidden || b.config.plain)) {
             let badge = self.badge(&b.config.id, b.read_rev);
-            if !b.config.hidden {
+            // Two bots' conversation isn't in the roster: what's said there isn't unread, a card there still waits.
+            if !b.config.hidden && b.config.conversation.is_none() {
                 totals.unread += badge.unread;
             }
             totals.waiting += badge.waiting;
@@ -331,6 +332,7 @@ mod tests {
             id: "b1".into(),
             kind: BotKind::Agent,
             members: vec![],
+            conversation: None,
             name: "Rev".into(),
             description: String::new(),
             avatar_color: "blue".into(),
@@ -346,6 +348,9 @@ mod tests {
             fallbacks: vec![],
             thread_agent: None,
             thread_fallbacks: Vec::new(),
+            thread_mode: None,
+            thread_fast_mode: None,
+            thread_compaction: None,
             self_fallbacks: true,
             pinned: false,
             lead: false,

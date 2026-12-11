@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# One CI phone's run (.github/workflows/mobile-e2e.yml): the flows that clear the app's state, then pairing with the
+# host tools/ci-e2e-host.sh started, then the flows that need that computer. Takes tools/maestro-run.mjs's choice of
+# flows (--tags, --all, --shard).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# The project folders some flows take: one git repository with agent settings, and another inside it.
+PROJECT_DIR=$(mktemp -d)
+ADD_DIR="$PROJECT_DIR/added-repo"
+git init -q "$PROJECT_DIR"
+git init -q "$ADD_DIR"
+echo "# Project rules" > "$PROJECT_DIR/CLAUDE.md"
+mkdir "$PROJECT_DIR/.codex"
+touch "$PROJECT_DIR/.codex/config.toml"
+for skill in animate animate-expo apple-design ask-sonner release write-swift; do mkdir -p "$PROJECT_DIR/.claude/skills/$skill"; done
+export PROJECT_DIR ADD_DIR
+run() { node tools/maestro-run.mjs --ci --retries 1 "$@"; }
+status=0
+run --state clearing "$@" || status=1
+tools/ci-e2e-pair.sh
+run --state keeping "$@" || status=1
+exit "$status"

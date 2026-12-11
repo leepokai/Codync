@@ -21,6 +21,8 @@ export interface Bot {
   /** `agent`, or `group`: several bots and the user in one chat. */
   kind: string
   members: string[]
+  /** Set on a conversation between two bots (a group of its own kind). */
+  conversation: Conversation | null
   name: string
   description: string
   avatarColor: string
@@ -52,6 +54,11 @@ export interface Bot {
   threadAgent: Fallback | null
   /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
   threadFallbacks: Fallback[] | null
+  /** With Thread settings on, the threads' own mode, Fast mode and compaction; null follows the chat's (Fast mode: only
+   *  where the threads' agent is the chat's, `threadsOptions`). */
+  threadMode: string | null
+  threadFastMode: boolean | null
+  threadCompaction: CompactionThreshold | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -181,6 +188,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
+    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -200,6 +208,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     selfFallbacks: raw.selfFallbacks ?? null,
     threadAgent: raw.threadAgent ?? null,
     threadFallbacks: raw.threadFallbacks ?? null,
+    threadMode: raw.threadMode ?? null,
+    threadFastMode: raw.threadFastMode ?? null,
+    threadCompaction: raw.threadCompaction ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     resting: raw.resting ?? [],
@@ -465,14 +476,19 @@ export interface ConnectionRequest {
   [key: string]: unknown
 }
 
-export interface BotMessage {
-  sourceBotId: string
-  targetBotId: string
-  text: string
-  reply?: string
-  detail?: string
-  /** The peer's name when it is on another of the user's computers (its id is `name@computer`). */
-  peerName?: string
+/** A group that is the conversation between two bots: not in any list, reached from a row in a bot's chat. `peer` is
+ * the other side when it isn't one of this computer's bots. */
+export interface Conversation {
+  peer: { id: string; name: string } | null
+}
+
+/** notice: a request between bots, in a bot's own chat; it opens their conversation. */
+export interface ConversationLink {
+  id: string
+  /** The other bot's name. */
+  name: string
+  /** queued | sent | completed | failed | cancelled */
+  status: string
 }
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
@@ -558,8 +574,7 @@ export interface ToolLabel {
 }
 
 export interface EntryData {
-  /** Structured conversation data added to the existing team-tool notice. */
-  botMessage?: BotMessage
+  conversation?: ConversationLink
   /** notice: the agent summarized its context; kept out of the chat. */
   compaction?: Compaction
   /** notice: the bot's chat starts over with this handoff (see `HandoffNotice`). */
@@ -580,9 +595,6 @@ export interface EntryData {
   /** The offer's answer, once given: it then offers nothing more. */
   projectSettingsAnswer?: 'on' | 'off'
   heading?: string
-  delegationId?: string
-  sourceBotId?: string
-  targetBotId?: string
   connectionRequest?: ConnectionRequest
   /** A memory line an older host put in the chat. Memory lives in the bot's memory settings, so it isn't shown. */
   memory?: unknown
@@ -976,6 +988,10 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
+   *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
+   *  `threadCompaction`). */
+  threadOptions?: boolean
 }
 
 export interface PairingInfo {
@@ -1119,6 +1135,10 @@ export interface BotDraft {
   /** Left out for a host before Thread settings; null turns it off. */
   threadAgent?: Fallback | null
   threadFallbacks?: Fallback[]
+  /** With Thread settings on, the threads' own; null follows the chat's. Left out where the bot has none. */
+  threadMode?: string | null
+  threadFastMode?: boolean | null
+  threadCompaction?: CompactionThreshold | null
   pinned?: boolean
   /** A name puts the bot in that roster section, null takes it out; left out, the host keeps it. */
   section?: string | null
@@ -1179,6 +1199,9 @@ export function draftOf(bot: Bot): BotDraft {
     fallbacks: bot.fallbacks,
     selfFallbacks: bot.selfFallbacks ?? undefined,
     ...(bot.threadFallbacks === null ? {} : { threadAgent: bot.threadAgent, threadFallbacks: bot.threadFallbacks }),
+    ...(bot.threadMode === null ? {} : { threadMode: bot.threadMode }),
+    ...(bot.threadFastMode === null ? {} : { threadFastMode: bot.threadFastMode }),
+    ...(bot.threadCompaction === null ? {} : { threadCompaction: bot.threadCompaction }),
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,

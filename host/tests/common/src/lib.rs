@@ -126,6 +126,19 @@ pub fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Removes `folder` once nothing holds it: Windows refuses while an agent still has it open, as one does for a moment
+/// after its host is killed (#603).
+pub fn remove_dir(folder: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Err(error) = std::fs::remove_dir_all(folder) {
+        if !folder.exists() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "couldn't remove {}: {error}", folder.display());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Kills process `pid` at once.
 pub fn kill(pid: &str) {
     let mut command = Command::new(if cfg!(windows) { "taskkill" } else { "kill" });

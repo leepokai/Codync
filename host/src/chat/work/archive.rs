@@ -93,9 +93,22 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
     if tasks.iter().any(|i| i.id == id) {
         return Ok(());
     }
-    let thread = hub.store.restore_archived_task(bot, id, &tasks::key(bot), |data| {
-        let task: Task = serde_json::from_str(data)?;
+    let thread = hub.store.restore_archived_task(bot, id, &tasks::key(bot), |tx, data| {
+        let mut task: Task = serde_json::from_str(data)?;
         let thread = task.thread.clone();
+        if let Some(thread) = &thread {
+            let own = if tasks.iter().any(|t| t.thread.as_deref() == Some(thread)) {
+                Some(tasks::own_of(&tasks, thread))
+            } else {
+                Store::archived_by_thread_in(tx, bot, thread)?
+                    .iter()
+                    .find_map(|data| read(data))
+                    .map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
+            };
+            if let Some(own) = own {
+                task.setup.keep_own(own);
+            }
+        }
         tasks.push(task);
         Ok((thread, serde_json::to_string(&tasks)?))
     })?;
@@ -270,6 +283,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
     } else {
         found.truncate(PAGE);
     }
+    let own = tasks::own_approvals(found.iter().map(|(_, task)| task));
     let threads: Vec<Value> = found
         .into_iter()
         .map(|(bot, task)| {
@@ -277,6 +291,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
+            let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
@@ -286,7 +301,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
             // once it works again, back in its bot's `work`.
             if let Some(on) = on {
-                on.put(&mut row);
+                on.put(&mut row, own_approval);
             }
             if let Some(context) = context {
                 row["context"] = context;
@@ -707,6 +722,34 @@ mod tests {
         let row = hub.store.bot(THREAD).expect("read").expect("its thread bot");
         assert_eq!(row.session_id.as_deref(), Some("s1"));
         assert!(hub.store.archived_task("b1", "t1").expect("read").is_none(), "out of the archive");
+    }
+
+    #[test]
+    fn a_restored_task_uses_the_threads_latest_settings() {
+        for latest_in_box in [false, true] {
+            let hub = ended_thread(12);
+            hub.store.set_session(THREAD, Some("s1")).expect("a session");
+            let mut latest = tasks::load(&hub.store, "b1").remove(0);
+            super::super::age(&hub, "b1");
+            latest.id = "later".into();
+            latest.ended_at = latest.ended_at.map(|at| at + 1);
+            latest.setup.approval = Some(tasks::Approval { mode: Some("plan".into()) });
+            latest.setup.fast_mode = Some(true);
+            if latest_in_box {
+                hub.store.kv_set("work.b1", &serde_json::to_string(&[latest]).expect("box")).expect("save");
+            } else {
+                put(&hub, "b1", &[latest], &[]).expect("archive");
+            }
+
+            bring_back(&hub, "b1", "t1").expect("restore the older task");
+            let restored = tasks::load(&hub.store, "b1").into_iter().find(|task| task.id == "t1").expect("back");
+            assert_eq!(restored.setup.approval.and_then(|approval| approval.mode).as_deref(), Some("plan"));
+            assert_eq!(restored.setup.fast_mode, Some(true));
+            assert_eq!(
+                hub.store.bot(THREAD).expect("read").expect("restored thread").session_id.as_deref(),
+                Some("s1")
+            );
+        }
     }
 
     #[test]

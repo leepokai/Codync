@@ -29,6 +29,13 @@ rewording one in the template doesn't fail open PRs; adding one does. `python3 t
 script (CI runs it on every PR). A ticked box is the author's claim, not proof: the review still
 checks it against the diff and our own end-to-end run.
 
+GitHub blocks `pull_request_target` on public repositories unless an Actions policy allows it; without one every run
+ends in `startup_failure`, with the reason only on the run's web page. The repository's
+[policy](https://github.com/leepokai/Codync/settings/actions/rules/29122) (*Settings → Actions → Policies*) allows
+`pull_request_target`, `issues` and `workflow_dispatch` for the three workflows that never run a PR's code:
+`pr-validation.yml`, `issue-triage.yml` and `contributor.yml`. A new or renamed workflow that needs the event has to be
+added to the policy's paths, and a new trigger of those three to its events.
+
 ## Steps
 
 1. **Security** (read-only, every item at once). Follow the [security check](security-check.md). A PR gets two

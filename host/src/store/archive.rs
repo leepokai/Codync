@@ -280,11 +280,11 @@ impl Store {
         bot: &str,
         task: &str,
         box_key: &str,
-        restore: impl FnOnce(&str) -> Result<(Option<String>, String)>,
+        restore: impl FnOnce(&Connection, &str) -> Result<(Option<String>, String)>,
     ) -> Result<Option<String>> {
         self.with_immediate(|tx| {
             let Some(data) = archived_task(tx, bot, task)? else { return Ok(None) };
-            let (thread, box_data) = restore(&data)?;
+            let (thread, box_data) = restore(tx, &data)?;
             if let Some(thread) = thread.as_deref() {
                 unpark(tx, thread)?;
             }
@@ -343,7 +343,10 @@ impl Store {
 
     /// `bot`'s archived tasks `thread` worked, newest first.
     pub fn archived_by_thread(&self, bot: &str, thread: &str) -> Result<Vec<String>> {
-        let c = self.db.locked();
+        Self::archived_by_thread_in(&self.db.locked(), bot, thread)
+    }
+
+    pub(crate) fn archived_by_thread_in(c: &Connection, bot: &str, thread: &str) -> Result<Vec<String>> {
         let mut st =
             c.prepare("SELECT data FROM thread_archive WHERE thread = ?1 AND bot = ?2 ORDER BY ended_at DESC")?;
         Ok(st.query_map([thread, bot], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
@@ -457,7 +460,7 @@ mod tests {
         assert_eq!(page, ["\"t2\""], "newest before the cursor first");
         assert_eq!(s.archived_of("b1", 20, 10).expect("recent"), ["\"t3\"", "\"t2\""]);
         assert_eq!(s.archived_task("b1", "t2").expect("read").as_deref(), Some("\"t2\""));
-        s.restore_archived_task("b1", "t2", "work.b1", |data| Ok((None, data.to_owned()))).expect("restored");
+        s.restore_archived_task("b1", "t2", "work.b1", |_, data| Ok((None, data.to_owned()))).expect("restored");
         assert_eq!(s.archived_task("b1", "t2").expect("gone"), None);
         assert_eq!(s.kv_read("work.b1").expect("box read").as_deref(), Some("\"t2\""));
         let dropped = s

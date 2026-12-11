@@ -32,7 +32,7 @@ class PermissionCardRenderTest {
         compose.setContent {
             Hosted { PermissionCard(full(), "Fixture computer", answering = false) { chosen = it } }
         }
-        compose.onNodeWithText("Allow once").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Allow").assertIsDisplayed().performClick()
         compose.onNodeWithText("Deny").assertIsDisplayed()
         compose.onNodeWithText("Large message kept in storage (40000 characters).").assertDoesNotExist()
         assertEquals("allow", chosen)

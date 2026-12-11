@@ -87,6 +87,8 @@ tags! {
     MemoryUpdate => "memory_update",
     /// The bot's name, description or role changed.
     AgentProfileUpdate => "agent_profile_update",
+    /// The skills a task should use after its bot's list changes.
+    SkillsUpdate => "skills_update",
     /// The chat's recent messages, for a side question about them.
     ChatSnapshot => "chat_snapshot",
 }

@@ -170,6 +170,7 @@ pub enum Event {
     /// line naming the files) or `unchanged` (nothing it sees changed, nothing said); `held` when a session taken
     /// up again kept what it heard over its older instructions (`chat::memory::reopened`, fixed in 2.57.1).
     MemoryNotice,
+    SessionReopenSkillsRepaired,
     /// A bot's own folder became a git repository that keeps its versions (`agent::versions`).
     OwnFolderVersioned,
     /// Saving a version of a bot's own folder failed (`stage`).
@@ -348,8 +349,10 @@ pub enum Event {
     OrphanDevServersStopped,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
-    /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
+    /// Retention cleanup dropped old task rows (`count`, `days`, `default`) (`work::archive`).
     ThreadsDeleted,
+    /// One failed retention cleanup attempt for an expired thread (`error`).
+    ThreadExpiryFailed,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
@@ -421,6 +424,7 @@ pub enum Event {
     SkillInstalled,
     SkillRemoved,
     SkillWritten,
+    SkillSaveFailed,
     /// A manager bot's `create_bot` or `update_bot`.
     TeamManaged,
     /// A computer call found another session's turn holding the computer (the computer lock).
@@ -626,6 +630,7 @@ impl Event {
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
+            Self::SessionReopenSkillsRepaired => "session_reopen_skills_repaired",
             Self::OwnFolderVersioned => "own_folder_versioned",
             Self::OwnFolderSaveFailed => "own_folder_save_failed",
             Self::ContextCompacted => "context_compacted",
@@ -705,6 +710,7 @@ impl Event {
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
+            Self::ThreadExpiryFailed => "thread_expiry_failed",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
             Self::AccessMigrated => "access_migrated",
@@ -747,6 +753,7 @@ impl Event {
             Self::SkillInstalled => "skill_installed",
             Self::SkillRemoved => "skill_removed",
             Self::SkillWritten => "skill_written",
+            Self::SkillSaveFailed => "skill_save_failed",
             Self::TeamManaged => "team_managed",
             Self::ComputerLockWaited => "computer_lock_waited",
             Self::ArtifactPublished => "artifact_published",

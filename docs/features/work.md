@@ -443,7 +443,7 @@ what a thread may call: `ask_chat`, its own [`tell_thread` and `work_status`](#t
 message is its report), `react`, `save_skill`, the box's other tools, the profile's or the fallbacks' (`mcp::chat_tools`, `work::chat_only`;
 a call to one is still refused, and counted as `thread_tool_refused`). Its instructions are kept with its bot's
 sessions (`context::resolve` keys by `BotConfig::owner`), and a profile update is announced only to a thread that was
-told who the bot is.
+told who the bot is. A task handed out by a bot hears changes to its enabled skills on its next message.
 
 A thread's message for a task says what it is, gives the brief, the user's own words and what they said since, and
 how its words reach the user (`prompts::task_prompt`). A task that follows another is the thread's next message in
@@ -1155,7 +1155,9 @@ only recalled, never listed.
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
 - **A deleted bot** takes its archive and parked threads with it.
 - Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
-  `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
+  `older_threads_listed` (`count`, `more`, `first`). During retention cleanup, `thread_expiry_failed` counts failed
+  attempts to unpark or delete a thread or clear its pending deletion record, including retries (`error`).
+  The host logs unreadable archived task records and keeps them for the next cleanup. A failed cleanup batch is a host error.
 
 ## Wire
 

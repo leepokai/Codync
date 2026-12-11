@@ -71,6 +71,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
+| `skills_update` | The complete skill list for a handed-out task, replacing every earlier list for that task. `Skills: none.` replaces the earlier list with an empty one. | replacement instruction, ours; skill list, data |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
 | `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |

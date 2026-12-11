@@ -74,21 +74,46 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
 /// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on, or its
 /// agent's own skills later in the text (a warning too when one's file is gone).
 fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
-    if e.data["from"] == "host" {
-        return;
+    if let Some(asked) = skill_usage(hub, cfg, &e.data) {
+        if asked.agent_skills_missing > 0 {
+            tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
+        }
+        crate::analytics::skill_command_sent(hub, asked);
     }
-    let text = e.data["text"].as_str().unwrap_or_default();
+}
+
+fn skill_usage(hub: &Hub, cfg: &BotConfig, data: &Value) -> Option<crate::market::SkillsAsked> {
+    if data["from"] == "host" {
+        return None;
+    }
+    let text = data["text"].as_str()?;
     let (enabled, agent) = if cfg.is_group() {
-        (crate::chat::group::members_skills(hub, cfg), crate::agent::bot::NamedSkills::default())
+        (crate::chat::group::members_skills(hub, cfg).into(), crate::agent::bot::NamedSkills::default())
     } else {
-        (cfg.skills.clone(), crate::agent::bot::agent_skills(hub, cfg, text))
+        (crate::chat::context::enabled_skills(&hub.store, cfg), crate::agent::bot::agent_skills(hub, cfg, text))
     };
     let skills = crate::market::Askable { enabled: &enabled, agent: &agent.found };
-    let Some(asked) = crate::market::asked_skills(skills, &agent.gone, text, crate::market::Words::of(&e.data)) else {
-        return;
-    };
-    if asked.agent_skills_missing > 0 {
-        tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
+    crate::market::asked_skills(skills, &agent.gone, text, crate::market::Words::of(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+    use serde_json::json;
+
+    #[test]
+    fn thread_skill_usage_counts_only_its_owners_skills_in_user_messages() {
+        let hub = hub();
+        let mut owner = bot("owner", "Owner", "/tmp");
+        owner.skills = vec!["deploy".into()];
+        hub.store.save_bot(&owner).unwrap();
+        let mut thread = bot("thread", "Thread", "/tmp");
+        thread.thread_of = Some(owner.id.clone());
+        let usage = skill_usage(&hub, &thread, &json!({"text":"use /deploy now"})).unwrap();
+        assert_eq!((usage.skills, usage.agent_skills, usage.agent_skills_missing), (1, 0, 0));
+        assert_eq!(json!(usage.place), "text");
+        assert!(skill_usage(&hub, &thread, &json!({"text":"/other"})).is_none());
+        assert!(skill_usage(&hub, &thread, &json!({"text":"/deploy", "from":"host"})).is_none());
     }
-    crate::analytics::skill_command_sent(hub, asked);
 }

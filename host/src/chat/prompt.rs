@@ -80,7 +80,8 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     }
     // The agent's own skills count later in the user's message too: it reads their files first.
     let agent_skills = crate::agent::bot::agent_skills(hub, bot, data["text"].as_str().unwrap_or_default());
-    let skills = crate::market::Askable { enabled: &bot.skills, agent: &agent_skills.found };
+    let enabled = crate::chat::context::enabled_skills(&hub.store, bot);
+    let skills = crate::market::Askable { enabled: &enabled, agent: &agent_skills.found };
     let asked = of_message(&hub.store, skills, &uploads::root(bot), data);
     let app = crate::chat::work::external::app(data);
     // An app's message is always its own, even one that starts with `/`: it never runs as the agent's command.
@@ -175,7 +176,9 @@ mod tests {
         // A skill it asks for stays a note of Codync's, not words escaped inside the passed-on tag.
         let pdf = json!([{"id": "pdf", "name": "PDF", "description": "", "source": "custom"}]);
         hub.store.kv_set("skills", &pdf.to_string()).unwrap();
-        let skilled = BotConfig { skills: vec!["pdf".into()], ..bot.clone() };
+        let owner = BotConfig { id: "owner".into(), skills: vec!["pdf".into()], ..bot.clone() };
+        hub.store.save_bot(&owner).unwrap();
+        let skilled = BotConfig { thread_of: Some(owner.id), ..bot.clone() };
         let data = json!({"text": "/pdf merge these", "from": "host", "relay": true});
         let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 3, &data).unwrap();
         let told = of_entry(&hub, &skilled, &relayed);

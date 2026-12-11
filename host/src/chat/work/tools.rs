@@ -33,9 +33,10 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
     if hub.store.bot(bot)?.is_some_and(|row| row.config.is_thread()) {
         let properties = json!({"tool": what});
         analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());
-        bail!(
+        let message = format!(
             "{what} isn't available in a thread: say in your report what you need, and you will handle it in the chat"
         );
+        return Err(super::ThreadRefused::error("chat_only_tool", message));
     }
     Ok(())
 }

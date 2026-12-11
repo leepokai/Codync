@@ -551,9 +551,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a team
-/// change, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
-/// failures report nothing.
+/// `action`) as `network_failed` with `stage` `action`, and recognized failures report a fixed category, never
+/// the error's message.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
     match event {
         Event::NetworkJoined | Event::NetworkChanged => {
@@ -571,6 +570,13 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             let category =
                 error.downcast_ref::<crate::market::connector_update::EditFailed>().map_or("other", |e| e.category());
             Some(refused(event, p, category))
+        }
+        Event::SkillWritten if error.is::<crate::chat::work::ThreadRefused>() => None,
+        Event::SkillWritten => {
+            use crate::market::SkillSaveError;
+            let category = error.downcast_ref::<SkillSaveError>().map_or("other", SkillSaveError::category);
+            p.insert("error".into(), category.into());
+            Some((Event::SkillSaveFailed, p))
         }
         // A login profile's `in_use` (removing one bots still run on), `unsupported` (an account for an agent that
         // keeps one sign-in).

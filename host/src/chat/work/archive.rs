@@ -8,10 +8,10 @@ use super::tasks::{self, Task};
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
-use crate::store::{Archived, BotConfig, Store, now_ms};
+use crate::store::{Archived, BotConfig, Store, UnparkError, now_ms};
 use anyhow::{Result, ensure};
-use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -88,42 +88,34 @@ pub(super) fn put(hub: &Hub, bot: &str, old: &[Task], left: &[Task]) -> Result<(
 /// `bot`'s task `id` back in its box from the archive, with its thread, for the user to write to it, try it again or
 /// remove it. Nothing when it is in the box.
 pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
-    if tasks::load(&hub.store, bot).iter().any(|i| i.id == id) {
+    let _g = tasks::lock(hub);
+    let mut tasks = tasks::load(&hub.store, bot);
+    if tasks.iter().any(|i| i.id == id) {
         return Ok(());
     }
-    // Under the box's lock: the dispatcher never sees the thread back without the task that names it, and the task
-    // leaves the archive only on its way into the box.
-    tasks::change(hub, bot, |tasks| {
-        if tasks.iter().any(|i| i.id == id) {
-            return Ok(());
-        }
-        let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
-        let mut task: Task = serde_json::from_str(&data)?;
+    let thread = hub.store.restore_archived_task(bot, id, &tasks::key(bot), |tx, data| {
+        let mut task: Task = serde_json::from_str(data)?;
         let thread = task.thread.clone();
         if let Some(thread) = &thread {
-            hub.store.unpark_thread(thread)?;
-            // What the thread keeps of its own as it last had it, not as this task left it: the user may have changed
-            // it since (`setThreadOptions` changes the tasks in the box only).
-            if let Some(own) = latest_own(&hub.store, bot, tasks, thread) {
+            let own = if tasks.iter().any(|t| t.thread.as_deref() == Some(thread)) {
+                Some(tasks::own_of(&tasks, thread))
+            } else {
+                Store::archived_by_thread_in(tx, bot, thread)?
+                    .iter()
+                    .find_map(|data| read(data))
+                    .map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
+            };
+            if let Some(own) = own {
                 task.setup.keep_own(own);
             }
         }
-        hub.store.unarchive_task(bot, id)?;
         tasks.push(task);
-        // As its bot is now: no change of the bot's reached it while it was parked.
-        if let Some(thread) = &thread {
-            super::follow_now(hub, bot, tasks, thread);
-        }
-        Ok(())
-    })
-}
-
-/// What `thread` last kept of its own: as its tasks in the box keep it, else as its newest archived task did.
-fn latest_own(store: &Store, bot: &str, tasks: &[Task], thread: &str) -> Option<tasks::Own> {
-    if tasks.iter().any(|t| t.thread.as_deref() == Some(thread)) {
-        return Some(tasks::own_of(tasks, thread));
+        Ok((thread, serde_json::to_string(&tasks)?))
+    })?;
+    if let Some(thread) = thread {
+        super::follow_now(hub, bot, &tasks, &thread);
     }
-    last_of(store, bot, thread).map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
+    Ok(())
 }
 
 /// [`bring_back`], once `check` lets an archived task `id` out: a refused one stays in the archive, its thread parked.
@@ -182,10 +174,16 @@ pub(super) fn forget(hub: &Hub, bot: &str) {
 
 /// Parked thread `id` goes for good, as a thread bot does (`Hub::delete_bot`).
 fn delete_parked(hub: &Hub, id: &str) {
-    let deleted = hub.store.unpark_thread(id).and_then(|_| hub.delete_bot(id));
-    if let Err(error) = deleted {
-        tracing::warn!(thread = id, error = format!("{error:#}"), "couldn't remove an old thread");
-    }
+    // The shared helper logs failures; explicit bot deletion is not expiry.
+    let _ = finish_parked_deletion(hub, id, hub.store.unpark_thread(id).map(|_| ()));
+}
+
+fn finish_parked_deletion(hub: &Hub, id: &str, unparked: Result<(), UnparkError>) -> Result<(), &'static str> {
+    unparked
+        .map_err(UnparkError::category)
+        .and_then(|()| hub.delete_bot(id).map_err(|_| "delete"))
+        .and_then(|()| hub.store.finish_expired_thread(id).map_err(|_| "storage"))
+        .inspect_err(|&category| tracing::warn!(thread = id, category, "couldn't remove an old thread"))
 }
 
 /// The threads that last ended longer ago than the user keeps them go, and apps connected list theirs again.
@@ -198,67 +196,47 @@ pub fn prune(hub: &Arc<Hub>) {
 /// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
 /// whether any went.
 fn delete_old(hub: &Arc<Hub>) -> bool {
+    delete_old_with(hub, |data| serde_json::from_str(data))
+}
+
+fn delete_old_with(hub: &Arc<Hub>, decode: impl Fn(&str) -> serde_json::Result<Task>) -> bool {
     let chosen = chosen_days(&hub.store);
     let days = chosen.unwrap_or(DEFAULT_DAYS);
-    if days == 0 {
-        return false;
-    }
-    let before = now_ms() - i64::from(days) * DAY_MS;
-    let old = match hub.store.drop_archived_before(before) {
-        Ok(old) => old,
-        Err(error) => {
-            host_error!(hub, "couldn't delete old threads", error = format!("{error:#}"));
-            return false;
-        }
+    // Keeping forever starts no new deletions, but an already expired transcript may still need removing.
+    let before = if days == 0 { i64::MIN } else { now_ms() - i64::from(days) * DAY_MS };
+    let expired = {
+        let _g = tasks::lock(hub);
+        let active: BTreeMap<_, BTreeSet<_>> = tasks::bots(&hub.store)
+            .into_iter()
+            .map(|bot| {
+                let ids = tasks::load(&hub.store, &bot).into_iter().map(|task| task.id).collect();
+                (bot, ids)
+            })
+            .collect();
+        hub.store.drop_archived_before(before, decode, |bot, task, archived| {
+            super::plan::kept_for_work(task, |id| active.get(bot).is_some_and(|ids| ids.contains(id)) || archived(id))
+        })
     };
-    if old.is_empty() {
+    let Ok(expired) = expired else {
+        host_error!(hub, "couldn't delete old threads", category = "storage");
         return false;
-    }
-    let old = keep_plans_for_work(hub, old);
-    if old.is_empty() {
-        return false;
-    }
-    let tasks: Vec<Task> = old.iter().filter_map(|a| read(&a.data)).collect();
-    super::plain::forget_folders(&tasks);
-    super::plan::forget(&tasks);
-    super::worktree::leave(Some(hub), &tasks);
-    let threads: BTreeSet<&str> = tasks.iter().filter_map(|t| t.thread.as_deref()).collect();
-    for thread in threads {
-        // A thread that worked a later task stays with it.
-        if !hub.store.thread_archived(thread).unwrap_or(true) && hub.store.bot(thread).ok().flatten().is_none() {
-            delete_parked(hub, thread);
+    };
+    super::plain::forget_folders(&expired.tasks);
+    super::plan::forget(&expired.tasks);
+    super::worktree::leave(Some(hub), &expired.tasks);
+    for (id, unparked) in expired.threads {
+        if let Err(category) = finish_parked_deletion(hub, &id, unparked) {
+            analytics::capture(hub, Event::ThreadExpiryFailed, Map::from_iter([("error".into(), category.into())]));
         }
     }
-    let count = tasks.len();
+    if expired.tasks.is_empty() {
+        return false;
+    }
+    let count = expired.tasks.len();
     tracing::info!(count, days, "deleted old threads");
     let properties = json!({"count": count, "days": days, "default": chosen.is_none()});
     analytics::capture(hub, Event::ThreadsDeleted, properties.as_object().cloned().unwrap_or_default());
     true
-}
-
-/// Of `old`, the tasks to delete: a plan whose work still exists (in its bot's box or archive) goes back to the
-/// archive, kept as long as that work is.
-fn keep_plans_for_work(hub: &Hub, old: Vec<Archived>) -> Vec<Archived> {
-    let mut gone = Vec::new();
-    for archived in old {
-        let plan = read(&archived.data);
-        let exists = |id: &str| {
-            tasks::load(&hub.store, &archived.bot).iter().any(|t| t.id == id)
-                || task(&hub.store, &archived.bot, id).is_some()
-        };
-        match plan.filter(|t| super::plan::kept_for_work(t, exists)) {
-            Some(plan) => {
-                let row =
-                    (plan.id.clone(), plan.thread.clone(), plan.ended_at.unwrap_or_else(now_ms), archived.data.clone());
-                if let Err(error) = hub.store.archive_tasks(&archived.bot, &[row]) {
-                    tracing::warn!(task = plan.id, error = format!("{error:#}"), "couldn't keep a plan for its work");
-                    gone.push(archived);
-                }
-            }
-            None => gone.push(archived),
-        }
-    }
-    gone
 }
 
 /// `olderThreads`: the ended threads of `only` bot, or of every bot on the computer, that ended before `before` (none:
@@ -449,6 +427,44 @@ mod tests {
         assert_eq!(tasks::load(&hub.store, "b1").len(), 0, "a plan that became work is a record, archived as usual");
     }
 
+    #[tokio::test]
+    async fn a_plan_stays_readable_while_its_work_is_live_archived_or_cannot_be_pruned() {
+        const CHILD: &str = "thread-from-plan";
+        let hub = ended_plan(&["work"]);
+        let parent = tasks::load(&hub.store, "b1").remove(0);
+        hub.store.save_plan(THREAD, "Login", "Review the login form", 1).unwrap();
+        super::super::age(&hub, "b1");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot(CHILD, "Mika", "/tmp/work") };
+        hub.store.save_bot(&thread).unwrap();
+        let mut work = Task {
+            id: "work".into(),
+            kind: tasks::Kind::Work,
+            thread: Some(CHILD.into()),
+            started: Vec::new(),
+            from_plan: Some(tasks::FromPlan { task: parent.id.clone(), version: 1 }),
+            ended_at: Some(now_ms()),
+            ..parent
+        };
+        hub.store.kv_set("work.b1", &json!([work]).to_string()).unwrap();
+        let read = || super::super::plan::read(&hub.store, "b1", "t1", Some(1));
+        set_keep_days(&hub, 7).unwrap();
+        assert_eq!(read().unwrap()["text"], "Review the login form");
+        put(&hub, "b1", std::slice::from_ref(&work), &[]).unwrap();
+        hub.store.kv_set("work.b1", "[]").unwrap();
+        prune(&hub);
+        assert_eq!(read().unwrap()["text"], "Review the login form");
+        work.ended_at = Some(now_ms() - 10 * DAY_MS);
+        put(&hub, "b1", std::slice::from_ref(&work), &[]).unwrap();
+        Store::with_unpark_failures(CHILD, "unused", "test error", || prune(&hub));
+        assert!(hub.store.archived_task("b1", "work").unwrap().is_some());
+        assert!(hub.store.parked_thread(THREAD).unwrap().is_some());
+        assert_eq!(read().unwrap()["text"], "Review the login form");
+        prune(&hub);
+        assert!(hub.store.archived_task("b1", "work").unwrap().is_none());
+        assert!(read().is_err());
+        assert!(hub.store.plan(THREAD, Some(1)).unwrap().is_none());
+    }
+
     #[test]
     fn a_thread_ended_weeks_ago_leaves_the_box_and_still_opens_and_lists() {
         let hub = ended_thread(10);
@@ -583,6 +599,144 @@ mod tests {
         assert!(told().is_empty(), "nothing deleted, nothing said");
     }
 
+    fn reject_transcript_delete(hub: &Hub) {
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER reject_transcript_delete BEFORE DELETE ON entries
+                     WHEN OLD.bot_id = 'thread-old' BEGIN SELECT RAISE(ABORT, 'transient failure'); END;",
+                )?;
+                Ok(())
+            })
+            .expect("inject a transcript deletion failure");
+    }
+
+    #[tokio::test]
+    async fn prune_retries_an_expired_transcript_after_its_deletion_fails() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        hub.store.kv_set(KEEP_DAYS, "30").expect("expire old threads");
+        reject_transcript_delete(&hub);
+        prune(&hub);
+        assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 1);
+        assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
+        prune(&hub);
+
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch("DROP TRIGGER reject_transcript_delete")?;
+                Ok(())
+            })
+            .expect("allow deletion");
+        hub.store.kv_set(KEEP_DAYS, "0").expect("keep future threads forever");
+        prune(&hub);
+        assert!(hub.store.history(THREAD, i64::MAX, 10).expect("read").is_empty(), "the next prune retries deletion");
+        assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
+        let rev = hub.store.current_rev();
+        prune(&hub);
+        assert_eq!(hub.store.current_rev(), rev, "the completed deletion is not repeated");
+
+        let sent = analytics::tests::drained(&hub);
+        let failures = sent.iter().filter(|event| event["event"] == "thread_expiry_failed").collect::<Vec<_>>();
+        assert_eq!(failures.len(), 2, "each failure counts, even when only a pending deletion was retried");
+        for failure in failures {
+            assert_eq!(failure["properties"]["error"], "delete");
+            let payload = failure.to_string();
+            assert!([THREAD, "transient failure", "all done"].iter().all(|marker| !payload.contains(marker)));
+        }
+        assert_eq!(sent.iter().filter(|event| event["event"] == "threads_deleted").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_failed_threads_retryable_while_removing_the_others() {
+        use crate::LockExt;
+        use std::sync::Mutex;
+
+        const READ: &str = "thread-a-read";
+        const DECODE: &str = "thread-b-decode";
+        const CONFIG: &str = "synthetic private archive config";
+        const DETAIL: &str = "synthetic private unpark error";
+        const SKILL: &str = "synthetic private skill description";
+
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.locked().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let hub = ended_thread(40);
+        let template = tasks::load(&hub.store, "b1").pop().expect("an ended task");
+        let cases = [("read-task", READ, "storage"), ("decode-task", DECODE, "decode")];
+        let mut skills = Vec::new();
+        for (task, thread, _) in cases {
+            let cfg = BotConfig { thread_of: Some("b1".into()), ..bot(thread, CONFIG, "/tmp/work") };
+            hub.store.save_bot(&cfg).expect("saved");
+            hub.store.set_session(thread, Some(task)).expect("a session");
+            hub.store.insert_entry(&Lane::main(thread), EntryKind::Agent, 1, &json!({"text": CONFIG})).expect("a step");
+            let task = Task { id: task.into(), thread: Some(thread.into()), ..template.clone() };
+            put(&hub, "b1", std::slice::from_ref(&task), &[]).expect("archived");
+            skills.push(
+                json!({"id": task.id, "name": task.id, "description": SKILL, "source": "custom", "writtenBy": thread}),
+            );
+        }
+        hub.store.kv_set("skills", &json!(skills).to_string()).expect("legacy skills");
+        let authors = crate::market::skills(&hub.store);
+        assert_eq!(
+            authors.iter().map(|skill| skill.written_by.as_deref()).collect::<Vec<_>>(),
+            [Some(READ), Some(DECODE)]
+        );
+        super::super::age(&hub, "b1");
+        hub.store.kv_set(KEEP_DAYS, "30").expect("expire old threads");
+        let archived = |task| hub.store.archived_task("b1", task).expect("archive read");
+        let originals = cases.map(|(task, _, _)| archived(task).expect("the archived task"));
+
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        Store::with_unpark_failures(READ, DECODE, DETAIL, || {
+            tracing::subscriber::with_default(subscriber, || prune(&hub));
+        });
+
+        assert!(archived("t1").is_none());
+        assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
+        assert!(hub.store.history(THREAD, i64::MAX, 10).expect("read").is_empty());
+        assert_eq!(crate::market::skills(&hub.store), authors);
+        let sent = analytics::tests::drained(&hub);
+        let failures = sent
+            .iter()
+            .filter(|event| event["event"] == "thread_expiry_failed")
+            .map(|event| &event["properties"]["error"])
+            .collect::<Vec<_>>();
+        assert_eq!(failures, [&json!("storage"), &json!("decode")]);
+        let log = String::from_utf8(log.0.locked().clone()).expect("log");
+        assert!([CONFIG, DETAIL, SKILL].iter().all(|marker| !log.contains(marker)));
+        for ((task, thread, category), original) in cases.into_iter().zip(originals) {
+            assert!(log.lines().any(|line| line.contains("couldn't remove an old thread")
+                && line.contains(&format!("thread={thread:?}"))
+                && line.contains(&format!("category={category:?}"))));
+            assert_eq!(archived(task).as_deref(), Some(original.as_str()));
+            assert!(hub.store.bot(thread).expect("read").is_none());
+            assert!(hub.store.parked_thread(thread).expect("read").is_some());
+            assert_eq!(hub.store.history(thread, i64::MAX, 10).expect("read").len(), 1);
+            bring_back(&hub, "b1", task).expect("restore the archived thread after a transient failure");
+            let restored = hub.store.bot(thread).expect("read").expect("restored thread bot");
+            assert_eq!(restored.session_id.as_deref(), Some(task));
+        }
+        crate::market::adopt_thread_skills(&hub.store).expect("adopt the skills after recovery");
+        assert_eq!(
+            crate::market::skills(&hub.store).iter().map(|skill| skill.written_by.as_deref()).collect::<Vec<_>>(),
+            [Some("b1"), Some("b1")]
+        );
+    }
+
     #[test]
     fn a_thread_back_from_the_archive_goes_on_in_its_session() {
         let hub = ended_thread(10);
@@ -592,6 +746,104 @@ mod tests {
         let row = hub.store.bot(THREAD).expect("read").expect("its thread bot");
         assert_eq!(row.session_id.as_deref(), Some("s1"));
         assert!(hub.store.archived_task("b1", "t1").expect("read").is_none(), "out of the archive");
+    }
+
+    #[test]
+    fn a_restored_task_uses_the_threads_latest_settings() {
+        for latest_in_box in [false, true] {
+            let hub = ended_thread(12);
+            hub.store.set_session(THREAD, Some("s1")).expect("a session");
+            let mut latest = tasks::load(&hub.store, "b1").remove(0);
+            super::super::age(&hub, "b1");
+            latest.id = "later".into();
+            latest.ended_at = latest.ended_at.map(|at| at + 1);
+            latest.setup.approval = Some(tasks::Approval { mode: Some("plan".into()) });
+            latest.setup.fast_mode = Some(true);
+            if latest_in_box {
+                hub.store.kv_set("work.b1", &serde_json::to_string(&[latest]).expect("box")).expect("save");
+            } else {
+                put(&hub, "b1", &[latest], &[]).expect("archive");
+            }
+
+            bring_back(&hub, "b1", "t1").expect("restore the older task");
+            let restored = tasks::load(&hub.store, "b1").into_iter().find(|task| task.id == "t1").expect("back");
+            assert_eq!(restored.setup.approval.and_then(|approval| approval.mode).as_deref(), Some("plan"));
+            assert_eq!(restored.setup.fast_mode, Some(true));
+            assert_eq!(
+                hub.store.bot(THREAD).expect("read").expect("restored thread").session_id.as_deref(),
+                Some("s1")
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_box_write_rolls_back_the_archive_restore() {
+        use rusqlite::OptionalExtension;
+
+        let hub = ended_thread(10);
+        hub.store.set_session(THREAD, Some("s1")).expect("a session");
+        super::super::age(&hub, "b1");
+        let state = || {
+            let archived = hub.store.archived_task("b1", "t1").expect("archive read");
+            let parked = hub
+                .store
+                .with_immediate(|tx| {
+                    Ok(tx
+                        .query_row("SELECT session_id FROM parked_threads WHERE id = ?1", [THREAD], |r| {
+                            r.get::<_, String>(0)
+                        })
+                        .optional()?)
+                })
+                .expect("parked session read");
+            let active = hub.store.bot(THREAD).expect("active thread read").map(|row| row.session_id);
+            let work = hub.store.kv_read("work.b1").expect("box read");
+            (archived, parked, active, work, hub.store.current_rev())
+        };
+        let before = state();
+        assert!(before.0.is_some() && before.1.as_deref() == Some("s1") && before.2.is_none());
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER reject_box_write BEFORE INSERT ON kv WHEN NEW.k = 'work.b1'
+                     BEGIN SELECT RAISE(ABORT, 'synthetic box write failure'); END;",
+                )?;
+                Ok(())
+            })
+            .expect("inject the box write failure");
+
+        let error = bring_back(&hub, "b1", "t1").expect_err("the box write was rejected");
+        assert!(format!("{error:#}").contains("synthetic box write failure"), "{error:#}");
+        assert_eq!(state(), before, "archive row, parked session, active thread, box and revision roll back together");
+
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute_batch("DROP TRIGGER reject_box_write")?;
+                Ok(())
+            })
+            .expect("allow the box write again");
+        bring_back(&hub, "b1", "t1").expect("retry");
+        bring_back(&hub, "b1", "t1").expect("already restored");
+        let (archived, parked, active, _, _) = state();
+        assert_eq!((archived, parked, active), (None, None, Some(Some("s1".into()))));
+        assert_eq!(tasks::load(&hub.store, "b1").iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["t1"]);
+    }
+
+    #[tokio::test]
+    async fn pruning_before_restore_leaves_the_box_untouched() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        hub.store.kv_delete("work.b1").expect("no live box");
+
+        set_keep_days(&hub, 30).expect("expire the task");
+        assert!(hub.store.archived_task("b1", "t1").expect("archive read").is_none());
+        assert!(hub.store.parked_thread(THREAD).expect("parked thread read").is_none());
+        assert!(hub.store.history(THREAD, i64::MAX, 10).expect("transcript read").is_empty());
+
+        bring_back(&hub, "b1", "t1").expect("a missing task is a no-op");
+        assert_eq!(hub.store.kv_read("work.b1").expect("box read"), None);
+        let error = super::super::drop_task(&hub, "b1", "t1").expect_err("the task is still missing");
+        assert_eq!(error.to_string(), "no such task");
+        assert_eq!(hub.store.kv_read("work.b1").expect("box read"), None);
     }
 
     #[tokio::test]
@@ -647,5 +899,107 @@ mod tests {
         assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
         assert_eq!(hub.store.archived_before(None, i64::MAX, 10).expect("read").len(), 0);
         assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_explicit_bot_deletion_failure_does_not_count_as_expiry() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        reject_transcript_delete(&hub);
+        hub.delete_bot("b1").expect("the bot was deleted");
+        assert!(hub.store.bot(THREAD).expect("read").is_some_and(|row| !row.deleted), "unparked but not deleted");
+        assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 1);
+        assert!(analytics::tests::drained(&hub).iter().all(|event| event["event"] != "thread_expiry_failed"));
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_threads_with_unreadable_tasks_until_they_can_be_read() {
+        use crate::LockExt;
+        use std::sync::Mutex;
+
+        const MIXED: &str = "thread-mixed";
+        const EXPIRED: &str = "thread-expired";
+        const BODY: &str = "synthetic private task body";
+        const DETAIL: &str = "synthetic private task decoder detail";
+
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.locked().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let hub = ended_thread(40);
+        hub.store.set_session(THREAD, Some("original-session")).expect("a session");
+        let template = tasks::load(&hub.store, "b1").pop().expect("an ended task");
+        super::super::age(&hub, "b1");
+        for (thread, ids) in [(MIXED, &["mixed-good", "mixed-bad"][..]), (EXPIRED, &["expired-good"][..])] {
+            let cfg = BotConfig { thread_of: Some("b1".into()), ..bot(thread, "Mika", "/tmp/work") };
+            hub.store.save_bot(&cfg).expect("saved");
+            hub.store.set_session(thread, Some(thread)).expect("a session");
+            hub.store.insert_entry(&Lane::main(thread), EntryKind::Agent, 1, &json!({"text": BODY})).expect("a step");
+            let tasks = ids
+                .iter()
+                .map(|id| Task {
+                    id: (*id).into(),
+                    title: BODY.into(),
+                    thread: Some(thread.into()),
+                    ..template.clone()
+                })
+                .collect::<Vec<_>>();
+            put(&hub, "b1", &tasks, &[]).expect("archived");
+        }
+        let threadless = Task { id: "threadless-bad".into(), thread: None, ..template };
+        put(&hub, "b1", &[threadless], &[]).expect("archived without a thread");
+        hub.store.kv_set(KEEP_DAYS, "30").expect("expire old threads");
+        let archived = |task| hub.store.archived_task("b1", task).expect("archive read");
+        let kept = ["t1", "mixed-good", "mixed-bad", "threadless-bad"];
+        let originals = kept.map(|id| archived(id).expect("an archived task"));
+
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        assert!(tracing::subscriber::with_default(subscriber, || {
+            delete_old_with(&hub, |data| {
+                let task: Task = serde_json::from_str(data)?;
+                if ["t1", "mixed-bad", "threadless-bad"].contains(&task.id.as_str()) {
+                    return Err(serde::de::Error::custom(DETAIL));
+                }
+                Ok(task)
+            })
+        }));
+
+        let log = String::from_utf8(log.0.locked().clone()).expect("log");
+        assert!(!log.contains(BODY) && !log.contains(DETAIL));
+        let warnings = log.lines().filter(|line| {
+            line.contains("couldn't read an expired archived task") && line.contains("category=\"decode\"")
+        });
+        assert_eq!(warnings.count(), 3);
+        assert_eq!(kept.map(archived), originals.map(Some));
+        let history = |id| hub.store.history(id, i64::MAX, 10).expect("transcript read");
+        for id in [THREAD, MIXED] {
+            assert!(hub.store.parked_thread(id).expect("valid configuration").is_some());
+            assert!(hub.store.bot(id).expect("bot read").is_none());
+            assert_eq!(history(id).len(), 1);
+        }
+        assert!(archived("expired-good").is_none());
+        assert!(hub.store.parked_thread(EXPIRED).expect("parked read").is_none());
+        assert!(history(EXPIRED).is_empty());
+
+        bring_back(&hub, "b1", "t1").expect("restore after a transient failure");
+        let restored = hub.store.bot(THREAD).expect("bot read").expect("restored thread");
+        assert_eq!(restored.session_id.as_deref(), Some("original-session"));
+        prune(&hub);
+        assert_eq!(kept.map(archived), [None, None, None, None]);
+        assert!(hub.store.parked_thread(MIXED).expect("parked read").is_none());
+        assert!(history(MIXED).is_empty());
+        assert_eq!(history(THREAD).len(), 1);
     }
 }

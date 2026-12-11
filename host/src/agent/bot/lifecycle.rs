@@ -6,8 +6,8 @@
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
-use super::Actor;
-use super::background_work::background_work;
+use super::background_work::{background_work, holds_restart};
+use super::{Actor, UnpreparedReopen};
 use crate::analytics::{IdleStop, IdleTimer, Retired};
 use codync_mem::compaction::CacheLife;
 use serde_json::json;
@@ -25,6 +25,11 @@ const RESUME_WARM: Duration = Duration::from_mins(10);
 const PAST_CACHE: Duration = Duration::from_mins(5);
 /// How often an idle bot looks for something to give back.
 const CHECK_EVERY: Duration = Duration::from_mins(1);
+/// How long cleanup of a failed reopen may hold the actor.
+const FAILED_REOPEN_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(super) const REOPEN_BUSY: &str =
+    "The agent couldn't prepare its session. Try again after its background work finishes.";
 
 /// What a keeper restart does to an agent, whose grants went with the keeper that gave them.
 #[derive(Debug, PartialEq)]
@@ -133,6 +138,10 @@ impl Actor {
         }
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_none() {
+            return;
+        }
+        if conn.unprepared_reopen.is_some() {
+            self.retire_unprepared_reopen().await;
             return;
         }
         let after = self.idle_stop().after;
@@ -254,6 +263,35 @@ impl Actor {
         }
     }
 
+    /// Closes an unprepared reopen, or retires its agent after any other work finishes.
+    pub(super) async fn retire_unprepared_reopen(&mut self) -> bool {
+        let Some(reopen) = self.conn.as_ref().and_then(|c| c.unprepared_reopen.as_ref()) else { return true };
+        let reason = match reopen {
+            UnpreparedReopen::Close(sid) => {
+                let sid = sid.clone();
+                let reason = match tokio::time::timeout(FAILED_REOPEN_CLOSE_TIMEOUT, self.close_session(&sid)).await {
+                    Ok(true) => None,
+                    Ok(false) => Some(Retired::SessionNotClosed),
+                    Err(elapsed) => {
+                        tracing::warn!(bot = %self.cfg.id, session = %sid, %elapsed, "timed out closing a failed session reopen");
+                        Some(Retired::SessionCloseTimeout)
+                    }
+                };
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.unprepared_reopen = reason.map(UnpreparedReopen::Retire);
+                }
+                reason
+            }
+            UnpreparedReopen::Retire(reason) => Some(*reason),
+        };
+        let (Some(reason), Some(conn)) = (reason, &self.conn) else { return true };
+        if self.runs_in_background() || holds_restart(&conn.acp).await {
+            return false;
+        }
+        self.retire(reason).await;
+        true
+    }
+
     /// Stops the agent with everything it started, to give that back; the next turn starts it again and reopens its
     /// session.
     pub(super) async fn retire(&mut self, reason: Retired) {
@@ -277,18 +315,17 @@ impl Actor {
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see
     /// `acp::may_end_session`): the next turn reopens it instead of finding it dead.
     pub(super) async fn close_reopenable(&mut self, sid: &str) {
-        if self
-            .conn
-            .as_ref()
-            .is_some_and(|c| c.sessions.close && c.sessions.reopen().is_some() && c.loaded.contains_key(sid))
-        {
+        if self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some() && c.loaded.contains_key(sid)) {
             self.close_session(sid).await;
         }
     }
 
-    async fn close_session(&mut self, sid: &str) {
+    pub(super) async fn close_session(&mut self, sid: &str) -> bool {
+        if !self.conn.as_ref().is_some_and(|c| c.sessions.close) {
+            return false;
+        }
         let closed = self.session_request("session/close", json!({ "sessionId": sid })).await;
-        let Some(conn) = self.conn.as_mut() else { return };
+        let Some(conn) = self.conn.as_mut() else { return false };
         match closed {
             Ok(_) => {
                 tracing::info!(bot = %self.cfg.id, session = sid, "closed a session");
@@ -298,11 +335,15 @@ impl Actor {
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
                 conn.renamed.remove(sid);
+                true
             }
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, session = sid, error = format!("{error:#}"), "couldn't close a session");
                 // Try again after another idle period rather than every check.
-                conn.loaded.insert(sid.to_owned(), Instant::now());
+                if let Some(used) = conn.loaded.get_mut(sid) {
+                    *used = Instant::now();
+                }
+                false
             }
         }
     }

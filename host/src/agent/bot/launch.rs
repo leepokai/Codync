@@ -310,6 +310,7 @@ impl Conn {
             spent: false,
             started: Instant::now(),
             opening: false,
+            unprepared_reopen: None,
             fast_options: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),

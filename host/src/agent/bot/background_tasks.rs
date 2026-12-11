@@ -4,11 +4,13 @@
 //! message is the task's report when nothing else still runs.
 
 use super::{Actor, Done};
+use crate::LockExt;
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long after its background work ended a thread's agent has to begin its own turn about it before the host asks
@@ -134,6 +136,7 @@ impl Actor {
         }
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
+        *self.thread_turn.locked() = Some(Arc::new(()));
         self.agent_turn = Some(AgentTurn::Own(id));
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());

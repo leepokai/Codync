@@ -474,21 +474,16 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
             tracing::warn!(bot, error = format!("{error:#}"), "couldn't drop a stopped turn's work");
         }
     }
-    dispatch::run(hub, bot, Some(bot));
+    dispatch::run(hub, bot, || Some(bot));
 }
 
-/// Thread `cfg`'s turn ended: its task says how, its result goes where its source reads it (the bot's own work: a
-/// report, as a turn in the chat), and the dispatcher decides what the thread does next. A task the user stopped
-/// reports nothing: they know. While a message the user wrote to its thread still waits for its turn the task isn't
-/// over: that turn's end is its end. Nor while work the turn left runs in the background ([`Outcome::Waiting`]): the
-/// task waits on it ([`phase::Phase::Background`]), its agent and session stay as they
-/// are, and what the turn said is kept as progress. Nor when the turn said nothing to report: the host asks for the
-/// report once ([`phase::Phase::Settling`]). Whether its agent and session stay for either.
-pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
-    // A group chat has no task: its room turn's end is the room's (`chat::group`).
+/// Ends the thread's task, reports its result unless stopped, and dispatches after any worktree check.
+/// Pending messages and running background work can keep the task open.
+/// Returns whether the thread keeps its agent and session for that background work.
+pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, turn: Option<Arc<()>>) -> bool {
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
-    let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
+    let next = move |hub: &Arc<Hub>| dispatch::after_thread(hub, &owner, &thread, turn.as_ref());
     let left = matches!(outcome, Outcome::Waiting { .. });
     let mut goes_on = false;
     let mut settled = None;
@@ -598,7 +593,8 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
                 settled_event(hub, &row.config, why, "overdue");
             }
             let (owner, thread) = (bot.to_owned(), thread.to_owned());
-            close(hub, bot, over, move |hub| dispatch::run(hub, &owner, Some(&thread)));
+            let turn = hub.thread_turn(&thread);
+            close(hub, bot, over, move |hub| dispatch::after_thread(hub, &owner, &thread, turn.as_ref()));
         }
         Ok(None) => {}
         Err(error) => {
@@ -1161,7 +1157,7 @@ mod tests {
         put_working_for_test(&hub.store, "b1", "thread-1");
         let task = || tasks::load(&hub.store, "b1").remove(0);
 
-        finished(&hub, &thread, Outcome::Done(None));
+        finished(&hub, &thread, Outcome::Done(None), None);
         assert_eq!((task().status, task().settling.map(|s| s.why)), (Status::Working, Some(SettleWhy::NoText)));
         let asked = hub.store.history("thread-1", i64::MAX, 10).expect("its transcript");
         assert!(
@@ -1174,12 +1170,12 @@ mod tests {
         assert_eq!(task().settling.map(|s| s.why), Some(SettleWhy::NoText));
 
         let said = "Started the release build; it takes about 20 minutes.".to_owned();
-        assert!(finished(&hub, &thread, Outcome::Waiting { text: Some(said.clone()) }), "it waits on that work");
+        assert!(finished(&hub, &thread, Outcome::Waiting { text: Some(said.clone()) }, None), "it waits on that work");
         assert_eq!((task().settling, task().progress), (None, Some(said.clone())));
 
-        finished(&hub, &thread, Outcome::Done(None));
+        finished(&hub, &thread, Outcome::Done(None), None);
         assert!(task().settling.is_some(), "the work ended without a word: asked again");
-        finished(&hub, &thread, Outcome::Done(None));
+        finished(&hub, &thread, Outcome::Done(None), None);
         let failed = task();
         assert_eq!((failed.status, failed.failure), (Status::Failed, Some(Failure::NoReport)));
         assert!(failed.result.is_some_and(|r| r.contains(&said)));

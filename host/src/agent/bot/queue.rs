@@ -2,6 +2,7 @@
 
 use super::decisions::Picked;
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
+use crate::LockExt;
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::chat::group::TurnKind;
@@ -330,6 +331,13 @@ impl Actor {
         self.forget_session();
     }
 
+    pub(super) fn finish_workflow_step(&mut self, id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        if !self.hub.workflows.finish(&self.hub, id, output, error, stopped) {
+            let slot = crate::workflows::session_slot(id);
+            self.set_session(Some(&slot), None);
+        }
+    }
+
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
@@ -353,7 +361,8 @@ impl Actor {
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
                                 self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                                self.start_failed(&error);
+                                self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                                 self.active_workflow = None;
                             } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
@@ -361,7 +370,7 @@ impl Actor {
                         }
                         Ok(None) => self.active_workflow = None,
                         Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
+                            self.finish_workflow_step(&id, None, Some(&format!("{error:#}")), false);
                             self.active_workflow = None;
                         }
                     }
@@ -571,6 +580,7 @@ impl Actor {
             r.message = None;
             r.session = None;
         });
+        *self.thread_turn.locked() = None;
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
     }
@@ -605,7 +615,8 @@ impl Actor {
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         if self.cfg.is_thread() {
-            let goes_on = work::finished(&self.hub, &self.cfg, outcome);
+            let turn = self.thread_turn.locked().clone();
+            let goes_on = work::finished(&self.hub, &self.cfg, outcome, turn);
             if !goes_on {
                 // Its task's next round begins from what runs then.
                 self.detached_before = None;

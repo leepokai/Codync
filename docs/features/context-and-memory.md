@@ -31,14 +31,17 @@ its own context and compacts it itself.
   - **Claude** (`agentCapabilities._meta.claudeCode` present) receives it as a real system prompt:
     `_meta.systemPrompt.append` on `session/new` and `session/load`. It survives compaction.
   - **An agent advertising ACP `sessionCapabilities.systemPrompt`** receives it as `systemPrompt`
-    (`append`) on `session/new` and `session/load`, and keeps it across compaction.
+    (`append`) when opening or resuming a session, and keeps it across compaction. A reopen
+    replaces an obsolete list of skills without changing the rest of the snapshot. Skills added while the opening
+    list stays valid are introduced in the next message. That message also confirms any skill change the agent
+    hasn't acknowledged, including an empty list.
   - **Every other harness** receives it in the first message of each session (`<bot-profile>…</bot-profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
-  snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
-  alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
-  started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
-  snapshots are kept with its bot's (`context.<bot>` under `BotConfig::owner`).
+  snapshot rendered for where its task came from (`render_thread`). A task the bot handed out gets its task
+  instructions and the bot's enabled skills. It looks up memory through the `memory` server. A thread the user
+  started or a routine's run gets the bot's profile without its chat-specific instructions. Thread snapshots
+  are kept with their bot's (`context.<bot>` under `BotConfig::owner`).
 - **Compaction** summarizes the conversation and nothing else: the instructions aren't rendered again, and a session
   the agent holds is never loaded again for them (loading it would stop Claude Code and whatever it runs in the
   background, [work](work.md#background-work-its-agent-reports)). Codync advertises
@@ -53,8 +56,11 @@ its own context and compacts it itself.
   reaches the agent, the change is recorded in `snapshot.announced`; a compaction sets that back to what the
   instructions say, so the change is sent once more.
   Claude taking a session up again after its agent stopped while idle gets the same frozen prompt back, so what it
-  heard since stands; only the first application of a re-rendered prompt (`snapshot.applied`: instructions are rendered again only after
-  the move from the old memory) resets `announced`.
+  heard since stands. After an explicit memory migration, the first application of the re-rendered prompt can update
+  the profile. If the skill list the session last heard is uncertain, the next message restates it,
+  including an empty list. A task handed out by a bot receives changed skills in a `<skills_update>` block. The host
+  records delivery before publishing the task result. After a stopped or failed prompt, the next ordinary prompt
+  confirms the current list, even after an agent handoff.
 - **Paragraphs a frozen prompt predates.** A session whose instructions were rendered before a host update added a
   paragraph or changed it (`context::Missing`: that the user's settings come first; in the bot's own chat also the
   Messages paragraph, follow-ups, the box) is told each missing paragraph once, appended to its next message, and

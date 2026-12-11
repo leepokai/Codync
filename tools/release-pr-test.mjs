@@ -285,6 +285,7 @@ for (const [opts, state, exit, status, live, why] of [
   [{}, { broken: ['v1'], failRollback: true }, 4, 'rollback_failed', 'v1', /URGENT/],
   [{}, { head: 'c'.repeat(40) }, 1, 'refused', 'v-old', /Production: untouched/],
   [{}, { score: 3 }, 1, 'refused', 'v-old', /Production: untouched/],
+  [{}, { threads: [{ isResolved: true, resolvedBy: 'greptile-apps[bot]' }, { isResolved: false, replied: true }] }, 1, 'refused', 'v-old', /Production: untouched/],
   [{ mainMoves: true }, {}, 1, 'refused', 'v-old', /changes cloud\/: merge main into the release branch/],
   [{ dirty: true }, {}, 1, 'refused', 'v-old', /cloud\/ has uncommitted changes/],
 ]) {

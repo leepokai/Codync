@@ -17,6 +17,13 @@ if (tool === 'gh') {
   const passed = (workflowName, name) => ({ __typename: 'CheckRun', workflowName, name, status: 'COMPLETED', conclusion: 'SUCCESS' })
   const rollup = [passed('CI', 'build'), passed('iOS Kit', 'test'), passed('iOS e2e', 'ios'), passed('iOS e2e', 'iphone-reconnect')]
   if (a[0] === 'pr') out({ headRefOid: st.head, baseRefName: 'main', mergeable: 'MERGEABLE', statusCheckRollup: rollup })
+  // pr-gate.py's review threads: st.threads, Greptile's own, each {isResolved, resolvedBy?, replied?}.
+  if (a[1] === 'graphql') {
+    const nodes = (st.threads ?? []).map((t, i) => ({ isResolved: t.isResolved, path: 'cloud/src/index.ts', line: i + 1,
+      resolvedBy: t.resolvedBy ? { login: t.resolvedBy } : null,
+      comments: { nodes: [{ author: { login: 'greptile-apps' }, url: 'u' + i }, ...(t.replied ? [{ author: { login: 'leepokai' }, url: 'r' + i }] : [])] } }))
+    out([{ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } } }])
+  }
   if (a.includes('--slurp')) out([[{ user: { login: 'greptile-apps[bot]' }, body: '<!-- greptile_confidence_score:' + st.score + ' -->\nLast reviewed commit: [x](https://github.com/leepokai/codync/commit/' + st.head + ')' }]])
   out('[]')
 }

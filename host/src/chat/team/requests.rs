@@ -152,7 +152,7 @@ impl Requests {
     /// far are that turn's.
     pub(super) fn reserve_message_in(&self, from: &str, turn: &str, cap: Option<usize>) -> Result<u8> {
         let mut state = self.0.locked();
-        let hops = state.next_hop(turn)?;
+        let hops = state.next_hop(from, turn)?;
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if let Some(cap) = cap.filter(|cap| *count >= *cap) {
             return Err(Full(cap).into());
@@ -489,7 +489,7 @@ impl Requests {
         if !same_letter {
             return Ok(Claimed::OtherLetter);
         }
-        state.next_hop(turn)?;
+        state.next_hop(from, turn)?;
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if let Some(cap) = cap.filter(|cap| *count >= *cap) {
             return Err(Full(cap).into());
@@ -700,14 +700,31 @@ impl RequestState {
         Ok(hops)
     }
 
-    fn next_hop(&self, from: &str) -> Result<u8> {
-        if self.control.contains(from) {
+    /// The hops `turn`'s next send is into its chain, when it may send at all. `from`: the bot whose place the send
+    /// takes (a thread of it acts as it), so a request's own turn is told apart from another turn of the same bot.
+    fn next_hop(&self, from: &str, turn: &str) -> Result<u8> {
+        if self.control.contains(turn) {
             bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
         }
-        match self.active.get(from) {
+        // A turn answering another bot's request says what it needs in its reply instead: the exchange stays one
+        // request and one answer (#725), and its own chain doesn't start from there.
+        if self.answering(from, turn) {
+            bail!("message_bot isn't available while answering another bot's request: say what you need in your reply");
+        }
+        match self.active.get(turn) {
             None => bail!("message_bot works only while your turn runs"),
             Some(hops) => Ok(hops.saturating_add(1)),
         }
+    }
+
+    /// Whether `turn` is the turn working on a request open for `from`, in that request's conversation: the request's
+    /// turn runs on the asked bot's chat there (`chat::group::chats::id`), not on its own.
+    fn answering(&self, from: &str, turn: &str) -> bool {
+        self.open.iter().any(|(request, started)| {
+            *started
+                && request.member() == from
+                && crate::chat::group::chats::id(request.conversation(), request.member()) == turn
+        })
     }
 }
 

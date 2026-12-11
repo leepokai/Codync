@@ -21,31 +21,10 @@ env:
   TARGETS: ${{ github.ref_name == 'main' && 'cloud relay discord' || 'cloud' }}
 
 jobs:
-  # A dev push that changed no Worker has nothing to deploy; main always checks (the live Worker may lag a failed run).
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.diff.outputs.run }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: diff
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ "$GITHUB_REF_NAME" = main ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
-            ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- cloud tools/release-deploy.py .github/workflows/cloudflare-deploy.yml; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
   # No token here: `npm ci` runs every dependency's install scripts, so it never shares a job with a Cloudflare key.
+  # Every push, even one that changed no Worker: the script compares with what the live Worker runs, so a push after a
+  # failed deploy retries it, and the dev host upload (host.yml) can trust the newest run.
   build:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:

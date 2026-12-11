@@ -370,6 +370,9 @@ def plan(a, root, t, result):
     result["diff"] = git(root, "diff", "--stat", basis, sha, "--", t.dir, ok=(0, 1, 128)).stdout.strip() or "no change"
     if known and git(root, "diff", "--quiet", basis, sha, "--", t.dir, ok=(0, 1)).returncode == 0:
         raise Stop("not_changed", f"{t.dir}/ at {sha} is what the live Worker already runs ({basis})")
+    # A rerun of an older run must not put older code over a newer deploy (hosts already out may need its routes).
+    if known and basis != sha and git(root, "merge-base", "--is-ancestor", sha, basis, ok=(0, 1)).returncode == 0:
+        raise Stop("not_changed", f"the live Worker already runs {basis}, which is newer than {sha}")
     probes = [Probe(method, path, check=check) for method, path, check in t.checks]
     if t.routes_file:
         probes += route_probes(root, t, sha, basis, probes, result)

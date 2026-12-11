@@ -118,10 +118,13 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (at > 0) setFirstShown(list[Math.max(0, at - PAGE)]!.id)
     setLoadingEarlier(false)
   }
-  useEffect(() => {
+  // Only while it's on screen: a chat kept mounted behind another page has no height, and would page its whole history.
+  const fill = useRef(() => {})
+  fill.current = () => {
     const el = scroller.current
-    if (el && more && !loadingEarlier && filling.current && el.scrollHeight - el.clientHeight < 200) void showEarlier(false)
-  })
+    if (el && el.clientHeight > 0 && more && !loadingEarlier && filling.current && el.scrollHeight - el.clientHeight < 200) void showEarlier(false)
+  }
+  useEffect(() => fill.current())
 
   // Earlier messages going in above keep the reader's place; a follower stays at the bottom.
   useLayoutEffect(() => {
@@ -145,6 +148,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (!el) return
     const observer = new ResizeObserver(() => {
       if (followingRef.current) toBottom()
+      // Shown again, or grown taller: it may not fill the view any more.
+      fill.current()
     })
     observer.observe(el.firstElementChild!)
     observer.observe(el)

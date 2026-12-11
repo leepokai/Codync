@@ -18,6 +18,7 @@ impl App {
         let mut bots: Vec<&Bot> = self
             .bots
             .values()
+            .filter(|b| !b.conversation)
             .filter(|b| want.is_none_or(|m| b.roster_mark() == m))
             .filter(|b| fuzzy(q, &[&b.name, &b.backend]) || contains(q, &[&b.cwd, &b.last_message]))
             .collect();
@@ -166,7 +167,6 @@ impl App {
             Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
-            Overlay::BotChat(c) => Self::bot_chat_key(c, k),
             Overlay::Thread(s) => self.thread_key(s, k),
             Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
@@ -176,7 +176,7 @@ impl App {
             Overlay::Routine(f) => self.routine_key(f, k),
             Overlay::Computer(bot) => self.computer_key(bot, k),
             Overlay::Library(l) => self.library_key(l, k),
-            Overlay::Gear(g) => Self::gear_key(g, k),
+            Overlay::Gear(g) => self.gear_key(g, k),
             Overlay::Market(m) => self.market_key(m, k),
             Overlay::Agent(a) => self.agent_key(a, k),
             Overlay::Fields(f) => self.fields_key(f, k),

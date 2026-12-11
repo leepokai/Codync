@@ -108,8 +108,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
+    /// A bot-to-bot row in a chat was tapped to open its conversation.
+    case conversationOpened(found: Bool)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
+    /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
+    case routineNoticeOpened(count: Int)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -411,7 +415,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
+        case .conversationOpened: "conversation_opened"
         case .groupTaskOpened: "group_task_opened"
+        case .routineNoticeOpened: "routine_notice_opened"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
@@ -437,12 +443,14 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened: return [:]
-        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
+        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
+             let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
+        case let .routineNoticeOpened(count): return ["count": .int(count)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):

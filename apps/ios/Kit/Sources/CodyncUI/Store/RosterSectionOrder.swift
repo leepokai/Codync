@@ -58,6 +58,16 @@ public extension AccountStore {
         }
     }
 
+    /// Every computer's conversations between two bots, as roster rows: listed nowhere, counted by the icon badge.
+    var conversations: [RosterItem] {
+        computers.flatMap { computer -> [RosterItem] in
+            guard let store = store(for: computer.id) else { return [] }
+            return store.conversations.map {
+                RosterItem(ref: BotReference(accountId: accountId, computerId: computer.id, botId: $0.id), bot: $0, computer: store.computer)
+            }
+        }
+    }
+
     /// Each computer's hidden box of threads without a bot, as a roster row.
     var plainBoxes: [RosterItem] {
         computers.compactMap { computer -> RosterItem? in

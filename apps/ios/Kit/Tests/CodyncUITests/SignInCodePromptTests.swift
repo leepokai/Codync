@@ -11,15 +11,16 @@ import Testing
 
 @MainActor @Test func copyAndOpenAnswersYesWhicheverCloseComesFirst() async {
     let prompt = SignInCodePrompt()
-    // The fading card: the action runs, then the dialog closes.
+    // The action runs, then the dialog closes and the view that showed it goes away.
     var answer = await asking(prompt, "ABCD-1234")
     prompt.open()
+    prompt.closed()
     prompt.dismissed()
     #expect(await answer.value)
     #expect(prompt.code == nil)
-    // A card that closes in place: the dialog closes, then the action runs.
+    // The system alert clears its binding first, then runs the action.
     answer = await asking(prompt, "EFGH-5678")
-    prompt.dismissed()
+    prompt.closed()
     prompt.open()
     #expect(await answer.value)
 }

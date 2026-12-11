@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -38,19 +38,19 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
 
 test("a thread's background work reads as the host sends it, and its capsule says what runs", () => {
   const [read] = normalizeWork([{ id: 't', status: 'working', background: [
-    { id: 'w1', kind: 'workflow', name: 'after-change', activity: 'Review: diff', startedAt: 7 },
+    { id: 'w1', kind: 'workflow', name: 'code-change', activity: 'Review: diff', startedAt: 7 },
     { id: 'b1', kind: 'future', name: 'npm test', startedAt: 9 },
     { name: 'no id' },
   ] }])
   assert.deepEqual(read!.background, [
-    { id: 'w1', name: 'after-change', activity: 'Review: diff', startedAt: 7 },
+    { id: 'w1', name: 'code-change', activity: 'Review: diff', startedAt: 7 },
     { id: 'b1', name: 'npm test', activity: null, startedAt: 9 },
   ], 'what it can do nothing with is left out')
   assert.deepEqual(normalizeWork([{ id: 'o', status: 'working' }])[0]!.background, [], 'an older host says nothing')
   assert.equal(backgroundLabel(task('a')), null)
   const one = task('a', 'working', { background: [read!.background[0]!] })
-  assert.deepEqual(backgroundLabel(one), { text: 'after-change · Review: diff', since: 7 })
-  assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background })), { text: 'after-change, npm test', since: 7 })
+  assert.deepEqual(backgroundLabel(one), { text: 'code-change · Review: diff', since: 7 })
+  assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background })), { text: 'code-change, npm test', since: 7 })
 })
 
 test('the most threads at once is a whole number from 1 to 6', () => {
@@ -190,6 +190,7 @@ test("how a task stands is why it waits, what its thread does, or how it ended",
     taskLine(normalizeWork([{ id: 'p', status: 'working', activity: 'Reading', phase, awaiting }])[0], same)
   assert.equal(phased('background'), 'In the background')
   assert.equal(phased('awaiting', 'chat'), "Waiting for the chat's answer")
+  assert.equal(phased('awaiting', 'thread'), 'Waiting for another thread')
   assert.equal(phased('awaiting', 'resend'), 'Waiting to resend')
   assert.equal(phased('settling'), 'Writing its report')
   assert.equal(phased('turn'), 'Reading')
@@ -517,6 +518,8 @@ test("a thread's transcript folds what the host told the thread first, and leave
   assert.equal(told, brief)
   assert.deepEqual(rest.map((e) => e.id), ['e2', 'e3', 'e5'], 'what it is told later stays in its place')
   assert.deepEqual(threadEntries([typed]), { told: null, rest: [typed] })
+  const sibling = entry('e0', 'user', { text: 'I split auth.rs.', from: 'host', fromThread: { taskId: 't7', title: 'Refactor' } })
+  assert.deepEqual(threadEntries([sibling]), { told: null, rest: [sibling] }, "another thread's message is never the brief")
   assert.deepEqual(threadEntries([]), { told: null, rest: [] })
 })
 
@@ -562,6 +565,7 @@ test('a task a bot started in a group chat names the group, and one without a re
   assert.deepEqual(fromGroup?.group, { id: 'g1', name: 'Launch crew' })
   assert.equal(groupLine(fromGroup!, (t) => (t === 'From group {name}' ? '來自群組 {name}' : t)), '來自群組 Launch crew')
   assert.equal(groupLine(plain!, (t) => t), null)
+  assert.equal(groupLine(fromGroup!, (t) => t, true), 'From conversation Launch crew')
   assert.equal(broken?.group, undefined)
 })
 
@@ -625,4 +629,30 @@ test("a thread on a fallback reads its step, head and the head's rest; a pick of
   assert.equal('pinned' in plain!, false)
   assert.equal(threadFallback(plain!), null)
   assert.equal('fallback' in broken!, false, 'one without its head is left out')
+})
+
+test("a plan thread's choice card goes after the other entries of its turn, and each turn keeps its place", () => {
+  const entry = (id: string, kind: Entry['kind'], turn: number, data: Entry['data'] = {}): Entry => ({ id, seq: 1, botId: 'thread-1', rev: 1, kind, turn, data, createdAt: 0, updatedAt: 0 })
+  const card = (id: string, turn: number) => entry(id, 'notice', turn, { decision: true, status: 'pending' })
+  const order = (entries: Entry[]) => cardsLast(entries).map((e) => e.id)
+  assert.deepEqual(order([entry('u1', 'user', 1), card('c1', 1), entry('a1', 'agent', 1), entry('plan', 'notice', 1, { planDoc: { version: 1, title: 'Plan' } })]), ['u1', 'a1', 'plan', 'c1'])
+  assert.deepEqual(order([entry('u1', 'user', 1), card('c1', 1), entry('a1', 'agent', 1), entry('u2', 'user', 2), card('c2', 2), entry('a2', 'agent', 2)]), ['u1', 'a1', 'c1', 'u2', 'a2', 'c2'])
+  const answered = entry('c1', 'notice', 1, { decision: true, status: 'answered' })
+  assert.deepEqual(order([answered, entry('n1', 'notice', 1, { planWork: ['w1'] }), entry('a1', 'agent', 1)]), ['c1', 'n1', 'a1'], 'an answered card stays before what its answer made')
+  assert.deepEqual(order([card('c1', 1), card('c2', 1), entry('a1', 'agent', 1)]), ['a1', 'c1', 'c2'], 'cards keep their order')
+})
+
+test("a thread's permissions read as the host sends them, and as nothing from an older host", () => {
+  const row = (extra: object) => normalizeWork([{ id: 't', title: 'Fix', status: 'working', ...extra }])[0]
+  assert.deepEqual(row({ permissions: { mode: 'agent-full-access' } }).permissions, { mode: 'agent-full-access', own: false })
+  assert.deepEqual(row({ permissions: { mode: null, own: true } }).permissions, { mode: null, own: true }, "the agent's default")
+  assert.equal(row({}).permissions, undefined, 'an older host')
+})
+
+test("a thread's Fast mode and compaction read as the host sends them, and as nothing from an older host", () => {
+  const row = (extra: object) => normalizeWork([{ id: 't', title: 'Fix', status: 'working', ...extra }])[0]
+  assert.deepEqual([row({ fastMode: true, compaction: 'early' }).fastMode, row({ fastMode: true, compaction: 'early' }).compaction], [true, 'early'])
+  assert.equal(row({ compaction: 120000 }).compaction, 120000, 'a size in tokens')
+  assert.equal(row({ compaction: 'soon' }).compaction, undefined, 'one this app does not know')
+  assert.deepEqual([row({}).fastMode, row({}).compaction], [undefined, undefined], 'an older host')
 })

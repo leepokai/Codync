@@ -294,9 +294,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ApprovalReadFailed(val reason: ApprovalReadFailure) : AnalyticsEvent("approval_read_failed") {
         override val properties get() = mapOf("reason" to reason.json)
     }
+    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it. */
+    data class ConversationOpened(val found: Boolean) : AnalyticsEvent("conversation_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
+    }
+    /** A routine's line in the chat was tapped; [count]: how many runs it stands for (iOS `routineNoticeOpened`). */
+    data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
+        override val properties get() = mapOf("count" to JsonPrimitive(count))
     }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */

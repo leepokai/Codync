@@ -284,7 +284,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     }
     val target = lastOf(confirmDelete)
     val deleting = target?.second
-    CodyncDialog("Delete ${deleting?.name ?: "bot"}?", confirmDelete != null, { confirmDelete = null },
+    ConfirmationDialog("Delete ${deleting?.name ?: "bot"}?", confirmDelete != null, { confirmDelete = null },
         message = if (deleting?.kind == "group") "Its bots and their own chats stay." else "Files it changed on your computer stay as they are.") {
         // lastOf keeps the target through the fade-out and the press (dismiss clears confirmDelete first).
         listOfNotNull(target?.let { (id, bot) ->
@@ -293,7 +293,7 @@ private class RosterBlock(private val context: Context, val key: String, private
             }
         })
     }
-    CodyncDialog("Start a new session?", confirmNewSession != null, { confirmNewSession = null },
+    ConfirmationDialog("Start a new session?", confirmNewSession != null, { confirmNewSession = null },
         message = "The conversation stays here, but the agent starts with a fresh context.") {
         // Taken now: the dialog dismisses (clearing it) before it runs the action.
         listOfNotNull(confirmNewSession?.let { (id, bot) -> DialogAction("New session") { accounts.store(id)?.newSession(bot) } })
@@ -472,7 +472,7 @@ private class RosterReorder {
 }
 
 /** Roster order: pinned bots, then where the user dragged them, then most recent activity. */
-internal fun roster(bots: List<Bot>): List<Bot> = bots.filter { !it.deleted && !it.hidden }
+internal fun roster(bots: List<Bot>): List<Bot> = bots.filter { !it.deleted && !it.hidden && it.conversation == null }
     .sortedWith(compareBy<Bot> { it.band }.thenBy { it.position }.thenByDescending { it.lastAt })
 
 /**

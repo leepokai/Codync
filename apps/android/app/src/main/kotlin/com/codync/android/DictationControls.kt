@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
         }
     }
     CodyncSheet(dictation.needsKey, { dictation.needsKey = false }) { VoiceChatSettings(state, store) }
-    CodyncDialog("Couldn't dictate", dictation.failure != null, { dictation.failure = null }, dictation.failure, cancel = "OK") { emptyList() }
+    NoticeDialog("Couldn't dictate", dictation.failure != null, { dictation.failure = null }, dictation.failure)
 }
 
 /** Beside the mic, in its capsule: which speech dictation uses, on-device or a provider on the user's own key. */

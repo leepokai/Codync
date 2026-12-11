@@ -71,6 +71,7 @@ import com.codync.android.core.planContext
 import com.codync.android.core.planLinks
 import com.codync.android.core.savedPlan
 import com.codync.android.core.fill
+import com.codync.android.core.fromThreadTitle
 import com.codync.android.core.hidingQueue
 import com.codync.android.core.isToldToThread
 import com.codync.android.core.queue
@@ -171,7 +172,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
     val uri = LocalUriHandler.current
-    var peer by remember { mutableStateOf<String?>(null) }
     var setupEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var app by remember { mutableStateOf<ComposioApp?>(null) }
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
@@ -207,7 +207,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 if (action == WorkAction.Drop) back()
             }, switchBack = task.fallback?.let { fallback ->
                 StatusAction(fill("Switch back to {agent}", "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
-            }) {
+            }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
         ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true },
@@ -239,7 +239,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                            is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
                         }
                     }
                 }
@@ -258,7 +257,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
-    CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
     }
@@ -308,8 +306,15 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         // A plan thread's save: one compact row that opens that version.
         own && saved != null -> PlanNotice(entry.text, "doc.text") { openPlan(saved.version) }
         // What the host told it later (a new brief) reads as a quote, not as something the user typed.
-        own && entry.isToldToThread -> SelectionContainer {
-            Text("“${entry.stubLabel()}”", Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), style = Type.subheadline, color = Palette.secondary)
+        own && entry.isToldToThread -> Column(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Another thread's message says whose it is above its words.
+            entry.fromThreadTitle?.let { title ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Symbol("arrow.turn.down.right", size = 11.dp, tint = Palette.tertiary)
+                    Text(fill(tr("From thread {name}"), "name" to title), style = Type.footnote, color = Palette.tertiary)
+                }
+            }
+            SelectionContainer { Text("“${entry.stubLabel()}”", style = Type.subheadline, color = Palette.secondary) }
         }
         own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
             // A plan opened from the chat: the chat's last messages, folded above its topic.
@@ -358,7 +363,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                     WorkElapsed(task)
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
-                groupLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
+                groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
             PlanLines(task.kind == TaskKind.Plan, task.hold, planLinks(task, bot.work), openThread)
@@ -393,7 +398,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 
 /**
  * What the thread runs on, in its composer's row: the agent, or where the computer can switch it its model
- * ([ThreadModelChip]), then where it works unless that is its bot's own folder, which goes without saying (the desktop's).
+ * ([ThreadModelChip]). Where it works is the ⋯ menu's ([threadMenuItems]), which a narrow row has no room for.
  */
 @Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
@@ -404,8 +409,6 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val ownFolder = bot.managedWorkspace && task.worktree == null && task.folder == bot.cwd
-        if (!ownFolder) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
     }
 }
 

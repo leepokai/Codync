@@ -222,8 +222,8 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 @Composable private fun OutsideLimitInfo() {
     var explaining by remember { mutableStateOf(false) }
     IconButton("Outside the thread limit", "info.circle") { explaining = true }
-    CodyncDialog("Outside the limit", explaining, { explaining = false },
-        message = "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.", cancel = "OK") { emptyList() }
+    NoticeDialog("Outside the limit", explaining, { explaining = false },
+        message = "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.")
 }
 
 /** A thread the bot could still start, among the ones that run: one faint row, so the ceiling is visible. */
@@ -278,7 +278,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     val asking = shown ?: return
     val translate = translator()
     val now = System.currentTimeMillis()
-    CodyncDialog(fill("Let \"{title}\" cut in", "title" to asking.title), task != null, dismiss,
+    ConfirmationDialog(fill("Let \"{title}\" cut in", "title" to asking.title), task != null, dismiss,
         message = "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.") {
         live.map { giving -> DialogAction(cutInChoice(giving, now, translate), verbatim = true) { cutIn(asking, giving) } }
     }

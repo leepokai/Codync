@@ -25,12 +25,16 @@ fun AppStore.openBot(id: String?) {
         // so its generation is what tells an older paging action not to clear it.
         if (state.value.cardRequest != null) cardRequestEpoch.incrementAndGet()
     }
-    mutableState.update { it.copy(selectedBot = id, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
     if (leaving) contextScope.launch { refresh() }
 }
+/** Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list. */
+private fun AppState.backFrom(id: String?): String? =
+    if (bots.none { it.id == id && it.conversation != null }) null
+    else if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot
 
 /**
  * [botId]'s window went back to its preview: it has no open chat and no thread holding it. Its paging state goes with
@@ -354,7 +358,7 @@ internal fun AppStore.forgetSeenThreads(events: List<MirrorEvent>) {
     for (event in events) if (event is MirrorEvent.BotChanged) event.bot.work.mapNotNull { it.thread }.forEach(seenThreads::remove)
 }
 
-/** The entries of a host reply (`callEntries`, `botConversation`). */
+/** The entries of a host reply (`callEntries`). */
 internal fun entriesOf(response: JsonElement): List<Entry> =
     response.jsonObject["entries"]?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
 

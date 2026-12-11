@@ -76,7 +76,7 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - **Idempotency**: `thread_launch`, `thread_send`, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
   never made, even before a newer write sweeps it away).
-- **The owner's work**: a routine's run or another bot's request can only be moved first (`thread_steer` `first`);
+- **The owner's work**: a routine's run can only be moved first (`thread_steer` `first`);
   `thread_steer` `stop`, `retry` and `drop` and `thread_interrupt` refuse it (`capability_denied`).
 - **Limits**: 8 live threads per app, 32,000 characters a message, `thread_wait` up to 50 s locally and 8 s over the
   cloud (its 10 s call timeout).
@@ -114,8 +114,8 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
   `action: "accept"` answers it under `thread_pending`'s rules (the thread's level, marked with the app's name).
   Decline or cancel leaves the card for the user. **Approvals are never answered over MCP**: the task stays `working`
   and its `statusMessage` says what waits for the user in Codync.
-- **`tasks/cancel`** stops the caller's own thread, like `thread_steer stop`. The owner's work (a routine's run,
-  another bot's request), routine runs, workflow runs and messages are refused.
+- **`tasks/cancel`** stops the caller's own thread, like `thread_steer stop`. The owner's work (a routine's run),
+  workflow runs and messages are refused.
 - **Push**: `subscriptions/listen` with `notifications.taskIds` acknowledges the caller's tasks among them
   (`notifications/subscriptions/acknowledged`), sends each one's state and then every change as `notifications/tasks`,
   and ends with its result once they've all ended. Polling `tasks/get` stays the fallback. Locally the server follows

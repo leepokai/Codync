@@ -61,7 +61,8 @@ pub async fn apply(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
             .filter(|a| a["available"] == true)
             .filter_map(|a| a["id"].as_str().map(str::to_owned))
             .collect();
-        Ok(Importer { hub, archive, agents, warnings: std::mem::take(&mut plan.warnings) }.run(&plan))
+        let (warnings, failed) = (std::mem::take(&mut plan.warnings), std::mem::take(&mut plan.failed));
+        Ok(Importer { hub, archive, agents, warnings, failed }.run(&plan))
     })
     .await?
 }
@@ -80,6 +81,8 @@ struct Importer {
     /// The agents that run on this computer.
     agents: HashSet<String>,
     warnings: Vec<String>,
+    /// What didn't come over, by name (`Plan::failed`, then what failed here).
+    failed: Vec<String>,
 }
 
 impl Importer {
@@ -91,7 +94,10 @@ impl Importer {
                     ids.insert(bot.key.clone(), done["id"].as_str().unwrap_or_default().to_owned());
                     bots.push(done);
                 }
-                Err(e) => self.warnings.push(format!("Couldn't import {}: {e:#}", bot.name)),
+                Err(e) => {
+                    self.warnings.push(format!("Couldn't import {}: {e:#}", bot.name));
+                    self.failed.push(bot.name.clone());
+                }
             }
         }
         let mut groups = Vec::new();
@@ -107,6 +113,7 @@ impl Importer {
                 )),
                 Err(e) => {
                     self.warnings.push(format!("Couldn't import the group chat {}: {e:#}", group.name));
+                    self.failed.push(group.name.clone());
                     continue;
                 }
             }
@@ -117,7 +124,7 @@ impl Importer {
             }
             self.memories(&first, &group.name, &group.memories);
         }
-        json!({"source": plan.source, "bots": bots, "groups": groups, "warnings": self.warnings})
+        json!({"source": plan.source, "bots": bots, "groups": groups, "warnings": self.warnings, "failed": self.failed})
     }
 
     /// One bot: made first, then filled; removed again if a step it can't do without fails.

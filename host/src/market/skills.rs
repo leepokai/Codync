@@ -178,7 +178,12 @@ pub async fn skill_details(store: &crate::store::Store, b: &Value) -> Result<Val
     const MAX: usize = 256 * 1024;
     let mut markdown = if let Some(id) = b["id"].as_str() {
         let s = skills(store).into_iter().find(|s| s.id == id).ok_or_else(|| anyhow!("Unknown skill"))?;
-        let md = tokio::fs::read_to_string(s.dir().join("SKILL.md")).await.context("reading the skill")?;
+        let md = tokio::task::spawn_blocking(move || {
+            let _guard = SKILLS_LOCK.locked();
+            std::fs::read_to_string(s.dir().join("SKILL.md"))
+        })
+        .await?
+        .context("reading the skill")?;
         body(&md).to_owned()
     } else {
         let source = b["source"].as_str().ok_or_else(|| anyhow!("`id` or `source` is required"))?;
@@ -412,24 +417,25 @@ pub fn update_custom_skill(
     description: &str,
     body: &str,
 ) -> Result<Skill> {
-    update_skills(store, |all| {
-        let s = all
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or_else(|| SkillSaveError::Invalid(format!("There's no skill with the id {id}")))?;
-        let owner = match s.written_by.as_deref() {
-            Some(writer) => Some(store.thread_parent(writer)?.unwrap_or_else(|| writer.to_owned())),
-            None => None,
-        };
-        if owner.as_deref() != Some(bot) {
-            return Err(SkillSaveError::NotOwner(s.name.clone()).into());
-        }
-        // Keep legacy thread authorship until startup transfers it together with enablement.
-        s.name = one_line(name);
-        s.description = one_line(description);
-        write_skill_md(s, body)?;
-        Ok(s.clone())
-    })
+    let _guard = SKILLS_LOCK.locked();
+    let mut all = skills(store);
+    let s = all
+        .iter_mut()
+        .find(|s| s.id == id)
+        .ok_or_else(|| SkillSaveError::Invalid(format!("There's no skill with the id {id}")))?;
+    let owner = match s.written_by.as_deref() {
+        Some(writer) => Some(store.thread_parent(writer)?.unwrap_or_else(|| writer.to_owned())),
+        None => None,
+    };
+    if owner.as_deref() != Some(bot) {
+        return Err(SkillSaveError::NotOwner(s.name.clone()).into());
+    }
+    // Keep legacy thread authorship until startup transfers it together with enablement.
+    s.name = one_line(name);
+    s.description = one_line(description);
+    let edited = s.clone();
+    replace_skill_md(store, &edited, body, &serde_json::to_string(&all)?)?;
+    Ok(edited)
 }
 
 /// A name or description for the front matter, which takes one line each.
@@ -441,10 +447,41 @@ fn skill_markdown(s: &Skill, body: &str) -> String {
     format!("---\nname: {}\ndescription: {}\n---\n\n{}\n", s.name, s.description, body.trim())
 }
 
-fn write_skill_md(s: &Skill, body: &str) -> Result<()> {
-    std::fs::create_dir_all(s.dir())?;
-    std::fs::write(s.dir().join("SKILL.md"), skill_markdown(s, body))?;
-    Ok(())
+fn replace_skill_md(store: &crate::store::Store, skill: &Skill, body: &str, list: &str) -> Result<()> {
+    let dir = skill.dir();
+    std::fs::create_dir_all(&dir)?;
+    let scratch = dir.join(format!(".edit-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&scratch)?;
+    let path = dir.join("SKILL.md");
+    let staged = scratch.join("new");
+    let backup = scratch.join("old");
+    let mut replaced = false;
+    let mut had_file = false;
+    let result = store.with_immediate(|tx| {
+        crate::store::write_kv(tx, "skills", list)?;
+        had_file = match std::fs::copy(&path, &backup) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        std::fs::write(&staged, skill_markdown(skill, body))?;
+        if had_file {
+            std::fs::set_permissions(&staged, backup.metadata()?.permissions())?;
+        }
+        std::fs::rename(&staged, &path)?;
+        replaced = true;
+        Ok(())
+    });
+    if let Err(error) = &result
+        && replaced
+    {
+        let restore = if had_file { std::fs::rename(&backup, &path) } else { std::fs::remove_file(&path) };
+        restore.with_context(|| format!("restoring the previous skill after registry commit failed: {error:#}"))?;
+    }
+    if let Err(error) = std::fs::remove_dir_all(&scratch) {
+        tracing::warn!(skill = %skill.id, error = format!("{error:#}"), "couldn't clean up a skill edit");
+    }
+    result
 }
 
 pub fn list_skills(store: &crate::store::Store) -> Value {

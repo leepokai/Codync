@@ -64,7 +64,7 @@ fn next_rev(c: &Connection) -> Result<i64> {
     )?)
 }
 
-fn write_kv(c: &Connection, k: &str, v: &str) -> Result<()> {
+pub(crate) fn write_kv(c: &Connection, k: &str, v: &str) -> Result<()> {
     c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
     Ok(())
 }

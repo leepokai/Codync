@@ -82,7 +82,7 @@ All four clients show the same things; layout follows each platform.
     the system share sheet with `<title>.html`.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
-    only cancels that, and the artifact stays open.
+    only cancels that, and the artifact stays open. The web view scrolls above the reply box, making room as the box grows.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card
     has no message box: there is nothing to reply to. The message goes to the

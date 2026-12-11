@@ -52,16 +52,22 @@
   pointer-events: none;
 }
 
-/* The artifact over its chat: the chat's own chrome on top, the artifact under it, the message box floating below. */
+/* Keep the frame and the reply box in separate rows so the frame's own scroll can reach every control. */
 .artifact-layer {
   position: absolute;
   inset: 0;
   z-index: 7;
+  display: flex;
+  flex-direction: column;
+  padding-top: 60px;
   background: var(--background);
 }
 .artifact-body {
-  position: absolute;
-  inset: 60px 0 0;
+  flex: 1;
+  min-height: 0;
+}
+.artifact-layer > .composer-dock {
+  position: relative;
 }
 .artifact-state {
   height: 100%;

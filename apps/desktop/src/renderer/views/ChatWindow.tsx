@@ -66,6 +66,7 @@ import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
 import { NameDialog, type Naming } from './NameDialog'
 import { useTraySummary } from './tray-summary'
+import { UsageDock } from './usage/UsageDock'
 import { useIslandSummary } from './island-summary'
 import { useSSH, useSSHAttachments } from './settings/ssh-model'
 import { useCloudAttachments } from '../store/cloud-attachments'
@@ -690,6 +691,7 @@ function ChatSplitView() {
         </WindowBarSlots.Provider>
         {find.focus !== null && selectedBot ? <FindBar focusKey={find.focus} onClose={find.close} /> : null}
       </main>
+      {page === 'bots' ? <UsageDock app={app} windowWidth={windowSize.width} sidebarWidth={width} /> : null}
       {page === 'threads' ? (
         <main className="detail">
           <WindowBarSlots.Provider value={{ title: barTitle, end: barEnd }}>

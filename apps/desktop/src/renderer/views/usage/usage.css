@@ -23,3 +23,126 @@
   height: 6px;
   background: var(--bubble-agent);
 }
+
+/* Compact bottom-right persistent donut-ring Usage dock in the main Bots view (~264px wide). */
+.usage-dock-wrap {
+  flex: none;
+  width: 264px;
+  height: 100%;
+  border-left: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  overflow-y: auto;
+  overflow-x: hidden;
+  transition: width var(--layout);
+}
+.usage-dock-collapsed {
+  width: 34px;
+  align-items: center;
+  padding-bottom: 10px;
+}
+.usage-dock-rail {
+  display: flex;
+  justify-content: center;
+  transition: opacity var(--layout);
+}
+.usage-dock-card {
+  background: var(--surface);
+  border-top: 1px solid var(--divider);
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: opacity var(--layout);
+}
+@media (prefers-reduced-motion: reduce) {
+  .usage-dock-wrap,
+  .usage-dock-rail,
+  .usage-dock-card {
+    transition: none;
+  }
+}
+.usage-dock-header {
+  height: 22px;
+  padding: 0 2px;
+  flex: none;
+}
+.usage-dock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.usage-dock-pair-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.usage-dock-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.usage-dock-provider-wide {
+  padding-top: 6px;
+  border-top: 1px solid var(--divider);
+}
+.usage-dock-group-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 16px;
+  padding: 0 2px;
+}
+.usage-dock-rings {
+  display: grid;
+  gap: 4px;
+}
+.usage-dock-rings.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.usage-dock-rings.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.usage-dock-ring-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.usage-dock-ring-svg-wrap {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+}
+.usage-dock-balance {
+  height: 46px;
+  max-width: 100%;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.usage-dock-ring-pct {
+  position: absolute;
+  line-height: 1;
+}
+.usage-dock-ring-label {
+  line-height: 1.15;
+  max-width: 100%;
+  text-align: center;
+}
+.usage-dock-ring-reset {
+  line-height: 1.1;
+  white-space: nowrap;
+  text-align: center;
+}
+.usage-dock-sub {
+  padding: 0 2px;
+}

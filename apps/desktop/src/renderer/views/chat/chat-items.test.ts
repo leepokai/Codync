@@ -56,3 +56,9 @@ test("with routine runs hidden, a workflow's lines stay: they carry a runId too,
   const entries = [workflow('Workflow · Release', 'workflow'), workflow('Shipped 2.61.1', 'workflow-output')]
   assert.deepEqual(showingRoutineRuns(entries, false), entries)
 })
+
+test('requests in a row in one conversation between bots are one line', () => {
+  const asked = (conversation: string) => notice('Review it', '', { conversation: { id: conversation } })
+  const entries = [asked('dex'), asked('dex'), asked('owen'), asked('dex')]
+  assert.deepEqual(buildChat(entries).flatMap((item) => (item.kind === 'conversation' ? [item.entries.length] : [])), [2, 1, 1])
+})

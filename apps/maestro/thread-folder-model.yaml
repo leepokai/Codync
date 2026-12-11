@@ -6,7 +6,6 @@
 # docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-folder-model \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the thread folder control never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-folder-model

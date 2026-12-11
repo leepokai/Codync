@@ -141,6 +141,18 @@ pub struct WorkTask {
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
     pub plan_open: bool,
+    /// The card in its bot's chat it waits on, as its host says (`card`).
+    pub card: Option<TaskCard>,
+}
+
+/// A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+/// here) or the card's own words.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct TaskCard {
+    pub id: String,
+    pub agent: Option<String>,
+    pub tool: Option<String>,
+    pub title: Option<String>,
 }
 
 /// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
@@ -320,6 +332,7 @@ impl WorkTask {
             hold: Hold::deserialize(&v["hold"]).ok(),
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
+            card: TaskCard::deserialize(&v["card"]).ok(),
         })
     }
 

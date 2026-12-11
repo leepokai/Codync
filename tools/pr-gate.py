@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Merge gate for a pull request: CI on its head commit, and Greptile's confidence score for that same commit.
+"""Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
+Greptile review thread handled.
 
 python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA]
 
-Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit 4/5 or higher). Exit 1:
-settled but not ready (a check failed, a conflict with the base, or the score is lower). Exit 2: not settled (checks
-or workflow runs not finished, fork runs awaiting approval or just approved, or Greptile hasn't reviewed the head
-commit yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
+Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
+no `unhandled` Greptile thread). Exit 1: settled but not ready (a check failed, a conflict with the base, the score
+is lower, or a Greptile thread is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs
+awaiting approval or just approved, or Greptile hasn't reviewed the head commit yet). Exit 3: a GitHub call failed;
+rerun. Exit 4: the head is not --approve-ci's SHA.
+`min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
+A Greptile thread is handled once it is resolved and either Greptile resolved it itself (it saw the fix) or someone
+replied in it (what fixed it, or why it isn't fixed): `unhandled` lists the others with the reason.
 --wait polls every 30 s until settled or SECONDS pass. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
@@ -15,6 +20,7 @@ A pull request into main (a release) also needs the iPhone's macOS checks, which
 """
 
 import argparse
+import fnmatch
 import json
 import re
 import subprocess
@@ -24,10 +30,41 @@ import time
 REPO = "leepokai/Codync"
 GREPTILE = "greptile-apps[bot]"
 MIN_SCORE = 4
+SENSITIVE_SCORE = 5
+# Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
+# CI and permission config, the gate and security tooling, auth and logins, crypto, E2E and push encryption, secrets,
+# the cloud and the relays. fnmatch globs: `*` also crosses `/`. A release into main keeps 4/5: each of its changes
+# already passed this on dev, and a release diff touches some of these almost every time.
+SENSITIVE = (
+    # CI, hooks, review and permission config.
+    ".github/workflows/*", "*/.github/workflows/*", ".githooks/*", ".greptile/*", ".claude/settings.json",
+    "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
+    # The merge gate and security tooling.
+    "tools/pr-gate*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*",
+    "tools/untrusted-vm*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
+    "SECURITY.md",
+    # Secrets.
+    ".env.*", "docs/reference/secrets.md", "host/src/market/vault*", "*credential*", "*Credential*",
+    # Auth and logins.
+    "*/auth.*", "*/auth/*", "*oauth*", "*OAuth*", "*login_profiles*", "*LoginProfile*", "host/src/local_api.rs",
+    "apps/desktop/src/main/browser-authentication.ts",
+    # Crypto, pairing, E2E and push encryption.
+    "host/src/remote/*", "host/src/pair_cli.rs", "*crypto*", "*Crypto*", "*EncryptedChannel*", "*Pairing*",
+    "apps/desktop/src/main/channel/*", "apps/ios/NotificationService/*", "apps/ios/App/Push.swift",
+    "apps/android/app/src/main/kotlin/com/codync/android/PushService.kt", "*/core/PushRelay.kt",
+    # The cloud, the relays and the network between computers.
+    "cloud/*", "relay/*", "private-relay/*", "host/crates/network/*",
+)
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main
 # (docs/guides/test-stack.md#phones-in-ci).
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "ios"), ("iOS e2e", "iphone-reconnect"))
+THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 100, after: $endCursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { isResolved path line resolvedBy { login } comments(first: 100) { nodes { author { login } url } } }
+    } } } }"""
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
 
@@ -50,6 +87,37 @@ def greptile(comments, head):
         sha = shas[-1] if shas else None
         return {"score": int(scores[-1]), "commit": sha, "current": sha == head}
     return {"score": None, "commit": None, "current": False}
+
+
+def is_greptile(login):
+    """GraphQL names the bot without the "[bot]" suffix REST gives it."""
+    return (login or "").removesuffix("[bot]") == GREPTILE.removesuffix("[bot]")
+
+
+def unhandled(threads):
+    """The Greptile review threads not yet handled, each with why: still open, or resolved with nobody's word on it."""
+    out = []
+    for t in threads:
+        comments = t["comments"]["nodes"]
+        if not comments or not is_greptile((comments[0]["author"] or {}).get("login")):
+            continue
+        logins = [(c["author"] or {}).get("login") for c in comments[1:]]
+        replied = any(login and not is_greptile(login) for login in logins)
+        by_greptile = is_greptile((t.get("resolvedBy") or {}).get("login"))
+        why = ("unresolved" if not t["isResolved"]
+               else None if replied or by_greptile else "resolved without a reply saying what fixed it or why not")
+        if why:
+            out.append({"path": t["path"], "line": t["line"], "url": comments[0]["url"], "why": why})
+    return out
+
+
+def sensitive(paths):
+    """The changed paths that make a pull request sensitive (SENSITIVE)."""
+    return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in SENSITIVE)]
+
+
+def min_score(base, touched):
+    return SENSITIVE_SCORE if base != "main" and touched else MIN_SCORE
 
 
 def ci(rollup):
@@ -91,7 +159,7 @@ def decide(s):
     ci_done = (s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and not s["missing"]
                and s["mergeable"] == "MERGEABLE")
     reviewed = s["greptile"]["current"]
-    ready = ci_done and reviewed and s["greptile"]["score"] >= MIN_SCORE
+    ready = ci_done and reviewed and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
     return ready, s["ci"] == "fail" or (ci_done and reviewed)
 
 
@@ -118,10 +186,22 @@ def state(pr, expected):
         approved, waiting = waiting, []
     checks, failing = ci(view["statusCheckRollup"])
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
+    owner, name = REPO.split("/")
+    threads = gh("api", "graphql", "--paginate", "--slurp", "-F", f"owner={owner}", "-F", f"name={name}",
+                 "-F", f"number={pr}", "-f", f"query={THREADS}") or []
+    # A release into main keeps MIN_SCORE whatever it touches (SENSITIVE), so its files aren't read.
+    files = [] if view["baseRefName"] == "main" else [
+        f for page in gh("api", "--paginate", "--slurp", f"repos/{REPO}/pulls/{pr}/files?per_page=100")
+        for f in page]
+    # A rename counts by its old path too: moving a sensitive file away is a change to it.
+    touched = sensitive([p for f in files for p in (f["filename"], f.get("previous_filename")) if p])
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"]),
          "running": running, "awaiting_approval": waiting, "approved": approved,
-         "greptile": greptile([c for page in pages for c in page], head)}
+         "greptile": greptile([c for page in pages for c in page], head),
+         "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
+         "unhandled": unhandled([t for page in threads
+                                 for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]])}
     s["ready"], s["settled"] = decide(s)
     return s
 

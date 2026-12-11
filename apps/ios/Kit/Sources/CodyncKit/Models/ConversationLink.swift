@@ -5,25 +5,32 @@ public struct ConversationLink: Codable, Hashable, Sendable {
     public var name: String
     /// queued | sent | completed | failed | cancelled
     public var status: String
+    /// The other bot asked; this chat's bot got the request.
+    public var incoming: Bool?
 
-    public init(id: String, name: String, status: String) {
+    public init(id: String, name: String, status: String, incoming: Bool? = nil) {
         self.id = id
         self.name = name
         self.status = status
+        self.incoming = incoming
     }
 
     public var isOpen: Bool { status == "queued" || status == "sent" }
+    public var failed: Bool { status == "failed" || status == "cancelled" }
+}
 
-    /// The row's title, a phrase to fill with `name`.
-    public var title: String { isOpen ? "Talking with {name}" : "Conversation with {name}" }
-
-    /// How the request stands, a phrase to look up. `waiting`: a card in the conversation waits on the user.
-    public func state(waiting: Bool) -> String {
-        switch status {
-        case "completed": "Replied"
-        case "failed": "Didn't complete"
-        case "cancelled": "Cancelled"
-        default: waiting ? "Waiting for you" : "Working"
-        }
+/// A run of requests in one conversation, shown as one line.
+public extension [ConversationLink] {
+    /// What the line says before the other bot's name, a phrase to fill with `count`.
+    var lead: String {
+        count > 1 ? "{count} messages with" : first?.incoming == true ? "Message from" : "Messaged"
     }
+
+    /// What the line still has to show, a phrase to look up; nil once nothing is open. `waiting`: a card in the
+    /// conversation waits on the user.
+    func state(waiting: Bool) -> String? {
+        contains(where: \.isOpen) ? waiting ? "Waiting for you" : "Working" : nil
+    }
+
+    var failed: Bool { contains(where: \.failed) }
 }

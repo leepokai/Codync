@@ -45,7 +45,6 @@ import { FormSheet } from '../marketplace/pieces'
 import { CallView } from '../call/CallView'
 import { ArtifactView } from '../library/ArtifactView'
 import { useDoubleEsc } from './double-esc'
-import { canRewind } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
 import './chat.css'
 import './composer.css'
@@ -64,7 +63,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
   // A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-  const rewinds = !!bot && !isGroup(bot) && !store.mismatch && canRewind(store.hostVersion?.version)
+  const rewinds = !!bot && !isGroup(bot) && store.hostSupported
   const onRewind = useMemo(() => (rewinds ? (entry: Entry) => setRewinding({ entry, draftKey: botId }) : undefined), [rewinds, botId])
   // Esc twice stops the running turn, as the stop button does.
   useDoubleEsc(!!bot && isWorkingIn(bot, botId) && !store.isOffline, () => store.stop(botId, 'doubleEsc'))
@@ -387,9 +386,9 @@ function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent,
     return <TimeSeparator date={item.date} />
   }
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
+  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationLinkRow entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
-  if (e.kind === 'notice' && e.data.conversation) return <div className="chat-row notice"><ConversationLinkRow entry={e} /></div>
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />

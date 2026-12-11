@@ -64,7 +64,7 @@ bot's own folder. The confirm dialog says so in one line.
 
 - Desktop: **Rewind to here** (`clock.arrow.circlepath`) beside Reply in a user message's hover actions and in its
   right-click menu; in a thread, beside the message on hover and in its menu. `RewindDialog.tsx` asks, with **Rewind**
-  and, when offered, **Rewind with folder**. Gated on the host version (`shared/rewind.ts`, 2.57.2).
+  and, when offered, **Rewind with folder**. Shown once the host answered with a version this app works with (`store.hostSupported`); its `minHost` (2.58.1) is past 2.57.2, the first host with `rewind`.
 - iPhone / Android: **Rewind to here** in the message's long-press menu (`.contextActions` / `contextActions`), the same
   dialog (`RewindDialog.swift`, `Rewind.kt`). The composer shows a draft put back from elsewhere.
 - Terminal: pick a message (`v`) in a bot's own chat, then `z`; Enter rewinds the chat, `f` the folder too

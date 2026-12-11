@@ -57,6 +57,8 @@ enum Answer {
     Superseded,
     /// The plan thread was stopped.
     Stopped,
+    /// The host restarted while the card waited.
+    Restart,
 }
 
 /// How work started (`plan_work_started`'s `via`).
@@ -115,6 +117,8 @@ pub(super) fn ask_open(hub: &Arc<Hub>, cfg: &BotConfig, title: &str, brief: &str
     data["planOpen"] = json!({"title": title, "brief": brief, "folder": folder});
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data)
         .ok_or_else(|| anyhow!("couldn't save the card"))?;
+    let asks = format!("Open a plan thread for “{title}”?");
+    push::notify(hub, cfg, None, &cfg.name, &codync_agent::acp::truncate(&asks, 120), AlertKind::NeedsInput, None);
     Ok(())
 }
 
@@ -228,6 +232,11 @@ fn captured(hub: &Hub, outcome: Answer) {
     analytics::capture(hub, Event::PlanWorkAnswered, properties.as_object().cloned().unwrap_or_default());
 }
 
+/// A start card was waiting when the host restarted: it expired (`Store::expire_pending`).
+pub fn expired_by_restart(hub: &Hub) {
+    captured(hub, Answer::Restart);
+}
+
 /// A new save of plan `task_id` ends its open start card `card`, which named the version before.
 pub(super) fn supersede(hub: &Hub, bot: &str, task_id: &str, card: &str) {
     expire(hub, bot, task_id, card, Answer::Superseded);
@@ -274,7 +283,7 @@ pub(super) fn by_command(hub: &Arc<Hub>, bot: &str, task: &Task) {
         not_started(hub, task, &error);
         return;
     }
-    if let Some(card) = task.start_card.as_deref().and_then(|c| hub.store.entry(c)) {
+    if let Some(card) = super::open_start_card(&hub.store, task) {
         close(hub, bot, &task.id, &card, Some(START));
         captured(hub, Answer::Started);
     }

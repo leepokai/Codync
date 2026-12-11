@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,19 +101,21 @@ import com.kyant.shapes.RoundedRectangle
     BackHandler(isPresented) { cancelNow() }
     val bottom = alignment == Alignment.BottomCenter
     Overlay {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(Color.Black.copy(alpha = 0.2f))
-            .clickable(remember { MutableInteractionSource() }, null) { cancelNow() }
-            .navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = if (bottom) 12.dp else 24.dp), contentAlignment = alignment) {
-            Column(Modifier.widthIn(max = cardWidth).fillMaxWidth()
-                .graphicsLayer {
-                    // iOS grows an alert in from a little larger, and a sheet from a little smaller.
-                    val s = if (bottom) 0.92f + 0.08f * shown.value else 1.08f - 0.08f * shown.value
-                    scaleX = s; scaleY = s; shadowElevation = 30f; shape = RoundedRectangle(34.dp); clip = true
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+            ModalDim(Color.Black.copy(alpha = 0.2f)) { cancelNow() }
+            Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = if (bottom) 12.dp else 24.dp),
+                contentAlignment = alignment) {
+                Column(Modifier.widthIn(max = cardWidth).fillMaxWidth()
+                    .graphicsLayer {
+                        // iOS grows an alert in from a little larger, and a sheet from a little smaller.
+                        val s = if (bottom) 0.92f + 0.08f * shown.value else 1.08f - 0.08f * shown.value
+                        scaleX = s; scaleY = s; shadowElevation = 30f; shape = RoundedRectangle(34.dp); clip = true
+                    }
+                    .background(SystemDialogColors.card).keepsTaps()
+                    .semantics { paneTitle = spokenTitle }.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    content()
                 }
-                .background(SystemDialogColors.card).clickable(remember { MutableInteractionSource() }, null) {}
-                .semantics { paneTitle = spokenTitle }.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                content()
             }
         }
     }

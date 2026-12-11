@@ -78,6 +78,17 @@ fn around(text: &str, needle: &str) -> String {
     text[start..end].to_owned()
 }
 
+/// The two bots' conversation the snapshot's request notices lead to.
+fn conversation_of(sync: &Value) -> String {
+    sync["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|entry| entry["data"]["conversation"]["id"].as_str())
+        .expect("the request's conversation in the snapshot")
+        .to_owned()
+}
+
 /// The cut-off turn's continuation. The fixture answers by quoting the resume prompt, and the
 /// prompt log keeps the same sentence. Neither is a bot-request turn.
 async fn resumed_within(host: &Host, bot: &str, secs: u64) -> Option<String> {
@@ -873,6 +884,65 @@ async fn pausing_a_member_cancels_its_running_group_room_turn() {
         !entries.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true),
         "a paused member's group-room turn answered the room: {entries:?}"
     );
+}
+
+/// A request admitted before a pause never starts after the resume. Its room turn keeps the pause generation its
+/// admission compared (`Requests::begin`), where a fresh read when the queue stamps the turn would admit it under the
+/// resume. The sender is told why, and a request made after the resume still runs.
+#[tokio::test]
+async fn a_request_admitted_before_a_pause_never_starts_after_the_resume() {
+    if common::python_missing() {
+        return;
+    }
+    let gates = Gates::new();
+    let host = gates.host().await;
+    let asker = host.fixture_bot("Ada", "team_agent.py", "").await;
+    let recipient = host.fixture_bot("Bo", "team_agent.py", "").await;
+
+    gates.arm("after_request_begun");
+    host.call("send", json!({"botId": asker, "text": format!("DELEGATE {recipient} ANSWER before the pause")})).await;
+    gates.entered("after_request_begun").await;
+    // Both commit while the request's room turn is admitted and not queued yet.
+    host.call("updateBot", json!({"id": recipient, "paused": true})).await;
+    host.call("updateBot", json!({"id": recipient, "paused": false})).await;
+    let conversation = conversation_of(&host.snapshot().await);
+    gates.release("after_request_begun");
+
+    // The request is settled one way or the other: refused, or run.
+    wait_for("the request to be settled", async || {
+        let room = host.call("history", json!({"botId": conversation})).await.to_string();
+        prompt_blob(&host).contains("sent you this request") || room.contains("this bot is paused")
+    })
+    .await;
+    // It never ran: the turn that answers a request is the only one asked "sent you this request".
+    let prompts = prompt_blob(&host);
+    assert!(
+        !prompts.contains("sent you this request"),
+        "a request made before the pause started after the resume: {}",
+        around(&prompts, "sent you this request")
+    );
+    // The room shows the user why, and its sender reads why in the turn that answers it.
+    let room = host.call("history", json!({"botId": conversation})).await;
+    assert!(room.to_string().contains("this bot is paused"), "the conversation didn't tell the user why: {room}");
+    wait_for("the sender's turn reading the refusal", async || {
+        prompt_blob(&host).contains("couldn't start recipient: this bot is paused")
+    })
+    .await;
+    let asked = host.call("history", json!({"botId": asker})).await;
+    assert!(
+        !asked.to_string().contains("replied to your message_bot request"),
+        "the sender was told the request was answered: {asked}"
+    );
+
+    // A request made after the resume is not refused: only the ones from before the pause carry its generation.
+    host.call("send", json!({"botId": asker, "text": format!("DELEGATE {recipient} ANSWER after the resume")})).await;
+    wait_for("the request made after the resume to run", async || prompt_blob(&host).contains("sent you this request"))
+        .await;
+    wait_for("its reply to reach the sender", async || {
+        let history = host.call("history", json!({"botId": asker})).await;
+        history.to_string().contains("Relayed: after the resume")
+    })
+    .await;
 }
 
 /// Resume, a second pause and another resume all commit while the actor is still finishing the

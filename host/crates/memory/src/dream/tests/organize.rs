@@ -195,6 +195,8 @@ fn a_merge_keeps_pointers_and_one_line_only_gains_one() {
     assert!(rejected_for(reworded).contains("only gains a pointer"));
     let nowhere = merge(&["Tests on a Mac"], "Tests on a Mac → codync/gone.md");
     assert!(rejected_for(nowhere).contains("only gains a pointer"));
+    let invented = merge(&["Tests on a Mac", "Uses pnpm"], "Tests on a Mac with pnpm → codync/gone.md");
+    assert!(rejected_for(invented).contains("no such note"));
     let linked = merge(&["Tests on a Mac"], "Tests on a Mac → codync/testing.md");
     let (edits, rejected) = run(&conn, &[], Plan { merge: vec![linked], ..Plan::default() });
     assert!(rejected.is_empty(), "{rejected:?}");

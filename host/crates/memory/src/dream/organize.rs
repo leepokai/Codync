@@ -177,6 +177,7 @@ fn mergeable(snapshot: &Snapshot, merge: &Merge) -> Result<(), &'static str> {
             }
             Ok(())
         }
+        _ if to.is_some_and(|note| snapshot.note(merge.shared, note).is_none()) => Err("it points to no such note"),
         // A merge shortens: it can't bring in much more than the lines said.
         _ if tokens::estimate(&merge.text) > size + 20 => Err("it says more than the lines it replaces"),
         _ => Ok(()),

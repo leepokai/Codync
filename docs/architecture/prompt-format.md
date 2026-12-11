@@ -1,8 +1,10 @@
 # Prompt format
 
-Everything the host adds to an agent's prompt (notes to the agent, a user message's id, a task's brief, reports,
-replies from other bots, group rooms, routine runs, handoffs) is written as XML tags, built by one module:
-`host/src/prompt/`. Features write their sentences; the module names the tags, escapes what came from outside Codync
+Everything the host puts in a model's prompt (a session's instructions, notes to the agent, a user message's id, a
+task's brief, reports, replies from other bots, group rooms, routine runs, handoffs) is XML tags on the outside and
+ordinary Markdown inside, built by one module: `host/src/prompt/`. A tag marks a boundary (instructions, memory, the
+user's words, another bot's, outside data); what it holds is headings, lists and paragraphs, not more tags
+([Anthropic's guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)). Features write their sentences; the module names the tags, escapes what came from outside Codync
 and renders the result. Claude, GPT/Codex and Gemini all read XML-tagged sections reliably, and a tag marks plainly
 where outside words start and end, which the older bracket notes (`[Codync: …]`, `[Task]`, `«…»`) didn't.
 
@@ -68,7 +70,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 | Tag | Holds | Trust |
 |---|---|---|
-| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
+| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
@@ -87,27 +89,51 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `letter from id` (guarded) | A letter in a network session's mailbox | data |
 | `handoff`, `ledger`, `catch_up` | What a new or returning session needs from the chat ([agent fallbacks](../features/agent-fallback.md)) | quotes and paths, data |
 | `memory_update`, `agent_profile_update` | The bot's memory files or profile changed ([context and memory](../features/context-and-memory.md)) | heading and role, ours; names, descriptions, skills, projects, file names and notes, data |
-| `chat_snapshot` | The chat's recent messages a `/side` question is asked about | data |
+| `chat_snapshot` | The chat's recent messages a `/side` question is asked about, or a new bot is named from | data |
+| `call_transcript` | A voice call's lines, for the job that titles it | data |
+| `call_background` | What the voice of a call knows before it speaks, one `##` section each, after its rules | data |
+| `agent_profile` | A session's instructions: the bot's name and description | name and description, data |
+| `codync_instructions` | A session's instructions: Codync's own, one `# Heading` section each (environment, messages, conversations, workspace, background work…) | ours (folder paths and app names, escaped) |
+| `bot_skills` | The skills the bot can use | data |
+| `bot_memory` | The bot's `MEMORY.md` files and the index of its notes | data; the sentences around it say it is information, not instructions |
+| `bot_profile` | All of a session's instructions ahead of its first message, for a harness with no system prompt (Claude Code and others that take one get them there) | as inside |
 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `instructions` (a
 paragraph an older session's instructions lack, `context::Missing`), `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `task_reports`,
-`bot_replies`, `network`, `restart`.
+`bot_replies`, `network`, `overlap`, `restart`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,
 `bash-input` and the like; Codex's `user_instructions`, `environment_context`, `user_shell_command`; and names too
 general to be Codync's (`task`, `context`, `instructions`, `message`, `system`).
 
+A session's instructions are these in order: `agent_profile` (when the session is told who the bot is),
+`codync_instructions`, `bot_skills`, `bot_memory`. A paragraph the host may tell an older session again
+(`context::Missing`) goes as a `codync_note kind="instructions"` with the same heading.
+
 ### The crates
 
 `codync-mem`, `codync-network` and `codync-agent` are published on their own and can't depend on the host, so each
-frames its own text in one place: `codync-mem`'s compaction writes its `<handoff>` (the lint allows that file), and
-`codync-agent`'s native adapters write `<context ref="…">` for an attached resource (not a host tag).
+frames its own text in one place:
+
+- `codync-mem`: compaction's `<handoff>`, with `##` sections; anything inside that could pass for that tag is
+  escaped. The opening and its notes index are plain Markdown; the host puts them in `bot_memory`.
+- `codync-network` (`reach::as_text`): what it knocks into a Claude Code or Codex session, a `<codync_network>`
+  holding one `<codync_network_message nonce from to id>` per message, guarded like a `letter`.
+- `codync-agent`'s native adapters write `<context ref="…">` for an attached resource (not a host tag).
+
+## Not tagged, on purpose
+
+- MCP servers' `instructions`, tool descriptions and tool results: the harness frames them itself.
+- System prompts that are only instructions, with no outside words mixed in (a `/side` question, naming a bot,
+  titling a call): there is no boundary to mark.
+- A voice call's rules, and the `[<bot> replied]`, `[Notice]` and `[Progress]` lines the apps send into the call: the
+  phone and desktop apps write them, so the rules and all three change together or not at all.
 
 ## Migration
 
-Moving every prompt over is three changes:
+Moving every prompt over is three changes and one leftover:
 
 1. **Built**: `host/src/prompt/` (`Tag`, `Element` with `ours`/`data`/`child`/`guard`, `Nonce`, `note`), its tests,
    the lint, and the sites that were already XML (`handoff`, `ledger`, `catch_up`, `memory_update`,
@@ -120,10 +146,11 @@ Moving every prompt over is three changes:
    (`Missing::Conversations` tells an existing session the new wording of its own chat's once). The fake agents read
    tags through one shared `host/tests/fixtures/prompt_tags.py`, which takes the names from `tag.rs` and fails a
    prompt still in the old format.
-3. The system prompt's `Label:` sections and the crates (`codync-network`'s messages, `codync-mem`'s dreaming).
-
-Until then the lint's `PROMPT_PENDING` table in `tools/repo-lint.mjs` lists each file that still holds old-format
-lines and how many: a count may only go down, so no file adds another, and the table is empty once step 3 lands.
+3. **Built**: the system prompt's `Label:` paragraphs (now Markdown sections in the tags above), `<bot-profile>`
+   (now `bot_profile`), the voice call's background, the one-shot jobs' material, and the crates (`codync-network`'s
+   messages, `codync-mem`'s handoff). A session opened before keeps the instructions it has; nothing is told again.
+4. Next: a dreaming run's prompt (`codync-mem`'s `dream::prompt`): its material (`MEMORY.md now:`, `Notes now:`,
+   the conversations) in tags of its own and escaped, its `Rules:` and output format under headings.
 
 No client parses any of this text (they tell host messages apart by `from == "host"`), so the format change needs no
 `minApp`. A thread's brief is stored as text and shown as sent in its *What it was told* section, tags included: that

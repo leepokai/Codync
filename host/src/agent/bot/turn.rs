@@ -9,7 +9,7 @@ use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
-use crate::prompt::{NoteKind, note};
+use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-/// Leads a `<bot-profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
+/// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
 const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
 
 impl Actor {
@@ -51,6 +51,11 @@ impl Actor {
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
+        if snapshot.unprompted
+            && let Some(note) = self.fork_note(sid)
+        {
+            prompt = format!("{note}\n\n{prompt}");
+        }
         // A compaction may have dropped the profile the session's first message carried.
         let resend = instructions == Instructions::FirstMessage && self.profile_resend.remove(sid);
         if snapshot.unprompted || resend {
@@ -75,11 +80,13 @@ impl Actor {
             self.first_prompt = Some(snapshot.clone());
         }
         if snapshot.unprompted && instructions == Instructions::FirstMessage {
-            prompt = format!("<bot-profile>\n{}\n</bot-profile>\n\n{prompt}", snapshot.system);
+            let profile = Element::new(Tag::BotProfile).rendered(&snapshot.system);
+            prompt = format!("{profile}\n\n{prompt}");
         } else if resend {
             context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, snapshot.system_identity.clone())?;
             snapshot.announced = snapshot.system_identity.clone();
-            prompt = format!("<bot-profile>\n{PROFILE_AGAIN}\n\n{}\n</bot-profile>\n\n{prompt}", snapshot.system);
+            let profile = Element::new(Tag::BotProfile).ours(PROFILE_AGAIN).rendered(&snapshot.system);
+            prompt = format!("{profile}\n\n{prompt}");
         }
         self.turn_reminders = missing.len();
         if !missing.is_empty() {

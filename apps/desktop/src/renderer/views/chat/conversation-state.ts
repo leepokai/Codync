@@ -1,11 +1,13 @@
-import type { Bot } from '../../../shared/models.ts'
+import type { Bot, ConversationLink } from '../../../shared/models.ts'
 
-/** Where a request between bots stands, in the words its row shows (translated by the view). */
-export function conversationState(status: string, conversation: Pick<Bot, 'waiting' | 'status'> | undefined) {
-  const open = status === 'queued' || status === 'sent'
-  const attention = open && !!conversation && (conversation.waiting > 0 || conversation.status === 'needsYou')
-  const state = open
-    ? attention ? 'Waiting for you' : 'Working'
-    : status === 'completed' ? 'Replied' : status === 'failed' ? "Didn't complete" : 'Cancelled'
-  return { open, state, attention, failed: status === 'failed' }
+/**
+ * What the one line for a run of requests in a conversation says: its leading words and the state it still has to show
+ * (null once everything was answered). `conversation`: the conversation itself, for a card waiting on the user in it.
+ */
+export function conversationSummary(links: ConversationLink[], conversation: Pick<Bot, 'waiting'> | undefined) {
+  const open = links.some((l) => l.status === 'queued' || l.status === 'sent')
+  const attention = open && !!conversation && conversation.waiting > 0
+  const failed = links.some((l) => l.status === 'failed' || l.status === 'cancelled')
+  const lead = links.length > 1 ? '{count} messages with' : links[0]!.incoming ? 'Message from' : 'Messaged'
+  return { lead, state: attention ? 'Waiting for you' : open ? 'Working' : null, attention, failed }
 }

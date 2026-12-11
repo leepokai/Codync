@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags conversation \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e HISTORY_AGENT="$PWD/host/tests/fixtures/history_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, it can't scroll back to the first message (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - conversation
@@ -49,5 +48,9 @@ onFlowComplete:
     element: "Message 1 opens with 120 tool calls"
     direction: UP
     visibilityPercentage: 50
-    timeout: 180000
+    # About 160 turns up, and a swipe cycle takes 2.6 s on the CI emulator: a short swipe (200 ms) flings several turns
+    # at a time. Not 100, which Maestro turns into a 1 ms swipe that doesn't scroll at all.
+    speed: 80
+    # CI's emulator got from message 160 to message 4 in eight minutes.
+    timeout: 720000
 - takeScreenshot: history-first-message

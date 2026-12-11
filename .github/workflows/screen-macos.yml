@@ -4,8 +4,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Release pull requests only, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
 on:
   pull_request:
+    branches: [main]
     paths:
       - "apps/screen-macos/**"
       - "apps/screen-macos-tests/**"
@@ -14,12 +16,17 @@ on:
       - "apps/ios/Kit/Package.resolved"
       - ".github/workflows/screen-macos.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     timeout-minutes: 25
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen

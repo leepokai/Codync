@@ -9,6 +9,7 @@ on:
       - "docs/reference/fixtures/remote-relay-vectors.json"
       - "apps/ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames.json"
       - ".github/workflows/android.yml"
+      - ".github/gradle/**"
   pull_request:
     paths:
       - "apps/android/**"
@@ -16,6 +17,7 @@ on:
       - "docs/reference/fixtures/remote-relay-vectors.json"
       - "apps/ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames.json"
       - ".github/workflows/android.yml"
+      - ".github/gradle/**"
   workflow_dispatch:
 
 permissions:
@@ -35,15 +37,20 @@ jobs:
         working-directory: apps/android
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
+      - name: Use Google's Maven Central mirror
+        run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle
       - run: python3 tools/agent_icons_test.py
       # PRs run the tests, compile and lint. The minified release build (R8) and its acceptance build
       # (compiled only: the runner needs an emulator) run once a change lands on dev or main, before a tag ships it.

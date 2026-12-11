@@ -181,7 +181,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // The message of the user's a rewind waits to be confirmed for; a thread they can write to offers it.
     var rewinding by remember { mutableStateOf<RewindTarget?>(null) }
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, task.id, threadDraftKey(bot.id, task.id)) }.takeIf {
-        talks && state.rewinds && state.mismatch == null
+        talks && state.rewinds
     }
     var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -218,7 +218,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
             androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
             val rows = remember(items) { items.arriving() }
-            ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live,
+            // The working line as shown below: its coming back with the link is a new last row to glide to.
+            ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live && online,
                 padding = PaddingValues(start = 16.dp, end = 16.dp, top = headerBottom + 26.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
                 val failure = error
                 when {
@@ -237,6 +238,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
+                            is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
                         }
                     }
                 }

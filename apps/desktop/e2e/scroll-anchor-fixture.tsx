@@ -56,7 +56,11 @@ export function mount({ count = 80, canLoadOlder = false, loadMode = 'none' }: {
           loadOlder={async () => {
             calls.push('loadOlder')
             if (loadMode === 'hold') return new Promise(() => {})
-            if (loadMode === 'one-visible') setList!([entry('older', -1), ...current])
+            if (loadMode === 'one-visible') {
+              setList!([entry('older', -1), ...current])
+              return true
+            }
+            return false
           }}
           revealed={revealed}
           row={(item) => (

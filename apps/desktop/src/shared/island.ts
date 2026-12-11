@@ -43,7 +43,8 @@ export interface IslandOption {
   kind: string
 }
 
-/** A pending approval card: the conversation holding it and the bot asking. */
+/** A pending approval or choice card: the conversation holding it and the bot asking. A choice's options have kind
+ *  `choice`. */
 export interface IslandPermission {
   ref: string
   entryId: string

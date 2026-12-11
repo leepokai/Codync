@@ -1,0 +1,18 @@
+name: iOS e2e nightly
+
+# Runs ios-e2e.yml from `dev` on dev's code every night. A schedule only starts from the default branch (`main`), and
+# `main` has no ios-e2e.yml until a release brings it, so this small file is on both branches and calls dev's
+# (docs/guides/test-stack.md#phones-in-ci). Keep it identical on both.
+on:
+  schedule:
+    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    uses: leepokai/Codync/.github/workflows/ios-e2e.yml@dev
+    with:
+      ref: dev

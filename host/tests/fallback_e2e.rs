@@ -1109,7 +1109,7 @@ async fn a_thread_mid_turn_fallback_summarizes_progress_and_does_not_duplicate_c
         assert!(Instant::now() < deadline, "standin2 never got turn 2 prompt");
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
-    let after_profile = prompt2.split_once("</bot-profile>").map_or(prompt2.as_str(), |(_, rest)| rest);
+    let after_profile = prompt2.split_once("</bot_profile>").map_or(prompt2.as_str(), |(_, rest)| rest);
     assert!(after_profile.contains("<handoff>"), "{after_profile}");
     assert!(!after_profile.contains("You worked on"), "no duplicate work::picked_up: {after_profile}");
     assert_eq!(after_profile.matches("Build the MCP card").count(), 1, "turn 1 brief once: {after_profile}");

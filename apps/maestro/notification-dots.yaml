@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags notification-dots \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 # Each phone's shard starts threads of its own (its own titles), so one phone opening a thread never clears the other's.
-# maestro-run: not in CI: fails on the CI emulator, the unread dot never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - notification-dots
@@ -41,15 +40,21 @@ onFlowComplete:
     visible: ".*${output.dots.reply.title}.*"
     timeout: 20000
 # One mark per row, at its end: the dot while unseen.
-- assertVisible:
-    id: "dot-unread"
-    text: ".*${output.dots.reply.title}.*"
-- assertVisible:
-    id: "dot-failed"
-    text: ".*${output.dots.fail.title}.*"
-- assertVisible:
-    id: "dot-needsYou"
-    text: ".*${output.dots.ask.title}.*"
+- runFlow:
+    file: subflows/row-dot.yaml
+    env:
+      ID: "dot-unread"
+      TITLE: "${output.dots.reply.title}"
+- runFlow:
+    file: subflows/row-dot.yaml
+    env:
+      ID: "dot-failed"
+      TITLE: "${output.dots.fail.title}"
+- runFlow:
+    file: subflows/row-dot.yaml
+    env:
+      ID: "dot-needsYou"
+      TITLE: "${output.dots.ask.title}"
 - takeScreenshot: notification-dots-unseen
 # Opened, the white one is seen: on the host, and its row has no mark left (it is done).
 - tapOn:
@@ -66,9 +71,11 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.dots.reply.title}.*"
     timeout: 10000
-- assertNotVisible:
-    id: "dot-unread"
-    text: ".*${output.dots.reply.title}.*"
+- runFlow:
+    file: subflows/row-dot-gone.yaml
+    env:
+      ID: "dot-unread"
+      TITLE: "${output.dots.reply.title}"
 # Opened, the failed one keeps its coral mark, dimmed.
 - tapOn:
     text: ".*${output.dots.fail.title}.*"
@@ -81,11 +88,11 @@ onFlowComplete:
     env:
       SEEN: "fail"
 - runFlow: subflows/thread-back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "mark-failed-seen"
-      text: ".*${output.dots.fail.title}.*"
-    timeout: 10000
+- runFlow:
+    file: subflows/row-mark.yaml
+    env:
+      ID: "mark-failed-seen"
+      TITLE: "${output.dots.fail.title}"
 # Opened, the amber one stays amber: only an answer clears it.
 - tapOn:
     text: ".*${output.dots.ask.title}.*"
@@ -94,8 +101,10 @@ onFlowComplete:
     visible: "Message this thread"
     timeout: 30000
 - runFlow: subflows/thread-back.yaml
-- assertVisible:
-    id: "dot-needsYou"
-    text: ".*${output.dots.ask.title}.*"
+- runFlow:
+    file: subflows/row-dot.yaml
+    env:
+      ID: "dot-needsYou"
+      TITLE: "${output.dots.ask.title}"
 - takeScreenshot: notification-dots-seen
 - tapOn: "(Close|Cancel)"

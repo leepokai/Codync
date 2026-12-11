@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry } from '@shared/models'
-import { buildChat, rowIdentity } from './chat-items.ts'
+import { buildChat, rowIdentity, showingRoutineRuns } from './chat-items.ts'
 import { entryIdsOf } from '../../lib/shown-window.ts'
 
 let seq = 0
@@ -64,4 +64,30 @@ test('an older approval fetched into a group leaves every member id on the rende
   assert.equal(after.entry.id, 'a0')
   assert.deepEqual(entryIdsOf(after), ['a0', 'a1'])
   assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(after))), '<div data-entry-id="a0" data-entry-ids="a0 a1"></div>')
+})
+
+test('with routine runs hidden, only what the user needs from a routine stays: its reply, a failure to retry, Created routine', () => {
+  const reply = { id: 'reply', seq: 99, kind: 'agent', createdAt: 99_000, data: { text: 'Cleaned 3 worktrees', final: true } } as unknown as Entry
+  const entries = [
+    notice('Created routine: A', 'a'),
+    run('a', 'A'),
+    notice('Routine could not finish: limit. Trying again in 5 minutes.', 'a', { runId: 'r', retry: false, style: 'info' }),
+    notice('Routine could not finish: timed out', 'a', { runId: 'r', retry: true, style: 'error' }),
+    reply,
+  ]
+  assert.deepEqual(lines(showingRoutineRuns(entries, false)), ['—', 'Created routine: A', 'Routine could not finish: timed out', 'Cleaned 3 worktrees'])
+  assert.equal(showingRoutineRuns(entries, true), entries)
+})
+
+test("with routine runs hidden, a workflow's lines stay: they carry a runId too, but no routine", () => {
+  const workflow = (text: string, kind: string) =>
+    ({ id: `w${++seq}`, seq, kind: 'notice', createdAt: seq * 1000, data: { text, workflowId: 'w', runId: 'wr', stepId: 's', notice: kind } }) as unknown as Entry
+  const entries = [workflow('Workflow · Release', 'workflow'), workflow('Shipped 2.61.1', 'workflow-output')]
+  assert.deepEqual(showingRoutineRuns(entries, false), entries)
+})
+
+test('requests in a row in one conversation between bots are one line', () => {
+  const asked = (conversation: string) => notice('Review it', '', { conversation: { id: conversation } })
+  const entries = [asked('dex'), asked('dex'), asked('owen'), asked('dex')]
+  assert.deepEqual(buildChat(entries).flatMap((item) => (item.kind === 'conversation' ? [item.entries.length] : [])), [2, 1, 1])
 })

@@ -78,6 +78,7 @@ const FIXED = {
     refuted: { type: 'array', items: { type: 'object', properties: { item: { type: 'string' }, why: { type: 'string' } }, required: ['item', 'why'] } },
     needs_maintainer: { type: 'array', items: { type: 'string' }, description: 'findings whose fix is a product decision, not a defect fix' },
     tests: { type: 'string' },
+    resolved: { type: 'array', items: { type: 'string' }, description: 'the Greptile threads you replied to and resolved' },
   },
   required: ['applied', 'rerun', 'refuted', 'needs_maintainer', 'tests'],
 }
@@ -156,7 +157,7 @@ if (facts.min_app_raised && !input.allowMinAppRaise) {
   return end({ outcome: 'ask', facts, why: `MIN_APP goes ${facts.min_app}: the release gate holds this release until the App Store and Google Play have that phone app`, next: `Ask the user whether to release now; on a yes ${rerunWith({ allowMinAppRaise: true, merge: input.merge })}.` })
 }
 
-// A version bump is what tags a release, so only shipped code bumps (CLAUDE.md "Versioning"); a version already ahead of the tag tags on its own.
+// A version bump is what tags a release, so only shipped code bumps (AGENTS.md "Versioning & releases"); a version already ahead of the tag tags on its own.
 const bumps = facts.needs_bump && facts.ships_code
 const tags = bumps || !facts.needs_bump
 const branchStep = openRelease
@@ -181,7 +182,7 @@ const supersede = fromDev.length
 const prepared = await agent(`Prepare the release of dev into main. ${PATHS}
 What it holds: ${JSON.stringify({ ...facts, open_prs: undefined })}
 1. Release branch: ${branchStep} From here on work only in that worktree.
-2. There, ${bumpStep} Raise each crate in ${JSON.stringify(facts.crates_to_bump)} one 0.x step (patch for fixes, minor for API changes; \`cargo check -p <crate>\` in host/ updates Cargo.lock), each committed as \`build: bump <crate> to 0.x.y\`. Write the missing store notes ${JSON.stringify(facts.notes_missing)}: the version's section (zh-Hant + en-US, what that app's users notice, from the commits since ${facts.latest_tag}), moving sections of unshipped dev-only versions into it (CLAUDE.md "Versioning"), committed as \`docs: release notes for X.Y.Z\`.
+2. There, ${bumpStep} Raise each crate in ${JSON.stringify(facts.crates_to_bump)} one 0.x step (patch for fixes, minor for API changes; \`cargo check -p <crate>\` in host/ updates Cargo.lock), each committed as \`build: bump <crate> to 0.x.y\`. Write the missing store notes ${JSON.stringify(facts.notes_missing)}: the version's section (zh-Hant + en-US, what that app's users notice, from the commits since ${facts.latest_tag}), moving sections of unshipped dev-only versions into it (AGENTS.md "Versioning & releases"), committed as \`docs: release notes for X.Y.Z\`.
 3. ${realAgents}
 4. Push the branch (\`git push -u origin HEAD\`) and ${openRelease && !bumps ? `update #${openRelease.number}'s body` : `open the PR (\`gh pr create --repo ${REPO} --base main --title "release: X.Y.Z"\`)`}, in .github/pull_request_template.md's shape as the last merged release PR has it (\`gh pr list --repo ${REPO} --base main --state merged --limit 1 --json number,body\`): a Summary written for people reading the release page (it becomes the GitHub release description and the Discord post): what users get, grouped, with issue numbers; whether MIN_APP changed and whether cloud/ changed; every Validation item ticked with "N/A: release PR, each change was checked in its own run" plus the real-agent results; the What's New sections pointing at the WhatsNew files; the body's last line "🤖 Generated with [Claude Code](https://claude.com/claude-code)".${supersede}`,
   { label: 'prepare', phase: 'Prepare', schema: PREPARED })
@@ -208,14 +209,14 @@ const cloudCmd = (sha, dryRun) => `python3 tools/release-deploy.py cloud --pr ${
 phase('Gate')
 const gateRound = (round, pushed) => agent(`Run the merge gate of release PR #${pr}, round ${round}, from the worktree ${worktree} (branch ${branch}). ${PATHS} ${UNTRUSTED}
 1. Commit what's uncommitted there (Conventional Commit in English saying what it fixes), then \`git push origin HEAD:${branch}\`; nothing new to push is fine. Refused as non-fast-forward: status head_moved (someone else pushed to the release branch; never pull or force). <sha> is then \`git rev-parse HEAD\`${pushed.length ? '; earlier rounds pushed ' + pushed.join(', ') : ''}.
-2. \`python3 tools/pr-gate.py ${pr} --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), up to 60 minutes in all, then status timed_out. Exit 4: status head_moved. Once CI is green and the head unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing).
-3. Exit 1: status not_ready. Exit 0: status ready. Either way list in findings each failing check (run id and job; \`gh run view <run> --log-failed\`), the findings in Greptile's latest summary of <sha>, and every unresolved Greptile review thread, whatever commit it was left on: a later push doesn't fix it and a summary needn't repeat it (\`gh api graphql\` on the PR's reviewThreads: id, isResolved, isOutdated, path, line, originalLine (an outdated thread's line is null: use originalLine) and the first comment of each thread whose author is greptile-apps). The check's pass alone says nothing about open findings.`,
+2. \`python3 tools/pr-gate.py ${pr} --wait 540 --approve-ci <sha>\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), up to 300 minutes in all (a release PR also runs the iPhone's macOS checks, which pr-gate.py requires there: the whole Maestro suite on one simulator takes a few hours), then status timed_out. Exit 4: status head_moved. Once CI is green and the head unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing).
+3. Exit 1: status not_ready. Exit 0: status ready. Either way list in findings each failing check (run id and job; \`gh run view <run> --log-failed\`), the findings in Greptile's latest summary of <sha>, and every unresolved Greptile review thread, whatever commit it was left on: a later push doesn't fix it and a summary needn't repeat it (\`gh api graphql\` on the PR's reviewThreads: id, isResolved, isOutdated, path, line, originalLine (an outdated thread's line is null: use originalLine) and the first comment of each thread whose author is greptile-apps). The check's pass alone says nothing about open findings, and pr-gate.py itself stays at exit 1 while its \`unhandled\` names a Greptile thread (open, or resolved without a reply); a release needs Greptile's 4/5 whatever paths it touches.`,
   { label: `gate:${round}`, phase: 'Gate', schema: GATE })
 
 const fixRound = (round, gate) => agent(`Make release PR #${pr} pass its gate, in the worktree ${worktree} (branch ${branch}); work only there, and don't commit or push (the next gate round does). ${PATHS} ${UNTRUSTED}
 The gate: ${gate.gate ?? ''}
 To check: ${JSON.stringify(gate.findings ?? [])}
-For each, read the failing log or the code and decide whether it is real. A failure the change didn't cause (a known flaky test such as the iOS Kit connection-timing tests) is rerun once (\`gh run rerun <run> --failed\`) and listed in rerun. A conflict with main: \`git merge --no-edit origin/main\` there, resolving only what you fully understand. Fix what's real at its root cause (grep every caller) and run the tests of what you touched until they pass. A finding that doesn't hold goes in refuted with why; one whose fix is a product or design decision rather than a defect goes in needs_maintainer, unfixed. Each review thread you fixed or refuted gets a reply saying how (or why it doesn't hold) and is resolved (\`gh api graphql\` resolveReviewThread), so the next round sees only what is still open; a needs_maintainer thread stays open.`,
+For each, read the failing log or the code and decide whether it is real. A failure the change didn't cause (a known flaky test such as the iOS Kit connection-timing tests) is rerun once (\`gh run rerun <run> --failed\`) and listed in rerun. A conflict with main: \`git merge --no-edit origin/main\` there, resolving only what you fully understand. Fix what's real at its root cause (grep every caller) and run the tests of what you touched until they pass. A finding that doesn't hold goes in refuted with why; one whose fix is a product or design decision rather than a defect goes in needs_maintainer, unfixed. Each review thread you fixed or refuted gets a reply saying how (or why it doesn't hold) and is resolved (\`gh api graphql\` resolveReviewThread), so the next round sees only what is still open; list each one in resolved; a needs_maintainer thread stays open.`,
   { label: `fix:${round}`, phase: 'Gate', schema: FIXED, model: 'opus' })
 
 let gate = null
@@ -238,18 +239,20 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   }
   // The fixes are our own code change: reviewed and walked end to end before the next round commits and merges them.
   if (fixed.applied.length) {
-    const report = await workflow('code-change', { ship: false, change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
-    fixed.codeChange = report
+    const report = await workflow('after-code-change', { ship: false, change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
+    fixed.afterCodeChange = report
     const gap = !report ? 'did not finish'
       : report.blocked ? `is blocked: ${report.blocked}`
       : !report.e2e?.checks?.length ? 'ran no e2e check'
       : null
     // A problem its reviewer left for the maintainer is a question; anything else is a failure.
     const outcome = report?.review?.needsUser?.length ? 'ask' : 'stopped'
-    if (gap) return end({ outcome, pr, gate, fixes, why: `code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the code-change result to the user; once settled, ${rerun}.` })
+    if (gap) return end({ outcome, pr, gate, fixes, why: `after-code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the after-code-change result to the user; once settled, ${rerun}.` })
   }
-  // Nothing fixed or rerun leaves the head and the gate as they are: a ready head whose findings were all refuted merges, a failing one stops.
-  if (!fixed.applied.length && !fixed.rerun.length) { ready = gate.status === 'ready'; break }
+  // Nothing fixed, rerun or resolved leaves the head and the gate as they are: a ready head whose findings were all
+  // refuted merges, a failing one stops. A thread answered and resolved changes the gate without a push (pr-gate.py's
+  // `unhandled`): the next round reads it again.
+  if (!fixed.applied.length && !fixed.rerun.length && !(fixed.resolved ?? []).length) { ready = gate.status === 'ready'; break }
 }
 if (!ready) return end({ outcome: 'stopped', pr, gate, fixes, why: gate?.detail ?? 'the gate did not finish', next: `The release branch and its worktree are kept. Report the gate to the user; once fixed, ${rerun}.` })
 log(`#${pr}: gate passed on ${gate.head}`)

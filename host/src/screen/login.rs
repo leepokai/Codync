@@ -1,0 +1,255 @@
+//! `type_login`: types a saved login only into its own site or app, and a password only into a
+//! password field, so a misled bot can't paste it into a page or chat that would show it.
+//! Before typing, the focused field is read from accessibility (which app, which web pages,
+//! whether it's secure): by Codync Screen on macOS and Linux, which then has the driver type; by
+//! the host on Windows, which writes into the very control it checked (`focus_windows.rs`).
+//! Anything unreadable refuses.
+
+#[cfg(not(windows))]
+use super::cua;
+#[cfg(target_os = "linux")]
+use super::helper_tools;
+use super::{Screen, computer::Backend};
+use crate::hub::Hub;
+use crate::market::logins;
+use anyhow::{Result, anyhow};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+pub(super) const TYPE_LOGIN: &str = "type_login";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LoginField {
+    Username,
+    Password,
+}
+
+#[derive(Deserialize)]
+struct LoginArgs {
+    login: String,
+    field: LoginField,
+    pid: Option<i64>,
+}
+
+/// How a `type_login` call ended, as `login_typed` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Typed,
+    /// The arguments, the saved login or its password couldn't be used.
+    BadRequest,
+    /// The focused field couldn't be read.
+    Unreadable,
+    /// Windows: the app asked for isn't the one in front.
+    #[cfg_attr(not(windows), expect(dead_code, reason = "only Windows reads just the front app"))]
+    NotFront,
+    WrongSite,
+    NotPassword,
+    TypeFailed,
+}
+
+/// Why a call typed nothing: what's counted, and what the agent is told.
+#[derive(Debug)]
+pub(super) struct Refused {
+    pub(super) outcome: Outcome,
+    pub(super) error: anyhow::Error,
+}
+
+impl Outcome {
+    pub(super) fn refused(self, error: impl Into<anyhow::Error>) -> Refused {
+        Refused { outcome: self, error: error.into() }
+    }
+}
+
+/// The focused control, as `focusedField` reports it.
+#[derive(Debug, Default)]
+pub(super) struct Field {
+    pub(super) app: String,
+    pub(super) pid: Option<i64>,
+    /// The web pages the control sits in: none outside a page, more than one for a frame in a
+    /// page (Windows reports each; the helpers only the nearest).
+    pub(super) pages: Vec<String>,
+    pub(super) secure: bool,
+}
+
+pub(super) fn tool() -> Value {
+    let front = if cfg!(windows) { " On Windows that app's window must be in front." } else { "" };
+    json!({
+        "name": TYPE_LOGIN,
+        "description": format!("Type a saved login (see list_logins / request_login) into an app's focused sign-in field: click the field first, then pass that app's `pid`. Works only when the field belongs to the login's website or app; `password` only into a password field. You never see the value.{front}"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "login": {"type": "string", "description": "The login's id."},
+                "field": {"type": "string", "enum": ["username", "password"]},
+                "pid": {"type": "integer", "description": "The app with the sign-in field (from list_windows); the frontmost app when left out."},
+            },
+            "required": ["login", "field"],
+        },
+    })
+}
+
+pub(super) async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) -> Result<Value> {
+    let result = attempt(hub, bot, backend, args).await;
+    let outcome = result.as_ref().map_or_else(|refused| refused.outcome, |_| Outcome::Typed);
+    crate::analytics::login_typed(hub, outcome);
+    result.map_err(|refused| refused.error)
+}
+
+async fn attempt(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) -> Result<Value, Refused> {
+    let bad = |e| Outcome::BadRequest.refused(e);
+    let a: LoginArgs = serde_json::from_value(args).map_err(|e| bad(anyhow!("invalid type_login call: {e}")))?;
+    let login = logins::get(&hub.store, &a.login).map_err(bad)?;
+    // Resolved before the field is read (an `op://` reference takes seconds), so nothing slow
+    // sits between the check and the typing.
+    let (text, password) = match a.field {
+        LoginField::Username => (login.username, false),
+        LoginField::Password => {
+            (crate::market::passwords::resolve(&hub.store, &login.password).await.map_err(bad)?, true)
+        }
+    };
+    deliver(&hub.screen, bot, backend, a.pid, Wanted { site: login.site, password }, text).await
+}
+
+/// What the focused field has to be for the value to go into it.
+struct Wanted {
+    site: String,
+    password: bool,
+}
+
+/// Checks the focused field and types `text` into it.
+#[cfg(not(windows))]
+async fn deliver(
+    screen: &Screen,
+    bot: &str,
+    backend: Backend,
+    pid: Option<i64>,
+    wanted: Wanted,
+    text: String,
+) -> Result<Value, Refused> {
+    let field = focused_field(screen, pid).await?;
+    check(&field, &wanted.site, wanted.password)?;
+    type_text(screen, bot, backend, &field, text).await.map_err(|e| Outcome::TypeFailed.refused(e))
+}
+
+/// Checks the focused field and writes `text` into that same control, so focus moving
+/// meanwhile can't send it anywhere else.
+#[cfg(windows)]
+async fn deliver(
+    _screen: &Screen,
+    _bot: &str,
+    _backend: Backend,
+    pid: Option<i64>,
+    wanted: Wanted,
+    text: String,
+) -> Result<Value, Refused> {
+    let app = super::focus_windows::fill(pid, text, move |field| check(field, &wanted.site, wanted.password)).await?;
+    Ok(typed(&app))
+}
+
+fn typed(app: &str) -> Value {
+    json!({"content": [{"type": "text", "text": format!("Typed the saved value into {app}. Take a fresh look to check it landed.")}]})
+}
+
+#[cfg(not(windows))]
+async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<Field, Refused> {
+    let read = async { screen.link()?.request("focusedField", json!({"pid": pid})).await };
+    Ok(from_helper(&read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
+}
+
+#[cfg(not(windows))]
+fn from_helper(focus: &Value) -> Field {
+    Field {
+        app: focus["app"].as_str().unwrap_or_default().to_owned(),
+        pid: focus["pid"].as_i64(),
+        pages: focus["url"].as_str().map(str::to_owned).into_iter().collect(),
+        secure: focus["secure"] == true,
+    }
+}
+
+/// Whether `field` may get `site`'s username, or its password: every page it sits in is the
+/// site's (without a page, the app is), and a password goes only into a password field.
+fn check(field: &Field, site: &str, password: bool) -> Result<(), Refused> {
+    let wrong = if field.pages.is_empty() {
+        (!logins::matches(site, None, &field.app)).then_some(&field.app)
+    } else {
+        field.pages.iter().find(|page| !logins::matches(site, Some(page), &field.app))
+    };
+    if let Some(place) = wrong {
+        return Err(Outcome::WrongSite.refused(anyhow!(
+            "The focused field is in {place}, not {site}. Open {site} and click its sign-in field first."
+        )));
+    }
+    if password && !field.secure {
+        return Err(Outcome::NotPassword.refused(anyhow!(
+            "Click into the password field first; type_login types a password only into a password field."
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, text: String) -> Result<Value> {
+    let app = &field.app;
+    match backend {
+        Backend::Driver => {
+            // macOS: into the checked app, in the background; Linux: the front window it checked.
+            let args = if cfg!(target_os = "macos") {
+                json!({"pid": field.pid, "text": text})
+            } else {
+                json!({"scope": "desktop", "text": text})
+            };
+            // The driver's answer may quote what it typed: the agent gets only the outcome.
+            let res = cua::call(screen, bot, "type_text", args).await?;
+            if res["isError"] == true {
+                anyhow::bail!("Couldn't type into {app}'s field. Click it again and retry.");
+            }
+            Ok(typed(app))
+        }
+        #[cfg(target_os = "linux")]
+        Backend::Helper => helper_tools::type_text(screen, text).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(app: &str, pages: &[&str], secure: bool) -> Field {
+        Field { app: app.into(), pid: Some(1), pages: pages.iter().map(|p| (*p).to_owned()).collect(), secure }
+    }
+
+    fn outcome(field: &Field, password: bool) -> Option<Outcome> {
+        check(field, "github.com", password).err().map(|r| r.outcome)
+    }
+
+    #[test]
+    fn only_the_sites_own_password_field_gets_the_password() {
+        let page = "https://github.com/login";
+        assert_eq!(outcome(&field("msedge", &[page], true), true), None);
+        assert_eq!(outcome(&field("msedge", &[page], false), false), None);
+        assert_eq!(outcome(&field("msedge", &[page], false), true), Some(Outcome::NotPassword));
+        assert_eq!(outcome(&field("msedge", &["https://github.com.evil.io/"], true), true), Some(Outcome::WrongSite));
+        assert_eq!(outcome(&field("msedge", &[], true), true), Some(Outcome::WrongSite));
+        assert_eq!(outcome(&field("", &[], true), true), Some(Outcome::WrongSite));
+    }
+
+    #[test]
+    fn every_page_around_the_field_must_be_the_sites() {
+        let (site, other) = ("https://github.com/", "https://evil.io/");
+        // A foreign frame in the site's page, and a frame of the site (or a faked one) in a foreign page.
+        for pages in [[other, site], [site, other]] {
+            assert_eq!(outcome(&field("msedge", &pages, true), true), Some(Outcome::WrongSite), "{pages:?}");
+        }
+        assert_eq!(outcome(&field("msedge", &["https://gist.github.com/x", site], true), true), None);
+    }
+
+    #[test]
+    fn the_tool_names_its_target() {
+        let t = tool();
+        assert_eq!(t["inputSchema"]["required"], json!(["login", "field"]));
+        assert!(t["inputSchema"]["properties"]["pid"].is_object());
+    }
+}

@@ -30,19 +30,28 @@ impl Missing {
             Self::Work => crate::chat::work::BRIEF.to_owned(),
             Self::Conversations => super::OWN_CHAT.to_owned(),
         };
-        crate::prompt::note(crate::prompt::NoteKind::Instructions, &paragraph)
+        let heading = match self {
+            Self::Precedence => "The user's settings come first",
+            Self::Messages => "Messages",
+            Self::FollowUp => "Coming back later",
+            Self::Work => "Background work",
+            Self::Conversations => "Other conversations",
+        };
+        crate::prompt::note(crate::prompt::NoteKind::Instructions, &super::section(heading, &paragraph))
     }
 
     /// What `system` lacks: in every chat a bot works in (its own, a group's, a thread's), that the user's own
     /// settings come first; in the bot's own chat (`own_chat`), the rest.
     pub fn of(system: &str, own_chat: bool) -> Vec<Self> {
         let messages = crate::chat::outbox::instructions(false);
+        // Instructions rendered before they had headings open these two with a label and a lowercase letter
+        // ("Coming back later: to look…"), so they're matched past their first letter.
         let lacks = [
             (Self::Precedence, super::PRECEDENCE),
             (Self::Messages, messages.as_str()),
-            (Self::FollowUp, crate::routines::BRIEF),
+            (Self::FollowUp, &crate::routines::BRIEF[1..]),
             (Self::Work, "add_task"),
-            (Self::Conversations, super::OWN_CHAT),
+            (Self::Conversations, &super::OWN_CHAT[1..]),
         ];
         lacks
             .into_iter()

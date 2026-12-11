@@ -100,8 +100,9 @@ private sealed class WorkflowPage {
     var pinRevision by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf<String?>(null) }
     // The search field is open, and what it finds workflows by (title or id).
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(state.workflows, query) { workflowMatches(state.workflows, query) }
     val pinned = remember(pinRevision, state.workflows) { WorkflowPins.load(context, state.computer.id).toSet() }
     LaunchedEffect(state.actualConnection, state.offersWorkflows) {

@@ -18,7 +18,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - thread 的模型面板可以直接改這個 thread 的權限模式、Fast 模式與摘要時機；Thread settings 也有自己的這三項設定。
 - 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改成和 iPhone 一樣的樣式；點對話框外面或按返回即可取消。
 - Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
-- 使用 TalkBack 時，面板（sheet）裡的每個項目會分開朗讀，不再整個面板當成一個按鈕。
+- 使用 TalkBack 時，面板（sheet）、對話框與電腦顏色選單裡的每個項目會分開朗讀，不再整個當成一個按鈕。
 
 ### en-US
 - Commands now show their source's icon, as on the computer.
@@ -29,7 +29,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A thread's permissions, Fast mode and summarizing can now be changed in its model panel, and Thread settings get their own.
 - Confirmations (delete, stop, sign out, start over and the like) and error notices now look like the iPhone's; tap outside one or press Back to cancel.
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
-- With TalkBack, each item in a sheet is read on its own again instead of the whole sheet as one button.
+- With TalkBack, each item in a sheet, a dialog or the computer color picker is read on its own again instead of the whole thing as one button.
 - A message you send now glides up smoothly instead of jumping into place.
 
 ## 2.60.0

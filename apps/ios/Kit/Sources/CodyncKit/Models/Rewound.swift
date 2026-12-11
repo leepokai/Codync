@@ -41,6 +41,3 @@ public extension Entry {
             && !["queued", "sending", "failed"].contains(data.status ?? "sent")
     }
 }
-
-/// The first host that rewinds a chat (`rewind`, `rewindPoint`).
-public let rewindHost = "2.57.2"

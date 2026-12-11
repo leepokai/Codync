@@ -31,11 +31,13 @@ mod projects;
 mod queue;
 mod rewind;
 mod roster;
+mod runs;
 mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
 mod thread_keep;
+mod thread_options;
 mod ui;
 mod usage_chooser;
 mod whats_new;
@@ -60,13 +62,13 @@ pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
-    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, SHAPES,
-    Toast, Toggle, TraceMode, Width,
+    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
+    SHAPES, Scope, Toast, Toggle, TraceMode, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PlanDoc, Sections, Source, Threads, WorkStatus,
-    WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
+    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, Permissions, PlanDoc, Sections, Source, Threads,
+    WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -250,6 +252,9 @@ pub struct App {
     pub rename_threads: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
     pub plan_threads: bool,
+    /// `hello.threadOptions`: a thread's permissions, Fast mode and compaction change (`setThreadOptions`), and
+    /// Thread settings have their own.
+    pub thread_options: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
@@ -347,6 +352,7 @@ impl App {
             unlimited_threads: false,
             rename_threads: false,
             plan_threads: false,
+            thread_options: false,
             keeps_work: false,
             seen: analytics::Seen::default(),
         }

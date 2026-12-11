@@ -5,7 +5,7 @@
 //! mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
 
 use super::super::l10n::tr;
-use super::{App, Form, cycle};
+use super::{App, Form, Scope, cycle};
 use codync_agent::modes::{APPROVE, ASK, AUTO, Mode};
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
@@ -44,28 +44,45 @@ pub fn parse_modes(v: &serde_json::Value) -> Vec<Mode> {
 }
 
 impl App {
-    /// What the form offers for its agent, and which one its setting shows as.
-    pub fn mode_choices(&self, f: &Form) -> (Vec<ModeChoice>, usize) {
-        let Some(modes) = self.modes.get(&Self::model_key(&f.backend, f.login_profile.as_deref())) else {
-            return (vec![ModeChoice::unlisted(f.mode.as_deref(), true)], 0);
+    /// What the form offers for `scope`'s agent, and which one its setting shows as.
+    pub fn mode_choices(&self, f: &Form, scope: Scope) -> (Vec<ModeChoice>, usize) {
+        let (backend, login_profile) = f.agent_of(scope);
+        self.choices_on(backend, login_profile, f.runs(scope).mode.as_deref())
+    }
+
+    /// What agent `backend` on `login_profile` offers, and which one `mode` shows as.
+    pub(in crate::tui) fn choices_on(
+        &self,
+        backend: &str,
+        login_profile: Option<&str>,
+        mode: Option<&str>,
+    ) -> (Vec<ModeChoice>, usize) {
+        let Some(modes) = self.modes.get(&Self::model_key(backend, login_profile)) else {
+            return (vec![ModeChoice::unlisted(mode, true)], 0);
         };
         let mut choices: Vec<ModeChoice> = modes.iter().map(ModeChoice::of).collect();
         let at = |id: &str| choices.iter().position(|c| c.mode.as_deref() == Some(id));
-        let found = match f.mode.as_deref() {
+        let found = match mode {
             Some(id) if at(id).is_some() => at(id),
             None | Some(AUTO) => at(ASK),
             Some(_) => None,
         };
         let selected = found.unwrap_or_else(|| {
-            choices.push(ModeChoice::unlisted(f.mode.as_deref(), false));
+            choices.push(ModeChoice::unlisted(mode, false));
             choices.len() - 1
         });
         (choices, selected)
     }
 
-    /// The choice the form's setting shows as.
-    pub fn mode_choice(&self, f: &Form) -> ModeChoice {
-        let (mut choices, selected) = self.mode_choices(f);
+    /// What a thread's permissions show as, named as the agent it runs on lists its mode (a thread's page header).
+    pub fn permissions_shown(&self, p: &super::Permissions) -> String {
+        let (mut choices, selected) = self.choices_on(&p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+        choices.swap_remove(selected).label
+    }
+
+    /// The choice `scope`'s setting shows as.
+    pub fn mode_choice(&self, f: &Form, scope: Scope) -> ModeChoice {
+        let (mut choices, selected) = self.mode_choices(f, scope);
         choices.swap_remove(selected)
     }
 
@@ -79,10 +96,10 @@ impl App {
         listed.map_or(id, |m| m.name.as_str())
     }
 
-    pub(super) fn cycle_mode(&self, f: &mut Form, d: isize) {
-        let (choices, selected) = self.mode_choices(f);
+    pub(super) fn cycle_mode(&self, f: &mut Form, scope: Scope, d: isize) {
+        let (choices, selected) = self.mode_choices(f, scope);
         if let Some(mode) = &choices[cycle(selected, d, choices.len())].mode {
-            f.mode = Some(mode.clone());
+            f.runs_mut(scope).mode = Some(mode.clone());
         }
     }
 }
@@ -102,7 +119,7 @@ mod tests {
     }
 
     fn labels(app: &App, f: &Form) -> Vec<String> {
-        app.mode_choices(f).0.into_iter().map(|c| c.label).collect()
+        app.mode_choices(f, Scope::Chat).0.into_iter().map(|c| c.label).collect()
     }
 
     #[tokio::test]
@@ -112,23 +129,23 @@ mod tests {
             {"id": "read-only", "name": "Read-only"}, {"id": "agent-full-access", "name": "Full access"}]});
         app.modes.insert(("codex".into(), None), parse_modes(&codex));
         let mut f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": "auto"}));
-        let auto = app.mode_choice(&f);
+        let auto = app.mode_choice(&f, Scope::Chat);
         assert_eq!((auto.label.as_str(), auto.note.as_deref()), ("Auto review", Some("Only ask for unsafe actions")));
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access"]);
         assert_eq!(app.mode_name("codex", None, "read-only"), "Read-only");
-        app.cycle_mode(&mut f, 1);
-        assert_eq!(f.mode.as_deref(), Some("read-only"));
-        app.cycle_mode(&mut f, 1);
+        app.cycle_mode(&mut f, Scope::Chat, 1);
+        assert_eq!(f.chat.mode.as_deref(), Some("read-only"));
+        app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.changes(), json!({"mode": "agent-full-access"}));
 
         // A bot without a mode is the agent's default, and one in a mode the list lacks shows it; neither is offered
         // back once left.
-        f.mode = None;
+        f.chat.mode = None;
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Ask me"]);
-        f.mode = Some("bypassPermissions".into());
-        assert_eq!(app.mode_choice(&f).label, "bypassPermissions");
-        app.cycle_mode(&mut f, 1);
-        assert_eq!(f.mode.as_deref(), Some("auto"));
+        f.chat.mode = Some("bypassPermissions".into());
+        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "bypassPermissions");
+        app.cycle_mode(&mut f, Scope::Chat, 1);
+        assert_eq!(f.chat.mode.as_deref(), Some("auto"));
 
         // An agent without modes lists Codync's two; Auto there is Ask me. One whose list hasn't come shows its own.
         let own =
@@ -136,13 +153,13 @@ mod tests {
         app.modes.insert(("gemini".into(), None), parse_modes(&own));
         let mut f = form(&mut app, &json!({"id": "b", "backend": "gemini", "mode": "auto"}));
         assert_eq!(labels(&app, &f), ["Ask me", "Approve automatically"]);
-        assert_eq!(app.mode_choice(&f).label, "Ask me");
-        app.cycle_mode(&mut f, 1);
-        assert_eq!(f.mode.as_deref(), Some(APPROVE));
+        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Ask me");
+        app.cycle_mode(&mut f, Scope::Chat, 1);
+        assert_eq!(f.chat.mode.as_deref(), Some(APPROVE));
         let f = form(&mut app, &json!({"id": "b", "backend": "other", "mode": "auto"}));
         assert_eq!(labels(&app, &f), ["Auto"]);
         // Codync's own on an agent with modes: by its name, not its id.
         let f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": APPROVE}));
-        assert_eq!(app.mode_choice(&f).label, "Approve automatically");
+        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Approve automatically");
     }
 }

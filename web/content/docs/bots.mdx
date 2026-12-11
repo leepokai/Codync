@@ -43,7 +43,7 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 - **Model:** **Default** or one of the models the agent lists. Some models have their own options, such as reasoning effort, each with its own row.
 - **Fast mode:** shown when the agent offers it for the model (Claude Code and Codex do). Faster replies for more usage.
 - **Fallbacks:** other agents that carry on when this one runs out of usage or can't answer. See [Agent fallbacks](/docs/agent-fallbacks).
-- **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
+- **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. The **Threads' agent** card has its own **Permissions**, **Standard / Fast** and **Summarize long chats**, as the chat's agent card does. Turning it on starts the threads on the bot's own agent, model, fallbacks and those settings. Changing them inside a thread, or picking a model there, updates Thread settings too (the model becomes the threads' agent, as a pick in the chat becomes the bot's); the chat's settings never change.
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 

@@ -141,6 +141,12 @@ extension BotStore {
         perform(replay: true) { try await $0.followBot(botId: botId, taskId: taskId) }
     }
 
+    /// `botId`'s task `taskId` drops the permissions, Fast mode and compaction it keeps of its own and takes its bot's
+    /// threads' again (`setThreadOptions` with `follow`); sync brings its row with it.
+    public func useBotSettings(_ botId: String, taskId: String) {
+        perform(replay: true) { try await $0.setThreadOptions(botId: botId, taskId: taskId, options: .followBot) }
+    }
+
     // MARK: dev servers
 
     /// A refusal shows; the bot's next update shows the rest.

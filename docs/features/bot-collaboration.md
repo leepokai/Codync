@@ -34,7 +34,8 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
   the conversation it was asked from (none: the sender's own chat), `links` the rows that mirror its status.
 - The reply is an ordinary `agent` entry; a failure or cancellation is an error notice there.
 - Each of this computer's two bots gets a link row in its own chat: a `notice` with `data: {text, style: "info",
-  conversation: {id, name, status}}` (`text` the request, shortened; `name` the other side's).
+  conversation: {id, name, status, incoming}}` (`text` the request, shortened; `name` the other side's; `incoming` on
+  the asked bot's, so its chat reads "Message from" rather than "Messaged").
 
 Notices an older host wrote (`delegationId`, `botMessage`) stay as plain text rows; nothing is migrated, and one left
 open is closed at start.

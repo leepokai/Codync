@@ -32,7 +32,7 @@ const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what)
 
 const head = 'a'.repeat(40)
 const facts = { title: 't', author: 'someone', external: true, head_sha: head, head_ref: 'fix/x', base: 'dev', cross_repository: true, maintainer_can_modify: true }
-const clean = { verdict: 'clean', findings: [], checked: 'x', facts }
+const clean = { verdict: 'clean', findings: [], scan: [], checked: 'x', facts }
 const bug = { kind: 'bug_fix', approach: 'sound', deviations: [], excessive_reasons: [], status: 'open', contribution: 'real', reasons: '', author_owes: [], summary: 's', drafts: { merged: 'thanks', changes: 'please change', decide: 'closing or asking' } }
 const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
@@ -76,6 +76,21 @@ for (const [what, args, change] of [
   x = await run(args, { ...short, ...change })
   check(!x.ran('shortcut:') && x.ran('workflow:'), `${what}: no shortcut, after-code-change: ${x.calls}`)
 }
+// The security scan: a high finding the lens judged real holds even a bug fix for the maintainer; a false positive or a
+// warning doesn't. Once approved, the finding goes on after-code-change's must-check list.
+const scanned = (level, real) => ({ ...clean, scan: [{ tool: 'gitleaks', where: 'a.ts:3', level, real, why: 'an AWS key' }] })
+x = await run('pr 1', { ...short, 'security:': scanned('high', true) })
+check(x.outcome === 'ask' && !x.ran('confirm:') && x.results[0].why.includes('gitleaks a.ts:3'), `a real high scan finding asks: ${x.outcome}`)
+for (const [level, real] of [['high', false], ['warn', true]]) {
+  x = await run('pr 1', { ...short, 'security:': scanned(level, real) })
+  check(x.outcome === 'merged', `a ${level} finding judged ${real ? 'real' : 'false'} goes on: ${x.outcome}`)
+}
+x = await run({ items: 'pr 1', approved: [1] }, { ...pr, 'security:': scanned('high', true) })
+check(x.outcome === 'merged' && x.passed['after-code-change'].check.some((c) => c.startsWith('security scan: gitleaks')), `approved: the reviewer must settle it: ${x.passed['after-code-change']?.check}`)
+check(x.prompts['security:code:pr#1'].includes('tools/security-scan.py 1 --head'), 'the code lens runs the scanners first')
+const { scan: _, ...unscanned } = clean
+x = await run('pr 1', { ...short, 'security:': unscanned })
+check(!x.ran('confirm:') && !x.ran('shortcut:') && x.outcome !== 'merged', `a lens without its scan results stops: ${x.outcome}`)
 x = await run('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
 for (const answer of [{ status: 'head_moved', detail: 'new commit' }, null]) {
@@ -222,6 +237,30 @@ for (const [what, judged] of [['farming', { ...feature, contribution: 'farming' 
   x = await run({ items: 'pr 55', approveSmallFeatures: true }, { ...pr, ...planOf(tier(55, 'lite')), 'judge:': judged })
   check(x.outcome === 'ask' && !x.ran('confirm:'), `pre-approval doesn't cover ${what}: ${x.outcome}`)
 }
+
+// Outside code (docs/guides/security-check.md#running-outside-code): an outside PR's code runs only in the VM, with
+// its git hooks off, until the maintainer approves it for this Mac; our own PRs run here as before.
+x = await run('pr 60', pr)
+check(x.passed['after-code-change'].untrusted === true && x.results[0].ranOn.includes('VM'), `an outside PR runs in the VM: ${JSON.stringify(x.passed['after-code-change'].untrusted)}`)
+check(x.prompts['confirm:pr#60'].includes('untrusted-vm.py run') && x.prompts['confirm:pr#60'].includes('GIT_CONFIG_VALUE_0=/dev/null gh pr checkout'), 'confirm runs its code in the VM and checks it out with its hooks off')
+check(!/`python3 tools\//.test(x.prompts['confirm:pr#60']) && x.prompts['confirm:pr#60'].includes('python3 <main checkout>/tools/pr-gate.py 60'), 'confirm runs the main checkout\'s pr-gate.py, never the branch\'s copy')
+check(!x.prompts['confirm:pr#60'].includes('--is-ancestor'), 'only an approved rerun continues an earlier worktree')
+x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
+x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
+check(x.passed['after-code-change'].untrusted === true, 'an author nobody named counts as outside')
+x = await run({ items: 'pr 63', runOnMac: [{ number: 63, head }] }, pr)
+check(x.passed['after-code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
+check(x.prompts['confirm:pr#63'].includes(`merge-base --is-ancestor ${head} HEAD`), 'an approved rerun continues the earlier VM review\'s worktree instead of stopping on it as leftover work')
+// The approval is for the head the maintainer read: a commit pushed after it runs in the VM again.
+x = await run({ items: 'pr 66', runOnMac: [{ number: 66, head: 'b'.repeat(40) }] }, pr)
+check(x.passed['after-code-change'].untrusted === true && x.prompts['confirm:pr#66'].includes('untrusted-vm.py run') && x.results[0].ranOn.includes('VM'), `an approval of another head doesn't cover this one: ${x.results[0].ranOn}`)
+check(await run({ items: 'pr 67', runOnMac: [67] }, pr).then(() => false, (e) => /runOnMac/.test(e.message)), 'an approval that names no head is refused')
+x = await run('pr 64', { ...pr, afterCodeChange: { blocked: 'waits', macApproval: 'the walk needs this Mac: the iPhone simulator flows (chat)', next: 'n', e2e: { checks: [] } } })
+check(x.outcome === 'approve_mac' && x.results[0].why.includes('iPhone') && x.results[0].next.includes('runOnMac'), `a walk that needs this Mac asks the maintainer: ${x.outcome}`)
+x = await run('pr 65', { ...short, ...planOf(tier(65, 'lite', { files: [{ path: 'host/src/chat/a.rs', additions: 10 }, { path: 'host/src/chat/a_tests.rs', additions: 20 }] })) })
+check(x.ran('shortcut:') && x.prompts['confirm:pr#65'].includes('untrusted-vm.py run'), 'the shortcut proves an outside PR\'s tests in the VM too')
+check(!/`python3 tools\//.test(x.prompts['shortcut:pr#65']), 'the shortcut runs the main checkout\'s pr-gate.py')
 
 if (failures) process.exit(1)
 console.log('ok')

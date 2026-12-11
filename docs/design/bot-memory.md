@@ -70,7 +70,7 @@ Reading the current implementation turned up these problems.
   loading the new opening. The compaction that just ran already re-recorded the old prompt, so the new one is
   picked up only at the following compaction.
 - **Non-Claude harnesses lose the profile.**
-  - `<bot-profile>` is sent only in a session's first message (`host/src/agent/bot/turn.rs`).
+  - `<bot_profile>` is sent only in a session's first message (`host/src/agent/bot/turn.rs`).
   - Codex keeps only the last 20k tokens of user messages verbatim when it compacts locally
     (`COMPACT_USER_MESSAGE_MAX_TOKENS`). Remote compaction keeps developer messages only behind a feature flag.
   - `codex-acp` passes developer instructions only on `session/new`, not on load or resume.
@@ -365,7 +365,7 @@ it offers (`Instructions` in `agent/bot`):
    unstable): when an agent advertises `sessionCapabilities.systemPrompt`, the opening goes as
    `{"mode": "append", "content": [text]}` on `session/new` and `session/load` (the session's current snapshot). The
    agent keeps it at system level, across compaction.
-3. **Every other agent: the first message.** A `<bot-profile>` block precedes the first prompt of a new session, and each retry until a prompt carrying it succeeds (the snapshot's `unprompted`, kept across a host restart).
+3. **Every other agent: the first message.** A `<bot_profile>` block precedes the first prompt of a new session, and each retry until a prompt carrying it succeeds (the snapshot's `unprompted`, kept across a host restart).
    After a compaction the next prompt carries it again, saying it replaces any earlier profile, so the agent
    never holds two versions that disagree. The compaction is the agent's `compaction_update`, or, for an agent
    that never sent one, its `usage_update.used` falling below half of a previous value of at least 20k. A stream's
@@ -525,7 +525,7 @@ The keep-list also lives in the opening, so harness-initiated compactions see it
 `pre_tokens`/`post_tokens`, or a sudden drop in `usage_update.used` for harnesses that don't notify. Then:
 
 1. Reset the ledger's delivered number to the opening's, and send one merged delta.
-2. Re-send `<bot-profile>` to non-Claude harnesses. Do the same after every resume.
+2. Re-send `<bot_profile>` to non-Claude harnesses. Do the same after every resume.
 3. Store the summary as a transcript entry and show an "Earlier conversation summarized" card.
    - Codex's `compaction_update` carries no summary. For Codex the host builds the card from its own transcript:
      the boundary plus the latest turns.

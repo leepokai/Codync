@@ -2989,12 +2989,12 @@
   "Settings picked for this thread": "Impostazioni scelte per questo thread",
   "U uses the bot's settings": "U usa le impostazioni del bot",
   "m permissions · v Fast · c summarize": "m permessi · v Veloce · c riassumi",
-  "Talking with {name}": "In conversazione con {name}",
-  "Conversation with {name}": "Conversazione con {name}",
   "Waiting for you": "In attesa di te",
-  "Replied": "Risposto",
   "Didn't complete": "Non completato",
   "Limit bot-to-bot rounds": "Limita i passaggi tra bot",
   "How many times bots can pass a request back and forth before it stops.": "Quante volte i bot possono rimpallarsi una richiesta prima che si fermi.",
-  "From conversation {name}": "Dalla conversazione {name}"
+  "From conversation {name}": "Dalla conversazione {name}",
+  "Messaged": "Messaggio a",
+  "Message from": "Messaggio da",
+  "{count} messages with": "{count} messaggi con"
 }

@@ -57,6 +57,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [codync-network and cloud assistants: design](design/codync-network.md) (why iroh, connectors and relays, trust, addresses, quiet letters, the connector's choices, next steps)
 - [Context and memory](features/context-and-memory.md)
 - [Usage limits](features/usage-limits.md) (which agents show, how each one is read, and which can't be; the rule for brakes: off by default, in the bot's Limits section, adjustable; every brake listed)
+- [Thread communication](design/thread-communication.md) (when threads need to talk, why not codync-network or the agents' own messaging, research and sources)
 - [Bot memory and compaction](design/bot-memory.md) (design; storage, gate and dreaming built, compaction to come)
 - [Bot memory research](design/bot-memory-research.md) (files vs. database, embeddings, open-source systems, harness instructions)
 - [Bot workspaces](features/bot-workspaces.md)

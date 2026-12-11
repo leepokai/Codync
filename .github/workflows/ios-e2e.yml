@@ -33,8 +33,13 @@ jobs:
   ios:
     # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
     runs-on: xcode-27
-    # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator.
-    timeout-minutes: 240
+    permissions:
+      contents: read
+      pull-requests: read
+    # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator. The
+    # first full run (2026-12-12) was still running them at the old 4 hours and the cancelled job's log was lost, so
+    # the flows get a step limit of their own, which ends the step with its log and artifacts, inside GitHub's 6 hours.
+    timeout-minutes: 360
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
@@ -70,7 +75,16 @@ jobs:
           shared-key: mobile-e2e-macos
           # Saved at night, on the default branch, where a release pull request can read it.
           save-if: ${{ github.event_name == 'schedule' }}
+      # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
+      # (no install scripts: Electron's download isn't needed).
+      - name: Install the stand-ins' tools
+        run: |
+          command -v ffmpeg > /dev/null || brew install ffmpeg
+          npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
       - name: Start a host
+        env:
+          # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
+          GH_TOKEN: ${{ github.token }}
         run: tools/ci-e2e-host.sh
       - name: Install Maestro
         run: |
@@ -79,9 +93,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Every flow CI can run, on the simulator
+        timeout-minutes: 280
         run: tools/ci-e2e-flows.sh --all
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !success() }}
         with:
           name: ios-e2e
           path: |

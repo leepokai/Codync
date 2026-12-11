@@ -40,7 +40,17 @@ export const CHECKS = [
   {
     name: 'prompt-format',
     run: (src) => promptFormat(src),
-    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md). A file in PROMPT_PENDING may keep only its counted old lines until it moves over; lower its count when you take some out.",
+    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
+  },
+  {
+    name: 'hidden-unicode',
+    run: (src) => src.grep(HIDDEN_UNICODE, ['.'], ['-I'], '-P').map(escapeHidden),
+    message: 'Take out the invisible or reordering character (zero-width space, bidi override or isolate, word joiner, BOM, tag character): it hides or reorders text a reviewer reads (trojan source). Write it as an escape (`\\u202e`) where code needs one (docs/guides/security-check.md#tools).',
+  },
+  {
+    name: 'secret-files',
+    run: (src) => src.list(SECRET_FILES).filter((file) => !/(^|\/)\.env(\.[\w-]+)?\.example$/.test(file)),
+    message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
   },
   {
     name: 'build-number',
@@ -53,6 +63,20 @@ export const CHECKS = [
 
 const SUPPRESS = String.raw`@Suppress(Lint)?\(`
 
+/**
+ * Zero-width space, bidi embeddings, overrides and isolates, invisible operators and word joiner, BOM, and tag
+ * characters, as UTF-8 bytes (git's PCRE runs without UTF mode). Joiners (U+200C/D: emoji, Indic and Persian text)
+ * and the LRM/RLM marks (RTL text) are left alone: they don't reorder or hide code.
+ */
+const HIDDEN_UNICODE = String.raw`\xE2\x80[\x8B\xAA-\xAE]|\xE2\x81[\xA0-\xA4\xA6-\xA9]|\xEF\xBB\xBF|\xF3\xA0[\x80\x81]`
+/** A finding line with its hidden characters written out, so the log shows where they are. */
+const escapeHidden = (line) => line.replace(/[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
+  (c) => `\\u{${c.codePointAt(0).toString(16)}}`)
+/** File names that hold secrets: env files, private keys and certificates, keystores, profiles and token files. */
+const SECRET_FILES = ['.env', '.env.*', '.dev.vars', '*.pem', '*.p8', '*.p12', '*.pfx', '*.key', '*.ppk', '*.jks', '*.keystore',
+  '*.mobileprovision', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'token', '*.token', 'credentials.json', 'service-account*.json']
+  .map((name) => `**/${name}`)
+
 /** The bracket headers and quote marks the host's prompts used before `host/src/prompt` (docs/architecture/prompt-format.md). */
 const PROMPT_LEGACY = String.raw`\[Codync[: ]|\[Task\]( [A-Za-z"\\{]|["\\]|$)|«|»|\[The user|\[Your chat|\[Group chat|\[Attached files|\[sent files|\[Selected:|\[codync-network\]|\[Login for|\[Connection setup`
 /** Where prompt text is written: the host, its crates and the fake agents that read it. */
@@ -64,39 +88,17 @@ const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs',
 /** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
 const PROMPT_TAGS = 'host/src/prompt/tag.rs'
 const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
-/**
- * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
- * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
- * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
- */
-const PROMPT_PENDING = {
-  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
-}
-
-/** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
+/** Old-format prompt lines and hand-written tags; comment lines aside. */
 const promptFormat = (src) => {
   if (!src.exists(PROMPT_TAGS)) return []
   const tags = promptTags(src)
   if (!tags.length) return [`${PROMPT_TAGS}: no tag names read from its tags! list`]
   const pattern = `${PROMPT_LEGACY}|</?(${tags.join('|')})([ >/]|$)`
   const paths = [...PROMPT_PATHS, ...PROMPT_OWN.map((own) => `:(exclude,glob)${own}`)]
-  const byFile = new Map()
-  for (const line of src.grep(pattern, paths)) {
-    const [, file, text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
-    if (!file || /^\s*(\/\/|#|\*)/.test(text)) continue
-    byFile.set(file, [...(byFile.get(file) ?? []), line])
-  }
-  const findings = []
-  for (const [file, lines] of byFile) {
-    const allowed = PROMPT_PENDING[file]?.lines ?? 0
-    if (lines.length > allowed) findings.push(...(allowed ? [`${file}: ${lines.length} lines, PROMPT_PENDING allows ${allowed}`] : []), ...lines)
-  }
-  // Whole-tree runs also hold each count to what is left, so a migrated line can't come back.
-  for (const [file, { lines }] of Object.entries(PROMPT_PENDING)) {
-    const found = byFile.get(file)?.length ?? 0
-    if (src.files([file]).length && src.exists(file) && found < lines) findings.push(`${file}: ${found} old-format lines left, PROMPT_PENDING says ${lines}: lower it${found ? '' : ' (take the entry out)'}`)
-  }
-  return findings
+  return src.grep(pattern, paths).filter((line) => {
+    const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
+    return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
+  })
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
@@ -164,9 +166,9 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
-  const git = (args, { emptyOnNoMatch = false } = {}) => {
+  const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 })
+      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
     } catch (error) {
       // git grep exits 1 when nothing matches.
       if (emptyOnNoMatch && error.status === 1) return ''
@@ -186,9 +188,11 @@ const source = (cwd, staged) => {
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
-    const ours = lines(git(['diff', '--cached', '--name-only', '--diff-filter=d', '--', ...paths]))
+    // NUL-separated: a line-per-file list quotes names with spaces or non-ASCII, which then match no path.
+    const names = (args) => git(['diff', '--cached', '--name-only', '-z', ...args, '--', ...paths]).split('\0').filter(Boolean)
+    const ours = names(['--diff-filter=d'])
     if (!merging) return ours
-    const theirs = new Set(lines(git(['diff', '--cached', '--name-only', 'MERGE_HEAD', '--', ...paths])))
+    const theirs = new Set(names(['MERGE_HEAD']))
     return ours.filter((file) => theirs.has(file))
   }
   return {
@@ -199,12 +203,17 @@ const source = (cwd, staged) => {
       const specs = paths.map((path) => `:(glob)${path}`)
       return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
     },
-    /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
-    grep(pattern, paths, extra = []) {
-      if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, '-E', pattern, '--', ...paths], { emptyOnNoMatch: true }))
+    /**
+     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
+     * runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2, not
+     * a byte.
+     */
+    grep(pattern, paths, extra = [], syntax = '-E') {
+      const options = { emptyOnNoMatch: true, env: syntax === '-P' ? { LC_ALL: 'C' } : undefined }
+      if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, syntax, pattern, '--', ...paths], options))
       const files = changed(paths)
       if (!files.length) return []
-      return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, '-E', pattern, '--', ...files], { emptyOnNoMatch: true }))
+      return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, syntax, pattern, '--', ...files], options))
     },
     /** Whether `file` is in the working tree, or in the index when staged. */
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),

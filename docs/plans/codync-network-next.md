@@ -10,7 +10,7 @@ networks of 8, 9 and 10. 2.28.0 shipped the network (`host/crates/network`, crat
 
 Today every network and assistant setting is a command on the computer (`codync-host network …`,
 `codync-host cloud --assistants on|off`). The apps only show the result: a conversation with a bot on another
-computer reads "Talking with Reviewer on laptop". And there are no access rules: any agent on any member computer can
+computer reads "Messaged Reviewer on laptop". And there are no access rules: any agent on any member computer can
 message any visible bot on any other.
 
 The work is split into packages, in the order to build them. Each one ships on its own.
@@ -250,8 +250,9 @@ needing a design decision first:
 - Budgets per sending computer as well as per pair of agents (the sending agent's name is the sender's word), and a
   cap on the pairs the guard remembers.
 - Rules naming a computer by its key, not its name, which can be taken again after a removal.
-- Letters knocked into Claude Code and Codex sessions: the body inside a random boundary, and the daemon offering
-  those sessions only to computers an allow rule names.
+- Letters knocked into Claude Code and Codex sessions: the daemon offering those sessions only to computers an
+  allow rule names. (Built: each letter's body inside a random boundary, a `<codync_network_message>` closed only by
+  its delivery's nonce, and the reply command's sender-chosen values shell-quoted, `reach::as_text`.)
 - A reply matched to its waiting request only from the computer the request went to (`chat/team/remote.rs`).
 - An `asked` entry expiring, so meta-less answers stop passing the rules after a while.
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).

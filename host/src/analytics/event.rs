@@ -329,6 +329,10 @@ pub enum Event {
     ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
+    /// A thread was told its changes would conflict with another thread's (`files`).
+    ThreadOverlapNoticed,
+    /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
+    ThreadOverlapFailed,
     /// A thread's wait for another thread's answer ended.
     ThreadWaitEnded,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
@@ -707,6 +711,8 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
+            Self::ThreadOverlapNoticed => "thread_overlap_noticed",
+            Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",

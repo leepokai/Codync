@@ -44,6 +44,12 @@ impl Element {
         self
     }
 
+    /// A session's instructions as already rendered (their own tags, outside words escaped as they went in).
+    pub fn rendered(mut self, instructions: &str) -> Self {
+        self.lines.push(instructions.to_owned());
+        self
+    }
+
     /// A tag inside this one.
     pub fn child(mut self, child: &Self) -> Self {
         self.lines.push(child.to_string());

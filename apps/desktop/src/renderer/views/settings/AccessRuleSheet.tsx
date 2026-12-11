@@ -27,7 +27,7 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
     { id: 'session:*', label: 'Any session' },
     ...(store.network?.sessions ?? []).map((s) => ({ id: `session:${s.address}`, label: s.address })),
   ]
-  const bots = [...store.bots.values()].filter((b) => !b.hidden && !b.plain).map((b) => ({ id: b.id, label: b.name }))
+  const bots = [...store.bots.values()].filter((b) => !b.hidden && !b.plain && !b.conversation).map((b) => ({ id: b.id, label: b.name }))
 
   const save = async () => {
     if (busy) return

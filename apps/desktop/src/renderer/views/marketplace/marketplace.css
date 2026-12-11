@@ -638,3 +638,30 @@ textarea.market-field {
   min-width: 160px;
   min-height: calc(40px * var(--scale));
 }
+/* The MCP card: rows of text, no dots or fills. */
+.mcp-group {
+  padding-block: 2px;
+}
+.mcp-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mcp-row-button,
+.mcp-more,
+.mcp-refresh {
+  text-align: start;
+  cursor: pointer;
+}
+.mcp-row-button {
+  width: 100%;
+}
+.mcp-reason {
+  white-space: pre-wrap;
+}
+.mcp-skeleton .skeleton-title {
+  display: block;
+}
+.mcp-footer.loading {
+  opacity: 0.6;
+}

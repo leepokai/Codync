@@ -21,7 +21,7 @@ pub struct InFlight(Mutex<HashMap<InFlightKey, Slot>>);
 type Slot = Arc<OnceCell<Result<Value, String>>>;
 
 impl InFlight {
-    pub(super) async fn get(
+    pub(crate) async fn get(
         &self,
         backend: &str,
         login_profile: Option<&str>,

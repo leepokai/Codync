@@ -73,17 +73,6 @@ impl App {
                 let text = v["text"].as_str().unwrap_or_default().to_owned();
                 self.dev_server_logs(&id, Ok(text));
             }
-            Reply::BotChat { bot, peer } => {
-                let entries = entries_of(&v);
-                for o in &mut self.overlays {
-                    if let Overlay::BotChat(c) = o
-                        && c.bot == bot
-                        && c.peer == peer
-                    {
-                        c.fetched = Some(entries.clone());
-                    }
-                }
-            }
             Reply::Workflow(reply) => self.workflow_reply(reply, &v),
             Reply::Routines(bot) => {
                 if v["routines"].is_array() {
@@ -120,6 +109,17 @@ impl App {
                     {
                         gear.lists = Some(lists.clone());
                         gear.failed = false;
+                    }
+                }
+            }
+            Reply::Mcp(backend, login, ask_id) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Gear(gear) = overlay
+                        && gear.backend == backend
+                        && gear.login() == login.as_deref()
+                        && gear.ask_id == ask_id
+                    {
+                        gear.mcp = super::Mcp::parse(&v);
                     }
                 }
             }
@@ -374,17 +374,6 @@ impl App {
             Reply::Plan(task) => self.plan_read(task, Err(&e)),
             Reply::ThreadSent(task) => self.thread_sent(task, Err(e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),
-            Reply::BotChat { bot, peer } => {
-                for o in &mut self.overlays {
-                    if let Overlay::BotChat(c) = o
-                        && c.bot == *bot
-                        && c.peer == *peer
-                    {
-                        c.fetched.get_or_insert_with(Vec::new);
-                    }
-                }
-                self.flash(&e);
-            }
             Reply::SkillDetails(id) => {
                 for o in &mut self.overlays {
                     if let Overlay::Skill(s) = o
@@ -419,6 +408,17 @@ impl App {
                     }
                 }
                 self.flash(&e);
+            }
+            Reply::Mcp(backend, login, ask_id) => {
+                for o in &mut self.overlays {
+                    if let Overlay::Gear(gear) = o
+                        && gear.backend == *backend
+                        && gear.login() == login.as_deref()
+                        && gear.ask_id == *ask_id
+                    {
+                        gear.mcp = super::Mcp::Failed;
+                    }
+                }
             }
             Reply::Workflow(reply) => self.workflow_failed(reply, &e),
             Reply::MemoryEdited(_)
@@ -513,7 +513,6 @@ impl App {
     }
 }
 
-/// The entries in a host reply (`callEntries`, `botConversation`).
 /// What copying a routine's curl command says about where it works.
 fn webhook_copied(v: &Value) -> &'static str {
     if v["url"].is_string() {
@@ -525,6 +524,7 @@ fn webhook_copied(v: &Value) -> &'static str {
     }
 }
 
+/// The entries in a host reply (`callEntries`).
 fn entries_of(v: &Value) -> Vec<Entry> {
     v["entries"].as_array().into_iter().flatten().filter_map(Entry::parse).map(|(_, e)| e).collect()
 }

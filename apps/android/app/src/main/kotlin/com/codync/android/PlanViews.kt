@@ -79,7 +79,7 @@ import kotlinx.coroutines.CancellationException
         PlanLine("list.bullet.clipboard", fill(tr("From plan · {title} · v{version}"), "title" to plan.title, "version" to "$version"),
             Modifier.testTag("thread-from-plan")) { open(plan.id) }
     }
-    CodyncDialog("Planning · read only", explaining, { explaining = false }, hold?.explanation, cancel = "OK") { emptyList() }
+    NoticeDialog("Planning · read only", explaining, { explaining = false }, hold?.explanation)
 }
 
 /** One of [PlanLines]: a quiet line, a tap away from [action] when there is one. */

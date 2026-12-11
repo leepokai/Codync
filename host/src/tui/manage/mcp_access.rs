@@ -341,8 +341,12 @@ impl App {
             let address = x["address"].as_str().unwrap_or_default().to_owned();
             sender(Kind::Session, (address.clone(), address))
         }));
-        let mut bots: Vec<(String, String)> =
-            self.bots.values().filter(|b| !b.hidden).map(|b| (b.id.clone(), b.name.clone())).collect();
+        let mut bots: Vec<(String, String)> = self
+            .bots
+            .values()
+            .filter(|b| !b.hidden && !b.conversation)
+            .map(|b| (b.id.clone(), b.name.clone()))
+            .collect();
         bots.sort_by_key(|b| b.1.to_lowercase());
         bots.insert(0, any("Any bot here"));
         let access = *s.levels_of(Kind::Cloud).first().unwrap_or(&Level::Deny);

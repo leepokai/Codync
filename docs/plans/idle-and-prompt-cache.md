@@ -176,8 +176,7 @@ a warm one as a write the size of the new message.
   that compaction runs five minutes before the cache expires, as before, then stops. It is tried once per stretch of
   idle (`idle_compacted` is set when it starts, so a failed one isn't queued again every minute) and only in the agent
   still running (`tend_idle`): never in a stopped one, nor in an adopted one, which a new process replaces on its next
-  turn. The compaction turn, and a reload of the session in the same process for its new opening, don't reset the
-  stop's clock (`turn.rs`, `session.rs`), so the agent stops at its next check. Compacting at the 10-minute stop
+  turn. The compaction turn doesn't reset the stop's clock (`turn.rs`; the session isn't loaded again for it), so the agent stops at its next check. Compacting at the 10-minute stop
   instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary would save
   nothing.
 - **Adopted agents** (`agent/bot/adopt.rs`): an agent the next host takes over keeps its last turn's end as its last

@@ -48,6 +48,8 @@ struct RunStatusRow: View {
     var back: (title: String, action: () -> Void)?
     /// Follow the bot: a thread drops its own pick.
     var follow: (() -> Void)?
+    /// Use the bot's settings: a thread drops the permissions, Fast mode and compaction it keeps of its own.
+    var useBot: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -55,10 +57,11 @@ struct RunStatusRow: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-            if back != nil || follow != nil {
-                HStack(spacing: 8) {
-                    if let back { Button(back.title, action: back.action).buttonStyle(.secondary) }
-                    if let follow { Button(L10n.tr("Follow the bot"), action: follow).buttonStyle(.secondary) }
+            if back != nil || follow != nil || useBot != nil {
+                // Wraps onto a second line where a row has more than fits.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { actions }
+                    VStack(alignment: .leading, spacing: 8) { actions }
                 }
             }
         }
@@ -69,6 +72,12 @@ struct RunStatusRow: View {
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-status")
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let back { Button(back.title, action: back.action).buttonStyle(.secondary) }
+        if let follow { Button(L10n.tr("Follow the bot"), action: follow).buttonStyle(.secondary) }
+        if let useBot { Button(L10n.tr("Use the bot's settings"), action: useBot).buttonStyle(.secondary) }
     }
 }
 

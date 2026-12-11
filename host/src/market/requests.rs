@@ -1,6 +1,7 @@
 //! Durable, non-secret connection requests. Only the client submits credentials;
 //! tools receive status, never credential values.
 use super::connectors;
+use crate::prompt::NoteKind;
 use crate::{
     agent::bot::Cmd,
     hub::Hub,
@@ -190,12 +191,12 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             text(args, "value")?,
         )?;
         let note = format!(
-            "[Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue your work.]",
+            "Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue your work.",
             login.site,
             login.id,
             if login.username.is_empty() { String::new() } else { format!(" (username {})", login.username) }
         );
-        return complete(hub, &e, id, note);
+        return complete(hub, &e, id, NoteKind::Login, &note);
     }
     let connector_id = request["connectorId"]
         .as_str()
@@ -236,29 +237,32 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
     hub.send_cmd(bot, Cmd::RefreshTools)?;
     let note = format!(
-        "[Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.]",
+        "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
         request["title"].as_str().unwrap_or("Connector")
     );
-    complete(hub, &e, id, note)
+    complete(hub, &e, id, NoteKind::Connection, &note)
 }
 
 /// Marks a request ready and resumes its bot once with `note`.
-fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, note: String) -> Result<Value> {
+/// The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
+/// connector's title are outside words).
+fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
     let mut data = e.data.clone();
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
     let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("Could not complete request"))?;
     let lane = Lane::main(&e.bot_id);
+    let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
         &format!("connection-ack-{id}"),
         &lane,
         EntryKind::User,
         0,
-        // Written for the user, not by them: memory doesn't take it as their words.
-        &json!({"text":note,"status":"queued","from":"host"}),
+        // Written for the user, not by them: memory doesn't take it as their words. A resend reads `told`.
+        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host"}),
     )?;
     if added {
-        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text: note })?;
+        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
     }
     Ok(json!({"entry":entry}))
 }
@@ -394,6 +398,10 @@ pub(super) mod tests {
         let history = hub.store.history("bot", i64::MAX, 100).unwrap();
         let history = serde_json::to_string(&history).unwrap();
         assert!(history.contains("type_login") && !history.contains("hunter2-private"));
+        // The chat shows the note as written; a resend of it reads the tagged note the bot heard.
+        let ack = hub.store.entry(&format!("connection-ack-{id}")).unwrap();
+        let told = NoteKind::Login.element().data(ack.data["text"].as_str().unwrap()).to_string();
+        assert_eq!(ack.data[crate::chat::prompt::TOLD], told);
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

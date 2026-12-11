@@ -132,7 +132,7 @@ import kotlinx.coroutines.launch
                     style = Type.body, color = Palette.secondary)
                 else Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     Text(tr("A bot picks its login profile under Agent in its settings. Bots that pick none use the default one."), style = Type.footnote, color = Palette.secondary)
-                    for (backend in shown) key(backend.id) { AgentLogins(backend, state, store) { agent = AgentTarget(backend) } }
+                    for (backend in shown) key(backend.id) { AgentLogins(backend, state, store, openSetup = { agent = AgentTarget(backend) }) }
                 }
             }
             ExtensionSection.Connectors -> when {

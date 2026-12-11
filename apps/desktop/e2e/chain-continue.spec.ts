@@ -61,8 +61,9 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     }
     const first = await make('Chain first', 'claude')
     const second = await make('Chain second', 'custom')
-    writeFileSync(join(first.cwd, 'handoff.json'), JSON.stringify({ target: second.id }))
-    writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id }))
+    // Each hands on after a moment, as a real agent would: with none the chain outruns what a dev build can draw.
+    writeFileSync(join(first.cwd, 'handoff.json'), JSON.stringify({ target: second.id, pause: 0.3 }))
+    writeFileSync(join(second.cwd, 'handoff.json'), JSON.stringify({ target: first.id, pause: 0.3 }))
 
     abortIfCleanedUp()
     await page.locator('.roster-row', { hasText: `Chain first ${stamp}` }).click()
@@ -72,7 +73,7 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     // No hop limit: the chain runs past 8 handoffs each way with no usage reading to stop it.
     const handoffs = () => {
       const row = hostStore((db) => db.prepare(
-        "SELECT COUNT(*) AS count FROM entries WHERE bot_id = ? AND json_extract(data, '$.delegationId') IS NOT NULL AND json_extract(data, '$.removed') IS NOT 1",
+        "SELECT COUNT(*) AS count FROM entries WHERE bot_id = ? AND json_extract(data, '$.conversation') IS NOT NULL AND json_extract(data, '$.removed') IS NOT 1",
       ).get(first.id)) as { count: number | bigint }
       return Number(row.count)
     }

@@ -65,6 +65,10 @@ name), the bot's own wins. Codync never overwrites or moves it, nor a link someo
   too: each place goes to the first file that claims it, in the table's order, so with a `CLAUDE.md` of the bot's own
   the project's root `CLAUDE.md` takes `.claude/CLAUDE.md` and the project's `.claude/CLAUDE.md` is kept out (*Not
   used: the bot has its own*; Claude Code reads one file there).
+- **`AGENTS.md` for Claude Code**: Claude Code reads `AGENTS.md` only in a folder without a `CLAUDE.md`. A project
+  with `AGENTS.md` and no `CLAUDE.md` gets its `AGENTS.md` linked by name as usual, and when the bot's folder has its
+  own `CLAUDE.md` (or keeps its own `AGENTS.md`), Codync also links the project's `AGENTS.md` at `.claude/CLAUDE.md`
+  so Claude Code reads it under the bot's own (the crate's `Item::stands_in_for`). Settings show the file as linked.
 - **Kept** where the agent reads one: `AGENTS.md` (Codex reads one per folder), `.claude/settings.json` (Claude Code
   has no project-level slot under it; key by key merging would need a copy), a skill of the same name. The project's
   isn't linked; settings show it as *Not used: the bot has its own*.

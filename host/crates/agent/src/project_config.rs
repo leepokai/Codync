@@ -55,12 +55,16 @@ pub struct Item {
     /// `./.claude/CLAUDE.md`). That place can be an item of its own too (the project's `.claude/CLAUDE.md`): an app
     /// that links them gives it to the first that claims it.
     pub layer: Option<&'static str>,
+    /// The item's file this one stands in for: an agent reads this file only in a folder without that one (Claude
+    /// Code reads `AGENTS.md` only where there is no `CLAUDE.md`). A folder with its own file there hides this one
+    /// from that agent, so an app that links it puts it at that item's `layer` too.
+    pub stands_in_for: Option<&'static str>,
     /// The agent reads it only in a folder the user trusted (Codex's `.codex/config.toml`).
     pub needs_trust: bool,
 }
 
 const fn item(path: &'static str, agent: &'static str, kind: Kind, category: Category) -> Item {
-    Item { path, agent, kind, category, layer: None, needs_trust: false }
+    Item { path, agent, kind, category, layer: None, stands_in_for: None, needs_trust: false }
 }
 
 /// Every project file or folder an agent reads from the folder it starts in, in the order they are shown.
@@ -75,7 +79,7 @@ pub const ITEMS: &[Item] = &[
     item(".claude/agents", "claude", Kind::Entries, Category::Agents),
     item(".claude/commands", "claude", Kind::Entries, Category::Commands),
     item(".claude/rules", "claude", Kind::Entries, Category::Rules),
-    item("AGENTS.md", "codex", Kind::File, Category::Instructions),
+    Item { stands_in_for: Some("CLAUDE.md"), ..item("AGENTS.md", "codex", Kind::File, Category::Instructions) },
     Item { needs_trust: true, ..item(".codex/config.toml", "codex", Kind::File, Category::Settings) },
     item(".agents/skills", "codex", Kind::Entries, Category::Skills),
     item("GEMINI.md", "gemini", Kind::File, Category::Instructions),
@@ -84,6 +88,11 @@ pub const ITEMS: &[Item] = &[
     item(".cursor/rules", "cursor", Kind::Entries, Category::Rules),
     item("opencode.json", "opencode", Kind::File, Category::Settings),
 ];
+
+/// The item at `path`.
+pub fn item_at(path: &str) -> Option<&'static Item> {
+    ITEMS.iter().find(|item| item.path == path)
+}
 
 /// One file or folder entry of a project's agent config that is there now.
 #[derive(Clone, Debug, PartialEq, Eq)]

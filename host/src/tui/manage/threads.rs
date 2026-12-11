@@ -102,6 +102,7 @@ struct ThreadReceipt {
     seq: i64,
     id: String,
     checking: Cell<Option<u64>>,
+    await_stream: Cell<Option<(u64, i64)>>,
 }
 
 pub(in crate::tui) struct ThreadSend {
@@ -423,13 +424,41 @@ impl App {
         }
     }
 
+    pub(in crate::tui) fn check_streamed_thread_sends(&self) {
+        for overlay in &self.overlays {
+            if let Overlay::Thread(sheet) = overlay
+                && let Some(sent) = &sheet.sending
+                && let Some(receipt) = &sent.receipt
+                && let Some((connection, revision)) = receipt.await_stream.get()
+                && self.thread_read_connection() == Some(connection)
+                && self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision
+            {
+                self.check_thread_receipt(sheet, sent, receipt);
+            }
+        }
+    }
+
     fn check_original_thread_send(&self, s: &ThreadSheet) -> bool {
-        let Some(sent) = s.sending.as_ref().filter(|sent| sent.thread != s.thread) else { return false };
+        let Some(sent) = s.sending.as_ref() else { return false };
         let Some(receipt) = &sent.receipt else { return false };
+        if let Some((connection, _)) = receipt.await_stream.get()
+            && self.thread_read_connection() == Some(connection)
+        {
+            return true;
+        }
+        if sent.thread == s.thread {
+            return receipt.checking.get().is_some_and(|c| self.thread_read_connection() == Some(c));
+        }
+        self.check_thread_receipt(s, sent, receipt);
+        true
+    }
+
+    fn check_thread_receipt(&self, s: &ThreadSheet, sent: &ThreadSend, receipt: &ThreadReceipt) {
         if let Some(connection) = s.confirmed_connection(self)
             && self.send_receipts.thread_read_connection() == Some(connection)
             && receipt.checking.get() != Some(connection)
         {
+            receipt.await_stream.set(None);
             receipt.checking.set(Some(connection));
             self.sheet(
                 "history",
@@ -437,7 +466,6 @@ impl App {
                 Reply::ThreadSendChecked { request: sent.request, epoch: self.mirror_epoch(), connection },
             );
         }
-        true
     }
 
     pub(in crate::tui) fn thread_send_checked(&mut self, request: Uuid, connection: u64, answer: Result<&Value, &str>) {
@@ -515,7 +543,7 @@ impl App {
         let confirmed = self.confirmed_thread_connection() == Some(connection)
             || self.replaying_mirror() && self.thread_read_connection() == Some(connection);
         for row in rows {
-            self.keep_thread_row(thread, row, confirmed);
+            self.keep_thread_row(thread, row, confirmed, Some(connection));
         }
         for o in &mut self.overlays {
             if let Overlay::Thread(s) = o
@@ -541,16 +569,20 @@ impl App {
             && self
                 .confirmed_thread_connection()
                 .is_some_and(|connection| self.send_receipts.accept_thread_rows(connection, 0));
-        self.keep_thread_row(thread, row, confirmed);
+        self.keep_thread_row(thread, row, confirmed, None);
     }
 
-    fn keep_thread_row(&mut self, thread: &str, row: Entry, confirmed: bool) {
+    fn keep_thread_row(&mut self, thread: &str, row: Entry, confirmed: bool, read_connection: Option<u64>) {
         if confirmed && self.thread_entries.agrees_with(thread, &row) {
             for overlay in &mut self.overlays {
                 if let Overlay::Thread(s) = overlay
-                    && s.sending
-                        .as_ref()
-                        .is_some_and(|sent| (sent.thread == thread || s.thread == thread) && sent.matches(&row))
+                    && let Some(sent) = &s.sending
+                    && (sent.thread == thread || s.thread == thread)
+                    && sent.matches(&row)
+                    && !sent.receipt.as_ref().and_then(|r| r.await_stream.get()).is_some_and(|(connection, rev)| {
+                        read_connection == Some(connection)
+                            && self.client.rev.load(std::sync::atomic::Ordering::Relaxed) < rev
+                    })
                 {
                     s.finish_send();
                 }
@@ -617,23 +649,36 @@ impl App {
                 && self.thread_entries.agrees_with(thread, row)
         });
         let current = s.confirmed_connection(self);
-        let confirmed = delivered.as_ref().is_some_and(|(_, row)| {
-            connection.is_some_and(|connection| {
-                Some(connection) == current
-                    && self.send_receipts.accept_thread_rows(connection, row.rev.unwrap_or_default())
-            })
+        let stream = delivered.as_ref().and_then(|(_, row)| {
+            let connection = connection.filter(|c| Some(*c) == current)?;
+            let revision = row.rev.unwrap_or_default();
+            self.send_receipts.accept_thread_rows(connection, revision).then_some((connection, revision))
         });
         let Overlay::Thread(s) = &mut self.overlays[index] else { return };
-        if confirmed {
-            s.finish_send();
-            return;
-        }
         s.restore_send_files();
         if let Some((thread, row)) = delivered
             && let Some(sent) = &mut s.sending
         {
             sent.thread = thread;
-            sent.receipt = Some(ThreadReceipt { seq: row.seq, id: row.id, checking: Cell::default() });
+            sent.receipt = Some(ThreadReceipt {
+                seq: row.seq,
+                id: row.id,
+                checking: Cell::default(),
+                await_stream: Cell::new(stream),
+            });
+            if let Some((_, revision)) = stream {
+                if self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision
+                    && self
+                        .thread_entries
+                        .0
+                        .get(&sent.thread)
+                        .and_then(|rows| rows.get(&row.seq))
+                        .is_some_and(|(_, held)| sent.matches(held))
+                {
+                    s.finish_send();
+                }
+                return;
+            }
         }
         if let Err(error) = answer {
             self.flash(&error);
@@ -1166,6 +1211,26 @@ mod tests {
             "data": {"text": sent.text, "clientNonce": sent.nonce}}})
     }
 
+    fn stream_thread_entry(app: &mut App, entry: &Value) {
+        app.on_msg(Msg::Event(
+            json!({"type": "threadEntry", "thread": entry["botId"], "rev": entry["rev"], "entry": entry}),
+        ));
+    }
+
+    fn reply_and_stream(app: &mut App, reply: After, result: Result<Value, String>) {
+        let entry = result.as_ref().ok().map(|value| value["entry"].clone());
+        app.on_msg(Msg::Reply(reply, result));
+        if let Some(entry) = entry {
+            stream_thread_entry(app, &entry);
+        }
+    }
+
+    fn deliver_thread_send(app: &mut App) {
+        let reply = send_reply(app);
+        let sent = delivery(app);
+        reply_and_stream(app, reply, Ok(sent));
+    }
+
     fn writable_task() -> Msg {
         Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": [
             {"id": "1", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}
@@ -1245,6 +1310,50 @@ mod tests {
                 (if edited { "sent text plus edits" } else { "" }, std::slice::from_ref(&added)),
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_thread_receipt_ahead_of_the_stream_keeps_files_until_the_same_row_arrives() {
+        let mut app = test_app();
+        hello(&mut app);
+        let file = PathBuf::from("as-yet-unsent.txt");
+        open_draft(&mut app, "", file.clone());
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let reply = send_reply(&app);
+        let sent = delivery(&app);
+        app.on_msg(Msg::Reply(reply, Ok(sent.clone())));
+        let request = sheet(&app).sending.as_ref().unwrap().request;
+        app.on_msg(Msg::Reply(read_reply(&app, "thread-1"), Ok(json!({"entries": [sent["entry"]]}))));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(sheet(&app).sending.as_ref().unwrap().request, request);
+        assert_eq!(sheet(&app).files, std::slice::from_ref(&file));
+        let mut other = sent["entry"].clone();
+        other["data"]["clientNonce"] = "a different send".into();
+        stream_thread_entry(&mut app, &other);
+        assert!(sheet(&app).sending.is_some());
+        stream_thread_entry(&mut app, &sent["entry"]);
+        assert!(sheet(&app).sending.is_none() && sheet(&app).files.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_retried_thread_send_without_a_second_event_checks_history_after_the_stream_catches_up() {
+        let (url, mut requests) = recording_host().await;
+        let mut app = test_app();
+        hello(&mut app);
+        open_pending_file_send(&mut app, PathBuf::from("retry.txt"));
+        let reply = send_reply(&app);
+        let sent = delivery(&app);
+        app.on_msg(Msg::Reply(reply, Ok(sent.clone())));
+        let request = sheet(&app).sending.as_ref().unwrap().request;
+        app.client = crate::tui::net::Client::new(&url, Some("test"));
+        app.check_streamed_thread_sends();
+        assert!(requests.try_recv().is_err());
+        app.client.rev.store(1, Ordering::Relaxed);
+        app.check_streamed_thread_sends();
+        assert!(next_request(&mut requests).await.starts_with("POST /api/history "));
+        let checked = After::Sheet(Reply::ThreadSendChecked { request, epoch: app.mirror_epoch(), connection: 0 });
+        app.on_msg(Msg::Reply(checked, Ok(json!({"entries": [sent["entry"]]}))));
+        assert!(sheet(&app).sending.is_none() && sheet(&app).files.is_empty());
     }
 
     #[tokio::test]
@@ -1383,7 +1492,7 @@ mod tests {
         let sent = sheet(&app).sending.as_ref().expect("the restored draft sends");
         assert_eq!(sent.text, "draftq");
         assert_eq!(sent.files, &[file]);
-        app.on_msg(Msg::Reply(send_reply(&app), Ok(delivery(&app))));
+        deliver_thread_send(&mut app);
         assert_eq!(sheet(&app).draft.text, "");
 
         receipts.invalidate_connection();
@@ -1498,7 +1607,14 @@ mod tests {
                 assert_eq!(receipts.thread_read_connection(), None);
                 assert_eq!(app.confirmed_thread_connection(), Some(connection));
             }
-            app.on_msg(Msg::Reply(reply, Ok(entry)));
+            app.on_msg(Msg::Reply(reply, Ok(entry.clone())));
+            if !reconnecting {
+                assert_eq!(receipts.begin_request().1, 1, "the reconnect tests this receipt against the restored host");
+                assert_eq!(sheet(&app).draft.text, "keep this draft");
+                app.on_msg(Msg::Connected { since: 1, connection: connection + 1, send_receipts: receipts.clone() });
+                hello(&mut app);
+                stream_thread_entry(&mut app, &entry["entry"]);
+            }
 
             let thread = sheet(&app);
             if reconnecting {
@@ -1613,8 +1729,8 @@ mod tests {
         let old_reply = send_reply(&app);
         let old_delivery = delivery(&app);
         let nonce = sheet(&app).sending.as_ref().unwrap().nonce.clone();
-        receipts.invalidate_mirror();
         app.on_msg(Msg::Reply(old_reply.clone(), Ok(old_delivery.clone())));
+        receipts.invalidate_mirror();
         assert_eq!(sheet(&app).draft.text, "keep my draft");
         app.on_msg(Msg::Rewind(SendReceipts::default()));
         hello(&mut app);
@@ -1634,7 +1750,8 @@ mod tests {
         let new_file = PathBuf::from("after.png");
         let Overlay::Thread(s) = app.overlays.last_mut().unwrap() else { panic!("thread is open") };
         s.files.push(new_file.clone());
-        app.on_msg(Msg::Reply(new_reply, Ok(delivery(&app))));
+        let sent = delivery(&app);
+        reply_and_stream(&mut app, new_reply, Ok(sent));
         assert!(sheet(&app).sending.is_none());
         assert_eq!(sheet(&app).draft.text, "keep my draft with edits");
         assert_eq!(sheet(&app).files, &[new_file]);
@@ -1687,7 +1804,7 @@ mod tests {
         assert_eq!(sheet(&app).files, std::slice::from_ref(&file), "refused: it comes back to the box");
         app.on_key(KeyEvent::from(KeyCode::Enter));
         app.on_paste(&path);
-        app.on_msg(Msg::Reply(send_reply(&app), Ok(delivery(&app))));
+        deliver_thread_send(&mut app);
         assert_eq!(sheet(&app).files.len(), 1, "delivered: only the file added meanwhile stays");
 
         // A host that doesn't say its threads take files: the path is typed.
@@ -1724,7 +1841,7 @@ mod tests {
         assert_eq!(hint(&mut app), "\"Fix login\" hasn't started yet");
         assert_eq!(sheet(&app).draft.text, "also q", "refused: the words stay");
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        app.on_msg(Msg::Reply(send_reply(&app), Ok(delivery(&app))));
+        deliver_thread_send(&mut app);
         assert!(sheet(&app).draft.text.is_empty() && sheet(&app).sending.is_none());
 
         // What waits in the thread: `S` sends the next one now, `D` takes back the last, as in a chat.
@@ -1903,7 +2020,7 @@ mod tests {
             app.on_key(escape);
             assert!(sheet(&app).send_in_flight(), "Esc closes Go to while the thread still waits");
             search(&mut app);
-            app.on_msg(Msg::Reply(reply, result));
+            reply_and_stream(&mut app, reply, result);
             choose_bot(&mut app);
             if delivered {
                 assert!(app.overlays.is_empty());
@@ -2111,7 +2228,7 @@ mod tests {
             assert_eq!(sheet(&app).pick.as_deref(), Some("file"));
             let waiting = draw_terminal(&mut app);
 
-            app.on_msg(Msg::Reply(reply, result));
+            reply_and_stream(&mut app, reply, result);
             if delivered {
                 assert!(draw_terminal(&mut app).contains("↵ shows it in the chat"));
                 app.on_key(KeyEvent::from(KeyCode::Enter));
@@ -2167,7 +2284,8 @@ mod tests {
         key(&mut app, 'i');
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!(delivery(&app), sent, "retry sends with the original nonce");
-        app.on_msg(Msg::Reply(send_reply(&app), Ok(sent)));
+        let reply = send_reply(&app);
+        reply_and_stream(&mut app, reply, Ok(sent));
         assert!(sheet(&app).sending.is_none() && sheet(&app).files.is_empty());
         app.on_key(KeyEvent::from(KeyCode::Esc));
         app.on_key(KeyEvent::from(KeyCode::Enter));

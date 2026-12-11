@@ -684,6 +684,7 @@ impl App {
             self.mark_read(id);
         }
         self.start_send_checks();
+        self.check_streamed_thread_sends();
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }

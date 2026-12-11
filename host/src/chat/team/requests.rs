@@ -105,6 +105,10 @@ pub(super) enum Claimed {
 pub(super) struct RequestState {
     /// Bots in a turn, and the handoffs each is into its chain (0 for the user's own turn).
     pub(super) active: HashMap<String, u8>,
+    /// Turns answering another bot's request: `message_bot` is unavailable from one for as long as it runs (#725).
+    /// Set as such a turn starts, cleared when it ends or the actor's next turn starts, so the refusal lives exactly
+    /// as long as the turn does, whatever the request's own open state is by then.
+    answering: HashSet<String>,
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
@@ -152,7 +156,7 @@ impl Requests {
     /// far are that turn's.
     pub(super) fn reserve_message_in(&self, from: &str, turn: &str, cap: Option<usize>) -> Result<u8> {
         let mut state = self.0.locked();
-        let hops = state.next_hop(from, turn)?;
+        let hops = state.next_hop(turn)?;
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if let Some(cap) = cap.filter(|cap| *count >= *cap) {
             return Err(Full(cap).into());
@@ -238,11 +242,15 @@ impl Requests {
         })
     }
 
+    /// `bot`'s next turn starts, one answering no request: `message_bot` works from it while it runs.
     pub fn start_turn(&self, bot: &str, hops: u8) {
-        let mut state = self.0.locked();
-        state.active.insert(bot.to_owned(), hops);
-        state.paused.remove(bot);
-        state.replied.remove(bot);
+        self.0.locked().start_turn(bot, hops, false);
+    }
+
+    /// `bot`'s turn answers another bot's request (`TurnKind::Request` in its conversation, or a thread's whose task
+    /// is one): `message_bot` is refused until the turn ends, not until the request stops being open.
+    pub fn start_request_turn(&self, bot: &str, hops: u8) {
+        self.0.locked().start_turn(bot, hops, true);
     }
 
     /// The turn that answered a request sent its reply back: a `message_bot` from it afterwards is background work
@@ -267,11 +275,13 @@ impl Requests {
         self.0.locked().paused.insert(turn.to_owned())
     }
 
-    /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
+    /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn. The turn's request-turn kind
+    /// goes with it, so a later turn is refused nothing for a request background work left open.
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
         state.active.remove(bot);
         state.paused.remove(bot);
+        state.answering.remove(bot);
         state.control.remove(bot);
     }
 
@@ -291,6 +301,7 @@ impl Requests {
         state.active.remove(bot);
         state.paused.remove(bot);
         state.replied.remove(bot);
+        state.answering.remove(bot);
         state.control.remove(bot);
         state.drop_review(bot);
     }
@@ -489,7 +500,7 @@ impl Requests {
         if !same_letter {
             return Ok(Claimed::OtherLetter);
         }
-        state.next_hop(from, turn)?;
+        state.next_hop(turn)?;
         let count = state.messages_by_sender.entry(from.to_owned()).or_default();
         if let Some(cap) = cap.filter(|cap| *count >= *cap) {
             return Err(Full(cap).into());
@@ -643,6 +654,19 @@ impl Requests {
 }
 
 impl RequestState {
+    /// `bot`'s next turn starts: its chain's `hops`, and whether it is a request turn. Either kind replaces what the
+    /// actor's last turn left, so a turn never inherits another's request-turn kind or `replied` marker.
+    fn start_turn(&mut self, bot: &str, hops: u8, answering: bool) {
+        self.active.insert(bot.to_owned(), hops);
+        self.paused.remove(bot);
+        self.replied.remove(bot);
+        if answering {
+            self.answering.insert(bot.to_owned());
+        } else {
+            self.answering.remove(bot);
+        }
+    }
+
     fn actor_of(&self, refusal: u64) -> Result<String> {
         match self.reviews.get(&refusal) {
             Some(review) => Ok(review.actor.clone()),
@@ -700,31 +724,21 @@ impl RequestState {
         Ok(hops)
     }
 
-    /// The hops `turn`'s next send is into its chain, when it may send at all. `from`: the bot whose place the send
-    /// takes (a thread of it acts as it), so a request's own turn is told apart from another turn of the same bot.
-    fn next_hop(&self, from: &str, turn: &str) -> Result<u8> {
+    /// The hops `turn`'s next send is into its chain, when it may send at all.
+    fn next_hop(&self, turn: &str) -> Result<u8> {
         if self.control.contains(turn) {
             bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
         }
         // A turn answering another bot's request says what it needs in its reply instead: the exchange stays one
-        // request and one answer (#725), and its own chain doesn't start from there.
-        if self.answering(from, turn) {
+        // request and one answer (#725), and its own chain doesn't start from there. The turn's own lifetime is the
+        // window, not the request's open state: the answer closes the request while the turn still runs.
+        if self.answering.contains(turn) {
             bail!("message_bot isn't available while answering another bot's request: say what you need in your reply");
         }
         match self.active.get(turn) {
             None => bail!("message_bot works only while your turn runs"),
             Some(hops) => Ok(hops.saturating_add(1)),
         }
-    }
-
-    /// Whether `turn` is the turn working on a request open for `from`, in that request's conversation: the request's
-    /// turn runs on the asked bot's chat there (`chat::group::chats::id`), not on its own.
-    fn answering(&self, from: &str, turn: &str) -> bool {
-        self.open.iter().any(|(request, started)| {
-            *started
-                && request.member() == from
-                && crate::chat::group::chats::id(request.conversation(), request.member()) == turn
-        })
     }
 }
 
@@ -766,6 +780,23 @@ mod tests {
         requests.start_turn("a", 0);
         requests.end_turn("a");
         assert!(requests.reserve_message("a", None).is_err());
+    }
+
+    /// The refusal is the request turn's, from its start to its end: another turn of the same chat is refused
+    /// nothing, and the request turn is refused nothing once it has ended.
+    #[test]
+    fn a_request_turn_is_refused_for_exactly_its_own_turn() {
+        let requests = Requests::default();
+        requests.start_request_turn("a", 0);
+        let refusal = requests.reserve_message("a", None).unwrap_err().to_string();
+        assert!(refusal.contains("answering another bot's request"), "{refusal}");
+        requests.end_turn("a");
+        requests.start_turn("a", 0);
+        assert!(requests.reserve_message("a", None).is_ok(), "a later turn answers no request");
+        requests.start_request_turn("a", 0);
+        assert!(requests.reserve_message("a", None).is_err(), "its next request turn is refused again");
+        requests.start_turn("a", 0);
+        assert!(requests.reserve_message("a", None).is_ok(), "a turn of another kind clears the kind");
     }
 
     const CAP: Option<usize> = Some(16);

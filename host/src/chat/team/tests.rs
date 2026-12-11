@@ -301,6 +301,47 @@ async fn a_bot_answering_a_request_cannot_send() {
     f.shutdown().await;
 }
 
+/// The refusal lasts the request turn, not the request: answering closes the request while the turn still runs, and a
+/// send to a third bot from that turn stays refused until the turn ends (#537).
+#[tokio::test]
+async fn a_send_after_the_answer_is_refused_until_the_turn_ends() {
+    let f = Fixture::new();
+    let receipt = f.message("BLOCK review").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let turn = crate::chat::group::chats::id(&f.conversation(&receipt), "b");
+    f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
+    let answer = json!({"botId": "a", "message": "two findings"});
+    assert_eq!(call_async(&f.hub, "b", &turn, "message_bot", &answer).await.unwrap()["status"], "completed");
+    assert!(f.hub.team.open_for("b").is_empty(), "the answer closed the request, not the turn");
+    assert!(f.hub.team.chain_hops(&turn).is_some(), "the turn that answered it still runs");
+    let before = f.hub.team.0.locked().messages;
+    let elsewhere = json!({"botId": "c", "message": "have a look at this too"});
+    let refusal = call_async(&f.hub, "b", &turn, "message_bot", &elsewhere).await.unwrap_err().to_string();
+    assert!(refusal.contains("answering another bot's request"), "{refusal}");
+    assert_eq!(f.hub.team.0.locked().messages, before, "the refused send holds no place");
+    f.shutdown().await;
+}
+
+/// A request background work left open is not the turn answering it: a later turn of the same chat is refused nothing
+/// for it (#537).
+#[tokio::test]
+async fn a_later_turn_sends_while_an_unanswered_request_stays_open() {
+    let f = Fixture::new();
+    let receipt = f.message("BLOCK review").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let turn = crate::chat::group::chats::id(&f.conversation(&receipt), "b");
+    f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
+    // Its request turn ends without an answer, and the request stays open and taken up for it: what
+    // `conversation::turn_ended` leaves behind while something it started for the request still runs.
+    f.hub.end_turn(&turn);
+    assert!(f.hub.team.open_for("b").iter().any(|r| r.started), "the request stayed open for b");
+    // Its later turn (a report or the user's) is another turn, with no request of its own to answer.
+    f.hub.team.start_turn(&turn, 0);
+    let elsewhere = json!({"botId": "c", "message": "have a look at this too"});
+    assert_eq!(call_async(&f.hub, "b", &turn, "message_bot", &elsewhere).await.unwrap()["status"], "queued");
+    f.shutdown().await;
+}
+
 /// #725: what a turn's background work finds after that turn sent the request its reply can't follow it, so
 /// `message_bot` refuses it, and the turn is marked so the host counts it (`bot_message_after_turn`).
 #[tokio::test]

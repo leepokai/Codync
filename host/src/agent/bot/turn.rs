@@ -166,7 +166,11 @@ impl Actor {
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
         let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
-        self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        if self.answers_request() {
+            self.hub.team.start_request_turn(&self.cfg.id, hops.unwrap_or(0));
+        } else {
+            self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        }
         if hidden {
             self.hidden_turn();
         } else {
@@ -769,6 +773,13 @@ impl Actor {
     /// is one.
     pub(super) fn in_request(&self) -> bool {
         self.active_request.is_some()
+    }
+
+    /// The turn starting answers another bot's request, so `message_bot` is refused for as long as it runs: a thread's
+    /// whose task is one, or its chat in a conversation whose turn is that request (`TurnKind::Request`).
+    fn answers_request(&self) -> bool {
+        self.in_request()
+            || self.active_group.as_ref().is_some_and(|g| g.asked.kind == crate::chat::group::TurnKind::Request)
     }
 
     /// The turn is the bot's own (a thread on the bot's own work counts): not a room's, a routine's run or another

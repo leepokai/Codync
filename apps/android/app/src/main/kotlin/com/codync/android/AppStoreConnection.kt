@@ -160,7 +160,7 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     // Dropped chats page their earlier messages again.
     if (dropped) {
         resetArtifacts()
-        mutableState.update { it.resetThreadHistory().copy(historyEnd = emptyMap()) }
+        mutableState.update { it.resetConversationHistory() }
     }
     if (otherHost) mutableState.update { it.forgettingOlderThreads() }
     noteHello(hello)
@@ -181,9 +181,10 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
         if (startedOver) mutableState.update { it.forgettingOlderThreads() }
         val hello = batch.filterIsInstance<MirrorEvent.Hello>().lastOrNull()
         if (rewound || hello != null && state.value.artifacts.details.values.any { it.rev > hello.rev }) resetArtifacts()
-        if (rewound || hello != null) mutableState.update { it.resetThreadHistory(if (rewound) null else hello?.rev) }
+        if (rewound || hello != null) mutableState.update { it.resetConversationHistory(if (rewound) null else hello?.rev) }
         forgetSeenThreads(batch)
-        refresh()
+        // A reset emptied the roster. Check whether the open chat still exists before publishing it.
+        if (rewound && state.value.selectedBot != null) loadRoster() else refresh()
         receiveArtifacts(batch)
         receiveNetwork(batch)
         receiveSetups(batch)

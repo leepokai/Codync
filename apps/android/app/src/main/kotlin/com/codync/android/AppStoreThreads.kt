@@ -33,9 +33,11 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
     }
 }
 
-internal fun AppState.resetThreadHistory(hostRev: Long? = null): AppState {
+/** A mirror reset also invalidates the end of each chat; a hello alone checks the separately loaded threads. */
+internal fun AppState.resetConversationHistory(hostRev: Long? = null): AppState {
     if (hostRev != null && threadEntries.values.none { entries -> entries.any { it.rev > hostRev } }) return this
-    return copy(threadEntries = threadEntries.mapValues { emptyList() }, threadHistoryEpoch = threadHistoryEpoch + 1)
+    return copy(historyEnd = if (hostRev == null) emptyMap() else historyEnd,
+        threadEntries = threadEntries.mapValues { emptyList() }, threadHistoryEpoch = threadHistoryEpoch + 1)
 }
 
 /**

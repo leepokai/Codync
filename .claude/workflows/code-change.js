@@ -162,10 +162,12 @@ const FALLBACK = {
   subagents: 4,
   e2e: { walk: true, platforms: 'this', wholeSuite: true, specs: [], maestro: ['smoke'] },
 }
-// The phone this computer walks, when the plan didn't say (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os).
+// The phone this computer walks (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os). Without the plan's answer
+// (FALLBACK), the walker reads its own OS: the script has no way to.
 const PHONE = {
   ios: { name: 'the iPhone simulator', other: 'Android, which CI\'s Android e2e runs on every pull request' },
   android: { name: 'the Android emulator', other: 'the iPhone, which CI runs on the release pull request into main' },
+  unknown: { name: 'the iPhone simulator on a Mac, the Android emulator on Linux or Windows (check `uname`)', other: 'the other phone, which CI runs' },
 }
 
 phase('Plan')
@@ -330,7 +332,7 @@ const desktopText = e2e.wholeSuite
 const remoteScreenText = e2e.maestro.includes('remote-screen')
   ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
   : ''
-const phone = PHONE[e2e.phone] ?? PHONE.ios
+const phone = PHONE[e2e.phone] ?? PHONE.unknown
 const phonesText = e2e.maestro.length
   ? `Phones: only ${phone.name}, the phone this computer covers; not ${phone.other} (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os). Sign it in and pair it with the sandbox first (below), then \`timeout ${Math.min(commandSeconds, 1800)} node tools/maestro-run.mjs --tags ${e2e.maestro.join(',')}\`: it takes the Maestro lock, gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phone out (the runner picks this computer's phone by itself); never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
   : 'Phones: no Maestro run (the change reaches no phone flow).'
@@ -481,7 +483,7 @@ Read the diff, then find what it made stale (docs/README.md is the index; grep d
 1. docs/: every sentence the change made wrong; a plan in docs/plans/ part of which the change builds: mark that part Built and drop "next" / "proposed" for it.
 2. The user manual, for anything users see or do differently: its page in web/content/docs/ (docs/guides/user-docs.md maps pages to their sources and gives the writing rules; a feature no page covers gets a new page and its web/app/docs/pages.ts entry). Then \`timeout 300 npm run check:docs\` in web/.
 3. What's New, when apps/ios/ or apps/android/ changed in a way their users notice: that version's section (the version tools/bump-version.py set) in apps/ios/WhatsNew.md and apps/android/WhatsNew.md, zh-Hant and en-US (AGENTS.md "Versioning & releases").
-4. AGENTS.md: only a pointer to a file that moved or a rule the change made wrong, keeping it short (AGENTS.md "Keeping this file short"); CLAUDE.md stays a symlink to it.
+4. AGENTS.md: only a pointer to a file that moved or a rule the change made wrong, keeping it short (AGENTS.md "Keeping this file short"); never a CLAUDE.md (the repo has none, and repo-lint rejects one).
 Check every sentence you write against the code in this worktree, not against the change's description, and write nothing about code you haven't read. Edit only those doc files, never code or tests. Commit only the files you edited, as one \`docs: …\` Conventional Commit (\`git add\` them, then \`git commit -m … -- <those paths>\`, so every other change stays as it is; the pre-commit hook runs, never \`--no-verify\`). When nothing is stale, edit nothing and return status none, naming the docs you checked.`,
   { label: 'docs', phase: 'Docs', schema: DOCS, model: 'opus' }))) ?? { status: 'unfinished', why: 'the docs step did not answer within its limit' }
 

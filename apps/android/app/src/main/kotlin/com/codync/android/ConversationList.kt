@@ -1,6 +1,8 @@
 package com.codync.android
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -27,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -56,7 +59,7 @@ import kotlinx.coroutines.launch
     var opened by remember { mutableStateOf(false) }
     val arrivals = remember { Arrivals() }
     val follow = rememberFollowing(list, rows.firstOrNull()?.id, newest?.id, rev, working, bottom, { opened = true; onOpened() },
-        sent = arrivals.sent(rows, opened))
+        sent = arrivals.sent(rows, opened), mine = newest?.mine == true)
     // Before the rows compose, so a new one starts its pop from the first frame.
     arrivals.update(rows, follow.following, opened)
     // Find's shown match: its row a third of the way down, leaving the newest message. Keyed on the row, not its index,
@@ -126,10 +129,11 @@ internal class Follow {
 
 /**
  * Opens [list] at the newest message and keeps it there as it changes, until the reader scrolls away; [sent] (the reader
- * just sent the newest message, [Arrivals.sent]) brings it back down.
+ * just sent the newest message, [Arrivals.sent]) brings it back down. While the newest is the reader's own ([mine]),
+ * the glide down takes as long as its pop.
  */
 @Composable internal fun rememberFollowing(list: LazyListState, first: String?, last: String?, rev: Long?, working: Boolean, bottom: Dp,
-    onOpened: () -> Unit = {}, sent: Boolean = false): Follow {
+    onOpened: () -> Unit = {}, sent: Boolean = false, mine: Boolean = false): Follow {
     val follow = remember { Follow() }
     LaunchedEffect(list) {
         // Only the reader's own scroll decides: new content arriving (even while Codync is in the background) keeps the follow.
@@ -150,12 +154,18 @@ internal class Follow {
     // The working steps can grow without a new chat entry. Follow their measured size,
     // not its offset (scrolling itself changes offsets), and always yield to the reader.
     LaunchedEffect(list) {
+        var newest: Any? = null
         snapshotFlow {
             val layout = list.layoutInfo
             layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == layout.totalItemsCount - 1 }
                 ?.let { Triple(it.key, it.size, layout.viewportEndOffset - layout.viewportStartOffset) }
         }.collect { size ->
-            if (size != null && follow.follows) list.scrollToEnd(animated = false)
+            if (size == null) return@collect
+            // Only a row growing (or the viewport changing) snaps. A new last row is the glide's below: snapping to
+            // it here made the rows jump up with no motion.
+            val grew = size.first == newest
+            newest = size.first
+            if (grew && follow.follows) list.scrollToEnd(animated = false)
         }
     }
     // Rows loaded above (an opened chat's window replacing its preview: hundreds of them) land past where the list looks
@@ -167,7 +177,10 @@ internal class Follow {
     // A new message: glide down to it. Sending always brings the list back down, unless a drag holds it.
     LaunchedEffect(last, rev, working) {
         if (sent && !follow.following && !follow.touched) follow.jumpBack()
-        if (follow.follows) list.scrollToEnd(animated = true)
+        if (!follow.follows) return@LaunchedEffect
+        // A frame first, so the new row is laid out and the glide knows how far it goes.
+        withFrameNanos {}
+        list.scrollToEnd(animated = true, if (mine) Motion.send() else spring())
     }
     LaunchedEffect(first) {
         if (loadedAbove && follow.follows) list.scrollToEnd(animated = false)
@@ -184,16 +197,18 @@ internal class Follow {
     return follow
 }
 
-private suspend fun LazyListState.scrollToEnd(animated: Boolean) {
+private suspend fun LazyListState.scrollToEnd(animated: Boolean, spec: AnimationSpec<Float> = spring()) {
     val count = layoutInfo.totalItemsCount
     if (count == 0) return
     if (animated) {
         // Glide the rest of the way down: a last item taller than the viewport would otherwise scroll back up to its top.
         val end = layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == count - 1 }
         if (end == null) animateScrollToItem(count - 1)
-        else animateScrollBy((end.offset + end.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset).coerceAtLeast(0).toFloat())
+        else animateScrollBy((end.offset + end.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset).coerceAtLeast(0).toFloat(), spec)
     }
-    scrollToItem(count - 1, Int.MAX_VALUE)
+    // Asked of the next layout, not scrolled now: what calls this can resume while a layout still runs (a change to the
+    // list's own layout), and a scroll then would measure the list again inside it.
+    requestScrollToEnd()
 }
 
 /** [scrollToEnd] without a glide or a suspension: it lands in the layout that follows. */

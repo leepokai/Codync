@@ -52,6 +52,7 @@ function islandSummary(app: AppModel): IslandSummary {
   const many = app.computers.length > 1
   const roster = app.roster
   return {
+    mirrorEpochs: Object.fromEntries([...app.stores].map(([id, store]) => [id, store.syncEpoch])),
     roomRefs: roster.filter((i) => isGroup(i.bot)).map((i) => refKey(i.ref)),
     bots: roster
       .filter((i) => !isGroup(i.bot))

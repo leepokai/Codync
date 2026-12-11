@@ -510,7 +510,6 @@ export class BotSync extends BotMirror {
         this.replaySendReceipts.clear()
         this.deletedBotRevisions.clear()
         this.completionsBeforeLive.clear()
-        this.pendingRoomFailures.clear()
         this.streamedCompletions.clear()
         this.liveLegacyBots.clear()
         this.pendingCompletionReplies.clear()
@@ -721,6 +720,7 @@ export class BotSync extends BotMirror {
 
   protected clearSyncedChats(_restoredThrough?: number) {
     this.mirrorEpoch++
+    this.pendingRoomFailures.clear()
     this.artifacts.reset()
     this.bots = new Map()
     this.threadTranscripts.clearHostEntries()

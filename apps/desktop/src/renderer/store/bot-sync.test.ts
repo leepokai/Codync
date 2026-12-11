@@ -2741,7 +2741,7 @@ test('the transcript fallback uses the count when present and the hello revision
 })
 
 test('room failures reach the island only for a new live member failure', async (t) => {
-  const { store, connect, send } = storeWithStream(t)
+  const { store, connect, send, nextStream } = storeWithStream(t)
   await connect(100, 3)
   send({ type: 'bot', bot: { id: 'member', rev: 89 } })
   send({ type: 'bot', bot: { id: 'room', kind: 'group', members: ['member'], rev: 90 } })
@@ -2760,13 +2760,21 @@ test('room failures reach the island only for a new live member failure', async 
   await connect(106, 1)
   notice('live', 105, error)
   notice('live', 107, error)
+  assert.deepEqual(pending(), ['live'], 'reconnecting preserves the pending live failure without duplicating it')
+  const resync = nextStream()
+  send({ type: 'resync' })
+  const resumed = await resync
+  resumed({ type: 'hello', hostId: 'host', rev: 107, catchUp: 0 })
+  assert.deepEqual(pending(), ['live'], 'lag recovery also keeps the undelivered failure')
+  store.consumeRoomFailure('member', 'live')
+  notice('live', 108, error)
   assert.deepEqual(pending(), [], 'replayed and updated entries stay quiet')
-  notice('new', 108, { ...error, stopReason: 'start_failed' })
+  notice('new', 109, { ...error, stopReason: 'start_failed' })
   assert.deepEqual(pending(), ['new'])
 
-  const pair = { id: 'pair', kind: 'group', members: ['member', 'peer'], conversation: { peer: null }, rev: 109 }
+  const pair = { id: 'pair', kind: 'group', members: ['member', 'peer'], conversation: { peer: null }, rev: 110 }
   send({ type: 'bot', bot: pair })
-  notice('pair-failure', 110, error, 'notice', 'pair')
+  notice('pair-failure', 111, error, 'notice', 'pair')
   assert.deepEqual(pending(), ['new'], 'a bot conversation cannot add a room notice')
 })
 
@@ -2985,6 +2993,110 @@ for (const [errorRev, behavior] of [
     assert.equal(notice(), null)
   })
 }
+
+for (const reset of ['backup restore', 'host replacement'] as const) {
+  test(`a coalesced ${reset} retires active and queued Island errors only for that Host`, { timeout: 5000 }, async (t) => {
+    const { FINISHED_MS } = await import('@shared/island')
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const changed = storeWithStream(t, undefined, 'changed')
+    const other = storeWithStream(t, undefined, 'other')
+    const { island, notice, opened, publish } = await islandWithStores(t, changed.store, other.store)
+    const showRoster = ({ send }: IslandTestStream, rev: number) => {
+      send({ type: 'bot', bot: { id: 'member', status: 'idle', completionReplyId: null, rev: rev - 1 } })
+      send({ type: 'bot', bot: { id: 'room', kind: 'group', members: ['member'], rev } })
+    }
+    await changed.connect(100, 2)
+    showRoster(changed, 100)
+    await other.connect(1000, 2)
+    showRoster(other, 1000)
+    publish()
+    sendIslandError(other, 'member', 'room', 'Other Host error', 1001)
+    publish()
+    sendIslandError(changed, 'member', 'room', 'Retired queued error', 101)
+    sendIslandError(changed, 'member', 'room', 'Retired active error', 102)
+    publish()
+    const retired = notice()!
+    assert.equal(retired.text, 'Retired active error')
+
+    if (reset === 'backup restore') {
+      await changed.connect(40, 0)
+      await nextTurn()
+      assert.deepEqual(changed.requests, [0, 102, 0])
+      changed.send({ type: 'hello', hostId: 'host', rev: 40, catchUp: 2 })
+    } else {
+      await changed.connect(40, 2, 'replacement')
+    }
+    showRoster(changed, 40)
+    assert.deepEqual(changed.store.allEntries('room'), [])
+    completeForIsland(other, 'member', 'New reply', 1002)
+    publish()
+    assert.equal(notice()?.text, 'New reply')
+    t.mock.timers.tick(FINISHED_MS)
+    island.openNotice(retired)
+    assert.deepEqual(opened, [], 'the old card cannot open the room that reappeared after reset')
+    assert.equal(notice()?.text, 'Other Host error', 'retired and valid queued errors are separated by Host')
+    island.openNotice(notice()!)
+    assert.deepEqual(opened, ['other/room'])
+    assert.equal(notice(), null)
+  })
+}
+
+test('the Island forgets old turn baselines but shows a live room failure coalesced with a Host reset', async (t) => {
+  const changed = storeWithStream(t)
+  const { store, connect, send } = changed
+  const { island, notice, publish } = await islandWithStores(t, store)
+  const room = { id: 'room', kind: 'group', members: ['member'] }
+  await connect(100, 2)
+  send({ type: 'bot', bot: { id: 'member', status: 'working', rev: 99 } })
+  send({ type: 'bot', bot: { ...room, rev: 100 } })
+  publish()
+  sendIslandError(changed, 'member', 'room', 'Reused error ID', 101)
+  publish()
+  assert.equal(notice()?.roomRef, 'stream/room')
+  island.dismissNotice()
+
+  await connect(40, 3, 'replacement')
+  send({ type: 'bot', bot: { ...room, rev: 38 } })
+  sendIslandError(changed, 'member', 'member', 'Replayed direct error', 39)
+  send({ type: 'bot', bot: { id: 'member', status: 'failed', rev: 40 } })
+  sendIslandError(changed, 'member', 'room', 'Reused error ID', 41)
+  publish()
+  assert.equal(notice()?.roomRef, 'stream/room', 'store-classified live error is not deduplicated against the old Host')
+  island.dismissNotice()
+  assert.equal(notice(), null, 'the replayed failed turn did not finish the pre-reset working turn')
+})
+
+test('a normal Island history refetch does not retire a queued room notice outside the latest page', async (t) => {
+  let schema = 1
+  const stream = storeWithStream(t, async () => ({ ...hostHello, schema }))
+  const { store, connect, send, requests } = stream
+  const { island, notice, publish } = await islandWithStores(t, store)
+  const room = { id: 'room', kind: 'group', members: ['member'] }
+  await connect(100, 2)
+  send({ type: 'bot', bot: { id: 'member', status: 'idle', completionReplyId: null, rev: 99 } })
+  send({ type: 'bot', bot: { ...room, rev: 100 } })
+  publish()
+  sendIslandError(stream, 'member', 'room', 'Older room error', 101)
+  publish()
+  const error = notice()
+  assert.equal(error?.roomRef, 'stream/room')
+  completeForIsland(stream, 'member', 'New reply', 102)
+  publish()
+  assert.equal(notice()?.text, 'New reply')
+
+  schema++
+  await connect(104, 2)
+  send({ type: 'bot', bot: { id: 'member', status: 'idle', completionReplyId: 'New reply', rev: 103 } })
+  send({ type: 'bot', bot: { ...room, rev: 104 } })
+  assert.deepEqual(requests, [0, 0])
+  assert.deepEqual(store.allEntries('room'), [], 'catch-up can omit an older error while retaining its room')
+  publish()
+  assert.equal(notice()?.text, 'New reply')
+  island.dismissNotice()
+  assert.equal(notice(), error)
+  island.dismissNotice()
+  assert.equal(notice(), null)
+})
 
 test('Island notice revisions from separate Hosts are not compared', async (t) => {
   const high = storeWithStream(t, undefined, 'high')

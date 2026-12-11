@@ -3,6 +3,7 @@ import {
   type BotTurnState, type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
+import { parseRef } from '../../lib/bot-ref'
 import { Observable } from '../../lib/observable'
 import { pref, prefs } from '../../lib/prefs'
 import { Dictation } from '../chat/dictation'
@@ -246,15 +247,26 @@ export class IslandModel extends Observable {
   }
 
   private apply(summary: IslandSummary) {
-    const changes = this.turnStates ? transitions(this.turnStates, summary.bots) : []
-    this.turnStates = nextTurnStates(this.turnStates, summary.bots)
+    const reset = new Set<string>()
+    for (const [id, epoch] of Object.entries(summary.mirrorEpochs ?? {})) {
+      const previous = this.summary.mirrorEpochs?.[id]
+      if (previous !== undefined && previous !== epoch) reset.add(id)
+    }
+    const fromReset = (ref: string) => reset.size > 0 && reset.has(parseRef(ref)?.computerId ?? '')
+    const before = this.turnStates
+    if (before && reset.size) {
+      for (const ref of before.keys()) if (fromReset(ref)) before.delete(ref)
+    }
+    const changes = before ? transitions(before, summary.bots) : []
+    this.turnStates = nextTurnStates(before, summary.bots)
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
       for (const id of this.deferred) if (!summary.permissions.some((p) => p.entryId === id)) this.deferred.delete(id)
       const incoming = changes.reverse().filter((notice) => this.available(notice))
-      const active = this.notice && this.available(this.notice) ? this.notice : null
-      const pending = this.pendingNotices.filter((notice) => this.available(notice))
+      const stillAvailable = (notice: IslandNotice) => !fromReset(notice.ref) && this.available(notice)
+      const active = this.notice && stillAvailable(this.notice) ? this.notice : null
+      const pending = this.pendingNotices.filter(stillAvailable)
       if (incoming.length && active?.roomRef) pending.unshift(active)
       this.pendingNotices = [...incoming, ...pending]
       if (incoming.length || !active) this.showNotice(this.pendingNotices.shift() ?? null)

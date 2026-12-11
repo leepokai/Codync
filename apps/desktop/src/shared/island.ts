@@ -83,6 +83,8 @@ export interface IslandPermission {
 export interface IslandSummary {
   bots: IslandBot[]
   roomRefs?: string[]
+  /** A computer's epoch changes when its mirror is cleared, not on ordinary catch-up. */
+  mirrorEpochs?: Record<string, number>
   permissions: IslandPermission[]
   /** This computer's plan limits by agent (Claude, Codex); the island shows each agent's login nearest a limit. */
   usage: UsageProvider[]
@@ -258,7 +260,7 @@ function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNoti
   const replies = bot.completions?.filter((reply) => !prev?.completionIds?.has(reply.id)) ?? []
   const ownTurn = prev && inTurn(prev.chat) && !prev.away
   const freshError = bot.errorId != null && bot.errorId !== prev?.baselineErrorId
-  const room = prev ? bot.roomFailures?.filter(({ id }) => !prev.roomFailureIds?.has(id)) ?? [] : []
+  const room = bot.roomFailures?.filter(({ id }) => !prev?.roomFailureIds?.has(id)) ?? []
   const notices: TurnNotice[] = room.map(({ rev, roomRef, text }) => ({
     rev, notice: { kind: 'failed', ref: bot.ref, roomRef, text },
   }))

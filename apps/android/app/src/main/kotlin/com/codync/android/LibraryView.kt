@@ -39,10 +39,11 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun LibraryView(bot: Bot, state: AppState, store: AppStore, open: (OpenArtifact) -> Unit) {
     val online = state.actualConnection is LinkState.Ready
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Library))
-    LaunchedEffect(bot.id, online) { if (online) store.loadLibrary(bot.id) }
+    val epoch = state.artifactEpoch
+    LaunchedEffect(bot.id, online, epoch) { if (online) store.loadLibrary(bot.id) }
     val items = state.artifacts.library(bot.id, state.library[bot.id].orEmpty())
-    var naming by remember { mutableStateOf<Naming?>(null) }
-    var image by remember { mutableStateOf<Attachment?>(null) }
+    var naming by remember(epoch) { mutableStateOf<Naming?>(null) }
+    var image by remember(epoch) { mutableStateOf<Attachment?>(null) }
     Column(Modifier.fillMaxWidth()) {
         when {
             items.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -66,7 +67,7 @@ import com.kyant.shapes.RoundedRectangle
                     }
                 }
             }
-            "library:${bot.id}" in state.busy -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
+            "library:${bot.id}:$epoch" in state.busy -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
             else -> EmptyLibrary(bot.name)
         }
     }

@@ -1,6 +1,7 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
 use crate::store::LimitKey;
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -177,6 +178,9 @@ pub enum ConfirmAct {
         bot: String,
         task: String,
     },
+    DiscardThreadDraft {
+        entry: Option<String>,
+    },
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
     /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
@@ -184,6 +188,20 @@ pub enum ConfirmAct {
         bot: String,
         entry: String,
     },
+}
+
+impl ConfirmAct {
+    pub(in crate::tui) fn confirmation_letter(&self) -> Option<char> {
+        matches!(self, Self::DiscardThreadDraft { .. }).then_some('d')
+    }
+
+    pub(super) fn confirms(&self, key: KeyEvent) -> bool {
+        if let Some(letter) = self.confirmation_letter() {
+            key.code == KeyCode::Char(letter) && key.kind == KeyEventKind::Press && key.modifiers.is_empty()
+        } else {
+            key.code == KeyCode::Enter
+        }
+    }
 }
 
 pub struct Confirm {
@@ -209,7 +227,7 @@ pub struct NewBot {
     pub shape: usize,
     pub field: NewBotField,
     pub error: Option<String>,
-    pub saving: bool,
+    pub saving: Option<uuid::Uuid>,
 }
 
 #[derive(Clone)]
@@ -443,7 +461,7 @@ pub struct Form {
     /// Cursor inside the connector / skill toggles, the model options or the fallbacks.
     pub sub: usize,
     pub error: Option<String>,
-    pub saving: bool,
+    pub saving: Option<uuid::Uuid>,
     /// The settings as opened, to tell edits apart.
     pub opened: serde_json::Value,
 }
@@ -507,7 +525,7 @@ pub struct GroupForm {
     pub field: GroupField,
     pub cursor: usize,
     pub error: Option<String>,
-    pub saving: bool,
+    pub saving: Option<uuid::Uuid>,
 }
 
 /// The pair-a-phone sheet's code: on its way, shown (its pairing link, and the short code to type when the
@@ -528,6 +546,7 @@ pub enum Overlay {
     Help(Editor),
     LeadAgent(usize),
     Confirm(Confirm),
+    ThreadDraftKept,
     NewBot(NewBot),
     Folder(FolderPicker),
     Form(Box<Form>),

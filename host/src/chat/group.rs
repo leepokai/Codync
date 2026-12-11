@@ -117,9 +117,14 @@ pub struct GroupTurn {
     /// The group chat's session is new: the prompt shows the room's recent lines, not only those since it spoke.
     pub fresh: bool,
     /// The reply the room sees, or `None` for a pass.
-    pub reply: oneshot::Sender<Result<Option<String>>>,
+    pub reply: oneshot::Sender<Result<Option<GroupReply>>>,
     /// The user's message the room turn answers: one a voice call carried makes the reply the call's (`chat::calls`).
     pub answers: Vec<String>,
+}
+
+pub struct GroupReply {
+    pub text: String,
+    pub completion_reply_id: Option<String>,
 }
 
 /// Existing, distinct agent bots (not groups, not the group itself).
@@ -205,7 +210,7 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
 
 /// How a member's turn in a room went ([`ask_member`]).
 enum Answer {
-    Spoke(String),
+    Spoke(GroupReply),
     /// It passed.
     Silent,
     /// It couldn't be asked, or its turn failed, was cut off or never ran: it may not have seen what it was asked.
@@ -315,7 +320,7 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
     if let Some((limit, at)) = capped {
         limited(hub, group_id, lane, limit, at);
     }
-    last_reply.map_or(Ok(()), |reply| reply.alert(hub, group_id))
+    last_reply.map_or(Ok(()), |reply| reply.alert(hub, group_id, lane, turn.epoch))
 }
 
 /// The room turn stopped at the group's limit with members still to answer: the room says so, and it's counted.
@@ -340,14 +345,14 @@ async fn answered_late(
     hub: Arc<Hub>,
     lane: Lane,
     member: BotConfig,
-    answer: oneshot::Receiver<Result<Option<String>>>,
+    answer: oneshot::Receiver<Result<Option<GroupReply>>>,
 ) {
-    let Ok(Ok(Some(text))) = answer.await else { return };
+    let Ok(Ok(Some(reply))) = answer.await else { return };
     let Ok(group) = group(&hub, &lane.chat) else { return };
     if group.conversation.is_some() {
         return;
     }
-    let named = named_by(&members(&hub, &group), &member.id, &text).next().is_some();
+    let named = named_by(&members(&hub, &group), &member.id, &reply.text).next().is_some();
     // ponytail: the answer is placed by its `seq`, taken when it began streaming; a teammate that spoke while it
     // streamed counts as having seen it. Rare (an overdue answer's last few seconds); place by `rev` if it bites.
     if named && let Some(turn) = hub.groups.late(&lane, hub.store.last_spoke(&lane, &member.id)) {
@@ -359,19 +364,24 @@ async fn answered_late(
 struct Reply {
     from: String,
     name: String,
-    text: String,
+    answer: GroupReply,
 }
 
 impl Reply {
-    fn of(member: &BotConfig, text: String) -> Self {
-        Self { from: member.id.clone(), name: member.name.clone(), text }
+    fn of(member: &BotConfig, reply: GroupReply) -> Self {
+        Self { from: member.id.clone(), name: member.name.clone(), answer: reply }
     }
 
     /// The "done" push for the reply in the group.
-    fn alert(&self, hub: &Hub, group_id: &str) -> Result<()> {
+    fn alert(self, hub: &Hub, group_id: &str, lane: &Lane, epoch: u64) -> Result<()> {
+        if let Some(id) = self.answer.completion_reply_id
+            && hub.groups.record_completion(lane, epoch, id)
+        {
+            hub.emit_bot(group_id);
+        }
         if let Some(group) = hub.store.bot(group_id)?.map(|r| r.config) {
             let title = format!("{} in {}", self.name, group.name);
-            push::notify(hub, &group, Some(&self.from), &title, &self.text, AlertKind::Done, None);
+            push::notify(hub, &group, Some(&self.from), &title, &self.answer.text, AlertKind::Done, None);
         }
         Ok(())
     }

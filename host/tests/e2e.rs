@@ -323,6 +323,12 @@ async fn sent_messages_are_the_reply() {
         .collect();
     assert_eq!(finals, ["Found it.", "Fixing the typo now.", "About that:", "Unquoted."]);
 
+    let exact = host.call("history", json!({"botId": bot, "entryId": first["id"], "limit": 1})).await;
+    assert_eq!(exact["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(exact["entries"][0]["id"], first["id"]);
+    let other = host.call("history", json!({"botId": "other", "entryId": first["id"], "limit": 1})).await;
+    assert_eq!(other["entries"], json!([]));
+
     // Work the agent goes on with after its turn (a background subagent) still reaches the user.
     host.call("chatCall", quoting("The background check passed.", &asked["id"])).await;
     let late =

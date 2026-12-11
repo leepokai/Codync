@@ -5,6 +5,7 @@ export interface DraftFileShelf {
   load(): Promise<Array<[string, unknown]>>
   put(draft: string, files: OutgoingFile[]): Promise<void>
   delete(draft: string): Promise<void>
+  clear(): Promise<void>
 }
 
 const none: OutgoingFile[] = []
@@ -30,11 +31,15 @@ export class DraftFiles {
   readonly ready: Promise<void>
   private shelf: DraftFileShelf | null
   private onSaveError: () => void
+  private onLost: (files: number) => void
 
   constructor(shelf: DraftFileShelf | null, onLost: (files: number) => void, onSaveError: () => void) {
     this.shelf = shelf
     this.onSaveError = onSaveError
-    this.ready = shelf ? shelf.load().then((rows) => this.restore(rows, onLost), () => onLost(0)) : Promise.resolve()
+    this.onLost = onLost
+    this.ready = shelf ? shelf.load().then((rows) => this.restore(rows, onLost), () => {
+      if (!this.retired) onLost(0)
+    }) : Promise.resolve()
   }
 
   private restore(rows: Array<[string, unknown]>, onLost: (files: number) => void) {
@@ -89,6 +94,13 @@ export class DraftFiles {
     void this.ready.then(run)
   }
 
+  replacement(shelf: DraftFileShelf | null): DraftFiles {
+    this.retire()
+    // The new host has a separate shelf, including when the old files cannot be erased.
+    void this.shelf?.clear().catch((error: unknown) => console.warn('Could not remove the previous host’s draft files', error))
+    return new DraftFiles(shelf, this.onLost, this.onSaveError)
+  }
+
   retire() {
     this.retired = true
   }
@@ -96,7 +108,9 @@ export class DraftFiles {
   private persist(draft: string) {
     if (!this.shelf) return
     const files = this.values.get(draft)
-    void (files ? this.shelf.put(draft, files) : this.shelf.delete(draft)).catch(this.onSaveError)
+    void (files ? this.shelf.put(draft, files) : this.shelf.delete(draft)).catch(() => {
+      if (!this.retired) this.onSaveError()
+    })
   }
 
   private notify() {
@@ -130,9 +144,9 @@ export function indexedDbShelf(scope: string): DraftFileShelf | null {
   opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
   const db = request(opening)
   const store = async (mode: IDBTransactionMode) => (await db).transaction(table, mode).objectStore(table)
+  const range = IDBKeyRange.bound([scope], [scope, []])
   return {
     load: async () => {
-      const range = IDBKeyRange.bound([scope], [scope, []])
       const s = await store('readonly')
       const [keys, values] = await Promise.all([request(s.getAllKeys(range)), request(s.getAll(range))])
       return keys.map((k, i) => [String((k as unknown[])[1]), values[i]])
@@ -140,6 +154,11 @@ export function indexedDbShelf(scope: string): DraftFileShelf | null {
     put: async (draft, files) => {
       const s = await store('readwrite')
       s.put(files, [scope, draft])
+      await committed(s.transaction)
+    },
+    clear: async () => {
+      const s = await store('readwrite')
+      s.delete(range)
       await committed(s.transaction)
     },
     delete: async (draft) => {

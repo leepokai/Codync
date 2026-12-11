@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::app::{After, Msg};
+use super::app::{After, Msg, SendReceipts};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
@@ -50,18 +50,29 @@ pub fn is_token_refused(error: &str) -> bool {
 /// How long a command keeps trying while the host can't be reached (it is restarting, say).
 const PATIENCE: Duration = Duration::from_secs(20);
 
+#[derive(PartialEq, Eq)]
+enum Recovery {
+    Current,
+    Rebuilding { resume_after: i64 },
+    Retaining,
+}
+
 #[derive(Clone)]
 pub struct Client {
     base: Arc<str>,
     /// `None`: this computer's token file, read on every use so an install mid-session is picked up.
     token: Option<Arc<str>>,
-    /// Highest rev seen; the stream reconnects from here (0 = full catch-up).
+    /// The stream's resume cursor (0 = full catch-up).
     pub rev: Arc<AtomicI64>,
 }
 
 impl Client {
     pub fn new(base: &str, token: Option<&str>) -> Self {
         Self { base: base.trim_end_matches('/').into(), token: token.map(Into::into), rev: Arc::default() }
+    }
+
+    pub(super) fn stream_covers(&self, rev: i64) -> bool {
+        rev <= self.rev.load(Ordering::Relaxed)
     }
 
     pub fn token(&self) -> Option<String> {
@@ -138,9 +149,70 @@ impl Client {
         });
     }
 
+    pub(super) fn spawn_bot_snapshot(&self, id: String, host: String, after: After, tx: UnboundedSender<Msg>) {
+        let client = self.clone();
+        tokio::spawn(async move {
+            let read = async {
+                match client.call("getBot", &json!({"botId": id})).await {
+                    Ok(mut v) if v["hostId"].as_str() == Some(&host) => v
+                        .get_mut("bot")
+                        .map(Value::take)
+                        .ok_or_else(|| "The host did not send a bot snapshot.".to_owned()),
+                    Ok(_) => Err("The host changed.".to_owned()),
+                    Err(error) if error == "unknown method" => client.legacy_bot_snapshot(&id, &host).await,
+                    Err(error) => Err(error),
+                }
+            };
+            let result = tokio::time::timeout(Duration::from_secs(10), read)
+                .await
+                .unwrap_or_else(|_| Err("The host took too long to answer.".to_owned()));
+            let _ = tx.send(Msg::Reply(after, result.map(|bot| json!({"bot": bot}))));
+        });
+    }
+
+    async fn legacy_bot_snapshot(&self, id: &str, host: &str) -> Result<Value, String> {
+        const INCOMPLETE: &str = "The host did not send a complete bot snapshot.";
+        let token = self.token().ok_or(NOT_INSTALLED)?;
+        let response = crate::http()
+            .get(format!("{}/events?since=0&client=tui", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| e.to_string())?;
+        let mut events = std::pin::pin!(sse_values(response));
+        let Some(Ok(hello)) = events.next().await else { return Err("The host did not send a snapshot.".to_owned()) };
+        if hello["type"] != "hello" || hello["hostId"].as_str() != Some(host) {
+            return Err("The host changed.".to_owned());
+        }
+        let mut remaining = hello["catchUp"].as_u64();
+        while remaining != Some(0) {
+            let Some(event) = events.next().await else { return Err(INCOMPLETE.to_owned()) };
+            let mut event = event.map_err(|e| e.to_string())?;
+            match event["type"].as_str() {
+                None | Some("hello" | "resync") => return Err(INCOMPLETE.to_owned()),
+                Some("bot") => {
+                    let found = event["bot"]["id"].as_str().ok_or(INCOMPLETE)?;
+                    if found == id && event["bot"]["deleted"] != true {
+                        return Ok(event["bot"].take());
+                    }
+                }
+                _ => {}
+            }
+            remaining = remaining.map(|count| count - 1);
+        }
+        Ok(Value::Null)
+    }
+
     /// Uploads `files` in 384 KiB chunks (under the channel's message limit, like the apps), then sends
     /// `body` with them attached; a `taskId` in it puts them in that task's thread. The reply comes back as `Msg::Reply(after, …)`.
-    pub fn spawn_send_files(&self, mut body: Value, files: Vec<PathBuf>, after: After, tx: UnboundedSender<Msg>) {
+    pub fn spawn_send(
+        &self,
+        mut body: Value,
+        files: Vec<PathBuf>,
+        after: After,
+        tx: UnboundedSender<Msg>,
+    ) -> tokio::task::AbortHandle {
         use base64::Engine as _;
         const CHUNK: usize = 384 * 1024;
         const MAX: u64 = 100 * 1024 * 1024;
@@ -160,12 +232,12 @@ impl Client {
                         let end = (offset + CHUNK).min(data.len());
                         let chunk = base64::engine::general_purpose::STANDARD.encode(&data[offset..end]);
                         let done = end == data.len();
-                        c.call(
-                            "upload",
-                            &json!({"botId": body["botId"], "taskId": body["taskId"], "uploadId": id, "name": name,
-                                    "offset": offset, "data": chunk, "done": done}),
-                        )
-                        .await?;
+                        let mut part = json!({"botId": body["botId"], "taskId": body["taskId"], "uploadId": id,
+                                             "name": name, "offset": offset, "data": chunk, "done": done});
+                        if let Some(thread) = body.get("expectedThreadId") {
+                            part["expectedThreadId"] = thread.clone();
+                        }
+                        c.call("upload", &part).await?;
                         if done {
                             break;
                         }
@@ -176,11 +248,14 @@ impl Client {
                 // After those already on the computer (a recalled message's), sent again by id.
                 let mut all = body["attachments"].as_array().cloned().unwrap_or_default();
                 all.extend(ids.into_iter().map(Value::from));
-                body["attachments"] = all.into();
+                if !all.is_empty() {
+                    body["attachments"] = all.into();
+                }
                 c.call("send", &body).await
             };
             let _ = tx.send(Msg::Reply(after, upload.await));
-        });
+        })
+        .abort_handle()
     }
 
     /// Streams a setup terminal's output (scrollback first) until it exits; returns where its
@@ -254,16 +329,45 @@ impl Client {
     pub fn spawn_stream(&self, tx: UnboundedSender<Msg>) {
         let c = self.clone();
         tokio::spawn(async move {
-            loop {
+            let mut host_id: Option<String> = None;
+            // Restore detection still needs a revision while the resume cursor is zero.
+            let mut mirror_rev = 0;
+            let mut send_receipts = SendReceipts::default();
+            let mut recovery = Recovery::Current;
+            let rewind = |recovery: &mut Recovery,
+                          mirror_rev: &mut i64,
+                          send_receipts: &mut SendReceipts,
+                          connection,
+                          resume_after| {
+                *recovery = Recovery::Rebuilding { resume_after };
+                *mirror_rev = resume_after;
+                send_receipts.invalidate_mirror();
+                *send_receipts = SendReceipts::for_connection(connection);
+                c.rev.store(0, Ordering::Relaxed);
+                tx.send(Msg::Rewind(send_receipts.clone())).is_ok()
+            };
+            'connect: loop {
                 let since = c.rev.load(Ordering::Relaxed);
+                // This request can only judge RPC revisions accepted before it began.
+                let (connection, rpc_rev) = send_receipts.begin_request();
+                let before_request = since.max(mirror_rev).max(rpc_rev);
                 let url = format!("{}/events?since={since}&client=tui", c.base);
                 if let Some(token) = c.token()
                     && let Ok(res) = crate::http().get(url).bearer_auth(token).send().await
                     && res.status().is_success()
                 {
-                    if tx.send(Msg::Online(true)).is_err() || tx.send(Msg::Connected { since }).is_err() {
+                    if tx.send(Msg::Online).is_err()
+                        || tx.send(Msg::Connected { since, connection, send_receipts: send_receipts.clone() }).is_err()
+                    {
                         return;
                     }
+                    if recovery == Recovery::Retaining && tx.send(Msg::ReplayStarted).is_err() {
+                        return;
+                    }
+                    let mut catch_up_left: Option<u64> = None;
+                    let mut hello_rev = None;
+                    let mut confirming_replay = recovery != Recovery::Current;
+                    let mut unreadable = false;
                     let mut events = std::pin::pin!(sse_values(res));
                     while let Some(v) = events.next().await {
                         let v = match v {
@@ -272,23 +376,103 @@ impl Client {
                             Err(SseError::Read(_)) => break,
                             Err(SseError::Json(_)) => {
                                 // Never skip what we can't read: start over from scratch.
-                                c.rev.store(0, Ordering::Relaxed);
-                                let _ = tx.send(Msg::Rewind);
+                                unreadable = true;
                                 break;
                             }
                         };
-                        if v["type"] == "resync" {
-                            break;
+                        let rev = v["rev"].as_i64();
+                        let live_revision = match v["type"].as_str() {
+                            Some("resync") => break,
+                            Some("hello") => {
+                                let id = v["hostId"].as_str();
+                                let same_host = id.is_some() && id == host_id.as_deref();
+                                let restored = same_host && rev.is_some_and(|rev| rev < before_request);
+                                let replaced = id.is_some() && host_id.is_some() && !same_host;
+                                if let Some(id) = id.filter(|_| !same_host) {
+                                    host_id = Some(id.to_owned());
+                                    mirror_rev = 0;
+                                }
+                                if restored || replaced {
+                                    // This hello preceded the next full snapshot, so it can bound a later resume.
+                                    let resume_after = if since > 0 { rev.unwrap_or_default() } else { 0 };
+                                    if !rewind(
+                                        &mut recovery,
+                                        &mut mirror_rev,
+                                        &mut send_receipts,
+                                        connection,
+                                        resume_after,
+                                    ) {
+                                        return;
+                                    }
+                                    if since > 0 {
+                                        continue 'connect;
+                                    }
+                                    confirming_replay = true;
+                                }
+                                hello_rev = rev;
+                                catch_up_left = v["catchUp"].as_u64();
+                                false
+                            }
+                            _ => {
+                                if recovery != Recovery::Current
+                                    && let Some(rev) = rev
+                                {
+                                    mirror_rev = mirror_rev.max(rev);
+                                }
+                                let live = rev.is_some_and(|r| {
+                                    r > 0
+                                        && catch_up_left
+                                            .map_or_else(|| hello_rev.is_some_and(|h| r > h), |left| left == 0)
+                                });
+                                if let Some(left) = &mut catch_up_left {
+                                    *left = left.saturating_sub(1);
+                                }
+                                live
+                            }
+                        };
+                        let replay_complete = confirming_replay && (catch_up_left == Some(0) || live_revision);
+                        let commit_before_live = replay_complete && live_revision && recovery == Recovery::Retaining;
+                        if replay_complete {
+                            confirming_replay = false;
+                            mirror_rev = mirror_rev.max(hello_rev.unwrap_or_default());
+                            if !live_revision {
+                                if let Recovery::Rebuilding { resume_after } = recovery {
+                                    c.rev.fetch_max(resume_after, Ordering::Relaxed);
+                                }
+                                recovery = Recovery::Retaining;
+                            }
                         }
-                        if let Some(rev) = v["rev"].as_i64() {
+                        // Snapshot revisions can run ahead of buffered live events.
+                        if live_revision {
+                            recovery = Recovery::Current;
+                        }
+                        if recovery == Recovery::Current
+                            && let Some(rev) = rev
+                        {
                             c.rev.fetch_max(rev, Ordering::Relaxed);
+                        }
+                        if commit_before_live && tx.send(Msg::ReplayComplete).is_err() {
+                            return;
                         }
                         if tx.send(Msg::Event(v)).is_err() {
                             return;
                         }
+                        if replay_complete && !commit_before_live && tx.send(Msg::ReplayComplete).is_err() {
+                            return;
+                        }
+                    }
+                    let incomplete = since == 0
+                        && recovery != Recovery::Retaining
+                        && (matches!(recovery, Recovery::Rebuilding { .. })
+                            || catch_up_left.is_some_and(|left| left > 0));
+                    if (unreadable || incomplete)
+                        && !rewind(&mut recovery, &mut mirror_rev, &mut send_receipts, connection, 0)
+                    {
+                        return;
                     }
                 }
-                if tx.send(Msg::Online(false)).is_err() {
+                send_receipts.invalidate_connection();
+                if tx.send(Msg::Disconnected { since: c.rev.load(Ordering::Relaxed) }).is_err() {
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;

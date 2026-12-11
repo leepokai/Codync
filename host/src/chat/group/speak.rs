@@ -297,7 +297,7 @@ pub(super) async fn run(
     };
     let (named, last) = answer_once(hub, &group, lane, epoch, &member, since, asked).await?;
     captured(hub, kind, outcome, false, named);
-    last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id)
+    last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id, lane, epoch)
 }
 
 fn task_ids(reports: &[Report]) -> Vec<String> {

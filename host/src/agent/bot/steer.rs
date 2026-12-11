@@ -81,6 +81,9 @@ impl Actor {
         else {
             return false;
         };
+        if !self.mark_steering(&entry_id, true) && self.cfg.plan {
+            return false;
+        }
         let (acp, hub, bot) = (conn.acp.clone(), self.hub.clone(), self.cfg.id.clone());
         // What the user wrote to a thread says so, as when it starts a turn of its own.
         let threaded = self.cfg.is_thread()
@@ -94,7 +97,6 @@ impl Actor {
         // A question of its bot's: what the thread writes from here answers it, unless the agent leaves it for later.
         crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
-        self.mark_steering(&entry_id, true);
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
             let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));
@@ -105,15 +107,15 @@ impl Actor {
     }
 
     /// The message's `steering` while the agent decides on it: the clients' Edit, Send now and Remove wait meanwhile.
-    fn mark_steering(&self, entry_id: &str, on: bool) {
-        let Some(mut e) = self.hub.store.entry(entry_id) else { return };
-        let Some(fields) = e.data.as_object_mut() else { return };
+    fn mark_steering(&self, entry_id: &str, on: bool) -> bool {
+        let Some(mut e) = self.hub.store.entry(entry_id) else { return false };
+        let Some(fields) = e.data.as_object_mut() else { return false };
         if on {
             fields.insert("steering".into(), true.into());
         } else if fields.remove("steering").is_none() {
-            return;
+            return true;
         }
-        self.hub.set_entry(entry_id, &e.data);
+        self.hub.set_entry(entry_id, &e.data).is_some()
     }
 
     /// Moves what waits at `at` first in line.
@@ -178,11 +180,24 @@ impl Actor {
     /// unless the user took it back meanwhile.
     fn steered(&mut self, entry_id: &str, outcome: &Result<Steered>) {
         let Some(steer) = self.steers_in_flight.remove(entry_id) else { return };
-        self.mark_steering(entry_id, false);
         if let Err(error) = outcome {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't steer; the message waits");
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't confirm steering");
         }
         let how = steer_outcome(outcome);
+        if how == Steer::Failed
+            && let Some(mut entry) = self
+                .hub
+                .store
+                .entry(entry_id)
+                .filter(|e| e.data["planFeedback"].is_object() && e.data["status"] == "queued")
+        {
+            entry.data["status"] = "failed".into();
+            entry.data["steering"] = false.into();
+            self.hub.set_entry(entry_id, &entry.data);
+            self.queue.retain(|q| !matches!(q, Queued::User { entry_id: id, .. } if id == entry_id));
+        } else if how != Steer::Joined || self.queued_at(entry_id).is_none() {
+            self.mark_steering(entry_id, false);
+        }
         analytics::message_steered(&self.hub, &self.cfg.backend, how);
         if how != Steer::Joined {
             crate::chat::work::reply::unheard(&self.hub, &self.cfg, entry_id);
@@ -204,6 +219,9 @@ impl Actor {
         // The host's copy, never `removed`, also brings it back to a client that took it back meanwhile.
         if let Some(mut e) = self.hub.store.entry(entry_id) {
             e.data["status"] = json!(RequestStatus::Sent);
+            if let Some(fields) = e.data.as_object_mut() {
+                fields.remove("steering");
+            }
             self.hub.set_entry_turn(entry_id, self.turn, &e.data);
             // What the user wrote to a thread is in its task's next report, as when it starts a turn (what its chat
             // passed on is not theirs).
@@ -294,6 +312,9 @@ impl Actor {
                 continue;
             }
             let Some(old) = self.hub.store.entry(entry_id).filter(|_| *lane == main) else { continue };
+            if old.data["planFeedback"].is_object() {
+                continue;
+            }
             let mut data = old.data.clone();
             // The clients' optimistic copy already gave way to the old entry.
             if let Some(fields) = data.as_object_mut() {

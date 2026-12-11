@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 /// How long a team flow may take: a chain of 8 handoffs each way runs close to 20 s on Windows CI.
 const FLOW: Duration = Duration::from_mins(1);
@@ -142,6 +143,24 @@ fn finals(history: &Value) -> Vec<&str> {
         .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true)
         .map(|e| e["data"]["text"].as_str().expect("text is a string"))
         .collect()
+}
+
+async fn team_event(
+    events: &mut UnboundedReceiver<Value>,
+    what: &str,
+    mut matches: impl FnMut(&Value) -> bool,
+) -> Value {
+    tokio::time::timeout(FLOW, async {
+        loop {
+            let event = events.recv().await.unwrap_or_else(|| panic!("event stream closed before {what}"));
+            assert_ne!(event["type"], "resync", "event stream fell behind before {what}");
+            if matches(&event) {
+                return event;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("event stream did not report {what}"))
 }
 
 #[tokio::test]
@@ -355,4 +374,173 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     assert_eq!(sent["entry"]["kind"], "user");
     assert_eq!(sent["entry"]["data"]["text"], "Continue");
     host.wait_finished().await;
+}
+
+#[tokio::test]
+async fn completion_identifies_the_sent_reply_and_is_empty_for_the_adjacent_request() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let recipient = host.fixture_bot("Recipient", "team_agent.py", "").await;
+    let sender = host.fixture_bot("Sender", "team_agent.py", "").await;
+
+    let mut events = host.events().await;
+    tokio::time::timeout(FLOW, async {
+        let hello = events.recv().await.expect("the stream sends hello");
+        assert_eq!(hello["type"], "hello");
+        for _ in 0..hello["catchUp"].as_u64().expect("hello counts the catch-up events") {
+            events.recv().await.expect("the stream sends the full catch-up");
+        }
+    })
+    .await
+    .expect("catch-up before sending any messages");
+
+    host.call("send", json!({"botId": recipient, "text": "REPORT"})).await;
+    let sent = team_event(&mut events, "the direct reply", |event| {
+        let entry = &event["entry"];
+        event["type"] == "entry"
+            && entry["botId"] == recipient
+            && entry["data"]["final"] == true
+            && entry["data"]["text"] == "Second report for the user"
+    })
+    .await;
+    let sent = &sent["entry"];
+    let direct = team_event(&mut events, "the recipient's direct turn completing", |event| {
+        event["type"] == "bot" && event["bot"]["id"] == recipient && event["bot"]["status"] == "idle"
+    })
+    .await;
+    assert_eq!(direct["bot"]["completionReplyId"], sent["id"]);
+    assert_eq!(common::bot(&host.snapshot().await, &recipient)["completionReplyId"], sent["id"]);
+
+    let check_completion = |event: &Value, conversation: Option<&str>| {
+        if event["type"] == "bot" {
+            let bot = &event["bot"];
+            if bot["id"] == recipient {
+                assert_eq!(
+                    bot.get("completionReplyId"),
+                    Some(&sent["id"]),
+                    "live recipient update lost the direct reply"
+                );
+            } else if conversation.map_or_else(|| bot["conversation"].is_object(), |id| bot["id"] == id) {
+                assert_eq!(bot.get("completionReplyId"), Some(&Value::Null), "live conversation update had a reply ID");
+            }
+        }
+    };
+
+    host.call("send", json!({"botId": sender, "text": format!("DELEGATE {recipient}")})).await;
+    let active = team_event(&mut events, "the recipient working in the conversation", |event| {
+        check_completion(event, None);
+        event["type"] == "bot" && event["bot"]["id"] == recipient && event["bot"]["groupChats"][0]["group"].is_string()
+    })
+    .await;
+    let conversation = active["bot"]["groupChats"][0]["group"].as_str().unwrap();
+    let permission = team_event(&mut events, "the conversation's approval card", |event| {
+        check_completion(event, Some(conversation));
+        let entry = &event["entry"];
+        event["type"] == "entry"
+            && entry["botId"] == conversation
+            && entry["kind"] == "permission"
+            && entry["data"]["status"] == "pending"
+    })
+    .await;
+    team_event(&mut events, "the conversation waiting on approval", |event| {
+        check_completion(event, Some(conversation));
+        event["type"] == "bot" && event["bot"]["id"] == conversation && event["bot"]["status"] == "needsYou"
+    })
+    .await;
+    let own_chat = host.call("getBot", json!({"botId": recipient})).await;
+    assert_eq!(own_chat["bot"]["completionReplyId"], sent["id"]);
+    let room = host.call("getBot", json!({"botId": conversation})).await;
+    assert_eq!(room["bot"].get("completionReplyId"), Some(&Value::Null));
+
+    let reacted = host.call("react", json!({"entryId": sent["id"], "emoji": "👍"})).await;
+    assert_eq!(reacted["entry"]["id"], sent["id"]);
+    host.call("respondPermission", json!({"entryId": permission["entry"]["id"], "optionId": "allow"})).await;
+
+    let (mut room_idle, mut relayed) = (false, false);
+    team_event(&mut events, "the conversation and sender finishing", |event| {
+        check_completion(event, Some(conversation));
+        let bot = &event["bot"];
+        if event["type"] == "bot" && bot["status"] == "idle" {
+            room_idle |= bot["id"] == conversation;
+            relayed |= bot["id"] == sender && bot["lastMessage"] == "Relayed: reply: PERMISSION review the changes";
+        }
+        room_idle && relayed
+    })
+    .await;
+
+    let snapshot = host.snapshot().await;
+    assert!(links(&snapshot).iter().all(|e| e["data"]["conversation"]["status"] == "completed"));
+    let idle = common::bot(&snapshot, &recipient);
+    assert_eq!(idle["status"], "idle");
+    assert_eq!(idle["lastMessage"], "Second report for the user");
+    assert_eq!(idle["completionReplyId"], sent["id"]);
+    let room = host.call("getBot", json!({"botId": conversation})).await;
+    assert_eq!(room["bot"].get("completionReplyId"), Some(&Value::Null));
+}
+
+#[tokio::test]
+async fn delegated_request_emits_no_stale_alert_or_final_reply_for_recipient() {
+    let host = common::host::Host::start().await;
+    let recipient = host.fixture_bot("Recipient", "team_agent.py", "").await;
+    let sender = host.fixture_bot("Sender", "team_agent.py", "").await;
+
+    host.reply(&recipient, "hello first").await;
+    common::eventually("the initial muted reply finished", FLOW, async || {
+        common::bot(&host.snapshot().await, &recipient)["status"] == "idle"
+    })
+    .await;
+    let earlier = host.call("history", json!({"botId": recipient})).await;
+    assert_eq!(finals(&earlier), ["reply: hello first"]);
+
+    let mut events = host.events().await;
+    host.call("updateBot", json!({"id": recipient, "notify": true})).await;
+    tokio::time::timeout(FLOW, async {
+        loop {
+            let event = events.recv().await.expect("the event stream closed before the notification setting changed");
+            if event["type"] == "bot" && event["bot"]["id"] == recipient && event["bot"]["notify"] == true {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the event stream did not report that recipient notifications were enabled");
+
+    host.call("send", json!({"botId": sender, "text": format!("DELEGATE_REPORT {recipient}")})).await;
+    common::eventually("the sender relayed the delegated reply", FLOW, async || {
+        let history = host.call("history", json!({"botId": sender})).await;
+        finals(&history).iter().any(|text| text.starts_with("Relayed:"))
+    })
+    .await;
+    let recipient_history = host.call("history", json!({"botId": recipient})).await;
+    assert_eq!(finals(&recipient_history), finals(&earlier), "delegation must leave the recipient's own chat alone");
+
+    // A later normal turn on the same actor must emit the recipient's first alert.
+    let quoted = earlier["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["data"]["text"] == "reply: hello first")
+        .unwrap();
+    host.call(
+        "send",
+        json!({"botId": recipient, "text": "notification control\n\nsecond paragraph", "replyTo": quoted["id"]}),
+    )
+    .await;
+    let first_alert = tokio::time::timeout(FLOW, async {
+        loop {
+            let event = events.recv().await.expect("the event stream closed before the normal alert");
+            if event["type"] == "alert" && event["alert"]["botId"] == recipient {
+                break event["alert"].clone();
+            }
+        }
+    })
+    .await
+    .expect("the recipient did not emit an alert for the later normal reply");
+    assert_eq!(first_alert["kind"], "done", "unexpected first recipient alert: {first_alert}");
+    let control = "reply: notification control\n\nsecond paragraph";
+    assert_eq!(first_alert["body"], control, "unexpected first recipient alert: {first_alert}");
+    let history = host.call("history", json!({"botId": recipient})).await;
+    assert_eq!(finals(&history), ["reply: hello first", control]);
 }

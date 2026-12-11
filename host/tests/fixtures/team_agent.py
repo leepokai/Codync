@@ -102,7 +102,8 @@ REQUEST = re.compile(r"sent you this request \(id ([^)]+)\).*?A server meant to 
 
 def prompt(request):
     # Commands and the prompts the tests check are read as their words, without the tag around a user message.
-    text = readable(request["params"]["prompt"][0]["text"])
+    raw = request["params"]["prompt"][0]["text"]
+    text = readable(raw)
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
     # The commands below read a request's own words, as sent.
@@ -323,8 +324,10 @@ def prompt(request):
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
             added = first(text, "codync_note", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
+            messages = find(raw, "user_message")
+            words = strip_tags(messages[-1].body) if messages else words.split("\n\n")[-1]
             update({"sessionUpdate": "agent_message_chunk", "content": {
-                "type": "text", "text": "reply: " + words.split("\n\n")[-1],
+                "type": "text", "text": "reply: " + words,
             }})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
 

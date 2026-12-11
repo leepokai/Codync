@@ -254,6 +254,7 @@ pub enum Reported {
     },
     WhatsNewShown,
     IslandCompositionReset,
+    IslandStaleAwayReplyBlocked,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
     MessageCopied {
@@ -964,6 +965,17 @@ mod tests {
 
     fn read_json(b: &Value) -> Option<(Event, Value)> {
         read(b).ok().map(|(e, p)| (e, Value::Object(p)))
+    }
+
+    #[test]
+    fn stale_island_reply_reports_no_properties_and_respects_opt_out() {
+        let body = json!({"event": "island_stale_away_reply_blocked", "app": "desktop"});
+        assert_eq!(read_json(&body), Some((Event::IslandStaleAwayReplyBlocked, json!({"app": "desktop"}))));
+        let events = crate::analytics::tests::queued(|hub| {
+            hub.analytics.set_enabled(&hub.store, false).unwrap();
+            track(hub, &body).unwrap();
+        });
+        assert_eq!(events, Vec::<Value>::new());
     }
 
     #[test]

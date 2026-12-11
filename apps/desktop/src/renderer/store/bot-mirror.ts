@@ -98,7 +98,7 @@ export class BotMirror extends Observable {
   hostUpdate: HostUpdate | null = null
   bots = new Map<string, Bot>()
   entries = new Map<string, Entry[]>()
-  private threadTranscripts = new ThreadTranscripts()
+  protected readonly threadTranscripts = new ThreadTranscripts()
   /** Ended threads from before the last day, listed on the Threads page (`hello.threadKeepDays` hosts). */
   readonly olderThreads = new OlderThreads(() => this.changed())
   /** *Show bot threads' status* as the mirror last saved it: what the Threads list goes by until a hello comes. */
@@ -124,7 +124,8 @@ export class BotMirror extends Observable {
   historyComplete = new Set<string>()
   readonly composerDrafts: ComposerDrafts
   /** The files of each draft, kept with it as its text is. */
-  readonly draftFiles: DraftFiles
+  draftFiles: DraftFiles
+  private draftFileGeneration?: string
   lastError: string | null = null
   /** Set when `lastError` must not open the generic failure dialog. */
   quietError = false
@@ -178,10 +179,10 @@ export class BotMirror extends Observable {
     this.computer = computer
     this.composerDrafts = new ComposerDrafts(localStorage, `codync-drafts-v1-${JSON.stringify([contextId, computer.id])}`,
       () => this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.")))
-    this.draftFiles = new DraftFiles(indexedDbShelf(JSON.stringify([contextId, computer.id])),
+    this.loadCache()
+    this.draftFiles = new DraftFiles(this.fileShelf(),
       (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
       () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))
-    this.loadCache()
   }
 
   // MARK: drafts (text and files together)
@@ -192,9 +193,16 @@ export class BotMirror extends Observable {
     this.draftFiles.removeBot(botId)
   }
 
+  private fileShelf() {
+    const scope = [this.contextId, this.computer.id]
+    if (this.draftFileGeneration) scope.push(this.draftFileGeneration)
+    return indexedDbShelf(JSON.stringify(scope))
+  }
+
   protected clearDrafts() {
     this.composerDrafts.clear()
-    this.draftFiles.clear()
+    this.draftFileGeneration = crypto.randomUUID()
+    this.draftFiles = this.draftFiles.replacement(this.fileShelf())
   }
 
   protected retireDrafts() {
@@ -453,27 +461,28 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
-  protected upsert(e: Entry) {
+  protected pendingSendFor(e: Entry) {
+    const nonce = e.data.clientNonce
+    if (nonce && e.kind === 'user' && !e.id.startsWith('local-')) {
+      return this.entries.get(e.botId)?.find((held) => held.id === `local-${nonce}`)
+    }
+  }
+
+  protected upsert(e: Entry, pending?: Entry) {
     this.refetched?.add(e.id)
-    const list = [...(this.entries.get(e.botId) ?? [])]
+    const list = (this.entries.get(e.botId) ?? []).filter((held) => held !== pending)
     const i = list.findIndex((x) => x.id === e.id)
     if (i >= 0) {
       // A late API response mustn't undo a newer SSE update.
-      if (e.rev < list[i]!.rev) return
-      list[i] = e
+      if (e.rev >= list[i]!.rev) list[i] = e
     } else {
-      // Replace the optimistic copy of a message we sent.
-      const nonce = e.kind === 'user' ? e.data.clientNonce : undefined
-      const filtered = nonce ? list.filter((x) => x.id !== `local-${nonce}`) : list
-      const last = filtered[filtered.length - 1]
+      const last = list[list.length - 1]
       if (last && last.seq > e.seq && e.seq > 0) {
-        const at = filtered.findIndex((x) => x.seq > e.seq)
-        filtered.splice(at < 0 ? filtered.length : at, 0, e)
+        const at = list.findIndex((x) => x.seq > e.seq)
+        list.splice(at < 0 ? list.length : at, 0, e)
       } else {
-        filtered.push(e)
+        list.push(e)
       }
-      this.entries.set(e.botId, filtered)
-      return
     }
     this.entries.set(e.botId, list)
   }
@@ -606,10 +615,11 @@ export class BotMirror extends Observable {
       const raw = localStorage.getItem(this.cacheKey)
       if (!raw) return
       const cache = JSON.parse(raw) as {
-        stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]
+        stamp?: string; hostId?: string; draftFileGeneration?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]
       }
       this.cacheStamp = cache.stamp ?? ''
       this.hostId = cache.hostId ?? null
+      this.draftFileGeneration = cache.draftFileGeneration
       this.rev = cache.rev
       // A copy cached by an older app lacks the fields added since.
       this.bots = new Map(cache.bots.map((b) => [b.id, normalizeBot(b)]))
@@ -643,7 +653,7 @@ export class BotMirror extends Observable {
     // Saved partway through a refetch, the cache says so: the next launch begins it again.
     const stamp = this.refetched ? '' : this.cacheStamp ?? ''
     const cache = {
-      stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept,
+      stamp, hostId: this.hostId, draftFileGeneration: this.draftFileGeneration, rev: this.rev, bots, entries: kept,
       // The Threads list as it last read, so the next launch opens it in this order before the hello comes.
       botThreadStatus: this.knownBotThreadStatus, olderThreads: this.olderThreads.shown,
     }

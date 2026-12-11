@@ -16,7 +16,7 @@ impl App {
             field: GroupField::Bots,
             cursor: 0,
             error: None,
-            saving: false,
+            saving: None,
         }));
     }
 
@@ -78,7 +78,7 @@ impl App {
     }
 
     fn save_group(&mut self, g: &mut GroupForm) {
-        if g.saving {
+        if g.saving.is_some() {
             return;
         }
         if g.members.is_empty() {
@@ -88,18 +88,19 @@ impl App {
         let typed = g.name.text.trim();
         let name = if typed.is_empty() { self.group_default_name(&g.members) } else { typed.to_owned() };
         let mut body = json!({"name": name, "members": g.members, "description": g.about.text.trim()});
-        g.saving = true;
+        let request = uuid::Uuid::new_v4();
+        g.saving = Some(request);
         g.error = None;
         if let Some(id) = &g.group_id {
             body["id"] = id.clone().into();
             if !g.limits.is_empty() {
                 body["limits"] = json!(g.limits);
             }
-            self.call("updateBot", body, After::Saved);
+            self.call("updateBot", body, After::Saved(self.bot_save(request)));
         } else {
             body["id"] = "".into();
             body["kind"] = "group".into();
-            self.call("createBot", body, After::Saved);
+            self.call("createBot", body, After::Saved(self.bot_save(request)));
         }
     }
 }

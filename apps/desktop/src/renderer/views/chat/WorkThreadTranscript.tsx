@@ -36,7 +36,7 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
     wasOnline.current = online
   }, [online])
   // Read again once it ends, for how it ended.
-  const { fetched, error } = useFetched(() => store.loadThread(thread.botId, threadId), [store, thread.botId, threadId, live, attempt])
+  const { fetched, error } = useFetched(() => store.loadThread(thread.botId, threadId), [store, thread.botId, threadId, live, attempt, store.syncEpoch])
   const entries = store.threadEntriesOf(threadId)
   const chat = store.allEntries(thread.botId)
   const { told, rest } = useMemo(() => threadEntries(entries, chat, threadId), [entries, chat, threadId])

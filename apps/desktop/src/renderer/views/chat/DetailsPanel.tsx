@@ -135,7 +135,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
     ) : id === 'computer' ? (
       <ComputerTab bot={bot} />
     ) : id === 'library' ? (
-      <LibraryView botId={botId} openArtifact={openArtifact} />
+      <LibraryView key={`${store.syncEpoch}:${botId}`} botId={botId} openArtifact={openArtifact} />
     ) : id === 'memory' ? (
       <MemoryCard botId={botId} />
     ) : (

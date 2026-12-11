@@ -62,6 +62,7 @@ pub use pages::Page;
 pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
+pub(super) use threads::ThreadNavigationBlock;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
 pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
@@ -101,7 +102,10 @@ pub enum Reply {
     FollowUpCancelled(String),
     RoutineSaved,
     /// A bot's Library (`library {botId}`).
-    Library(String),
+    Library {
+        bot: String,
+        epoch: u64,
+    },
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
     /// What one login of an agent brings in MCP servers (`agentMcp`): the agent and the login asked for.
@@ -110,13 +114,24 @@ pub enum Reply {
     Webhook,
     /// A voice call's own messages, by call id.
     CallEntries(String),
-    /// A thread's transcript (`threadEntries`), by thread id.
-    ThreadEntries(String),
-    /// `readPlan` for a plan thread's sheet, by the plan's task id.
+    ThreadEntries {
+        bot: String,
+        thread: String,
+        epoch: u64,
+        connection: u64,
+    },
+    ThreadSent {
+        request: uuid::Uuid,
+        epoch: u64,
+        connection: Option<u64>,
+    },
+    ThreadSendChecked {
+        request: uuid::Uuid,
+        epoch: u64,
+        connection: u64,
+    },
+    /// `readPlan` for a plan thread’s sheet, by the plan’s task id.
     Plan(String),
-    /// `send` to a task's thread (the task's id; its thread may change meanwhile): its draft leaves the composer once
-    /// the host has the message.
-    ThreadSent(String),
     /// A registry page: the search it lists and the cursor it was asked at (`None`: the first page).
     Registry {
         search: String,

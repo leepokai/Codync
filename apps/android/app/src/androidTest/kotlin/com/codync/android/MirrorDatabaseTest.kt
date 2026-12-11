@@ -61,6 +61,16 @@ class MirrorDatabaseTest {
         assertTrue(mirror.icons().isEmpty())
     }
 
+    @Test fun theReplayedHelloReportsARestoredDatabase() {
+        val hello = MirrorEvent.Hello("same-host", 20, JsonObject(emptyMap()), null)
+        assertFalse(mirror.apply(hello))
+        mirror.apply(MirrorEvent.EntryChanged(entry(20)))
+
+        assertTrue(mirror.apply(listOf(hello.copy(rev = 7), MirrorEvent.EntryChanged(entry(7, "from backup")))))
+        assertEquals("from backup", mirror.snapshot().entries.single().text)
+        assertFalse(mirror.apply(hello.copy(rev = 7)))
+    }
+
     @Test fun rpcRepliesAndHelloCannotCheckpointPastUnseenEvents() {
         mirror.apply(MirrorEvent.Hello("database", 100, JsonObject(emptyMap()), null))
         mirror.receive(listOf(entry(90)))

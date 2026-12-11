@@ -1,4 +1,4 @@
-import type { BotStatus, UsageProvider } from './models'
+import type { BotStatus, Entry, UsageProvider } from './models'
 
 // The notch island: a black shape at the top of the screen (in the notch on a
 // MacBook) that shows working bots and takes approvals. The chat window owns the stores and
@@ -9,6 +9,20 @@ export interface IslandStep {
   title: string
   /** The ACP tool kind: execute | edit | read | search | fetch | … */
   kind: string
+}
+
+/** A final agent reply in a bot's own chat. */
+export interface IslandReply {
+  rev?: number
+  id: string
+  text: string
+}
+
+export interface IslandRoomFailure {
+  id: string
+  rev: number
+  roomRef: string
+  text: string
 }
 
 /** One bot as the island shows it (`ref` = computerId/botId). */
@@ -22,8 +36,20 @@ export interface IslandBot {
   /** How it stands outside its chat (`outsideStatus`): what its face, badge and dot show, and whether the island
    * counts it. A `BotStatus`, or a newer one this app doesn't know. */
   status: BotStatus | string
-  /** Its chat's own status: done and failed follow the chat's turns. */
-  chat: BotStatus | string
+  /** Its chat's status from the event stream, null until observed. */
+  chat: BotStatus | string | null
+  /** The status the old notice path used, when it differs from the stream. */
+  rosterChat?: string
+  /** True while the bot's running turn talks in another conversation (e.g. a group room). */
+  away?: boolean
+  awayRev?: number
+  staleAwayPreview?: { fromRev: number; expiresAt: number }
+  /** Live replies since the last summary. Older hosts use the transcript fallback. */
+  completions?: IslandReply[]
+  roomFailures?: IslandRoomFailure[]
+  /** The newest final reply on a host that doesn't report completions. */
+  reply?: IslandReply | null
+  legacyStreamRev?: number
   /** The agent it runs, as the app names it ("Claude Code"). */
   backend: string
   /** Its working folder's name. */
@@ -34,6 +60,9 @@ export interface IslandBot {
   steps: IslandStep[]
   /** Why it stopped, when it failed. */
   error: string | null
+  /** The error notice entry id of the failed own-chat turn, or null if not known. */
+  errorId?: string | null
+  errorRev?: number
 }
 
 export interface IslandOption {
@@ -57,6 +86,9 @@ export interface IslandPermission {
 
 export interface IslandSummary {
   bots: IslandBot[]
+  roomRefs?: string[]
+  /** A computer's epoch changes when its mirror is cleared, not on ordinary catch-up. */
+  mirrorEpochs?: Record<string, number>
   permissions: IslandPermission[]
   /** This computer's plan limits by agent (Claude, Codex); the island shows each agent's login nearest a limit. */
   usage: UsageProvider[]
@@ -92,6 +124,22 @@ export type IslandTab = 'auto' | 'bots' | 'message' | 'usage'
 export interface IslandNotice {
   kind: 'finished' | 'failed'
   ref: string
+  roomRef?: string
+  /** The fresh reply or failure text from the turn that just ended; never a stale chat preview. */
+  text?: string | null
+}
+
+/** Per-bot turn baseline tracked across summaries so only fresh own-chat turns trigger a notice. */
+export interface BotTurnState {
+  chat: IslandBot['chat']
+  rosterChat?: string
+  away: boolean
+  awayRev?: number
+  completionIds?: ReadonlySet<string>
+  roomFailureIds?: ReadonlySet<string>
+  legacyStreamRev?: number
+  baselineReplyId: string | null
+  baselineErrorId: string | null
 }
 
 /** How long a bot that just finished stays in the island. */
@@ -112,7 +160,7 @@ const OPEN_HEIGHT = 196
 const BAR = 26
 
 /** Working or waiting on the user. */
-export const inTurn = (status: string) => status === 'working' || status === 'needsYou'
+export const inTurn = (status: string | null) => status === 'working' || status === 'needsYou'
 /** The bot is at work, in its chat or in the background: what the island shows and counts, as the tray does. */
 export const isActive = (b: Pick<IslandBot, 'status'>) => inTurn(b.status)
 export const isOpenMode = (mode: IslandMode) => mode !== 'hidden' && mode !== 'peek' && mode !== 'compact'
@@ -138,15 +186,102 @@ export function islandMode(
   return summary.bots.some(isActive) ? 'overview' : 'empty'
 }
 
-/** Bots whose chat just ended its turn since `before` (their chats' last statuses by ref): done or failed. Never an
- * item's end: its report arrives as the bot's message, in a turn of the chat's own. */
-export function transitions(before: ReadonlyMap<string, string>, bots: IslandBot[]): IslandNotice[] {
-  return bots.flatMap((b): IslandNotice[] => {
-    if (!inTurn(before.get(b.ref) ?? '')) return []
-    if (b.chat === 'idle') return [{ kind: 'finished', ref: b.ref }]
-    if (b.chat === 'failed') return [{ kind: 'failed', ref: b.ref }]
-    return []
-  })
+/** The indicated final reply, or the newest one on hosts without a completion id. */
+export function islandReply(
+  entries: readonly Entry[],
+  formatPreview: (text: string) => string = (t) => t,
+  replyId?: string,
+): IslandReply | null {
+  const entry = entries.findLast((e) =>
+    e.kind === 'agent' && e.data.final === true && !e.data.call && !e.data.removed && (replyId === undefined || e.id === replyId),
+  )
+  if (!entry) return null
+  const raw =
+    entry.data.text?.trim() ||
+    entry.data.files?.map((f) => f.name).filter(Boolean).join(', ') ||
+    entry.data.attachments?.map((a) => a.name).filter(Boolean).join(', ') ||
+    entry.data.artifact?.title?.trim() ||
+    ''
+  return { id: entry.id, rev: entry.rev, text: raw ? formatPreview(raw) : '' }
+}
+
+/** Tool calls from the bot's active turn and conversation, never stale calls from an earlier chat turn. */
+export function islandTurnSteps(
+  bot: { id: string; status: string; workingChat?: string | null; startedAt?: number | null },
+  ownEntries: readonly Entry[],
+  workingEntries: readonly Entry[],
+  limit: number,
+  title: (data: Entry['data']) => string,
+): IslandStep[] {
+  if (!inTurn(bot.status)) return []
+  const away = Boolean(bot.workingChat && bot.workingChat !== bot.id)
+  const source = away ? workingEntries.filter((e) => e.data.author === bot.id) : ownEntries
+  const since = bot.startedAt
+  return source
+    .filter((e) => e.kind === 'tool' && !e.data.removed && (since == null || e.createdAt >= since))
+    .slice(-limit)
+    .map((e) => ({ title: title(e.data), kind: e.data.toolKind ?? 'other' }))
+}
+
+/** Advances the per-bot turn baselines, preserving pre-turn ids while a turn is running. */
+export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null, bots: IslandBot[]): Map<string, BotTurnState> {
+  const next = new Map<string, BotTurnState>()
+  for (const b of bots) {
+    const prev = before?.get(b.ref)
+    const active = inTurn(b.chat)
+    next.set(b.ref, {
+      chat: b.chat,
+      rosterChat: b.rosterChat,
+      away: active && Boolean(b.away),
+      awayRev: b.awayRev,
+      completionIds: b.completions?.length ? new Set(b.completions.map((reply) => reply.id)) : prev?.completionIds,
+      roomFailureIds: b.roomFailures?.length ? new Set(b.roomFailures.map((failure) => failure.id)) : prev?.roomFailureIds,
+      legacyStreamRev: b.legacyStreamRev,
+      baselineReplyId: active && prev && prev.legacyStreamRev === b.legacyStreamRev ? prev.baselineReplyId : (b.reply?.id ?? null),
+      baselineErrorId: active && prev ? prev.baselineErrorId : (b.errorId ?? null),
+    })
+  }
+  return next
+}
+
+type TurnNotice = { notice: IslandNotice; rev?: number }
+
+/** Fresh outcomes in each computer's timeline, oldest first within that timeline. */
+export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: IslandBot[]): IslandNotice[] {
+  const byComputer = new Map<string, TurnNotice[]>()
+  for (const bot of bots) {
+    const [computerId] = bot.ref.split('/', 1)
+    const notices = byComputer.get(computerId) ?? []
+    notices.push(...noticesForBot(before.get(bot.ref), bot))
+    byComputer.set(computerId, notices)
+  }
+  return [...byComputer.values()].flatMap(noticesByRevision)
+}
+
+function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNotice[] {
+  const replies = bot.completions?.filter((reply) => !prev?.completionIds?.has(reply.id)) ?? []
+  const ownTurn = prev && inTurn(prev.chat) && !prev.away
+  const freshError = bot.errorId != null && bot.errorId !== prev?.baselineErrorId
+  const room = bot.roomFailures?.filter(({ id }) => !prev?.roomFailureIds?.has(id)) ?? []
+  const notices: TurnNotice[] = room.map(({ rev, roomRef, text }) => ({
+    rev, notice: { kind: 'failed', ref: bot.ref, roomRef, text },
+  }))
+  if (bot.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
+    notices.push({ rev: freshError ? bot.errorRev : undefined, notice: { kind: 'failed', ref: bot.ref, text: freshError ? bot.error : null } })
+    return notices
+  }
+  if (bot.completions === undefined && ownTurn && bot.chat === 'idle' && bot.legacyStreamRev === prev.legacyStreamRev
+    && bot.reply && bot.reply.id !== prev.baselineReplyId) replies.push(bot.reply)
+  for (const reply of replies) notices.push({ rev: reply.rev ?? 0, notice: { kind: 'finished', ref: bot.ref, text: reply.text || null } })
+  return notices
+}
+
+function noticesByRevision(notices: TurnNotice[]): IslandNotice[] {
+  // Keep revisionless notices in their original slots.
+  const ordered = notices.flatMap(({ rev, notice }) => rev === undefined ? [] : [{ rev, notice }])
+    .sort((a, b) => a.rev - b.rev)
+  let index = 0
+  return notices.map(({ rev, notice }) => rev === undefined ? notice : ordered[index++]!.notice)
 }
 
 /** The bot in the big slot: one that needs you, else one working, else the first. */

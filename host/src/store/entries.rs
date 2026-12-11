@@ -1,10 +1,10 @@
 //! The `entries` table: the transcript of every chat.
 
 use super::model::{Entry, EntryKind, Lane, side_ids};
-use super::{Store, logged, next_rev, now_ms};
+use super::{Store, logged, next_rev, now_ms, write_kv};
 use crate::LockExt;
-use anyhow::{Result, ensure};
-use rusqlite::{OptionalExtension, params};
+use anyhow::{Context as _, Result, ensure};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::fmt::Write as _;
 
@@ -36,6 +36,50 @@ const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting on the user.
 const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
+const PLAN_FEEDBACK: &str = "json_type(data, '$.planFeedback') IS 'object'";
+const FEEDBACK_ATTEMPT: &str = "(json_extract(data, '$.planFeedbackSending') IS 1
+  OR json_extract(data, '$.steering') IS 1)";
+
+#[derive(Clone, Copy)]
+pub(crate) enum PlanFeedbackHandoff {
+    Writing,
+    /// The live relay still owns the turn, including feedback that a nonce retry or restart would not offer again.
+    FallbackWriting,
+    Sent,
+    Failed,
+}
+
+impl Entry {
+    pub(crate) fn is_plan_feedback(&self) -> bool {
+        self.kind == EntryKind::User.as_str() && self.data["planFeedback"].is_object()
+    }
+
+    pub(crate) fn pending_plan_feedback(&self) -> Option<(&str, &str)> {
+        if !self.is_plan_feedback()
+            || self.data["status"] != "queued"
+            || self.data["removed"] == true
+            || self.data["planFeedbackSending"] == true
+            || self.data["steering"] == true
+        {
+            return None;
+        }
+        let scope = &self.data["planFeedback"];
+        Some((scope["botId"].as_str()?, scope["taskId"].as_str()?))
+    }
+
+    fn allows_plan_feedback_handoff(&self, state: PlanFeedbackHandoff) -> bool {
+        match state {
+            PlanFeedbackHandoff::Writing => self.pending_plan_feedback().is_some(),
+            PlanFeedbackHandoff::FallbackWriting => {
+                self.is_plan_feedback()
+                    && self.data["removed"] != true
+                    && self.data["steering"] != true
+                    && matches!(self.data["status"].as_str(), Some("queued" | "sent" | "failed"))
+            }
+            PlanFeedbackHandoff::Sent | PlanFeedbackHandoff::Failed => self.data["planFeedbackSending"] == true,
+        }
+    }
+}
 
 /// Why a request that was running when the host stopped has no reply.
 pub const INTERRUPTED: &str = "Interrupted by host restart. Partial work may have happened; check before retrying.";
@@ -49,30 +93,111 @@ pub struct Expired {
     pub decisions: usize,
 }
 
+fn insert_entry(c: &Connection, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
+    let rev = next_rev(c)?;
+    let now = now_ms();
+    let id = uuid::Uuid::new_v4().to_string();
+    let added = c.execute(
+        &format!(
+            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
+        ),
+        params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
+    )?;
+    ensure!(added == 1, "the chat was deleted");
+    Ok(Entry {
+        id,
+        seq: c.last_insert_rowid(),
+        bot_id: lane.chat.clone(),
+        rev,
+        kind: kind.as_str().to_owned(),
+        turn,
+        data: data.clone(),
+        created_at: now,
+        updated_at: now,
+    })
+}
+
+fn entry_by_nonce(c: &Connection, bot_id: &str, nonce: &str) -> rusqlite::Result<Option<Entry>> {
+    c.query_row(
+        &format!(
+            "SELECT {ENTRY_COLS} FROM entries
+             WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2
+             ORDER BY seq DESC LIMIT 1"
+        ),
+        params![bot_id, nonce],
+        row_entry,
+    )
+    .optional()
+}
+
+fn insert_user_entry(
+    c: &Connection,
+    lane: &Lane,
+    turn: i64,
+    data: &Value,
+    received_since: Option<i64>,
+) -> Result<(Entry, bool)> {
+    if let Some(nonce) = data["clientNonce"].as_str().filter(|nonce| !nonce.is_empty())
+        && let Some(entry) = entry_by_nonce(c, &lane.chat, nonce)?
+        && received_since.is_none_or(|since| entry.created_at >= since)
+    {
+        return Ok((entry, false));
+    }
+    Ok((insert_entry(c, lane, EntryKind::User, turn, data)?, true))
+}
+
+fn read_entry(c: &Connection, id: &str) -> rusqlite::Result<Option<Entry>> {
+    c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()
+}
+
+fn update_entry_turn(c: &Connection, id: &str, turn: Option<i64>, data: &Value) -> Result<Option<Entry>> {
+    let rev = next_rev(c)?;
+    c.execute(
+        "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn) WHERE id = ?1",
+        params![id, rev, data.to_string(), now_ms(), turn],
+    )?;
+    Ok(read_entry(c, id)?)
+}
+
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
-        let c = self.db.locked();
-        let rev = next_rev(&c)?;
-        let now = now_ms();
-        let id = uuid::Uuid::new_v4().to_string();
-        let added = c.execute(
-            &format!(
-                "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
-            ),
-            params![id, lane.chat, rev, kind.as_str(), turn, data.to_string(), now],
-        )?;
-        ensure!(added == 1, "the chat was deleted");
-        Ok(Entry {
-            id,
-            seq: c.last_insert_rowid(),
-            bot_id: lane.chat.clone(),
-            rev,
-            kind: kind.as_str().to_owned(),
-            turn,
-            data: data.clone(),
-            created_at: now,
-            updated_at: now,
+        insert_entry(&self.db.locked(), lane, kind, turn, data)
+    }
+
+    pub fn insert_user_entry(
+        &self,
+        lane: &Lane,
+        turn: i64,
+        data: &Value,
+        received_since: Option<i64>,
+    ) -> Result<(Entry, bool)> {
+        insert_user_entry(&self.db.locked(), lane, turn, data, received_since)
+    }
+
+    /// Saves new plan feedback with the expired card and cleared work-box pointer; a duplicate updates neither.
+    pub(crate) fn insert_plan_feedback(
+        &self,
+        lane: &Lane,
+        turn: i64,
+        data: &Value,
+        card: &Entry,
+        work_box: (&str, &str),
+    ) -> Result<(Entry, Option<Entry>)> {
+        self.with_immediate(|tx| {
+            let (entry, added) = insert_user_entry(tx, lane, turn, data, None)?;
+            if !added {
+                return Ok((entry, None));
+            }
+            ensure!(
+                read_entry(tx, &card.id)?.is_some_and(|current| current.rev == card.rev),
+                "the plan's start card changed; retry the message"
+            );
+            let closed = update_entry_turn(tx, &card.id, None, &card.data)
+                .context("couldn't expire the start card")?
+                .context("the plan's start card is gone")?;
+            write_kv(tx, work_box.0, work_box.1).context("couldn't clear the start card from the plan")?;
+            Ok((entry, Some(closed)))
         })
     }
 
@@ -108,13 +233,7 @@ impl Store {
 
     /// [`Self::update_entry`] that also moves the entry into `turn` when given (a queued message on its way out).
     pub fn update_entry_turn(&self, id: &str, turn: Option<i64>, data: &Value) -> Result<Option<Entry>> {
-        let c = self.db.locked();
-        let rev = next_rev(&c)?;
-        c.execute(
-            "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4, turn = COALESCE(?5, turn) WHERE id = ?1",
-            params![id, rev, data.to_string(), now_ms(), turn],
-        )?;
-        Ok(c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()?)
+        update_entry_turn(&self.db.locked(), id, turn, data)
     }
 
     /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows and saves the `set` ones in one
@@ -142,7 +261,7 @@ impl Store {
             tx.execute("DELETE FROM kv WHERE k = ?1", [k])?;
         }
         for (k, v) in set {
-            tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
+            write_kv(&tx, k, v)?;
         }
         tx.commit()?;
         Ok(updated)
@@ -182,9 +301,11 @@ impl Store {
     }
 
     pub fn entry(&self, id: &str) -> Option<Entry> {
-        let c = self.db.locked();
-        let row = c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry);
-        logged("entry", row.optional()).flatten()
+        logged("entry", read_entry(&self.db.locked(), id)).flatten()
+    }
+
+    pub(crate) fn read_entry(&self, id: &str) -> Result<Option<Entry>> {
+        Ok(read_entry(&self.db.locked(), id)?)
     }
 
     /// Whether `bot_id`'s chat holds a card of artifact `artifact` (`chat::artifacts`).
@@ -201,15 +322,7 @@ impl Store {
     }
 
     pub fn find_by_nonce(&self, bot_id: &str, nonce: &str) -> Option<Entry> {
-        let c = self.db.locked();
-        let row = c.query_row(
-            &format!(
-                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND json_extract(data, '$.clientNonce') = ?2 ORDER BY seq DESC LIMIT 1"
-            ),
-            params![bot_id, nonce],
-            row_entry,
-        );
-        logged("entry by nonce", row.optional()).flatten()
+        logged("entry by nonce", entry_by_nonce(&self.db.locked(), bot_id, nonce)).flatten()
     }
 
     /// The messages brought back to a message box (`recallQueued`) before `cutoff`, whose files may be left over.
@@ -357,6 +470,47 @@ impl Store {
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn pending_plan_feedback(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND {PLAN_FEEDBACK}
+             AND json_extract(data, '$.status') = 'queued' AND {NOT_REMOVED} AND NOT {FEEDBACK_ATTEMPT}
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn mark_plan_feedback_handoff(
+        &self,
+        ids: &[String],
+        state: PlanFeedbackHandoff,
+        inflight: Option<(&str, &str)>,
+    ) -> Result<Vec<Entry>> {
+        self.with_immediate(|tx| {
+            let mut updated = Vec::with_capacity(ids.len());
+            for id in ids {
+                let mut entry = read_entry(tx, id)?.context("plan feedback is gone")?;
+                ensure!(entry.allows_plan_feedback_handoff(state), "plan feedback changed before handoff");
+                let writing = matches!(state, PlanFeedbackHandoff::Writing | PlanFeedbackHandoff::FallbackWriting);
+                entry.data["planFeedbackSending"] = writing.into();
+                entry.data["status"] =
+                    if matches!(state, PlanFeedbackHandoff::Sent) || entry.data["status"] == "sent" {
+                        "sent"
+                    } else if writing {
+                        "queued"
+                    } else {
+                        "failed"
+                    }
+                    .into();
+                updated.push(update_entry_turn(tx, id, None, &entry.data)?.context("plan feedback is gone")?);
+            }
+            if let Some((key, mark)) = inflight {
+                write_kv(tx, key, mark)?;
+            }
+            Ok(updated)
+        })
     }
 
     /// Cards still waiting for the user to sign in to agent `backend`, oldest first.
@@ -530,15 +684,16 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Permission and choice cards left `pending` (and sends left `queued`) by a crash or restart
-    /// can never be honored; returns how many were closed out. Requests between bots are left to
-    /// `chat::team::restart`, which sends them again or tells their senders.
+    /// Closes cards and queued sends from the old host. Plan feedback not yet dispatched survives for recovery.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
                 "SELECT id FROM entries WHERE {OPEN_CARD}
-                  OR (kind = 'user' AND json_extract(data, '$.status') = 'queued')
+                  OR (kind = 'user' AND (
+                     (NOT {PLAN_FEEDBACK} AND json_extract(data, '$.status') = 'queued')
+                     OR ({PLAN_FEEDBACK} AND {FEEDBACK_ATTEMPT}
+                         AND json_extract(data, '$.status') IN ('queued', 'sent'))))
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
@@ -558,7 +713,14 @@ impl Store {
                     e.data["style"] = "error".into();
                     "failed"
                 } else if e.kind == EntryKind::User.as_str() {
-                    "failed"
+                    let plan_feedback = e.is_plan_feedback();
+                    let already_sent =
+                        plan_feedback && e.data["planFeedbackSending"] == true && e.data["status"] == "sent";
+                    if plan_feedback {
+                        e.data["steering"] = false.into();
+                        e.data["planFeedbackSending"] = false.into();
+                    }
+                    if already_sent { "sent" } else { "failed" }
                 } else {
                     "expired"
                 };
@@ -579,6 +741,42 @@ mod tests {
     use super::*;
     use crate::store::tests::temp_store;
     use serde_json::json;
+
+    #[test]
+    fn restart_does_not_replay_an_interrupted_plan_feedback_fallback() {
+        use PlanFeedbackHandoff::{Failed, FallbackWriting, Sent, Writing};
+
+        let store = temp_store();
+        let feedback = || {
+            store
+                .insert_entry(
+                    &Lane::main("thread"),
+                    EntryKind::User,
+                    1,
+                    &json!({"status": "queued", "planFeedback": {"botId": "owner", "taskId": "plan"}}),
+                )
+                .unwrap()
+                .id
+        };
+        let (undelivered, delivered, waiting) = (feedback(), feedback(), feedback());
+        let handoff = |id: &String, state| store.mark_plan_feedback_handoff(std::slice::from_ref(id), state, None);
+        handoff(&undelivered, Writing).unwrap();
+        handoff(&undelivered, Failed).unwrap();
+        assert!(handoff(&undelivered, Writing).is_err(), "a new send cannot retry a failed write");
+        handoff(&delivered, Writing).unwrap();
+        handoff(&delivered, Sent).unwrap();
+        handoff(&delivered, FallbackWriting).unwrap();
+        assert_eq!(handoff(&delivered, Failed).unwrap()[0].data["status"], "sent", "the first receipt still counts");
+        handoff(&delivered, FallbackWriting).unwrap();
+        handoff(&undelivered, FallbackWriting).unwrap();
+
+        store.expire_pending().unwrap();
+        assert_eq!(store.entry(&undelivered).unwrap().data["status"], "failed");
+        assert_eq!(store.entry(&delivered).unwrap().data["status"], "sent");
+        let pending = store.pending_plan_feedback().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, waiting);
+    }
 
     #[test]
     fn history_search_matches_every_term_in_chat_messages() {

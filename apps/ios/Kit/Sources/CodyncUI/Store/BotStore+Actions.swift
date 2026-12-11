@@ -561,7 +561,12 @@ extension BotStore {
 
     /// A thread's transcript, for its page in the details. Never `upsert`ed: a thread's entries stay out of chats.
     public func fetchThreadEntries(_ botId: String, thread: String) async throws -> [Entry] {
-        try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
+        let epoch = threadHistoryEpoch
+        let rows = try await withLink(replay: true) { try await $0.threadEntries(botId: botId, threadId: thread) }
+        try Task.checkCancellation()
+        guard !retired, epoch == threadHistoryEpoch else { throw CancellationError() }
+        threadHistoryRevision = max(threadHistoryRevision, rows.map(\.rev).max() ?? 0)
+        return rows
     }
 
     /// Has the bot's conversation open its details on `tab` once it is on screen.

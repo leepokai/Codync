@@ -65,6 +65,11 @@ struct ArtifactView: View {
         .background(Palette.background)
         .onAppear { model.loadArtifact(target.id, botId: botId) }
         .onChange(of: model.artifacts.newest(target.id)) { model.loadArtifact(target.id, botId: botId) }
+        .onChange(of: model.artifactEpoch) {
+            renaming = nil
+            shareError = nil
+            model.loadArtifact(target.id, botId: botId)
+        }
         .codyncSheet(item: $renaming) { artifact in
             RenameSheet("Rename artifact", prompt: "Artifact title", name: artifact.title) { try await model.renameArtifact(artifact, title: $0) }
         }
@@ -120,6 +125,8 @@ struct ArtifactView: View {
         Task {
             do {
                 sharing = ArtifactFile(url: try await model.artifactFile(target.id, botId: botId))
+            } catch is CancellationError {
+                return
             } catch {
                 shareError = error.localizedDescription
             }

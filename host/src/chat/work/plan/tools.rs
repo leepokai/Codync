@@ -116,7 +116,12 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
 fn propose(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let (bot, task) = plan_of(hub, cfg, PROPOSE)?;
     let plan = hub.store.plan(&cfg.id, None)?.ok_or_else(|| anyhow!("save the plan with save_plan first"))?;
-    ensure!(task.start_card.is_none(), "a start card is already open: wait for the user's answer");
+    if let Some(card) = task.start_card.as_deref() {
+        let reason = proposal_refusal_reason(hub, &cfg.id, &bot, &task.id, card);
+        let properties = json!({"reason": reason});
+        analytics::capture(hub, Event::PlanWorkProposalRefused, properties.as_object().cloned().unwrap_or_default());
+        bail!("a start card is already open: wait for the user's answer");
+    }
     let parts: Vec<Part> = match args.get("parts").filter(|p| !p.is_null()) {
         Some(parts) => serde_json::from_value(parts.clone()).map_err(|e| anyhow!("parts: {e}"))?,
         None => Vec::new(),
@@ -127,6 +132,22 @@ fn propose(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let note = args["note"].as_str().map(str::trim).filter(|n| !n.is_empty());
     start::post_card(hub, &bot, &task, &plan, note, &parts)?;
     Ok(json!({"proposed": true, "version": plan.version}))
+}
+
+fn proposal_refusal_reason(hub: &Hub, thread: &str, bot: &str, task: &str, card: &str) -> &'static str {
+    let runtime = hub.runtime(thread);
+    if runtime.turn_runs()
+        && runtime.lane.is_some_and(|lane| lane.chat == thread)
+        && let Some(message) = runtime.message
+        && hub
+            .store
+            .has_sent_plan_feedback_after(thread, hub.store.live_turn(thread), &message, card, bot, task)
+            .unwrap_or(false)
+    {
+        "stale_card_after_feedback"
+    } else {
+        "card_open"
+    }
 }
 
 /// `open_plan`: the lead bot asks the user, on a card in its chat, before a plan thread opens.
@@ -158,4 +179,94 @@ fn open(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     Ok(
         json!({"asked": true, "note": "The user sees a card asking whether to open this plan thread. If they say yes it opens on its own, and you hear of the plan again only when it becomes work. Don't ask again."}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+    use crate::hub::BotStatus;
+
+    fn plan_thread() -> (Arc<Hub>, BotConfig) {
+        let hub = hub();
+        let cfg = BotConfig { notify: Some(false), ..bot("b1", "Mika", "/tmp") };
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some(cfg.id.clone()), plan: true, ..cfg.clone() };
+        hub.store.save_bot(&cfg).unwrap();
+        hub.store.save_bot(&thread).unwrap();
+        let task = json!({"id": "p1", "kind": "plan", "title": "Login", "brief": "x", "status": "done",
+            "order": 0, "createdAt": 0, "thread": thread.id, "source": {"kind": "user"}});
+        hub.store.kv_set(&tasks::key(&cfg.id), &json!([task]).to_string()).unwrap();
+        (hub, thread)
+    }
+
+    fn active_message(hub: &Hub, thread: &BotConfig, turn: i64, feedback: bool) {
+        let lane = Lane::main(&thread.id);
+        let mut data = json!({"text": "Make it simpler", "status": "sent"});
+        if feedback {
+            data["planFeedback"] = json!({"botId": thread.owner(), "taskId": "p1"});
+        }
+        let entry = hub.store.insert_entry(&lane, EntryKind::User, turn, &data).unwrap();
+        hub.set_runtime(&thread.id, |r| {
+            r.status = BotStatus::Working;
+            r.lane = Some(lane);
+            r.message = Some(entry.id);
+        });
+    }
+
+    fn assert_refusal(hub: &Arc<Hub>, thread: &BotConfig, reason: &str) {
+        let error = call(hub, &thread.id, PROPOSE, &json!({})).unwrap_err();
+        assert_eq!(error.to_string(), "a start card is already open: wait for the user's answer");
+        let proposals: Vec<_> = analytics::tests::drained(hub)
+            .into_iter()
+            .filter(|e| matches!(e["event"].as_str(), Some("plan_work_proposed" | "plan_work_proposal_refused")))
+            .collect();
+        assert_eq!(proposals.len(), 2);
+        assert_eq!(proposals[0]["event"], "plan_work_proposed");
+        assert_eq!(proposals[1]["event"], "plan_work_proposal_refused");
+        assert_eq!(proposals[1]["properties"]["reason"], reason);
+    }
+
+    fn post_card(hub: &Arc<Hub>, thread: &BotConfig) {
+        assert_eq!(call(hub, &thread.id, PROPOSE, &json!({})).unwrap(), json!({"proposed": true, "version": 1}));
+    }
+
+    #[test]
+    fn proposing_again_without_marked_feedback_reports_an_open_card() {
+        let (hub, thread) = plan_thread();
+        let error = call(&hub, &thread.id, PROPOSE, &json!({})).unwrap_err();
+        assert_eq!(error.to_string(), "save the plan with save_plan first");
+        call(&hub, &thread.id, SAVE, &json!({"text": "# Login"})).unwrap();
+        post_card(&hub, &thread);
+        active_message(&hub, &thread, 1, false);
+        assert_refusal(&hub, &thread, "card_open");
+    }
+
+    #[test]
+    fn proposing_after_dispatched_feedback_reports_the_stale_open_card() {
+        let (hub, thread) = plan_thread();
+        call(&hub, &thread.id, SAVE, &json!({"text": "# Login"})).unwrap();
+        post_card(&hub, &thread);
+        active_message(&hub, &thread, 1, true);
+        hub.store.insert_entry(&Lane::main(&thread.id), EntryKind::User, 2, &json!({"status": "queued"})).unwrap();
+        assert_refusal(&hub, &thread, "stale_card_after_feedback");
+    }
+
+    #[test]
+    fn a_card_posted_after_feedback_is_not_stale() {
+        let (hub, thread) = plan_thread();
+        active_message(&hub, &thread, 1, true);
+        call(&hub, &thread.id, SAVE, &json!({"text": "# Login"})).unwrap();
+        post_card(&hub, &thread);
+        assert_refusal(&hub, &thread, "card_open");
+    }
+
+    #[test]
+    fn feedback_from_an_earlier_turn_does_not_make_the_card_stale_in_this_turn() {
+        let (hub, thread) = plan_thread();
+        call(&hub, &thread.id, SAVE, &json!({"text": "# Login"})).unwrap();
+        post_card(&hub, &thread);
+        active_message(&hub, &thread, 1, true);
+        active_message(&hub, &thread, 2, false);
+        assert_refusal(&hub, &thread, "card_open");
+    }
 }

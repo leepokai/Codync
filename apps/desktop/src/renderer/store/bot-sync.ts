@@ -1,6 +1,7 @@
-import { isChat, unseen, type AccessRequest, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
+import { isChat, isGroup, isWorking, isWorkingIn, unseen, type AccessRequest, type Bot, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
+import { FINISHED_MS, type IslandBot } from '@shared/island'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
 import { fetchWorkflow, fetchWorkflowRun, fetchWorkflowStep, listWorkflows, workflowRuns } from '../views/workflows/api'
 import { undoOnFailure } from '../lib/undo-on-failure'
@@ -45,12 +46,39 @@ function syncStamp(hello: Hello) {
   return `${MIRROR_FORMAT}:${hello.schema == null ? hello.version : `schema ${hello.schema}`}`
 }
 
+export interface EventStream {
+  readonly client: HostClient
+  readonly hostId: string
+  readonly rev: number
+  readonly hasCatchUpCount: boolean
+  caughtUp: boolean
+}
+
+interface ReplayedSend {
+  entry: Entry
+  findLocal: (entry: Entry) => Entry | undefined
+}
+
+interface PendingCompletion {
+  id: string
+  expiresAt: number
+  entry?: Entry
+}
+
+interface StreamedIslandBot {
+  bot: Bot
+  previewHidden?: boolean
+  staleAwayPreview?: IslandBot['staleAwayPreview']
+}
+
 /**
  * The link half of `BotStore`: the events stream (catch-up since `rev`, then live), connection
  * graces, waiting for the link before an action, and read acknowledgements.
  */
 export class BotSync extends BotMirror {
   readonly artifacts = new Artifacts(() => this.changed())
+  protected mirrorEpoch = 0
+  private restoring = false
   /** The calls in this app, by id: each hands what the computer tells its voice to its engine. */
   readonly callCues = new Map<string, (cue: CallCue) => void>()
   /** The newest cue each call heard (`CallCue.seq`), kept across engine switches: a replayed one isn't said again. */
@@ -61,17 +89,231 @@ export class BotSync extends BotMirror {
   private closeEvents: (() => void) | null = null
   private closePresence: (() => void) | null = null
   private eventsLoop = 0
+  protected streamGeneration = 0
+  private eventStream: EventStream | null = null
   private paused = false
   private rewound = false
   /** The `since` the current events connection asked for, and the per-bot floors snapshotted at its `hello`. */
   private requestedSince = 0
   private floors = new Map<string, number>()
+  private replayRev = Infinity
+  private catchUpLeft: number | null = null
+  private readonly replaySendReceipts = new Map<string, ReplayedSend>()
+  protected readonly deletedBotRevisions = new Map<string, number>()
+  private readonly completionsBeforeLive = new Set<string>()
+  private readonly streamedCompletions = new Map<string, { rev: number; replyId?: string }>()
+  private readonly liveLegacyBots = new Set<string>()
+  private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
+  /** RPC snapshots can be ahead of the last turn state observed on the event stream. */
+  private readonly streamedIslandBots = new Map<string, StreamedIslandBot>()
+  private readonly directFailures = new Map<string, Entry>()
+  /** A live completion stays available through a queued start for one notice window. */
+  private readonly pendingCompletionReplies = new Map<string, Map<string, PendingCompletion>>()
   private readingViews = new Map<string, string>()
+
+  get replayedThrough() { return this.replayRev }
+
+  get syncEpoch() { return this.mirrorEpoch }
+
+  protected get currentEventStream(): Readonly<EventStream> | null { return this.eventStream }
+
+  protected deferReplayedSend(_entry: Entry, local: Entry, _hostId: string): ReplayedSend['findLocal'] {
+    return (entry) => this.pendingSendFor(entry) === local ? local : undefined
+  }
+
+  protected afterEventCatchUp() {}
+
+  completionIdsFor(bot: Bot): string[] | undefined {
+    if (bot.hidden) return []
+    if (bot.completionReplyId === undefined) {
+      const live = this.catchUpLeft === null ? bot.rev > this.replayRev : this.liveLegacyBots.has(bot.id)
+      return live ? undefined : []
+    }
+    const pending = this.pendingCompletionReplies.get(bot.id)
+    if (!pending) return []
+    const now = Date.now()
+    for (const [id, reply] of pending) {
+      if (now >= reply.expiresAt) this.consumeCompletion(bot.id, id)
+    }
+    return [...pending.keys()]
+  }
+
+  completionEntry(botId: string, replyId: string): Entry | undefined {
+    const entry = this.allEntries(botId).find(({ id }) => id === replyId)
+    const fetched = this.pendingCompletionReplies.get(botId)?.get(replyId)?.entry
+    if (fetched && (!entry || fetched.rev > entry.rev)) return fetched
+    return entry
+  }
+
+  consumeCompletion(botId: string, replyId: string) {
+    const pending = this.pendingCompletionReplies.get(botId)
+    if (pending?.delete(replyId) && !pending.size) this.pendingCompletionReplies.delete(botId)
+  }
+
+  protected discardCompletion(botId: string) {
+    this.liveLegacyBots.delete(botId)
+    this.pendingCompletionReplies.delete(botId)
+    const streamed = this.streamedIslandBots.get(botId)
+    if (streamed) streamed.previewHidden = true
+  }
+
+  private clearCompletions() {
+    this.streamedCompletions.clear()
+    this.pendingCompletionReplies.clear()
+  }
+
+  protected override putHostBot(bot: Bot): Bot {
+    if (bot.hidden) {
+      this.discardCompletion(bot.id)
+      this.discardRoomFailures(bot.id)
+    }
+    return super.putHostBot(bot)
+  }
+
+  islandTurn(botId: string) {
+    const streamed = this.streamedIslandBots.get(botId)
+    if (!streamed || streamed.bot.hidden) return { chat: null, away: false }
+    const { bot, staleAwayPreview } = streamed
+    const entry = this.directFailures.get(botId)
+    const away = isWorking(bot) && !isWorkingIn(bot, botId)
+    const row = this.bots.get(botId)
+    const current = !streamed.previewHidden && this.eventStream?.caughtUp && bot.rev > this.eventStream.rev && row?.rev === bot.rev
+      && row.status === bot.status && row.lastAt === bot.lastAt && row.lastMessage === bot.lastMessage
+    return {
+      chat: bot.status,
+      away,
+      awayRev: current && away ? bot.rev : undefined,
+      failure: bot.status === 'failed' && entry && entry.rev < bot.rev ? entry : undefined,
+      staleAwayPreview: current ? staleAwayPreview : undefined,
+    }
+  }
+
+  protected discardDirectFailure(botId: string) {
+    this.directFailures.delete(botId)
+  }
+
+  private noteStreamedIslandBot(bot: Bot, live: boolean) {
+    if (isGroup(bot)) return
+    const streamed = this.streamedIslandBots.get(bot.id)
+    const previous = streamed?.bot
+    if (previous && bot.rev <= previous.rev) return
+    const staleAwayPreview = live && previous && !streamed?.previewHidden ? this.staleAwayPreview(previous, bot) : undefined
+    this.streamedIslandBots.set(bot.id, { bot, staleAwayPreview })
+    const sameActiveTurn = previous && isWorkingIn(previous, bot.id) && isWorkingIn(bot, bot.id) && bot.startedAt === previous.startedAt
+    if (bot.hidden || (bot.status !== 'failed' && !sameActiveTurn)) this.discardDirectFailure(bot.id)
+  }
+
+  private staleAwayPreview(previous: Bot, bot: Bot): IslandBot['staleAwayPreview'] {
+    const stream = this.eventStream
+    if (!stream?.caughtUp || previous.rev <= stream.rev || previous.rev !== this.bots.get(bot.id)?.rev) return
+    if (previous.hidden || !isWorking(previous) || isWorkingIn(previous, bot.id) || previous.startedAt == null
+      || previous.completionReplyId !== null || bot.hidden || bot.status !== 'idle' || bot.completionReplyId !== null) return
+    // The host prefixes user previews with “You: ”; the other nonempty chat previews are final replies.
+    if (!bot.lastMessage?.trim() || bot.lastMessage.startsWith('You: ') || bot.lastMessage !== previous.lastMessage
+      || bot.lastAt <= 0 || bot.lastAt !== previous.lastAt || bot.lastAt >= previous.startedAt) return
+    return { fromRev: previous.rev, expiresAt: Date.now() + FINISHED_MS }
+  }
+
+  private noteDirectFailure(entry: Entry, live: boolean) {
+    const { author, call, removed, side, stopReason, style } = entry.data
+    if (entry.kind !== 'notice' || style !== 'error' || side || call || removed
+      || (stopReason !== 'error' && stopReason !== 'start_failed') || (author != null && author !== entry.botId)) return
+    const bot = this.streamedIslandBots.get(entry.botId)?.bot
+    const pending = this.directFailures.get(entry.botId)
+    if (!bot || bot.hidden || this.bots.get(bot.id)?.hidden !== false || !isWorkingIn(bot, bot.id) || entry.rev <= bot.rev
+      || (bot.startedAt != null && entry.createdAt < bot.startedAt)
+      || entry.createdAt !== entry.updatedAt || pending?.id === entry.id
+      || this.entries.get(bot.id)?.some(({ id }) => id === entry.id)) return
+    if (live) this.directFailures.set(bot.id, entry)
+    else if (pending && entry.rev > pending.rev && entry.createdAt >= pending.createdAt) {
+      // A different terminal entry in catch-up supersedes the old error, but isn't live news.
+      this.discardDirectFailure(bot.id)
+    }
+  }
+
+  roomFailuresFor(botId: string): Entry[] {
+    return [...(this.pendingRoomFailures.get(botId)?.values() ?? [])]
+  }
+
+  consumeRoomFailure(botId: string, entryId: string) {
+    const pending = this.pendingRoomFailures.get(botId)
+    if (pending?.delete(entryId) && !pending.size) this.pendingRoomFailures.delete(botId)
+  }
+
+  protected discardRoomFailures(botId: string) {
+    this.pendingRoomFailures.delete(botId)
+    for (const [author, failures] of this.pendingRoomFailures) {
+      for (const [id, entry] of failures) {
+        if (entry.botId === botId) this.consumeRoomFailure(author, id)
+      }
+    }
+  }
+
+  private noteRoomFailure(entry: Entry, live: boolean) {
+    const { author, style, stopReason } = entry.data
+    if (!live || entry.kind !== 'notice' || style !== 'error' || !author || entry.data.removed) return
+    if (stopReason !== 'error' && stopReason !== 'start_failed') return
+    const room = this.bots.get(entry.botId)
+    if (room?.kind !== 'group' || room.conversation || room.hidden || !room.members.includes(author)
+      || this.bots.get(author)?.hidden !== false || this.entries.get(room.id)?.some((row) => row.id === entry.id)) return
+    let pending = this.pendingRoomFailures.get(author)
+    if (!pending) this.pendingRoomFailures.set(author, pending = new Map())
+    if (!pending.has(entry.id)) pending.set(entry.id, entry)
+  }
+
+  private noteCompletion(bot: Bot, live: boolean, wasHidden: boolean) {
+    const replyId = bot.completionReplyId
+    if (!replyId) return
+    if (!live) this.completionsBeforeLive.add(replyId)
+    const previous = this.streamedCompletions.get(bot.id)
+    if (previous && (bot.rev <= previous.rev || replyId === previous.replyId)) return
+    this.streamedCompletions.set(bot.id, { rev: bot.rev, replyId })
+    if (bot.hidden) this.discardCompletion(bot.id)
+    if (live && !bot.hidden && !wasHidden && !this.completionsBeforeLive.has(replyId)) {
+      const pending = { id: replyId, expiresAt: Date.now() + FINISHED_MS }
+      let replies = this.pendingCompletionReplies.get(bot.id)
+      if (!replies) this.pendingCompletionReplies.set(bot.id, replies = new Map())
+      if (replies.has(replyId)) return
+      replies.set(replyId, pending)
+      const stream = this.eventStream
+      if (stream?.caughtUp) void this.readCompletion(stream.client, bot.id, pending)
+    }
+  }
+
+  private retryMissingCompletions(client: HostClient) {
+    for (const [botId, replies] of this.pendingCompletionReplies) {
+      if (this.bots.get(botId)?.hidden !== false) continue
+      for (const pending of replies.values()) void this.readCompletion(client, botId, pending)
+    }
+  }
+
+  private async readCompletion(client: HostClient, botId: string, pending: PendingCompletion) {
+    const remaining = pending.expiresAt - Date.now()
+    if (remaining <= 0) return this.consumeCompletion(botId, pending.id)
+    if (this.completionEntry(botId, pending.id)) return
+
+    const generation = this.streamGeneration
+    const current = () => generation === this.streamGeneration
+      && this.pendingCompletionReplies.get(botId)?.get(pending.id) === pending
+      && Date.now() < pending.expiresAt
+    try {
+      const { entries } = await client.call<{ entries: Entry[] }>('history', { botId, entryId: pending.id, limit: 1 }, remaining)
+      if (!current()) return
+      const entry = entries.find((row) => row.id === pending.id && row.botId === botId)
+      if (!entry) return
+      pending.entry = { ...entry, data: entry.data ?? {} }
+      this.changed()
+    } catch (error) {
+      if (current()) console.warn('Could not read the completion reply', error)
+    }
+  }
 
   // MARK: lifecycle
 
   retire() {
     this.retired = true
+    this.clearCompletions()
+    this.artifacts.reset()
     this.retireDrafts()
     this.stopTransport()
     if (this.saveTimer) clearTimeout(this.saveTimer)
@@ -135,6 +377,7 @@ export class BotSync extends BotMirror {
   private stopTransport() {
     this.finishRefresh?.()
     this.eventsLoop++
+    this.clearEventStream()
     this.closeEvents?.()
     this.closeEvents = null
     this.closePresence?.()
@@ -142,6 +385,15 @@ export class BotSync extends BotMirror {
     if (this.dropTimer) clearTimeout(this.dropTimer)
     this.dropTimer = null
     this.heldDrop = null
+  }
+
+  private clearEventStream() {
+    this.streamGeneration++
+    if (this.eventStream) {
+      this.eventStream = null
+      this.changed()
+    }
+    this.replaySendReceipts.clear()
   }
 
   /** Give initial connection failures a second to recover and online drops five seconds. */
@@ -214,28 +466,47 @@ export class BotSync extends BotMirror {
         if (!alive()) return
         await new Promise<void>((resolve, reject) => {
           // A refetch the link cut short starts over: only one whole catch-up says what the computer still has.
-          if (this.refetched) this.refetchAll()
+          if (this.refetched) {
+            if (this.restoring && this.requestedSince === 0) this.clearSyncedChats(0)
+            this.refetchAll()
+          }
           this.requestedSince = this.rev
+          const knownRevAtSubscribe = this.latestHostRevision()
           this.floors = new Map()
-          let catchUpLeft = 0
+          let ended = false
           this.closeEvents = client.events(
             this.requestedSince,
             'desktop',
             (event) => {
-              if (!alive()) return
+              if (!alive() || ended) return
               this.setConnection({ kind: 'online' })
               backoff = 1000
-              this.apply(event)
-              this.finishRefresh?.()
+              const finishedCatchUp = this.apply(event, knownRevAtSubscribe)
               // An event that restarted the stream leaves the refetch to the new one.
-              if (!alive()) return
-              // A host before 2.32.0 doesn't say how long its catch-up is: the held entries go first.
-              if (event.type === 'hello') catchUpLeft = event.catchUp ?? 0
-              else if (catchUpLeft > 0) catchUpLeft--
-              else return
-              if (catchUpLeft === 0) this.finishRefetch()
+              if (!alive() || ended) return
+              if (event.type === 'hello') {
+                this.eventStream = { client, hostId: event.hostId, rev: event.rev, hasCatchUpCount: event.catchUp !== null, caughtUp: false }
+              }
+              this.finishRefresh?.()
+              if (finishedCatchUp) this.finishRefetch()
+              const stream = this.eventStream
+              if (stream && !stream.caughtUp) {
+                const caughtUp = stream.hasCatchUpCount ? finishedCatchUp : this.requestedSince === stream.rev || this.rev > stream.rev
+                if (caughtUp) {
+                  stream.caughtUp = true
+                  this.finishReplaySends()
+                  this.retryMissingCompletions(stream.client)
+                  this.afterEventCatchUp()
+                }
+              }
             },
-            (error) => (error ? reject(error) : resolve()),
+            (error) => {
+              if (ended) return
+              ended = true
+              if (alive()) this.clearEventStream()
+              if (error) reject(error)
+              else resolve()
+            },
           )
         })
       } catch (error) {
@@ -260,6 +531,7 @@ export class BotSync extends BotMirror {
   /** Resubscribes from the current `rev` on the same link. */
   private restartEvents() {
     if (!this.client) return
+    this.clearEventStream()
     this.closeEvents?.()
     this.runEvents(this.client)
   }
@@ -305,13 +577,53 @@ export class BotSync extends BotMirror {
     this.hostVersion = next
   }
 
-  private apply(event: HostEvent) {
+  protected latestHostRevision(): number {
+    let latest = Math.max(this.rev, this.threadTranscripts.latestHostRevision())
+    for (const bot of this.bots.values()) latest = Math.max(latest, bot.rev)
+    for (const entries of this.entries.values()) {
+      for (const entry of entries) {
+        if (!entry.id.startsWith('local-')) latest = Math.max(latest, entry.rev)
+      }
+    }
+    for (const { rev } of this.artifacts.byId.values()) latest = Math.max(latest, rev ?? 0)
+    return latest
+  }
+
+  private apply(event: HostEvent, knownRevAtSubscribe: number) {
+    const catchUpLeft = this.catchUpLeft
+    const replaying = catchUpLeft !== null && catchUpLeft > 0
+    const recoveringReplay = this.restoring && (replaying || catchUpLeft === null)
+    if (event.type !== 'hello' && replaying) this.catchUpLeft = catchUpLeft - 1
+
     switch (event.type) {
       case 'icons':
         this.applyIcons(event.icons, event.iconsRevision)
         break
       case 'hello':
-        if (this.hostId && this.hostId !== event.hostId) this.resetMirror()
+        this.replayRev = event.rev
+        this.catchUpLeft = event.catchUp
+        this.replaySendReceipts.clear()
+        this.deletedBotRevisions.clear()
+        this.completionsBeforeLive.clear()
+        this.liveLegacyBots.clear()
+        if (this.hostId && this.hostId !== event.hostId) this.resetMirror(event.hostId)
+        else if (this.hostId === event.hostId && event.rev < knownRevAtSubscribe) {
+          this.restoring = true
+          this.clearSyncedChats(event.rev)
+          this.refetchAll()
+          this.scheduleSave()
+          this.restartEvents()
+          return false
+        }
+        for (const { id, rev, completionReplyId } of this.bots.values()) {
+          // A settings reply can be ahead of the event cursor.
+          if (completionReplyId === undefined || rev > this.rev) continue
+          const previous = this.streamedCompletions.get(id)
+          if (previous && previous.rev > rev) continue
+          const replyId = completionReplyId ?? previous?.replyId
+          this.streamedCompletions.set(id, { rev, replyId })
+          if (replyId) this.completionsBeforeLive.add(replyId)
+        }
         this.hostId = event.hostId
         if (event.icons) this.applyIcons(event.icons)
         this.usage = event.usage
@@ -326,29 +638,63 @@ export class BotSync extends BotMirror {
         if (event.rev < this.rev) this.rev = 0
         this.floors = snapshotFloors(this.entries, this.rev === 0 ? 0 : this.requestedSince)
         break
-      case 'bot':
-        this.putHostBot(event.bot)
-        this.bump(event.bot.rev)
+      case 'bot': {
+        const bot = event.bot
+        const previous = this.bots.get(bot.id)
+        const deletionRev = this.deletedBotRevisions.get(bot.id)
+        const previousRev = previous?.rev ?? deletionRev
+        this.bump(bot.rev)
+        if (deletionRev !== undefined && bot.rev <= deletionRev) break
+        const live = catchUpLeft === null ? bot.rev > this.replayRev : !replaying
+        this.noteStreamedIslandBot(bot, live)
+        this.noteCompletion(bot, live, previous?.hidden === true)
+        if ((catchUpLeft === 0 || recoveringReplay || deletionRev !== undefined) &&
+          previousRev !== undefined && bot.rev <= previousRev) break
+        if (catchUpLeft === 0 && bot.completionReplyId === undefined && !bot.hidden) this.liveLegacyBots.add(bot.id)
+        this.putHostBot(bot)
         this.onRosterChanged?.()
-        if (unseen(event.bot) > 0) this.acknowledgeVisible(event.bot.id)
+        if (unseen(bot) > 0) this.acknowledgeVisible(bot.id)
         // A thread on screen whose row says something new (never amber: answering is what clears that).
-        for (const task of event.bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
+        for (const task of bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
         break
-      case 'botDeleted':
-        this.forgetDrafts(event.id)
-        this.bots.delete(event.id)
-        this.entries.delete(event.id)
-        this.floors.delete(event.id)
-        this.bump(event.rev)
-        if (this.selection === event.id) this.selection = null
+      }
+      case 'botDeleted': {
+        const { id, rev } = event
+        const previousRev = this.bots.get(id)?.rev ?? this.deletedBotRevisions.get(id)
+        this.bump(rev)
+        const turn = this.streamedIslandBots.get(id)?.bot
+        if (turn && rev <= turn.rev) break
+        this.streamedIslandBots.delete(id)
+        this.discardDirectFailure(id)
+        if ((catchUpLeft === 0 || recoveringReplay) && previousRev !== undefined && rev <= previousRev) break
+        this.deletedBotRevisions.set(id, rev)
+        this.bots.delete(id)
+        this.streamedCompletions.delete(id)
+        this.floors.delete(id)
+        if (recoveringReplay) {
+          this.discardCompletion(id)
+          this.discardRoomFailures(id)
+          const local = this.entries.get(id)?.filter((e) => e.id.startsWith('local-'))
+          if (local?.length) this.entries.set(id, local)
+          else this.entries.delete(id)
+        } else {
+          this.clearDeletedBot(id)
+        }
         this.onRosterChanged?.()
         break
-      case 'entry':
+      }
+      case 'entry': {
         // Old entries re-stamped by the host (new rev) belong to history paging, not the live window.
-        if (!this.isBelowFloor(event.entry)) this.upsert(event.entry)
+        if (!this.isBelowFloor(event.entry)) {
+          const live = catchUpLeft === null ? event.entry.rev > this.replayRev : !replaying
+          this.noteRoomFailure(event.entry, live)
+          this.noteDirectFailure(event.entry, live)
+          this.applyEntry(event.entry)
+        }
         this.bump(event.entry.rev)
         this.acknowledgeVisible(event.entry.botId, event.entry)
         break
+      }
       case 'threadEntry':
         this.mergeThread(event.thread, [event.entry])
         this.bump(event.entry.rev)
@@ -431,29 +777,81 @@ export class BotSync extends BotMirror {
     }
     this.changed()
     this.scheduleSave()
+    if (this.catchUpLeft === null) return this.restoring ? this.rev > this.replayRev : event.type === 'hello'
+    return (event.type === 'hello' || replaying) && this.catchUpLeft === 0
   }
 
-  private resetMirror() {
+  private applyEntry(entry: Entry) {
+    const stream = this.eventStream
+    const local = stream ? this.pendingSendFor(entry) : undefined
+    if (stream && !stream.caughtUp) {
+      const receipt = this.replaySendReceipts.get(entry.id)
+      if (receipt) {
+        if (entry.rev >= receipt.entry.rev) receipt.entry = entry
+        return
+      }
+      if (local) {
+        this.replaySendReceipts.set(entry.id, { entry, findLocal: this.deferReplayedSend(entry, local, stream.hostId) })
+        return
+      }
+    }
+    this.upsert(entry, local)
+  }
+
+  protected clearDeletedBot(id: string) {
+    this.discardCompletion(id)
+    this.discardRoomFailures(id)
+    this.streamedIslandBots.delete(id)
+    this.discardDirectFailure(id)
+    this.forgetDrafts(id)
+    this.entries.delete(id)
+    if (this.selection === id) this.selection = null
+  }
+
+  private resetMirror(hostId: string) {
     this.iconsRevision = -1
     this.applyIcons({})
     this.clearDrafts()
-    this.bots = new Map()
-    this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-'))
+    this.clearSyncedChats()
     this.selection = null
-    this.onRosterChanged?.()
     this.rev = 0
-    this.hostId = null
+    this.hostId = hostId
     this.historyComplete = new Set()
     this.floors = new Map()
     this.screen = null
     this.refetched = null
+    this.restoring = false
     this.olderThreads.forget()
     this.saveCache()
+  }
+
+  protected clearSyncedChats(_restoredThrough?: number) {
+    this.mirrorEpoch++
+    this.clearCompletions()
+    this.pendingRoomFailures.clear()
+    this.streamedIslandBots.clear()
+    this.directFailures.clear()
+    this.artifacts.reset()
+    this.bots = new Map()
+    this.threadTranscripts.clearHostEntries()
+    this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-'))
+    for (const [id, entries] of this.entries) {
+      this.entries.set(id, entries.map((e) => e.data.status === 'sending'
+        ? { ...e, data: { ...e.data, status: 'failed' } }
+        : e))
+    }
+    this.onRosterChanged?.()
+    this.changed()
   }
 
   /** Fetches everything again from rev 0, underneath what's shown: the chats keep their entries until the catch-up has all arrived (`finishRefetch`). */
   private refetchAll() {
     this.rev = 0
+    this.clearCompletions()
+    this.streamedIslandBots.clear()
+    this.directFailures.clear()
+    this.replaySendReceipts.clear()
+    this.deletedBotRevisions.clear()
     this.refetched = new Set()
     this.historyComplete = new Set()
     this.resetWorkflowMirror()
@@ -572,11 +970,6 @@ export class BotSync extends BotMirror {
   }
 
   /**
-   * Fetches everything again from rev 0. That catch-up brings only each chat's newest entries, so the
-   * main-chat ones held now go too: an older one kept would hide the gap from `loadOlder`, which pages
-   * from the oldest one held. Messages still sending stay.
-   */
-  /**
    * The catch-up from rev 0 brought only each chat's newest entries and never says one is gone, so the held
    * ones it didn't bring go: an older one kept would hide the gap from `loadOlder`, which pages from the
    * oldest one held. Messages still sending stay.
@@ -584,8 +977,23 @@ export class BotSync extends BotMirror {
   private finishRefetch() {
     const kept = this.refetched
     if (!kept) return
+    if (this.restoring) {
+      for (const id of this.deletedBotRevisions.keys()) {
+        if (!this.bots.has(id)) this.clearDeletedBot(id)
+      }
+    }
     this.refetched = null
+    this.restoring = false
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-') || kept.has(e.id))
+  }
+
+  private finishReplaySends() {
+    for (const { entry, findLocal } of this.replaySendReceipts.values()) {
+      if (this.bots.has(entry.botId) || !this.deletedBotRevisions.has(entry.botId)) {
+        this.upsert(entry, findLocal(entry))
+      }
+    }
+    this.replaySendReceipts.clear()
   }
 
   private isBelowFloor(e: Entry) {
@@ -593,7 +1001,7 @@ export class BotSync extends BotMirror {
     return isOutsideLoadedWindow(this.floors.get(e.botId), held, e)
   }
 
-  private bump(r: number) {
+  protected bump(r: number) {
     this.rev = Math.max(this.rev, r)
   }
 

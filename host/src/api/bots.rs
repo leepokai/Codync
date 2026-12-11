@@ -45,6 +45,17 @@ fn attachment_ids(b: &Value) -> Vec<&str> {
     b["attachments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
 }
 
+fn expected_thread_arg(b: &Value) -> Result<Option<&str>> {
+    let Some(value) = b.get("expectedThreadId") else { return Ok(None) };
+    let Some(expected) = value.as_str().filter(|id| !id.trim().is_empty()) else {
+        return Err(work::ThreadRefused::error("invalid_target", "`expectedThreadId` must be a non-empty string"));
+    };
+    if ["botId", "taskId"].iter().any(|key| b[*key].as_str().is_none_or(|id| id.trim().is_empty())) {
+        return Err(work::ThreadRefused::error("invalid_target", "`expectedThreadId` requires `botId` and `taskId`"));
+    }
+    Ok(Some(expected))
+}
+
 /// What the user does to a task of a bot's box.
 async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
     let (hub, bot) = (hub.clone(), str_arg(b, "botId")?.to_owned());
@@ -300,11 +311,24 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "history" => {
             let bot = str_arg(&b, "botId")?;
-            let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
-            let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
-            json!({"entries": hub.store.history(bot, before, limit)?})
+            let entries = if let Some(id) = b["entryId"].as_str() {
+                hub.store.entry(id).filter(|e| e.bot_id == bot && e.data["removed"] != true).into_iter().collect()
+            } else {
+                let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
+                let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
+                hub.store.history(bot, before, limit)?
+            };
+            json!({"entries": entries})
         }
-        // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
+        "getBot" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || {
+                let bot = hub.store.bot(&id)?.filter(|row| !row.deleted).map(|row| hub.bot_json(&row));
+                anyhow::Ok(json!({"hostId": hub.host_id, "bot": bot}))
+            })
+            .await??
+        }
         "createBot" => {
             let mut b = b;
             // Only a bot's `create_bot` records who made one.
@@ -416,22 +440,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         // One chunk of a file for a later `send` (`attachments`); base64 `data` at `offset`.
         "upload" => {
             use base64::Engine as _;
+            let expected = expected_thread_arg(&b)?.map(str::to_owned);
             // Without a bot: a file a thread without one starts with, in the computer's box of them.
             let bot = match b["botId"].as_str() {
                 Some(bot) => bot.to_owned(),
                 None => work::plain::owner(hub).await?,
             };
-            // A file for an archived thread's message: the thread comes back first, as the message brings it.
-            if let Some(task) = b["taskId"].as_str() {
-                work::archive::bring_back(hub, &bot, task)?;
-            }
-            let root = uploads_root(hub, &bot, b["taskId"].as_str())?;
-            let (id, name) = (str_arg(&b, "uploadId")?.to_owned(), str_arg(&b, "name")?.to_owned());
-            let data =
-                base64::engine::general_purpose::STANDARD.decode(str_arg(&b, "data")?).context("invalid data")?;
-            let (offset, done) = (b["offset"].as_u64().unwrap_or(0), b["done"] == true);
+            let hub = hub.clone();
             let attachment = tokio::task::spawn_blocking(move || {
-                crate::chat::uploads::append(&root, &id, &name, offset, &data, done)
+                let root = match b["taskId"].as_str() {
+                    Some(task) => work::upload_root(&hub, &bot, task, expected.as_deref())?,
+                    None => uploads_root(&hub, &bot, None)?,
+                };
+                let (id, name) = (str_arg(&b, "uploadId")?, str_arg(&b, "name")?);
+                let data =
+                    base64::engine::general_purpose::STANDARD.decode(str_arg(&b, "data")?).context("invalid data")?;
+                let (offset, done) = (b["offset"].as_u64().unwrap_or(0), b["done"] == true);
+                crate::chat::uploads::append(&root, id, name, offset, &data, done)
             })
             .await??;
             json!({"attachment": attachment})
@@ -448,6 +473,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "size": size})
         }
         "send" => {
+            let expected = expected_thread_arg(&b)?;
             let bot = str_arg(&b, "botId")?;
             let text = b["text"].as_str().unwrap_or_default().trim();
             let uploads = attachment_ids(&b);
@@ -462,9 +488,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 }
                 let hub = hub.clone();
                 let (bot, task, text, nonce) = (bot.to_owned(), task.to_owned(), text.to_owned(), nonce.to_owned());
+                let expected = expected.map(str::to_owned);
                 let uploads: Vec<String> = uploads.into_iter().map(str::to_owned).collect();
-                let sent =
-                    tokio::task::spawn_blocking(move || work::message(&hub, &bot, &task, &text, &uploads, &nonce));
+                let sent = tokio::task::spawn_blocking(move || {
+                    work::message(&hub, &bot, &task, expected.as_deref(), &text, &uploads, &nonce)
+                });
                 return Ok(ControlFlow::Break(sent.await??));
             }
             if !nonce.is_empty()

@@ -1,14 +1,13 @@
 import { useEffect } from 'react'
-import type { IslandBot, IslandPermission, IslandSummary } from '@shared/island'
-import { folderName, isGroup, isWorking, type Bot, type Entry } from '@shared/models'
-import { outsideStatus } from '@shared/work'
+import { islandReply, islandTurnSteps, type IslandBot, type IslandPermission, type IslandSummary } from '@shared/island'
+import { folderName, isGroup, isWorking, type Bot } from '@shared/models'
+import { outsideStatus, rosterLine, summaryLine } from '@shared/work'
+import { parseRef, refKey } from '../lib/bot-ref'
+import { messagePreview } from '../lib/message-preview'
 import { useModels } from '../lib/observable'
-import { refKey } from '../lib/bot-ref'
 import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
-import { botDetail } from './tray-summary'
-import { permissionHeadline, sortedOptions } from './chat/PermissionCard'
-import { permissionOptionLabel } from './chat/requests'
+import { permissionHeadline, permissionOptionLabel, sortedOptions } from './chat/requests'
 import { toolTitle } from './chat/tool-labels'
 import { trNow } from '../lib/tr-now.ts'
 
@@ -28,28 +27,53 @@ export function useIslandSummary(app: AppModel) {
     if (pending) return
     pending = setTimeout(() => {
       pending = null
-      const summary = islandSummary(app)
-      const json = JSON.stringify(summary)
-      if (json === sent) return
-      sent = json
-      window.codync.island.setSummary(summary)
+      publishIslandSummary(app)
     }, 150)
   })
 }
 
+export function publishIslandSummary(app: AppModel) {
+  const summary = islandSummary(app)
+  const json = JSON.stringify(summary)
+  if (json === sent) return
+  window.codync.island.setSummary(summary)
+  sent = json
+  for (const { ref, completions, roomFailures } of summary.bots) {
+    if (!completions?.length && !roomFailures?.length) continue
+    const bot = parseRef(ref)
+    const store = bot && app.store(bot.computerId)
+    if (!store) continue
+    for (const reply of completions ?? []) store.consumeCompletion(bot.botId, reply.id)
+    for (const failure of roomFailures ?? []) store.consumeRoomFailure(bot.botId, failure.id)
+  }
+}
+
 function islandSummary(app: AppModel): IslandSummary {
   const many = app.computers.length > 1
+  const roster = app.roster
   return {
-    bots: app.roster
+    mirrorEpochs: Object.fromEntries([...app.stores].map(([id, store]) => [id, store.syncEpoch])),
+    roomRefs: roster.filter((i) => isGroup(i.bot)).map((i) => refKey(i.ref)),
+    bots: roster
       .filter((i) => !isGroup(i.bot))
       .map((i) => islandBot(i.store, i.bot, refKey(i.ref), many ? `${i.bot.name} · ${i.computer.name}` : i.bot.name)),
-    permissions: [...app.roster, ...app.conversations].flatMap(pendingCards),
+    permissions: [...roster, ...app.conversations].flatMap(pendingCards),
     usage: app.local?.usage.providers ?? [],
   }
 }
 
 function islandBot(store: BotStore, bot: Bot, ref: string, name: string): IslandBot {
   const entries = store.allEntries(bot.id)
+  const workingEntries = isWorking(bot) && bot.workingChat && bot.workingChat !== bot.id ? store.allEntries(bot.workingChat) : entries
+  const { chat, away, awayRev, failure, staleAwayPreview } = store.islandTurn(bot.id)
+  const roomFailures = store.roomFailuresFor(bot.id).map(({ id, rev, botId, data }) =>
+    ({ id, rev, text: data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId }) }))
+  const completions = store.completionIdsFor(bot)?.flatMap((id) => {
+    const entry = store.completionEntry(bot.id, id)
+    const reply = entry && islandReply([entry], messagePreview)
+    return reply ? [reply] : []
+  })
+  const folder = folderName(bot, trNow)
   return {
     ref,
     name,
@@ -57,19 +81,24 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     customIcon: bot.customIcon,
     color: bot.avatarColor,
     status: outsideStatus(bot),
-    chat: bot.status,
+    chat,
+    rosterChat: bot.status !== chat ? bot.status : undefined,
+    away,
+    awayRev,
+    staleAwayPreview: staleAwayPreview && !rosterLine(bot, trNow) ? staleAwayPreview : undefined,
+    completions,
+    reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
+    legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,
     backend: store.backendName(bot.backend),
-    folder: folderName(bot, trNow),
-    detail: botDetail(bot),
-    steps: isWorking(bot)
-      ? entries.filter((e) => e.kind === 'tool').slice(-STEPS).map((e) => ({ title: toolTitle(e.data, trNow) ?? (e.data.title || trNow('Use a tool')), kind: e.data.toolKind ?? 'other' }))
-      : [],
-    error: bot.status === 'failed' ? (lastError(entries) ?? null) : null,
+    folder,
+    detail: summaryLine(bot, trNow) ?? folder,
+    steps: islandTurnSteps(bot, entries, workingEntries, STEPS, (data) => toolTitle(data, trNow) ?? (data.title || trNow('Use a tool'))),
+    error: failure?.data.text || null,
+    errorId: failure?.id ?? null,
+    errorRev: failure?.rev,
+    roomFailures,
   }
 }
-
-/** The text of the conversation's last error notice. */
-const lastError = (entries: Entry[]) => entries.findLast((e) => e.kind === 'notice' && e.data.style === 'error')?.data.text
 
 /** A conversation's unanswered approval cards; in a group, the member that asks. */
 function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
@@ -82,7 +111,7 @@ function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
         ref: refKey(ref),
         entryId: e.id,
         bot: { customIcon: author.customIcon, name: author.name, shape: author.avatarShape, color: author.avatarColor, backend: store.backendName(author.backend) },
-        headline: permissionHeadline(e.data.toolKind),
+        headline: permissionHeadline(e.data.toolKind, trNow),
         title: toolTitle(e.data, trNow) ?? e.data.title ?? '',
         options: sortedOptions(e.data.options ?? []).map((o) => ({ id: o.optionId, label: permissionOptionLabel(o, trNow), kind: o.kind })),
         answering: store.answering.get(e.id) ?? null,

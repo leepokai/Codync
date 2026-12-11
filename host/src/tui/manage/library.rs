@@ -74,8 +74,35 @@ impl App {
             return;
         };
         let bot = b.id.clone();
-        self.sheet("library", json!({"botId": bot}), Reply::Library(bot.clone()));
+        self.ask_library(&bot);
         self.overlays.push(Overlay::Library(Library { bot, items: None, cursor: 0 }));
+    }
+
+    fn ask_library(&self, bot: &str) {
+        self.sheet(
+            "library",
+            json!({"botId": bot}),
+            Reply::Library { bot: bot.to_owned(), epoch: self.mirror_epoch() },
+        );
+    }
+
+    pub(in crate::tui) fn rewind_library(&mut self) {
+        self.artifact_titles = ArtifactTitles::default();
+        for overlay in &mut self.overlays {
+            if let Overlay::Library(library) = overlay {
+                library.items = None;
+            }
+        }
+    }
+
+    pub(in crate::tui) fn reload_open_libraries(&self) {
+        for overlay in &self.overlays {
+            if let Overlay::Library(library) = overlay
+                && library.items.is_none()
+            {
+                self.ask_library(&library.bot);
+            }
+        }
     }
 
     pub(in crate::tui) fn library_key(&mut self, mut l: Library, k: KeyEvent) -> Option<Overlay> {
@@ -147,7 +174,7 @@ impl App {
         let first_card = e.artifact().is_some() && !self.artifact_titles.asked.contains(bot);
         if open && adds_to_library(e) || first_card {
             self.artifact_titles.asked.insert(bot.to_owned());
-            self.sheet("library", json!({"botId": bot}), Reply::Library(bot.to_owned()));
+            self.ask_library(bot);
         }
     }
 
@@ -274,5 +301,52 @@ mod tests {
             })
             .collect();
         assert_eq!(rows, ["artifact New", "file a.csv", "attachment b.png"]);
+    }
+
+    #[tokio::test]
+    async fn a_rewind_reloads_the_open_library_and_drops_old_responses() {
+        use crate::tui::app::{After, SendReceipts};
+
+        let old = json!({"items": [
+            {"kind": "artifact", "artifact": artifact("a", "Edited", 9)},
+            {"kind": "artifact", "artifact": artifact("b", "Created later", 8)},
+        ]});
+        let router = axum::Router::new().route(
+            "/api/library",
+            axum::routing::post(|| async {
+                axum::Json(json!({"items": [{"kind": "artifact", "artifact": artifact("a", "From backup", 1)}]}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("listen on loopback");
+        let address = listener.local_addr().expect("the listener's address");
+        let host = tokio::spawn(async move { axum::serve(listener, router).await.expect("serve test library") });
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let client = crate::tui::net::Client::new(&format!("http://{address}"), Some("fixture"));
+        let mut app = App::new(client, tx, String::new());
+        app.overlays.push(Overlay::Library(Library { bot: "bot".into(), items: None, cursor: 0 }));
+        let before = Reply::Library { bot: "bot".into(), epoch: app.mirror_epoch() };
+        app.on_sheet_reply(before.clone(), Ok(old.clone()));
+        assert_eq!(app.artifact_titles.titles.get("a").map(String::as_str), Some("Edited"));
+
+        app.on_msg(Msg::Rewind(SendReceipts::default()));
+        app.on_msg(Msg::Reply(After::Sheet(before), Ok(old)));
+        assert!(app.artifact_titles.titles.is_empty());
+        assert!(matches!(app.overlays.last(), Some(Overlay::Library(library)) if library.items.is_none()));
+
+        app.on_msg(Msg::ReplayComplete);
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("the open library was requested again")
+            .expect("the library response");
+        assert!(matches!(&reply, Msg::Reply(After::Sheet(Reply::Library { .. }), Ok(_))));
+        app.on_msg(reply);
+        let Some(Overlay::Library(library)) = app.overlays.last() else { panic!("the Library stays open") };
+        let Some([LibraryItem::Artifact(restored)]) = library.items.as_deref() else {
+            panic!("only the backed-up artifact stays in the Library");
+        };
+        assert_eq!(restored.title, "From backup");
+        assert_eq!(restored.updated_at, 1);
+        assert!(!app.artifact_titles.titles.contains_key("b"));
+        host.abort();
     }
 }

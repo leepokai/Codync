@@ -13,6 +13,7 @@ public struct Artifact: Codable, Hashable, Sendable, Identifiable {
     /// Its newest card in the bot's chat: what a message about the artifact replies to. None when the artifact was
     /// published in a group chat or for another bot's request.
     public var entryId: String?
+    public var rev: Int64?
 
     public var date: Date { Date(milliseconds: updatedAt) }
 

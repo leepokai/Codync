@@ -3,20 +3,21 @@ import type { PickedFile } from '@shared/ipc'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { MAX_FILE_SIZE, type OutgoingFile } from '../../store/outgoing-files'
+import type { DraftFiles } from '../../store/draft-files'
 import { pastedFiles, readPicked } from './composer-files'
 
-/**
- * The files a message box sends with its next message: picked (`pick`), dropped on the box (`drop`) or pasted
- * (`paste`). Nothing is taken while `enabled` is false. A file over 100 MB is left out and says so. They are kept with
- * draft `key` (`DraftFiles`), so switching chats, the box mounted again or reopening the app brings them back.
- */
-export function useComposerFiles(enabled: boolean, key: string) {
+export interface ComposerFileDraft {
+  owner: DraftFiles
+  key: string
+}
+
+/** Picked, dropped or pasted files; an optional draft keeps them across composer mounts. */
+export function useComposerFiles(enabled: boolean, draft: ComposerFileDraft) {
   const store = useStore()
   const tr = useTr()
-  const kept = store.draftFiles
-  const files = useSyncExternalStore(kept.subscribe, () => kept.get(key))
-  // Read from the store, not the render, so a send that ends after the box is gone still clears them.
-  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => kept.set(key, next(kept.get(key)))
+  const { owner, key } = draft
+  const files = useSyncExternalStore(owner.subscribe, () => owner.get(key))
+  const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => owner.set(key, next(owner.get(key)))
   const append = (incoming: PickedFile[]) => {
     if (!enabled) return
     const accepted: OutgoingFile[] = []
@@ -31,7 +32,7 @@ export function useComposerFiles(enabled: boolean, key: string) {
   }
   return {
     files,
-    clear: () => setFiles(() => []),
+    clear: () => setFiles((list) => list.filter((file) => !files.includes(file))),
     remove: (id: string) => setFiles((list) => list.filter((x) => x.id !== id)),
     pick: () => void window.codync.app.pickFiles().then(append),
     drop: {

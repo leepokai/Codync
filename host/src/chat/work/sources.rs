@@ -291,15 +291,23 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
         }
         (_, _, Some(Err(why))) => (Run::Failed, Some(routines::did_not_finish(why)), None),
     };
-    if let Some(text) = &text {
+    let reply = if let Some(text) = &text {
         let line = hub.store.entry(&routines::notice_id(run));
         let turn = line.map_or_else(|| hub.store.max_turn(bot), |line| line.turn);
         let data = json!({"text": text, "final": true, "author": bot});
         // Once: a host restart between this and the run's saved outcome sends the result again.
-        hub.add_entry_once(&routines::reply_id(run), &Lane::main(bot), EntryKind::Agent, turn, &data)?;
-    }
+        let (reply, _) =
+            hub.add_entry_once(&routines::reply_id(run), &Lane::main(bot), EntryKind::Agent, turn, &data)?;
+        Some(reply.id)
+    } else {
+        None
+    };
     let ran = routines::Ran { timed_out: task.failure == Some(Failure::TimedOut), thread: task.thread.as_deref() };
-    hub.routines.complete(hub, run, status, detail, text, &ran)
+    hub.routines.complete(hub, run, status, detail, text, &ran)?;
+    if let Some(reply) = reply {
+        hub.set_runtime(bot, |runtime| runtime.completion_reply_id = Some(reply));
+    }
+    Ok(())
 }
 
 /// Try again on an ended `task` that isn't the bot's own: a routine runs again, as a new run and a new task.

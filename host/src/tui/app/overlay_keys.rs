@@ -114,7 +114,7 @@ impl App {
                 }
             }
             Overlay::Confirm(c) => match k.code {
-                KeyCode::Enter => {
+                _ if c.act.confirms(k) => {
                     let changed = After::Sheet(Reply::Changed);
                     match &c.act {
                         ConfirmAct::Delete(id) => self.call("deleteBot", json!({"botId": id}), After::Nothing),
@@ -141,6 +141,7 @@ impl App {
                             self.call("resetCredentials", json!({}), After::CredentialsReset);
                         }
                         ConfirmAct::StopWork { bot, task } => self.stop_work(bot, task),
+                        ConfirmAct::DiscardThreadDraft { entry } => self.discard_thread_draft(entry.as_deref()),
                         ConfirmAct::DeleteWorkflow(id) => {
                             self.call(
                                 "deleteWorkflow",
@@ -169,6 +170,7 @@ impl App {
                 }
                 _ => Some(Overlay::Confirm(c)),
             },
+            o @ Overlay::ThreadDraftKept => (k.code != KeyCode::Esc).then_some(o),
             Overlay::NewBot(n) => self.new_bot_key(n, k),
             Overlay::Folder(p) => self.folder_key(p, k),
             Overlay::Form(f) => self.form_key(f, k),
@@ -258,8 +260,10 @@ impl App {
                 let items = self.goto_items(&g);
                 match items.get(g.cursor) {
                     Some(GotoItem::Bot(id)) => {
-                        let id = id.clone();
-                        self.select(&id);
+                        if !self.go_to_bot(id) {
+                            return Some(Overlay::Goto(g));
+                        }
+                        self.close_thread_overlays();
                         self.start_typing();
                     }
                     Some(GotoItem::Action(a)) => self.run_action(*a),

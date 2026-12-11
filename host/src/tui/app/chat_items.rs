@@ -61,7 +61,16 @@ mod tests {
 
     #[test]
     fn with_routine_runs_hidden_a_routine_leaves_only_what_the_user_needs() {
-        let entry = |kind, data| Entry { id: String::new(), seq: 0, turn: 0, kind, data, created_at: 0 };
+        let entry = |kind, data| Entry {
+            id: String::new(),
+            seq: 0,
+            rev: None,
+            turn: 0,
+            kind,
+            data,
+            created_at: 0,
+            updated_at: None,
+        };
         let entries = [
             entry(Kind::Notice, json!({"text": "Created routine: A", "routineId": "a", "style": "info"})),
             entry(Kind::Notice, json!({"text": "Routine · A", "routineId": "a", "runId": "r", "style": "info"})),

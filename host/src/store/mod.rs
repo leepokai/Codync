@@ -20,6 +20,7 @@ pub use archive::Archived;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
 pub use entries::INTERRUPTED;
+pub(crate) use entries::PlanFeedbackHandoff;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation,
@@ -63,6 +64,11 @@ fn next_rev(c: &Connection) -> Result<i64> {
     )?)
 }
 
+pub(crate) fn write_kv(c: &Connection, k: &str, v: &str) -> Result<()> {
+    c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
+    Ok(())
+}
+
 impl Store {
     /// Durable control state must distinguish a missing key from a failed read.
     pub fn kv_read(&self, k: &str) -> Result<Option<String>> {
@@ -75,9 +81,7 @@ impl Store {
     }
 
     pub fn kv_set(&self, k: &str, v: &str) -> Result<()> {
-        let c = self.db.locked();
-        c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
-        Ok(())
+        write_kv(&self.db.locked(), k, v)
     }
 
     /// Sets `k` to `new` only while it still holds `old`; answers whether it did.

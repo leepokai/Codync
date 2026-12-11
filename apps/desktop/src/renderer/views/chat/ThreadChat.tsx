@@ -82,6 +82,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   const tr = useTr()
   const store = useStore()
   const threadId = task.thread ?? ''
+  const draftKey = `${bot.id}/thread/${task.id}`
   const thread = useMemo<ThreadRef>(() => ({ botId: bot.id, taskId: task.id }), [bot.id, task.id])
   useScreenViewed('thread', threadId)
   useEffect(() => store.watchThread(threadId), [store, threadId])
@@ -97,9 +98,15 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     [bot, task.status, task.activity, task.phase, task.awaiting, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
+  const historyStream = store.historyStream
   useEffect(() => {
-    if (task.status === 'needsYou') void store.cardOf(bot.id, task.id).catch((e: unknown) => store.setError(e instanceof Error ? e.message : String(e)))
-  }, [store, bot.id, task.id, task.status])
+    if (task.status !== 'needsYou' || !historyStream) return
+    const controller = new AbortController()
+    void store.cardOf(bot.id, task.id, controller.signal).catch((e: unknown) => {
+      if (!controller.signal.aborted) store.setError(e instanceof Error ? e.message : String(e))
+    })
+    return () => controller.abort()
+  }, [store, bot.id, task.id, task.status, historyStream])
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelFilled, setPanelFilled] = useState(false)
@@ -119,7 +126,6 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   useReading(store, threadId, !covered)
   const [stopping, setStopping] = useState(false)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
-  const threadDraftKey = `${bot.id}/thread/${task.id}`
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
   const rewinds = task.talk && !store.mismatch && canRewind(store.hostVersion?.version)
   // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
@@ -185,7 +191,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         <VStack align="flex-end" gap={4} className={cls}>
           {/* A plan opened from the chat: the chat's messages it opened with, folded above its topic. */}
           {e.data.planContext ? <div className="work-thread-from-chat"><Folded label="From the chat" text={e.data.planContext} /></div> : null}
-          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} draftKey={threadDraftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
+          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} draftKey={draftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: draftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -270,13 +276,14 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
                   botId={bot.id}
                   thread={{
                     // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
-                    draftKey: threadDraftKey,
+                    draftKey,
+                    draftFiles: { owner: store.draftFiles, key: draftKey },
                     placeholder: tr('Message this thread'),
                     working: isLive(task),
                     files: task.talkFiles,
                     send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
                     stop: () => setStopping(true),
-                    recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: threadDraftKey }),
+                    recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: draftKey }),
                     // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.
                     controls: <>
                       <ThreadRunOptions botId={bot.id} task={task} agent={agent} />

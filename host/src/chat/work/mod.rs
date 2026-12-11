@@ -65,7 +65,8 @@ pub use tasks::{
 pub use tasks::{task_title, thread_of_task, thread_works};
 pub use tell::{Passed, tell_choice};
 pub use thread::{
-    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, wake, went_on, written,
+    Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, upload_root, wake, went_on,
+    written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
@@ -917,6 +918,9 @@ pub fn restore(hub: &Arc<Hub>) {
         } else if let Err(error) = pick_up(hub, bot) {
             host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
         }
+    }
+    if let Err(error) = thread::restore_plan_feedback(hub) {
+        host_error!(hub, "couldn't recover plan feedback", error = format!("{error:#}"));
     }
     sources::settle_runs(hub);
     worktree::tidy(hub);

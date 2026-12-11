@@ -104,6 +104,8 @@ pub enum Event {
     PlanModeRestored,
     /// A plan thread's agent proposed starting work (`version`, `parts`).
     PlanWorkProposed,
+    /// A plan thread's proposal was refused (`reason`).
+    PlanWorkProposalRefused,
     /// A start card ended (`outcome`).
     PlanWorkAnswered,
     /// Work started from a plan (`via`, `threads`, `version`).
@@ -483,6 +485,7 @@ pub enum Event {
     WhatsNewShown,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
+    IslandStaleAwayReplyBlocked,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
@@ -600,6 +603,7 @@ impl Event {
             Self::PlanRequestGated => "plan_request_gated",
             Self::PlanModeRestored => "plan_mode_restored",
             Self::PlanWorkProposed => "plan_work_proposed",
+            Self::PlanWorkProposalRefused => "plan_work_proposal_refused",
             Self::PlanWorkAnswered => "plan_work_answered",
             Self::PlanWorkStarted => "plan_work_started",
             Self::SideAsked => "side_asked",
@@ -781,6 +785,7 @@ impl Event {
             Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
+            Self::IslandStaleAwayReplyBlocked => "island_stale_away_reply_blocked",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",

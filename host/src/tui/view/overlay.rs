@@ -6,6 +6,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 
 use super::super::app::{App, Editor, Overlay, tilde};
+use super::super::manage::ThreadNavigationBlock;
 use super::super::md::{truncate, width as w};
 use super::buffer::{centered, dim_all, frame_box, put, restyle, rput, u, window};
 use super::forms::{form_view, group_view};
@@ -27,17 +28,17 @@ pub(super) fn overlays(f: &mut Frame<'_>, app: &mut App) {
     app.hits.clicks.clear();
     // Only the top overlay is live; draw it alone over the dimmed screen.
     let ovs = std::mem::take(&mut app.overlays);
-    if let Some(top) = ovs.last() {
-        overlay(buf, area, app, top);
+    if let Some((top, underneath)) = ovs.split_last() {
+        overlay(buf, area, app, top, ThreadNavigationBlock::in_overlays(underneath));
     }
     app.overlays = ovs;
 }
 
-pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay) {
+fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay, block: Option<ThreadNavigationBlock>) {
     match top {
         Overlay::Goto(g) => {
             let items = app.goto_items(g);
-            goto(buf, area, app, g, &items);
+            goto(buf, area, app, g, &items, block);
         }
         Overlay::Help(filter) => help(buf, area, filter, app.any_work()),
         Overlay::LeadAgent(scroll) => super::lead_agent::lead_agent(buf, area, *scroll),
@@ -59,8 +60,17 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             } else {
                 t.sel
             };
-            let x = put(buf, inner.x, inner.y + 4, 30, &format!(" ↵ {button} "), danger) + 1;
+            let key = c.act.confirmation_letter().unwrap_or('↵');
+            let x = put(buf, inner.x, inner.y + 4, 30, &format!(" {key} {button} "), danger) + 1;
             put(buf, x, inner.y + 4, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+        }
+        Overlay::ThreadDraftKept => {
+            let t = theme();
+            let inner = frame_box(buf, centered(area, 62, 8), t.text, t.panel, None);
+            let title = super::super::l10n::tr("Draft kept");
+            let back = super::super::l10n::tr("Back");
+            put(buf, inner.x, inner.y, inner.width, &title, t.bold.patch(t.panel));
+            put(buf, inner.x, inner.y + 4, inner.width, &format!(" esc {back} "), t.text.patch(t.btn));
         }
         Overlay::NewBot(n) => new_bot_view(buf, area, n),
         Overlay::Folder(p) => {
@@ -143,7 +153,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::UsageChooser { row, .. } => usage_chooser(buf, area, app, *row),
         Overlay::Pair(code) => pair(buf, area, app, code),
         Overlay::Memory(m) => super::super::sheets::memory(buf, area, app, m),
-        Overlay::Thread(s) => super::thread::thread_details(buf, area, app, s),
+        Overlay::Thread(s) => super::thread::thread_details(buf, area, app, s, block),
         Overlay::Plan(p) => super::plan::plan(buf, area, app, p),
         Overlay::CutIn(c) => super::work::cut_in(buf, area, app, c),
         Overlay::AllWork(p) => super::super::sheets::all_work(buf, area, app, p),
@@ -228,7 +238,7 @@ mod tests {
             error: Some("Could not read the folder".to_owned()),
         });
         let area = Rect::new(0, 0, 100, 30);
-        let lines = screen(area, |buf| overlay(buf, area, &mut app, &picker));
+        let lines = screen(area, |buf| overlay(buf, area, &mut app, &picker, None));
         let footer = lines.iter().position(|l| l.contains("↵ use")).expect("the footer is drawn");
         assert!(lines[footer + 1].contains("→ open"), "the key line stays intact");
         let last_row = lines.iter().rposition(|l| l.contains("▸ project-")).expect("rows are drawn");

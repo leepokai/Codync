@@ -88,6 +88,11 @@ pub(super) fn put(hub: &Hub, bot: &str, old: &[Task], left: &[Task]) -> Result<(
 /// `bot`'s task `id` back in its box from the archive, with its thread, for the user to write to it, try it again or
 /// remove it. Nothing when it is in the box.
 pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
+    bring_back_if(hub, bot, id, |_| Ok(()))
+}
+
+/// [`bring_back`], once `check` lets the archived task out.
+pub(super) fn bring_back_if(hub: &Hub, bot: &str, id: &str, check: impl FnOnce(&Task) -> Result<()>) -> Result<()> {
     if tasks::load(&hub.store, bot).iter().any(|i| i.id == id) {
         return Ok(());
     }
@@ -99,6 +104,7 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         }
         let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
         let mut task: Task = serde_json::from_str(&data)?;
+        check(&task)?;
         let thread = task.thread.clone();
         if let Some(thread) = &thread {
             hub.store.unpark_thread(thread)?;
@@ -124,14 +130,6 @@ fn latest_own(store: &Store, bot: &str, tasks: &[Task], thread: &str) -> Option<
         return Some(tasks::own_of(tasks, thread));
     }
     last_of(store, bot, thread).map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
-}
-
-/// [`bring_back`], once `check` lets an archived task `id` out: a refused one stays in the archive, its thread parked.
-pub(super) fn bring_back_if(hub: &Hub, bot: &str, id: &str, check: impl FnOnce(&Task) -> Result<()>) -> Result<()> {
-    if let Some(archived) = task(&hub.store, bot, id) {
-        check(&archived)?;
-    }
-    bring_back(hub, bot, id)
 }
 
 /// An archived task as kept; one that can't be read is left out, and said.

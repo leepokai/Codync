@@ -19,6 +19,8 @@ import sys
 import threading
 import time
 
+from prompt_tags import find
+
 MODE = sys.argv[1]
 SECONDS = float(sys.argv[2])
 ANSWER_DELAY = float(sys.argv[3]) if len(sys.argv) > 3 else 0
@@ -61,9 +63,14 @@ def send_message(text):
     chat_tool("send_message", {"text": text})
 
 
+def user_words(text):
+    messages = find(text, "user_message")
+    return "\n\n".join(message.body for message in messages) if messages else text
+
+
 def run(rid, prompt):
     if MODE == "drops" and turn.get("dropped"):
-        say("Got: " + " ".join(p.get("text", "") for p in prompt))
+        say("Got: " + " ".join(user_words(p.get("text", "")) for p in prompt))
         send({"id": rid, "result": {"stopReason": "end_turn"}})
         return
     wake = threading.Event()
@@ -113,7 +120,7 @@ def steer(message):
     if MODE == "next" or wake is None:
         send({"id": message["id"], "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
         return
-    turn["steered"] = message["params"]["prompt"][0]["text"]
+    turn["steered"] = user_words(message["params"]["prompt"][0]["text"])
     if MODE in ("late", "sends-late"):
         wake.set()
         time.sleep(0.5)

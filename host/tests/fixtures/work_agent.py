@@ -509,6 +509,8 @@ def plan(text, session):
             notes.append(said(chat_tool("propose_start_work", {}), "Proposed: "))
         elif step == "ask":
             notes.append(ask())
+        elif step == "wait":
+            hold(text, "PAUSE")
     return "Plan: " + "; ".join(notes)
 
 
@@ -678,6 +680,11 @@ for line in sys.stdin:
         cancel.clear()
         permission.clear()
         joined.clear()
+        if prompted == 1 and "close-stdin" in sys.argv:
+            # Finish this prompt, but fail the host's next write without sending an exit event first.
+            os.close(sys.stdin.fileno())
+            prompt(message)
+            threading.Event().wait()
         threading.Thread(target=prompt, args=(message,), daemon=True).start()
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).

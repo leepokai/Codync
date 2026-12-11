@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { contentTop, isOpenMode, type IslandMode, type IslandTab } from '@shared/island'
+import { contentTop, isOpenMode, type IslandBot, type IslandMode, type IslandNotice, type IslandTab } from '@shared/island'
 import { Icon } from '../../components/Icon'
 import { usePresence } from '../../components/Overlay'
 import { useModel } from '../../lib/observable'
@@ -71,14 +71,14 @@ function OpenViews({ model, mode }: { model: IslandModel; mode: IslandMode }) {
       <Header model={model} mode={mode} />
       {(previous ? [previous, mode] : [mode]).map((m) => (
         <div key={m} className={`island-content ${m === previous ? 'leaving' : ''}`} style={{ top: contentTop(model.screen) }}>
-          <View model={model} mode={m} />
+          <View model={model} mode={m} leaving={m === previous} />
         </div>
       ))}
     </>
   )
 }
 
-function View({ model, mode }: { model: IslandModel; mode: IslandMode }) {
+function View({ model, mode, leaving }: { model: IslandModel; mode: IslandMode; leaving: boolean }) {
   switch (mode) {
     case 'overview':
       return <Overview model={model} />
@@ -88,7 +88,7 @@ function View({ model, mode }: { model: IslandModel; mode: IslandMode }) {
       return model.permission ? <Approval model={model} card={model.permission} /> : null
     case 'finished':
     case 'failed':
-      return model.noticeBot ? <Notice model={model} bot={model.noticeBot} failed={mode === 'failed'} /> : null
+      return <NoticeView model={model} leaving={leaving} />
     case 'message':
       return <Message model={model} />
     case 'usage':
@@ -96,6 +96,15 @@ function View({ model, mode }: { model: IslandModel; mode: IslandMode }) {
     default:
       return null
   }
+}
+
+function NoticeView({ model, leaving }: { model: IslandModel; leaving: boolean }) {
+  const shown = useRef<{ bot: IslandBot; notice: IslandNotice } | null>(null)
+  if (!leaving) {
+    const { notice, noticeBot: bot } = model
+    shown.current = notice && bot ? { bot, notice } : null
+  }
+  return shown.current ? <Notice model={model} bot={shown.current.bot} notice={shown.current.notice} /> : null
 }
 
 const TABS: { tab: IslandTab; icon: string; label: string }[] = [

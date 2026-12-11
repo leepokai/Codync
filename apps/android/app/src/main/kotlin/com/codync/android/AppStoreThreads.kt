@@ -24,11 +24,20 @@ import kotlinx.serialization.json.put
 internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
     // Held before the computer answers, so entries arriving meanwhile are kept and merged.
     mutableState.update { it.copy(threadEntries = it.threadEntries + (threadId to it.threadEntries[threadId].orEmpty())) }
+    val epoch = state.value.threadHistoryEpoch
     val entries = entriesOf(hostCall("threadEntries", body("botId" to botId, "threadId" to threadId), 20_000))
     mutableState.update { state ->
+        if (state.threadHistoryEpoch != epoch) throw CancellationException("Thread history was reset")
         val held = state.threadEntries[threadId] ?: return@update state
         state.copy(threadEntries = state.threadEntries + (threadId to mergeThreadEntries(held, entries)))
     }
+}
+
+/** A mirror reset also invalidates the end of each chat; a hello alone checks the separately loaded threads. */
+internal fun AppState.resetConversationHistory(hostRev: Long? = null): AppState {
+    if (hostRev != null && threadEntries.values.none { entries -> entries.any { it.rev > hostRev } }) return this
+    return copy(historyEnd = if (hostRev == null) emptyMap() else historyEnd,
+        threadEntries = threadEntries.mapValues { emptyList() }, threadHistoryEpoch = threadHistoryEpoch + 1)
 }
 
 /**

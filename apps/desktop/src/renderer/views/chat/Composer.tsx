@@ -18,7 +18,7 @@ import { replaceOffsets } from './capsule-editor'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
 import { ComposerAttachment } from './ComposerAttachment'
-import { useComposerFiles } from './use-composer-files'
+import { useComposerFiles, type ComposerFileDraft } from './use-composer-files'
 import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
 import { DictationEngineMenu } from './DictationEngineMenu'
@@ -38,8 +38,7 @@ export interface ThreadBox {
   working: boolean
   /** It takes files with a message too, as the chat does (a thread's first one too, where the host can). */
   files?: boolean
-  /** The key its files are kept by, in place of `draftKey`: a new thread's box keeps them as its bot changes. */
-  keepFiles?: string
+  draftFiles?: ComposerFileDraft
   /** A promise makes the box wait, and keep the words when it fails. */
   send: (text: string, files: OutgoingFile[]) => void | Promise<unknown>
   stop?: () => void
@@ -98,12 +97,13 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const working = thread ? thread.working : !!bot && isWorkingIn(bot, botId)
   // A thread says itself whether it takes files: one about to start may have no bot yet.
   const canAttach = thread ? !!thread.files : !!bot
-  const attach = useComposerFiles(canAttach, thread?.keepFiles ?? draftKey)
+  const attach = useComposerFiles(canAttach, thread?.draftFiles ?? { owner: store.draftFiles, key: draftKey })
   const files = attach.files
   const empty = !draft.trim() && !files.length
   // A thread's first message waits for the computer's answer (`ThreadBox.send`).
   const [starting, setStarting] = useState(false)
-  const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
+  const canSend = !empty && !starting && (canAttach || !files.length) &&
+    (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
 

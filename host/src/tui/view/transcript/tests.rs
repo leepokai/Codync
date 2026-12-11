@@ -119,7 +119,9 @@ fn link_entry(status: &str) -> Entry {
         seq: 1,
         turn: 1,
         kind: Kind::Notice,
+        rev: None,
         created_at: 0,
+        updated_at: None,
         data: serde_json::json!({
             "text": "Review feat/login\nand the tests", "style": "info",
             "conversation": {"id": "c", "name": "Owen", "status": status},
@@ -241,7 +243,9 @@ fn a_reply_shows_the_message_it_answers() {
         seq: 2,
         turn: 2,
         kind: Kind::User,
+        rev: None,
         created_at: 0,
+        updated_at: None,
         data: serde_json::json!({"text": "why?", "replyTo": {"id": "e", "author": "a", "text": "## Plan\n- ready"}}),
     };
     let mut out = Built::default();
@@ -256,7 +260,9 @@ fn a_reply_shows_the_message_it_answers() {
         seq: 3,
         turn: 2,
         kind: Kind::Agent,
+        rev: None,
         created_at: 0,
+        updated_at: None,
         data: serde_json::json!({"text": "Because.", "final": true, "replyTo": {"id": "u", "author": "user", "text": "why?"}}),
     };
     let mut out = Built::default();
@@ -326,9 +332,11 @@ fn a_models_own_limit_reads_which_model_carries_on() {
     let entry = |switch: serde_json::Value| Entry {
         id: "m".into(),
         seq: 1,
+        rev: None,
         turn: 1,
         kind: Kind::Notice,
         created_at: 0,
+        updated_at: None,
         data: json!({"text": "Fable reached its weekly limit; Opus carries on (resets in 2 d).", "modelFallback": switch}),
     };
     let line = model_fallback_line(&entry(json!({"agent": "claude", "from": "Fable", "to": "Opus"})));

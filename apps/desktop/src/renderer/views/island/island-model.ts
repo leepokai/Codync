@@ -1,8 +1,9 @@
 import {
-  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, othersOf, stopsDictation, transitions,
-  type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
+  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, nextTurnStates, othersOf, stopsDictation, transitions,
+  type BotTurnState, type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
+import { parseRef } from '../../lib/bot-ref'
 import { Observable } from '../../lib/observable'
 import { pref, prefs } from '../../lib/prefs'
 import { Dictation } from '../chat/dictation'
@@ -41,7 +42,8 @@ export class IslandModel extends Observable {
   private pinned = false
   private hovering = false
   private deferred = new Set<string>()
-  private statuses: Map<string, string> | null = null
+  private pendingNotices: IslandNotice[] = []
+  private turnStates: Map<string, BotTurnState> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
   private shape = { width: 0, height: 0 }
@@ -196,9 +198,19 @@ export class IslandModel extends Observable {
     this.close()
   }
 
+  openNotice(notice: IslandNotice) {
+    if (this.notice === notice && this.available(notice)) this.openBot(notice.roomRef ?? notice.ref)
+  }
+
   dismissNotice() {
-    clearTimeout(this.noticeTimer)
-    this.update(() => (this.notice = null))
+    this.update(() => this.showNotice(this.pendingNotices.shift() ?? null))
+  }
+
+  private available(notice: IslandNotice) {
+    const bot = this.bot(notice.ref)
+    if (!bot) return false
+    if (notice.roomRef) return this.summary.roomRefs?.includes(notice.roomRef) ?? bot.roomFailures?.some((failure) => failure.roomRef === notice.roomRef) ?? false
+    return notice.kind === 'finished' || !inTurn(bot.chat)
   }
 
   close() {
@@ -235,25 +247,53 @@ export class IslandModel extends Observable {
   }
 
   private apply(summary: IslandSummary) {
-    const changes = this.statuses ? transitions(this.statuses, summary.bots) : []
-    this.statuses = new Map(summary.bots.map((b) => [b.ref, b.chat]))
+    const reset = new Set<string>()
+    for (const [id, epoch] of Object.entries(summary.mirrorEpochs ?? {})) {
+      const previous = this.summary.mirrorEpochs?.[id]
+      if (previous !== undefined && previous !== epoch) reset.add(id)
+    }
+    const fromReset = (ref: string) => reset.size > 0 && reset.has(parseRef(ref)?.computerId ?? '')
+    const before = this.turnStates
+    if (before && reset.size) {
+      for (const ref of before.keys()) if (fromReset(ref)) before.delete(ref)
+    }
+    const changes = before ? transitions(before, summary.bots) : []
+    this.turnStates = nextTurnStates(before, summary.bots)
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
       for (const id of this.deferred) if (!summary.permissions.some((p) => p.entryId === id)) this.deferred.delete(id)
-      // A failed bot that works again no longer needs the notice.
-      const shown = this.notice ? summary.bots.find((b) => b.ref === this.notice?.ref) : undefined
-      if (shown && inTurn(shown.chat)) this.notice = null
-      const next = changes.at(-1)
-      if (next) this.showNotice(next)
+      const incoming = changes.reverse().filter((notice) => this.available(notice))
+      const stillAvailable = (notice: IslandNotice) => !fromReset(notice.ref) && this.available(notice)
+      const active = this.notice && stillAvailable(this.notice) ? this.notice : null
+      const pending = this.pendingNotices.filter(stillAvailable)
+      if (incoming.length && active?.roomRef) pending.unshift(active)
+      this.pendingNotices = [...incoming, ...pending]
+      if (incoming.length || !active) this.showNotice(this.pendingNotices.shift() ?? null)
+      if (before && !reset.size && !this.notice) this.reportStaleAwayPreview(before)
     })
   }
 
+  private reportStaleAwayPreview(before: ReadonlyMap<string, BotTurnState>) {
+    // The old Island showed the last status-only completion in this summary, using its roster detail.
+    const bot = this.summary.bots.findLast(({ ref, rosterChat, chat }) => {
+      const previous = before.get(ref)
+      const status = rosterChat ?? chat
+      return (status === 'idle' || status === 'failed') && inTurn(previous?.rosterChat ?? previous?.chat ?? null)
+    })
+    const stale = bot?.staleAwayPreview
+    if (!bot || !stale || stale.fromRev !== before.get(bot.ref)?.awayRev || Date.now() >= stale.expiresAt) return
+    const notice = { kind: 'finished', ref: bot.ref } as const
+    if (islandMode(this.summary, { open: this.open, peek: this.peek, tab: this.tab, deferred: this.deferred, notice }) === 'finished') {
+      window.codync.island.track({ event: 'island_stale_away_reply_blocked' })
+    }
+  }
+
   /** Done fades after a moment; failed stays until dismissed. */
-  private showNotice(notice: IslandNotice) {
+  private showNotice(notice: IslandNotice | null) {
     clearTimeout(this.noticeTimer)
     this.notice = notice
-    if (notice.kind === 'finished') this.noticeTimer = setTimeout(() => this.update(() => (this.notice = null)), FINISHED_MS)
+    if (notice?.kind === 'finished') this.noticeTimer = setTimeout(() => this.dismissNotice(), FINISHED_MS)
   }
 
   private hover(inside: boolean) {

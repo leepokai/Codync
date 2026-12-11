@@ -36,7 +36,7 @@ impl App {
                 field: GroupField::Name,
                 cursor: 0,
                 error: None,
-                saving: false,
+                saving: None,
             }));
             return;
         }
@@ -87,7 +87,7 @@ impl App {
             field: 0,
             sub: 0,
             error: None,
-            saving: false,
+            saving: None,
             opened: Value::Null,
         };
         merge_toggles(&mut f.connectors, &self.market.0);
@@ -113,7 +113,7 @@ impl App {
             return None;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl && k.code == KeyCode::Char('o') && !f.saving && self.custom_icons {
+        if ctrl && k.code == KeyCode::Char('o') && f.saving.is_none() && self.custom_icons {
             let target = format!("bot:{}", f.bot_id);
             self.overlays.push(Overlay::Form(f));
             self.overlays.push(Overlay::Fields(Box::new(crate::tui::manage::icon_fields(target))));
@@ -160,12 +160,12 @@ impl App {
             }
             KeyCode::Backspace | KeyCode::Delete if field == Field::Folder && f.projects.is_none() => f.cwd.clear(),
             // A project is added with the folder picker (recent, browse, or ^L a path).
-            KeyCode::Enter if field == Field::Projects => {
+            KeyCode::Enter if field == Field::Projects && f.saving.is_none() => {
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder("");
                 return None;
             }
-            KeyCode::Enter if field == Field::Folder && f.projects.is_none() => {
+            KeyCode::Enter if field == Field::Folder && f.projects.is_none() && f.saving.is_none() => {
                 let start = f.cwd.clone();
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder(&start);
@@ -366,7 +366,7 @@ impl App {
     }
 
     fn save_form(&mut self, f: &mut Form) {
-        if f.saving {
+        if f.saving.is_some() {
             return;
         }
         if f.name.text.trim().is_empty() {
@@ -375,9 +375,10 @@ impl App {
         }
         let mut body = f.changes();
         body["id"] = f.bot_id.clone().into();
-        f.saving = true;
+        let request = uuid::Uuid::new_v4();
+        f.saving = Some(request);
         f.error = None;
-        self.call("updateBot", body, After::Saved);
+        self.call("updateBot", body, After::Saved(self.bot_save(request)));
     }
 
     /// Whether bot `id` runs on a fallback now.
@@ -495,7 +496,7 @@ impl Form {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{AgentModel, Bot, test_app};
+    use super::super::{AgentModel, Bot, Msg, test_app};
     use super::*;
     use codync_mem::compaction::Threshold;
 
@@ -644,6 +645,42 @@ mod tests {
         assert_eq!(f.changes(), json!({}));
         f.notify = false;
         assert_eq!(f.changes(), json!({"notify": false}), "a model changed elsewhere meanwhile stays");
+    }
+
+    #[tokio::test]
+    async fn bot_save_pending_blocks_only_its_own_folder_picker() {
+        for (projects, field) in [(true, Field::Projects), (false, Field::Folder)] {
+            let mut app = test_app();
+            app.projects = projects;
+            app.on_msg(Msg::Event(json!({"type": "hello", "rev": 20, "catchUp": 0})));
+            let bot = json!({"id": "b", "name": "Lead", "backend": "claude", "rev": 20});
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.edit_bot_of("b");
+            let at = FIELDS.iter().position(|&candidate| candidate == field).expect("the folder field");
+            let Some(Overlay::Form(form)) = app.overlays.last_mut() else { panic!("the form opens") };
+            form.field = at;
+            app.overlay_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+            let Some(Overlay::Form(form)) = app.overlays.last() else { panic!("the form is saving") };
+            let save = After::Saved(app.bot_save(form.saving.expect("Ctrl+S starts a save")));
+            app.overlay_key(KeyEvent::from(KeyCode::Enter));
+            assert!(matches!(app.overlays.as_slice(), [Overlay::Form(_)]), "no picker over the saving form");
+
+            app.edit_bot_of("b");
+            let Some(Overlay::Form(other)) = app.overlays.last_mut() else { panic!("another form opens") };
+            other.field = at;
+            app.overlay_key(KeyEvent::from(KeyCode::Enter));
+            let Some(Overlay::Folder(picker)) = app.overlays.last() else { panic!("the other form can pick a folder") };
+            let folder = After::WorkspaceSelected(picker.request_id.clone());
+            app.on_msg(Msg::Reply(save, Ok(json!({"bot": bot}))));
+            assert!(matches!(app.overlays.as_slice(), [Overlay::Form(_), Overlay::Folder(_)]));
+            app.on_msg(Msg::Reply(folder, Ok(json!({"path": "/chosen"}))));
+            let [Overlay::Form(other)] = app.overlays.as_slice() else { panic!("the other form keeps the choice") };
+            if projects {
+                assert_eq!(other.projects.as_deref(), Some(["/chosen".to_owned()].as_slice()));
+            } else {
+                assert_eq!(other.cwd, "/chosen");
+            }
+        }
     }
 
     /// Feeds `keys` to the editor, which must stay open.

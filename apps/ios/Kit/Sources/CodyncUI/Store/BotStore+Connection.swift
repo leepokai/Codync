@@ -11,6 +11,7 @@ extension BotStore {
         stopTransport()
         saveCache()
         retired = true
+        resetArtifacts()
         fileDownloads.retire()
         for call in calls { call.end() }
         saveTask?.cancel()

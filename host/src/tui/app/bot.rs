@@ -35,8 +35,15 @@ pub struct AgentCommand {
 }
 
 #[derive(Clone, Debug)]
+pub(super) enum CompletionReply {
+    Exact,
+    Legacy,
+}
+
+#[derive(Clone, Debug)]
 pub struct Bot {
     pub id: String,
+    pub(super) rev: Option<i64>,
     pub name: String,
     pub description: String,
     pub color: String,
@@ -134,6 +141,8 @@ pub struct Bot {
     pub status: Status,
     pub activity: String,
     pub started_at: Option<i64>,
+    pub(super) legacy_start_rev: Option<i64>,
+    pub(super) completion_reply: CompletionReply,
     pub unread: i64,
     /// How many of `unread` are cards waiting on the user.
     pub waiting: i64,
@@ -316,6 +325,7 @@ impl Bot {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
+            rev: v["rev"].as_i64(),
             name: s("name"),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
@@ -405,6 +415,12 @@ impl Bot {
             outside: status(&v["outside"]["status"]),
             activity: s("activity"),
             started_at: v["startedAt"].as_i64(),
+            legacy_start_rev: None,
+            completion_reply: if v.get("completionReplyId").is_some() {
+                CompletionReply::Exact
+            } else {
+                CompletionReply::Legacy
+            },
             unread: v["unread"].as_i64().unwrap_or(0),
             waiting: v["waiting"].as_i64().unwrap_or(0),
             dot: chat_dot(v),

@@ -31,6 +31,19 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
+                if self.cfg.plan
+                    && let Some(entry) = self.hub.store.entry(&entry_id).filter(|e| e.data["planFeedback"].is_object())
+                {
+                    // A retry must not answer a different card that appeared after the feedback was saved.
+                    if entry.pending_plan_feedback().is_some_and(|(owner, _)| owner == self.cfg.owner())
+                        && entry.bot_id == self.cfg.id
+                        && lane.chat == self.cfg.id
+                        && self.queued_at(&entry_id).is_none()
+                    {
+                        self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
+                    }
+                    return true;
+                }
                 // What the user writes where a card waits answers it (a thread's too): the agent reads it.
                 if !self.try_decision_message(&lane, &entry_id, &mut text) {
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
@@ -545,6 +558,12 @@ impl Actor {
     }
 
     pub(super) fn start_failed(&mut self, e: &anyhow::Error) {
+        for id in &self.turn_entries {
+            if let Some(mut entry) = self.hub.store.entry(id).filter(|e| e.pending_plan_feedback().is_some()) {
+                entry.data["status"] = "failed".into();
+                self.hub.set_entry(id, &entry.data);
+            }
+        }
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
@@ -617,7 +636,7 @@ impl Actor {
         }
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
+    pub(super) fn complete_group(&mut self, result: Result<Option<crate::chat::group::GroupReply>>) {
         if let Some(turn) = self.active_group.take() {
             self.hub.work.answered(&self.cfg.id);
             let card_open = self.open_card.is_some();

@@ -356,6 +356,15 @@ theirs (`users`).
 - `/start` in a plan thread: `plan::on_message`, first in `work::thread::message`; anywhere else it reaches the agent.
 - The start and open cards are decision cards (`data.planStart`, `data.planOpen`) answered through `respondDecision`,
   which hands them to `plan::start::answer`.
+- Feedback that ends a start card saves the message, expires that exact card, and clears the plan's pointer in one
+  SQLite transaction. The host records its plan task and thread with the message. Retrying the same nonce offers the
+  original entry again only while it is still waiting for delivery, and host startup offers those entries again
+  even when the client has gone. The actor queues each entry once; an in-memory queue or mailbox send does not
+  settle the durable record. Neither retry path reinterprets the text as an answer to a newer card.
+- The host records an attempt before writing the feedback's prompt (or sending it into a running turn). A restart
+  at that boundary cannot prove whether the agent received it. The original entry is marked failed and is not
+  automatically replayed or resent by the same nonce; an interrupted turn can still resume in its original session.
+  A successful prompt write means the transport sent it, not that the agent finished applying the feedback.
 
 ### Wire
 
@@ -412,12 +421,19 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
+| `plan_work_proposal_refused` | `reason` (`card_open`: ordinary or unclassified refusal; `stale_card_after_feedback`: the pending Start Work card predates this active turn's sent, marked feedback for the plan) |
 | `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |
 | `plan_notice_opened` (desktop) | `panel` (`false`: the plan thread had left the bot's work, so Threads opened) |
 | `plan_tab_opened` (desktop) | `outcome` (`shown`, `no_tab`: the panel had no tab for it) |
+
+For #606, filter on `stale_card_after_feedback`, not the total refusals. The host compares the card and the
+marked feedback locally; no text or IDs are added to the event. A tool call names the thread, not the agent's
+turn, and `sent` records dispatch starting, not a receipt from the agent. The diagnostic needs a running user
+turn anchored to its persisted turn number; feedback batched under an earlier number or missing that context
+can still fall under `card_open`.
 
 `work_added` and `work_finished` gain `kind` (`plan` / `work`) and `fromPlan`; a plan's `work_finished` carries
 `planOpen: true` when no work started from it (it stays open). `kind: plan`, `outcome: done` without `planOpen` from

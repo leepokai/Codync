@@ -18,11 +18,11 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
-import { localEntryId } from '@shared/threads'
+import { localEntryId, unsentEntries } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
-import type { HostClient } from '../client/host-client'
+import { HostError, type HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
 import { errorText } from '../lib/error-text'
 import { latestOnly } from '../lib/latest-only'
@@ -34,7 +34,7 @@ import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
-import { BotSync, sleep } from './bot-sync'
+import { BotSync, sleep, type EventStream } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, refusalText, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
@@ -64,6 +64,40 @@ export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅']
 
 /** How many older pages opening a task's card loads to find it, like the iPhone. */
 const CARD_PAGES = 5
+const CARD_REPLAY_TIMEOUT = 20_000
+const BOT_SNAPSHOT_TIMEOUT = 10_000
+const HISTORY_PAGE_SIZE = 100
+
+const oldestLoadedSeq = (chat: Entry[]) => chat.find((e) => e.seq > 0 && e.seq !== Number.MAX_SAFE_INTEGER)?.seq
+
+interface PagedSend {
+  readonly stream: Readonly<EventStream>
+  readonly entryId: string
+  readonly seq: number
+}
+
+interface PendingSend {
+  readonly botId: string
+  readonly generation: symbol
+  receipt?: { entry: Entry; hostId: string }
+  checkedOn?: Readonly<EventStream>
+  paged?: PagedSend
+}
+
+interface UnstreamedSend {
+  readonly rev: number
+  readonly local: Entry
+  readonly files?: OutgoingFile[]
+  readonly threadBotId?: string
+}
+
+interface ThreadSendReceipt {
+  botId: string
+  local: Entry
+  entry: Entry
+  hostId: string
+  checkedOn?: Readonly<EventStream>
+}
 
 /**
  * One computer's mirror (bots, transcripts), kept by one events stream (catch-up since
@@ -71,13 +105,197 @@ const CARD_PAGES = 5
  */
 export class BotStore extends BotSync {
   readonly fileDownloads = new FileDownloads(() => this.changed())
-  readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
+  readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.performWithMirrorUndo(op, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
   readonly botExport = new BotExport(this)
 
-  override retire() { this.fileDownloads.retire(); super.retire() }
+  override retire() {
+    this.pendingSends.clear()
+    this.threadSendReceipts.clear()
+    this.unstreamedSends.clear()
+    this.outgoingFiles.clear()
+    this.fileDownloads.retire()
+    super.retire()
+  }
 
   private outgoingFiles = new Map<string, OutgoingFile[]>()
+  private readonly pendingSends = new Map<string, PendingSend>()
+  private readonly threadSendReceipts = new Map<string, ThreadSendReceipt>()
+  private readonly unstreamedSends = new Map<string, UnstreamedSend>()
+
+  private checkMirror(epoch: number) {
+    if (epoch !== this.mirrorEpoch || this.retired) throw new Error(trNow('Try again'))
+  }
+
+  private performWithMirrorUndo(op: (client: HostClient) => Promise<unknown>, undo: () => void) {
+    const epoch = this.mirrorEpoch
+    return this.perform(async (client) => {
+      if (epoch !== this.mirrorEpoch) return
+      try {
+        await op(client)
+      } catch (error) {
+        if (epoch === this.mirrorEpoch) throw error
+      }
+    }, true, () => {
+      if (epoch === this.mirrorEpoch) undo()
+    })
+  }
+
+  protected override upsert(entry: Entry, pending?: Entry) {
+    super.upsert(entry, pending)
+    if (!pending?.data.clientNonce) return
+    this.forgetPendingSend(pending.data.clientNonce)
+    this.recordSendConfirmation(pending)
+  }
+
+  protected override pendingSendFor(entry: Entry) {
+    if (entry.data.removed) return
+    const local = super.pendingSendFor(entry)
+    if (!local) return
+    const held = this.entries.get(entry.botId)?.find(({ id }) => id === entry.id)
+    return held?.data.removed && held.rev >= entry.rev ? undefined : local
+  }
+
+  private recordSendConfirmation(pending: Entry) {
+    noteActiveDay()
+    if (!pending.data.call) prefs.promptsSent.set(prefs.promptsSent.get() + 1)
+  }
+
+  protected override deferReplayedSend(entry: Entry, local: Entry, hostId: string) {
+    const nonce = entry.data.clientNonce
+    if (!nonce) return () => undefined
+    const pending = this.trackPendingSend(nonce, local.botId)
+    if (!pending) return () => undefined
+    // A later stream can use this receipt to locate the row in history.
+    pending.receipt = { entry, hostId }
+    return (replayed: Entry) => {
+      if (this.pendingSends.get(nonce) !== pending || replayed.botId !== pending.botId || replayed.data.clientNonce !== nonce) return
+      return this.pendingSendFor(replayed)
+    }
+  }
+
+  protected override latestHostRevision(): number {
+    let latest = super.latestHostRevision()
+    for (const { rev } of this.unstreamedSends.values()) latest = Math.max(latest, rev)
+    return latest
+  }
+
+  protected override bump(rev: number) {
+    super.bump(rev)
+    if (this.currentEventStream?.caughtUp) this.releaseStreamedSends()
+  }
+
+  private releaseStreamedSends() {
+    for (const [nonce, { rev }] of this.unstreamedSends) {
+      if (rev <= this.rev) this.unstreamedSends.delete(nonce)
+    }
+  }
+
+  private keepUnstreamedSend(entry: Entry, local: Entry, stream: Readonly<EventStream>, threadBotId?: string) {
+    const nonce = local.data.clientNonce
+    if (!nonce || (stream.caughtUp && entry.rev <= this.rev)) return
+    this.unstreamedSends.set(nonce, { rev: entry.rev, local, files: this.outgoingFiles.get(nonce), threadBotId })
+  }
+
+  protected override afterEventCatchUp() {
+    this.releaseStreamedSends()
+    const stream = this.currentEventStream
+    for (const [nonce, pending] of this.pendingSends) {
+      const { paged } = pending
+      pending.paged = undefined
+      if (paged && paged.stream === stream && this.confirmPagedSend(nonce, pending.botId, paged)) continue
+      void this.settleSendReceipt(nonce, pending)
+    }
+    for (const [nonce, pending] of this.threadSendReceipts) void this.settleThreadSend(nonce, pending)
+  }
+
+  protected override clearSyncedChats(restoredThrough?: number) {
+    if (restoredThrough !== undefined) {
+      for (const [nonce, { rev, local, files, threadBotId }] of this.unstreamedSends) {
+        if (rev <= restoredThrough) continue
+        if (files) this.outgoingFiles.set(nonce, files)
+        if (threadBotId) this.threadTranscripts.keepLocal(local)
+        else super.upsert(local)
+      }
+    }
+    this.unstreamedSends.clear()
+    this.pendingSends.clear()
+    this.threadSendReceipts.clear()
+    super.clearSyncedChats()
+  }
+
+  protected override clearDeletedBot(id: string) {
+    for (const [nonce, { local, threadBotId }] of this.unstreamedSends) {
+      if ((threadBotId ?? local.botId) === id) this.unstreamedSends.delete(nonce)
+    }
+    for (const entry of this.entries.get(id) ?? []) {
+      if (entry.id.startsWith('local-') && entry.data.clientNonce) this.forgetPendingSend(entry.data.clientNonce)
+    }
+    super.clearDeletedBot(id)
+  }
+
+  private trackPendingSend(nonce: string, botId: string) {
+    const pending = this.pendingSends.get(nonce) ?? { botId, generation: Symbol() }
+    if (pending.botId !== botId) return
+    this.pendingSends.set(nonce, pending)
+    return pending
+  }
+
+  private forgetPendingSend(nonce: string) {
+    this.pendingSends.delete(nonce)
+    this.outgoingFiles.delete(nonce)
+  }
+
+  private confirmSend(entry: Entry | undefined, local: Entry) {
+    if (entry) this.upsert(entry, local)
+    else {
+      this.dropEntry(local)
+      this.recordSendConfirmation(local)
+    }
+    this.changed()
+    this.scheduleSave()
+  }
+
+  private confirmSendReceipt(entry: Entry, local: Entry) {
+    const first = oldestLoadedSeq(this.allEntries(entry.botId))
+    // A receipt below the loaded window must leave the history cursor where it is.
+    this.confirmSend(first === undefined || entry.seq >= first ? entry : undefined, local)
+  }
+
+  private confirmPagedSend(nonce: string, botId: string, { stream, entryId, seq }: PagedSend) {
+    const saved = this.entries.get(botId)?.find((e) => e.id === entryId && e.seq === seq && e.data.clientNonce === nonce)
+    if (!saved) return false
+    const local = this.pendingSendFor(saved)
+    if (!local) return false
+    this.keepUnstreamedSend(saved, local, stream)
+    this.confirmSend(undefined, local)
+    return true
+  }
+
+  private async settleSendReceipt(nonce: string, pending: PendingSend) {
+    const stream = this.currentEventStream
+    const { receipt } = pending
+    if (!receipt || !stream?.caughtUp || pending.checkedOn === stream) return
+    const { entry, hostId } = receipt
+    if (!super.pendingSendFor(entry)) return
+
+    pending.checkedOn = stream
+    const beforeSeq = entry.seq + 1
+    const canRead = hostId && stream.hostId === hostId && entry.rev <= stream.rev &&
+      Number.isSafeInteger(entry.seq) && Number.isSafeInteger(beforeSeq)
+    const saved = canRead ? (await stream.client.history(entry.botId, beforeSeq, 1).catch(() => undefined))?.[0] : undefined
+    if (this.currentEventStream !== stream || this.pendingSends.get(nonce) !== pending) return
+
+    if (saved?.kind === 'user' && saved.id === entry.id && saved.botId === entry.botId &&
+        saved.seq === entry.seq && saved.data?.clientNonce === nonce) {
+      const local = this.pendingSendFor(saved)
+      if (local) {
+        this.confirmSendReceipt(saved, local)
+        return
+      }
+    }
+    this.markSendFailed(nonce, pending)
+  }
 
   /** The message sent from here last: its row in the queue scrolls into view (`QueuedMessages`). */
   lastSentNonce: string | null = null
@@ -93,6 +311,18 @@ export class BotStore extends BotSync {
   send(text: string, botId: string, { files = [], nonce = crypto.randomUUID(), pasted = [], replyTo = null, call = null }: SendOptions = {}) {
     const trimmed = text.trim()
     if ((!trimmed && !files.length) || this.retired) return
+    const epoch = this.mirrorEpoch
+    const pending: PendingSend = { botId, generation: Symbol() }
+    this.pendingSends.set(nonce, pending)
+    let uploadStream: Readonly<EventStream> | undefined
+    const activeStream = (client: HostClient) => {
+      this.checkMirror(epoch)
+      if (this.pendingSends.get(nonce) !== pending) throw new Error(trNow('Try again'))
+      const stream = this.currentEventStream
+      if (uploadStream && stream !== uploadStream) throw new Error(trNow('Try again'))
+      if (stream?.client !== client) throw HostError.unreachable()
+      return stream
+    }
     this.lastSentNonce = nonce
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (call) data.call = call
@@ -108,21 +338,35 @@ export class BotStore extends BotSync {
     this.changed()
     void (async () => {
       try {
-        // Safe to repeat: the computer skips a nonce it already has.
-        const e = await this.withLink(async (client) => {
-          const pending = this.outgoingFiles.get(nonce)
-          const ids = pending ? await uploadFiles(client, botId, pending) : null
-          return client.send(botId, trimmed, nonce, ids, pasted, replyTo, call)
+        // A nonce deduplicates the send. Its uploads can only repeat on their original stream.
+        const { entry, stream } = await this.withLink(async (client) => {
+          const stream = activeStream(client)
+          if (files.length) uploadStream ??= stream
+          const checkActive = () => activeStream(client)
+          try {
+            const ids = files.length ? await uploadFiles(client, botId, files, undefined, checkActive) : null
+            checkActive()
+            const entry = await client.send(botId, trimmed, nonce, ids, pasted, replyTo, call)
+            return { entry, stream }
+          } catch (error) {
+            if (uploadStream && error instanceof HostError && error.isTransient) checkActive()
+            throw error
+          }
         }, true)
-        this.outgoingFiles.delete(nonce)
-        this.upsert(e)
-        this.changed()
-        // Only once it arrived, so a resend counts once.
-        noteActiveDay()
-        if (!call) prefs.promptsSent.set(prefs.promptsSent.get() + 1)
+        if (this.pendingSends.get(nonce) !== pending) return
+        const local = this.pendingSendFor(entry)
+        if (!local || entry.botId !== botId || entry.data.clientNonce !== nonce) throw new Error(trNow('Try again'))
+        if (stream === this.currentEventStream) {
+          this.keepUnstreamedSend(entry, local, stream)
+          this.confirmSendReceipt(entry, local)
+        } else {
+          pending.receipt ??= { entry, hostId: stream.hostId }
+          void this.settleSendReceipt(nonce, pending)
+        }
       } catch (error) {
+        if (this.pendingSends.get(nonce) !== pending || pending.receipt) return
         if (this.outgoingFiles.has(nonce)) this.lastError = `Couldn't send the files: ${error instanceof Error ? error.message : error}`
-        this.markLocal(nonce, botId, 'failed')
+        this.markSendFailed(nonce, pending)
       }
     })()
   }
@@ -147,22 +391,28 @@ export class BotStore extends BotSync {
   }
 
   discard(entry: Entry) {
-    if (entry.data.clientNonce) this.outgoingFiles.delete(entry.data.clientNonce)
     this.dropEntry(entry)
     this.changed()
     this.scheduleSave()
   }
 
   private dropEntry(entry: Entry) {
+    if (entry.data.clientNonce) this.forgetPendingSend(entry.data.clientNonce)
     this.entries.set(entry.botId, (this.entries.get(entry.botId) ?? []).filter((e) => e.id !== entry.id))
   }
 
-  private markLocal(nonce: string, botId: string, status: string) {
+  private markSendFailed(nonce: string, { botId, generation, paged }: PendingSend) {
     const list = this.entries.get(botId)
-    const i = list?.findIndex((e) => e.id === `local-${nonce}`) ?? -1
-    if (!list || i < 0) return
+    const i = list?.findIndex((e) => e.id === localEntryId(nonce)) ?? -1
+    if (!list || i < 0) {
+      this.pendingSends.delete(nonce)
+      return
+    }
+    // Expire the RPC receipt but keep the generation for history already being read.
+    this.pendingSends.set(nonce, { botId, generation, paged })
     const next = [...list]
-    next[i] = { ...next[i]!, data: { ...next[i]!.data, status } }
+    const entry = next[i]!
+    next[i] = { ...entry, data: { ...entry.data, status: 'failed' } }
     this.entries.set(botId, next)
     this.changed()
     this.scheduleSave()
@@ -241,11 +491,17 @@ export class BotStore extends BotSync {
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */
   async endCall(botId: string, call: string, seconds: number, lines: CallLine[]) {
+    const epoch = this.mirrorEpoch
     try {
       // Safe to repeat: the computer ends a call once.
-      const { entry } = await this.withLink((c) => c.call<{ entry: Entry | null }>('endCall', { botId, callId: call, seconds, lines }), true)
+      const { entry } = await this.withLink((c) => {
+        this.checkMirror(epoch)
+        return c.call<{ entry: Entry | null }>('endCall', { botId, callId: call, seconds, lines })
+      }, true)
+      this.checkMirror(epoch)
       if (entry) this.upsert(entry)
     } catch (error) {
+      if (epoch !== this.mirrorEpoch || this.retired) return
       this.lastError = error instanceof Error ? error.message : String(error)
     }
   }
@@ -498,10 +754,17 @@ export class BotStore extends BotSync {
     next[i] = { ...next[i]!, data: { ...next[i]!.data, reactions } }
     this.entries.set(entry.botId, next)
     this.changed()
+    const epoch = this.mirrorEpoch
     this.perform(async (c) => {
-      const res = await c.call<{ entry: Entry }>('react', { entryId: entry.id, emoji })
-      this.upsert(res.entry)
-      this.changed()
+      if (epoch !== this.mirrorEpoch) return
+      try {
+        const res = await c.call<{ entry: Entry }>('react', { entryId: entry.id, emoji })
+        if (epoch !== this.mirrorEpoch) return
+        this.upsert(res.entry)
+        this.changed()
+      } catch (error) {
+        if (epoch === this.mirrorEpoch) throw error
+      }
     })
   }
 
@@ -596,7 +859,10 @@ export class BotStore extends BotSync {
       this.changed()
     }
     show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
-    this.perform((c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }), true, () => show(entry))
+    this.performWithMirrorUndo(
+      (c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }),
+      () => show(entry),
+    )
   }
 
   /**
@@ -607,10 +873,8 @@ export class BotStore extends BotSync {
   sendToThread(thread: ThreadRef, threadId: string, text: string, { files = [], nonce = crypto.randomUUID() }: { files?: OutgoingFile[]; nonce?: string } = {}) {
     const trimmed = text.trim()
     if ((!trimmed && !files.length) || this.retired) return
-    const show = (e: Entry) => {
-      this.mergeThread(threadId, [e])
-      this.changed()
-    }
+    const epoch = this.mirrorEpoch
+    this.threadSendReceipts.delete(nonce)
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (files.length) {
       data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
@@ -620,25 +884,74 @@ export class BotStore extends BotSync {
       id: localEntryId(nonce), seq: Number.MAX_SAFE_INTEGER, botId: threadId, rev: 0, kind: 'user',
       turn: 0, data, createdAt: Date.now(), updatedAt: 0,
     }
-    show(local)
+    this.mergeThread(threadId, [local])
+    this.changed()
     // Safe to repeat: the computer answers a nonce it already has with the same entry.
     void this.withLink(async (c) => {
+      this.checkMirror(epoch)
       const pending = this.outgoingFiles.get(nonce)
       const attachments = pending ? await uploadFiles(c, thread.botId, pending, thread.taskId) : undefined
-      return c.call<{ entry: Entry }>('send', { ...thread, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
+      this.checkMirror(epoch)
+      const stream = this.currentEventStream
+      if (stream?.client !== c) throw HostError.unreachable()
+      const { entry } = await c.call<{ entry: Entry }>('send', { ...thread, text: trimmed, clientNonce: nonce, ...(attachments ? { attachments } : {}) })
+      return { entry, stream }
     }, true).then(
-      (res) => {
-        noteActiveDay()
-        this.outgoingFiles.delete(nonce)
-        show({ ...res.entry, data: res.entry.data ?? {} })
+      ({ entry, stream }) => {
+        if (epoch !== this.mirrorEpoch || this.retired) return
+        if (this.currentEventStream === stream) {
+          if (this.threadEntriesOf(threadId).some((entry) => entry.id === local.id && !entry.data.removed)) {
+            this.keepUnstreamedSend(entry, local, stream, thread.botId)
+          }
+          this.confirmThreadSend(threadId, nonce, entry)
+        } else {
+          const receipt = { botId: thread.botId, local, entry, hostId: stream.hostId }
+          this.threadSendReceipts.set(nonce, receipt)
+          void this.settleThreadSend(nonce, receipt)
+        }
       },
       (error: unknown) => {
+        if (epoch !== this.mirrorEpoch || this.retired) return
         this.lastError = errorText(error)
-        // Unless the computer's copy came in on the events stream after all.
-        if (this.threadEntriesOf(threadId).some((e) => e.id === local.id)) show({ ...local, data: { ...local.data, status: 'failed' } })
-        else this.changed()
+        this.markThreadSendFailed(local)
       },
     )
+  }
+
+  private async settleThreadSend(nonce: string, receipt: ThreadSendReceipt) {
+    const stream = this.currentEventStream
+    if (!stream?.caughtUp || receipt.checkedOn === stream) return
+    receipt.checkedOn = stream
+    const { entry, local, botId, hostId } = receipt
+    const res = stream.hostId === hostId
+      ? await stream.client.call<{ entries: Entry[] }>('threadEntries', { botId, threadId: entry.botId }).catch(() => undefined)
+      : undefined
+    if (this.currentEventStream !== stream || this.threadSendReceipts.get(nonce) !== receipt) return
+    this.threadSendReceipts.delete(nonce)
+    const saved = res?.entries.find((e) => e.kind === 'user' && e.botId === entry.botId && e.id === entry.id &&
+      e.seq === entry.seq && e.data?.clientNonce === nonce && !e.data.removed)
+    if (saved) {
+      if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
+        this.keepUnstreamedSend(saved, local, stream, botId)
+      }
+      this.confirmThreadSend(local.botId, nonce, saved)
+    } else {
+      this.markThreadSendFailed(local)
+    }
+  }
+
+  private confirmThreadSend(threadId: string, nonce: string, entry: Entry) {
+    noteActiveDay()
+    this.outgoingFiles.delete(nonce)
+    this.mergeThread(threadId, [{ ...entry, data: entry.data ?? {} }])
+    this.changed()
+  }
+
+  private markThreadSendFailed(local: Entry) {
+    if (this.threadEntriesOf(local.botId).some((e) => e.id === local.id && !e.data.removed)) {
+      this.mergeThread(local.botId, [{ ...local, data: { ...local.data, status: 'failed' } }])
+    }
+    this.changed()
   }
 
   /** Resend on a message that never reached the thread: the same nonce, with its files while this app still holds them. */
@@ -731,7 +1044,7 @@ export class BotStore extends BotSync {
       this.changed()
     }
     show(bot.id)
-    this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
+    this.performWithMirrorUndo((c) => c.call('setLead', { botId: bot.id }), () => show(before))
   }
 
   /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
@@ -757,6 +1070,11 @@ export class BotStore extends BotSync {
   }
 
   setHidden(bot: Bot, hidden: boolean) {
+    if (hidden) {
+      this.discardCompletion(bot.id)
+      this.discardRoomFailures(bot.id)
+      this.discardDirectFailure(bot.id)
+    }
     this.patchBot(bot, { hidden })
   }
 
@@ -778,9 +1096,8 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.forgetDrafts(bot.id)
+    this.clearDeletedBot(bot.id)
     this.bots.delete(bot.id)
-    this.entries.delete(bot.id)
     this.onRosterChanged?.()
     this.changed()
     this.perform((c) => c.call('deleteBot', { botId: bot.id }), true)
@@ -789,8 +1106,7 @@ export class BotStore extends BotSync {
   /** Creates a group chat (or opens the one these bots already share) and selects it. */
   async createGroup(name: string, description: string, members: string[]) {
     const draft: GroupDraft = { kind: 'group', name, description, members }
-    const res = await (await this.ready()).call<{ bot: Bot }>('createBot', draft)
-    const bot = this.putHostBot(normalizeBot(res.bot))
+    const bot = await this.saveHostBot('createBot', draft)
     this.selection = bot.id
     this.onRosterChanged?.()
     this.changed()
@@ -798,8 +1114,7 @@ export class BotStore extends BotSync {
   }
 
   async updateGroup(draft: GroupDraft) {
-    const res = await (await this.ready()).call<{ bot: Bot }>('updateBot', draft)
-    this.putHostBot(normalizeBot(res.bot))
+    await this.saveHostBot('updateBot', draft)
     this.changed()
   }
 
@@ -821,8 +1136,21 @@ export class BotStore extends BotSync {
 
   /** A thread's transcript, from the computer; it also goes into the watched thread's (`threadEntriesOf`). */
   async loadThread(botId: string, threadId: string): Promise<Entry[]> {
-    const res = await (await this.ready()).call<{ entries: Entry[] }>('threadEntries', { botId, threadId })
+    const epoch = this.mirrorEpoch
+    const client = await this.ready()
+    this.checkMirror(epoch)
+    const stream = this.currentEventStream
+    const res = await client.call<{ entries: Entry[] }>('threadEntries', { botId, threadId })
+    this.checkMirror(epoch)
+    if (this.currentEventStream !== stream) throw new Error(trNow('Try again'))
     const entries = res.entries.map((e) => ({ ...e, data: e.data ?? {} }))
+    if (stream) {
+      for (const local of unsentEntries(this.threadEntriesOf(threadId))) {
+        const saved = entries.find((entry) => entry.id !== local.id && entry.botId === threadId &&
+          entry.kind === 'user' && entry.data.clientNonce === local.data.clientNonce && !entry.data.removed)
+        if (saved) this.keepUnstreamedSend(saved, local, stream, botId)
+      }
+    }
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
@@ -929,14 +1257,88 @@ export class BotStore extends BotSync {
   }
 
   async save(draft: BotDraft) {
-    const client = await this.ready()
-    const res = draft.id
-      ? await client.call<{ bot: Bot }>('updateBot', { ...draft, model: draft.model ?? null })
-      : await client.call<{ bot: Bot }>('createBot', draft)
-    const bot = this.putHostBot(normalizeBot(res.bot))
+    const bot = draft.id
+      ? await this.saveHostBot('updateBot', { ...draft, model: draft.model ?? null })
+      : await this.saveHostBot('createBot', draft)
     this.onRosterChanged?.()
     this.changed()
     return bot
+  }
+
+  private async saveHostBot(method: 'createBot' | 'updateBot', draft: BotDraft | GroupDraft) {
+    const epoch = this.mirrorEpoch
+    const client = await this.ready()
+    this.checkMirror(epoch)
+    const generation = this.currentEventStream ? this.streamGeneration : null
+    const hostId = this.hostId
+    const res = await client.call<{ bot: Bot }>(method, draft)
+    this.checkMirror(epoch)
+    const receipt = normalizeBot(res.bot)
+    let snapshot: Bot | undefined
+    let revBeforeRead: number | undefined
+    if (generation !== this.streamGeneration) {
+      const checking = this.streamGeneration
+      const current = this.client
+      if (!current || !hostId) throw new Error(trNow('Try again'))
+      if (method === 'updateBot') {
+        revBeforeRead = this.bots.get(receipt.id)?.rev
+        snapshot = await this.readBotSnapshot(current, hostId, receipt.id)
+        if (!snapshot) throw new Error(trNow('Try again'))
+      } else {
+        const head = await current.call<Pick<Hello, 'hostId' | 'rev'>>('hello')
+        if (head.hostId !== hostId || !Number.isSafeInteger(head.rev) || head.rev < receipt.rev) throw new Error(trNow('Try again'))
+        await current.library(receipt.id)
+      }
+      this.checkMirror(epoch)
+      if (checking !== this.streamGeneration) throw new Error(trNow('Try again'))
+    }
+    const bot = snapshot ?? receipt
+    const deletionRev = this.deletedBotRevisions.get(bot.id)
+    if (deletionRev !== undefined && bot.rev <= deletionRev) throw new Error(trNow('Try again'))
+    const present = this.bots.get(bot.id)
+    // A snapshot can replace a pre-restore row, but a newer event during the read takes precedence.
+    const saved = present && present.rev > bot.rev && (!snapshot || present.rev !== revBeforeRead)
+      ? present : this.putHostBot(bot)
+    if (snapshot && saved !== present) this.scheduleSave()
+    if (saved.rev < receipt.rev) {
+      this.onRosterChanged?.()
+      this.changed()
+      throw new Error(trNow('Try again'))
+    }
+    return saved
+  }
+
+  private async readBotSnapshot(client: HostClient, hostId: string, botId: string) {
+    try {
+      const res = await client.call<{ hostId: string; bot: Bot | null }>('getBot', { botId }, BOT_SNAPSHOT_TIMEOUT)
+      return res.hostId === hostId && res.bot?.id === botId ? normalizeBot(res.bot) : undefined
+    } catch (error) {
+      if (!(error instanceof HostError) || error.message !== 'unknown method') throw error
+    }
+    let close: (() => void) | undefined
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await new Promise<Bot | undefined>((resolve, reject) => {
+        let started = false
+        let remaining: number | null = null
+        timeout = setTimeout(() => resolve(undefined), BOT_SNAPSHOT_TIMEOUT)
+        close = client.events(0, 'desktop', (event) => {
+          if (event.type === 'hello') {
+            if (event.hostId !== hostId || event.catchUp === 0) return resolve(undefined)
+            started = true
+            remaining = event.catchUp
+            return
+          }
+          if (!started) return
+          if (event.type === 'bot' && event.bot.id === botId) return resolve(event.bot)
+          if (event.type === 'resync' || (event.type === 'botDeleted' && event.id === botId)) return resolve(undefined)
+          if (remaining !== null && --remaining === 0) resolve(undefined)
+        }, (error) => error ? reject(error) : resolve(undefined))
+      })
+    } finally {
+      clearTimeout(timeout)
+      close?.()
+    }
   }
 
   /** Shows the agent list a call answered with. */
@@ -1025,21 +1427,47 @@ export class BotStore extends BotSync {
     }
   }
 
-  /** The page of entries before the loaded ones; whether it brought any (false when there was none to ask for or it
-   * failed). */
+  get historyStream() { return this.refetched ? null : this.currentEventStream }
+
+  /** Whether the page brought any rows, including ones the transcript hides. */
   async loadOlder(botId: string): Promise<boolean> {
-    // Held while everything is fetched again, like `canLoadOlder`.
-    if (!this.client || this.refetched || this.historyComplete.has(botId)) return false
-    const first = this.allEntries(botId).find((e) => e.seq > 0 && e.seq !== Number.MAX_SAFE_INTEGER)?.seq ?? Number.MAX_SAFE_INTEGER
+    return await this.loadHistoryPage(botId) === 'loaded'
+  }
+
+  private async loadHistoryPage(botId: string, signal?: AbortSignal): Promise<'loaded' | 'replaying' | undefined> {
+    const stream = this.historyStream
+    if (!stream || this.historyComplete.has(botId) || signal?.aborted) return
+    const entries = this.entries
+    const chat = this.allEntries(botId)
+    const first = oldestLoadedSeq(chat) ?? Number.MAX_SAFE_INTEGER
+    const pendingAtRequest = new Map<string, symbol>()
+    for (const e of chat) {
+      const nonce = e.data.clientNonce
+      if (!nonce || e.kind !== 'user' || e.id !== localEntryId(nonce)) continue
+      const pending = this.trackPendingSend(nonce, botId)
+      if (pending) pendingAtRequest.set(nonce, pending.generation)
+    }
+
     try {
-      const older = await this.client.history(botId, first, 100)
-      if (older.length < 100) this.historyComplete.add(botId)
+      const older = await stream.client.history(botId, first, HISTORY_PAGE_SIZE)
+      if (this.historyStream !== stream || entries !== this.entries || signal?.aborted) return
+      // Legacy hosts can serve pages even when the replay has no provable end.
+      if (stream.hasCatchUpCount && !stream.caughtUp) return 'replaying'
       for (const e of older) this.upsert(e)
+      for (const e of older) {
+        const nonce = e.data.clientNonce
+        if (!nonce || e.botId !== botId || !Number.isSafeInteger(e.seq) || e.seq <= 0 || e.seq >= first) continue
+        const pending = this.pendingSends.get(nonce)
+        if (!pending || pending.generation !== pendingAtRequest.get(nonce) || !this.pendingSendFor(e)) continue
+        const paged = { stream, entryId: e.id, seq: e.seq }
+        if (stream.caughtUp) this.confirmPagedSend(nonce, botId, paged)
+        else pending.paged = paged
+      }
+      if (older.length < HISTORY_PAGE_SIZE) this.historyComplete.add(botId)
       this.changed()
-      return older.length > 0
+      return older.length > 0 ? 'loaded' : undefined
     } catch (error) {
       console.warn('history failed', error)
-      return false
     }
   }
 
@@ -1052,15 +1480,50 @@ export class BotStore extends BotSync {
     return answer && normalizePullRequest(answer.pr)
   }
 
-  /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded
-   * until it is there (`CARD_PAGES` at most). */
-  async cardOf(botId: string, taskId: string): Promise<Entry | undefined> {
-    let found = pendingCards(this.allEntries(botId)).get(taskId)
-    for (let page = 0; !found && page < CARD_PAGES && this.canLoadOlder(botId); page++) {
-      await this.loadOlder(botId)
-      found = pendingCards(this.allEntries(botId)).get(taskId)
+  /** The task's pending card, loading up to `CARD_PAGES` earlier pages to find it. */
+  async cardOf(botId: string, taskId: string, signal?: AbortSignal): Promise<Entry | undefined> {
+    if (signal?.aborted) return
+    const findCard = () => pendingCards(this.allEntries(botId)).get(taskId)
+    const card = findCard()
+    const stream = this.historyStream
+    if (card || !stream || !this.canLoadOlder(botId)) return card
+
+    const entries = this.entries
+    const current = () => this.historyStream === stream && this.entries === entries
+    const controller = new AbortController()
+    const search = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+    const stopped = new Promise<undefined>((resolve) => search.addEventListener('abort', () => resolve(undefined), { once: true }))
+    let onCaughtUp: (() => void) | undefined
+    const unsubscribe = this.subscribe(() => {
+      if (!current()) controller.abort()
+      else if (stream.caughtUp) onCaughtUp?.()
+    })
+
+    try {
+      for (let pages = 0; pages < CARD_PAGES && this.canLoadOlder(botId);) {
+        const before = oldestLoadedSeq(this.allEntries(botId)) ?? Infinity
+        const result = await Promise.race([this.loadHistoryPage(botId, search), stopped])
+        if (search.aborted || !current()) return
+        const found = findCard()
+        if (found || !result) return found
+        if (result === 'replaying') {
+          if (!stream.caughtUp) {
+            const ready = new Promise<void>((resolve) => { onCaughtUp = resolve })
+            const timeout = setTimeout(() => controller.abort(), CARD_REPLAY_TIMEOUT)
+            try { await Promise.race([ready, stopped]) } finally { clearTimeout(timeout) }
+          }
+          if (search.aborted || !current()) return
+          const replayed = findCard()
+          if (replayed) return replayed
+          continue
+        }
+        if ((oldestLoadedSeq(this.allEntries(botId)) ?? Infinity) >= before) return
+        pages++
+      }
+    } finally {
+      unsubscribe()
+      controller.abort()
     }
-    return found
   }
 
   setSelection(id: string | null) {
@@ -1072,16 +1535,17 @@ export class BotStore extends BotSync {
 // ponytail: in-memory attachment cache; a disk cache (main process) if relaunches refetching hurts.
 const attachmentCache = new Map<string, Uint8Array>()
 /** Uploads `files` for one message (to the thread of `taskId` when given), each cached as sent; their upload ids. */
-async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], taskId?: string): Promise<string[]> {
+async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], taskId?: string, checkActive?: () => void): Promise<string[]> {
   const ids: string[] = []
   for (const file of files) {
+    checkActive?.()
     // A recalled message's file is on the computer already.
     if (file.uploaded) {
       ids.push(file.id)
       continue
     }
     const id = crypto.randomUUID()
-    await client.upload(botId, id, file.name, file.data, taskId)
+    await client.upload(botId, id, file.name, file.data, taskId, checkActive)
     cacheAttachment(id, file.data)
     ids.push(id)
   }

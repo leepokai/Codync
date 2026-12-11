@@ -42,10 +42,11 @@ import com.kyant.shapes.RoundedRectangle
     val artifacts = state.artifacts
     val newest = artifacts.newest(card.id, card.updatedAt)
     val online = state.actualConnection is LinkState.Ready
-    LaunchedEffect(card.id, newest, online) { store.loadArtifact(botId, card.id, newest) }
+    val epoch = state.artifactEpoch
+    LaunchedEffect(card.id, newest, online, epoch) { store.loadArtifact(botId, card.id, newest) }
     val html = artifacts.html[card.id]?.text
     // The artifact crashed its renderer: the card keeps its footer.
-    var gone by remember(card.id) { mutableStateOf(false) }
+    var gone by remember(card.id, epoch) { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(PREVIEW_HEIGHT).clipToBounds(), contentAlignment = Alignment.Center) {
             when {

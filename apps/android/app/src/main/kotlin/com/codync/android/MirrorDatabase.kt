@@ -156,7 +156,8 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     }
 
     @Synchronized fun apply(event: MirrorEvent) = apply(listOf(event))
-    @Synchronized fun apply(events: List<MirrorEvent>) = transaction { db ->
+    @Synchronized fun apply(events: List<MirrorEvent>): Boolean = transaction { db ->
+        var rewound = false
         for (event in events) when (event) {
             is MirrorEvent.Icons -> if (event.revision >= (meta(db, "iconsRevision")?.toLong() ?: -1)) {
                 setMeta(db, "icons", WireJson.encodeToString(event.icons))
@@ -164,9 +165,12 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 decodedIcons = null
             }
             is MirrorEvent.Hello -> {
-                if (meta(db, "hostId")?.let { it != event.hostId } == true) reset(db)
+                val otherHost = meta(db, "hostId")?.let { it != event.hostId } == true
+                if (otherHost || event.rev < (meta(db, "rev")?.toLong() ?: 0)) {
+                    reset(db)
+                    rewound = true
+                }
                 setMeta(db, "hostId", event.hostId)
-                if (event.rev < (meta(db, "rev")?.toLong() ?: 0)) reset(db)
                 streamFloors = floorsAtCursor(db)
                 setMeta(db, "usage", event.usage.toString())
                 event.screen?.let { setMeta(db, "screen", it.toString()) }
@@ -185,6 +189,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             // Model lists live in memory (`AppStore.receiveModels`) and carry no rev.
             is MirrorEvent.Models -> Unit
         }
+        rewound
     }
 
     // RPC replies and history may arrive ahead of live events; they must not advance the event cursor.

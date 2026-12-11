@@ -1,7 +1,9 @@
 package com.codync.android
 
+import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.PendingSend
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,6 +21,43 @@ class ThreadChatItemsTest {
             is ChatItem.Pending -> it.send.nonce
             else -> null
         }
+    }
+
+    @Test fun `a restored thread reloads its history and keeps the phone's pending send`() {
+        val pending = PendingSend("n1", "b", "Still on this phone", 40)
+        val state = AppState(
+            Computer("fixture", "Studio", "fixture"),
+            threadEntries = mapOf("thread-1" to listOf(entry("discarded", 30, "agent").copy(rev = 125))),
+            threadSends = mapOf("task-1" to listOf(pending)),
+        )
+
+        assertEquals(state, state.resetConversationHistory(125))
+        val restored = state.resetConversationHistory(24)
+        assertEquals(mapOf("thread-1" to emptyList<Entry>()), restored.threadEntries)
+        assertEquals(state.threadSends, restored.threadSends)
+        assertEquals(state.threadHistoryEpoch + 1, restored.threadHistoryEpoch)
+    }
+
+    @Test fun `a chat already at its start can page past the restored catch-up`() = runBlocking {
+        val bot = "b"
+        val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = bot,
+            historyEnd = mapOf(bot to HistoryEnd.Complete, "other" to HistoryEnd.MemoryFull))
+        assertEquals(state, state.resetConversationHistory(500))
+
+        val backup = (1L..250L).map { entry("backup-$it", it, "user", bot) }
+        val restored = state.resetConversationHistory().copy(entries = backup.takeLast(200))
+        assertEquals(state.threadHistoryEpoch + 1, restored.threadHistoryEpoch)
+        var entries = restored.entries
+        val requests = mutableListOf<Long>()
+        pageUntil(found = { entries.first().seq == 1L },
+            more = { Residency.needsEarlier(entries.size, bot in restored.historyEnd) }) {
+            val before = entries.first().seq
+            requests.add(before)
+            entries = backup.filter { it.seq < before }.takeLast(100) + entries
+        }
+        assertEquals(listOf(51L), requests)
+        assertEquals(backup.first().id, entries.first().id)
+        assertEquals(emptyMap<String, HistoryEnd>(), restored.historyEnd)
     }
 
     @Test fun `a thread's chat is what it was told, its messages and what it put in the chat, without its steps`() {

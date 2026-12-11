@@ -219,6 +219,9 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   - In a thread, a recap that carried the conversation stands for the thread's own picked-up work (`work::picked_up`,
     `work::went_on`), so the task, its report and the message aren't told twice; a retried turn doesn't note the
     user's message in its task again.
+- **Plan feedback** keeps the same chat entry across fallback attempts. The Host records each prompt write attempt
+  and marks feedback `sent` after a successful transport write. An unsuccessful fallback leaves undelivered feedback
+  `failed`. An entry that was already written stays `sent`.
 - **A switch the user makes** (the bot's agent or login profile changed in its settings, `agent/bot/fallback/handoff.rs`):
   the main session is left as on a move down the chain (`owe_recap`), so the next main-chat message carries a recap.
   A bot with a session posts an `agentSwitch` line in its own chat with `manual: true`, `state: "pending"` and

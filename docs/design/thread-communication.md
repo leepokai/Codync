@@ -102,11 +102,17 @@ Checked against the official docs and the installed builds (Claude Code 2.1.345,
 So between threads there is one way to talk: `tell_thread`, which the user can read in each thread, which works the
 same for every agent, and which Codync counts and limits.
 
-## Why not codync-network (the user's MCP-and-letters path)
+## Why thread-to-thread delivery doesn't go through codync-network
 
-The reasoning that came with the question: *the host already holds the agent's stdio through ACP, so it can put a
-message straight into the session; it doesn't need the network MCP's roundabout ways of getting a message in.* Checked
-against the code and the ACP spec, it is **right about delivery and wrong in three details**:
+Scope: only how a message gets from one **thread** of a bot into another thread's session. (How a bot reaches bots on
+other computers or the user's own coding agents is codync-network's job and is unchanged.)
+
+The reasoning behind it: *codync-network's MCP side exists for coding agents Codync did not start: they have to read
+their mail themselves (pull), be told at their next step by a hook, or be pushed through an inbox socket. A thread is
+started by the host, which holds the agent's session over ACP, so the host should put the message into the session
+itself and not use those workarounds. The sending side can stay a tool (`tell_thread`) that says what to pass on;
+delivery goes over ACP.* Checked against the code and the ACP spec, this is **right**, with three details to keep
+straight:
 
 - **Right: the host delivers directly.** A message to a thread is saved in the thread's transcript (`post_to`) and
   handed to its actor, which gives it to the agent over ACP: `_session/steering` into the running turn, or as the next
@@ -116,10 +122,10 @@ against the code and the ACP spec, it is **right about delivery and wrong in thr
   `check_inbox`, told of new mail by an inbox socket, a hook or on their next call:
   [coding agents' sessions](../features/codync-network.md#coding-agents-sessions)). For those there is no stdio to
   write to, so letters and an MCP server are the only way in. For a thread there is, so none of it is needed.
-- **Wrong: the sending side is still a tool.** An agent says something to the host only by calling a tool; ACP has no
+- **Detail: the sending side is a tool, as the scope above allows.** An agent says something to the host only by calling a tool; ACP has no
   channel for "send this to another session". So `tell_thread` is a tool on Codync's `chat` MCP server (and
   `work_status` the same). What the host skips is the receiving side's workaround, not MCP altogether.
-- **Wrong: ACP doesn't insert a message mid-turn.** In ACP v1, which Codync speaks, the client can only cancel a turn
+- **Detail: ACP doesn't insert a message mid-turn.** In ACP v1, which Codync speaks, the client can only cancel a turn
   (`session/cancel`) and send the next prompt after it ends
   (<https://agentclientprotocol.com/protocol/v1/prompt-turn>). Joining a running turn is Codync's own extension,
   `_session/steering` (`Capabilities::steering`), which its Claude and Codex adapters and omp offer. ACP v2, a preview,
@@ -127,7 +133,7 @@ against the code and the ACP spec, it is **right about delivery and wrong in thr
   (<https://agentclientprotocol.com/protocol/v2/prompt-lifecycle#prompts-during-active-work>); explicit steering has no
   specification yet. Any other agent reads the message when its turn ends (`steer.rs` leaves a thread's message
   queued rather than stop the turn).
-- **A detail**: for Claude and Codex the host doesn't hold the agent's own stdio through ACP; it speaks ACP to Codync's
+- **Detail: who holds the stdio.** For Claude and Codex the host doesn't hold the agent's own stdio through ACP; it speaks ACP to Codync's
   own adapter, which holds the stdio of `claude -p --input-format stream-json` or `codex app-server` and speaks the
   native protocol ([native adapters](../architecture/native-adapters.md)). Steering is `send_user` to Claude Code and
   `turn/steer` to Codex.

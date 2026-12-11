@@ -16,6 +16,7 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro-run.mjs"
+      - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-instrumented*"
   push:
@@ -29,6 +30,7 @@ on:
       - "apps/shared/**"
       - "host/**"
       - "tools/maestro-run.mjs"
+      - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
       - "tools/ci-android-instrumented*"
   schedule:
@@ -169,6 +171,8 @@ jobs:
           retention-days: 14
 
   android:
+    # "Android emulator · 3 of 6" on the checks page.
+    name: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: [android-build, host]
     runs-on: ubuntu-latest
     permissions:
@@ -224,7 +228,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Flows on an emulator
         env:
-          FLOWS: --all --shard ${{ matrix.shard }}/6
+          FLOWS: --all --shard ${{ matrix.shard }}/${{ strategy.job-total }} --results ${{ runner.temp }}/maestro-results.jsonl
           APK: ${{ runner.temp }}/apks/debug/app-debug.apk
           # Empty on a fork's pull request, which skips the flow that needs an account.
           CODYNC_CLERK_SECRET_KEY: ${{ matrix.shard == 1 && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
@@ -248,6 +252,12 @@ jobs:
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-e2e-flows.sh $FLOWS
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh; fi
+      # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Android emulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --maestro "$RUNNER_TEMP/maestro-results.jsonl" >> "$GITHUB_STEP_SUMMARY"
       # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
       - name: Delete the test account
         if: always() && matrix.shard == 1

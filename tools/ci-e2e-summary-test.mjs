@@ -1,0 +1,35 @@
+// Checks tools/ci-e2e-summary.mjs: what a shard's job summary says for Maestro's and Playwright's results.
+import assert from 'node:assert/strict'
+import { maestroSummary, playwrightSummary } from './ci-e2e-summary.mjs'
+
+// Maestro: a flow's last attempt decides it; one that failed and then passed is flaky.
+const pass = maestroSummary('Android emulator · 1 of 6', [{ flow: 'a.yaml', ok: true, attempt: 1 }, { flow: 'b.yaml', ok: false, attempt: 1 }, { flow: 'b.yaml', ok: true, attempt: 2 }])
+assert.match(pass, /^### ✅ Android emulator · 1 of 6: 2 flows passed, 1 flaky\n/)
+assert.match(pass, /flaky\): `b\.yaml`/)
+const fail = maestroSummary('Android emulator · 3 of 6', [{ flow: 'a.yaml', ok: true }, { flow: 'tasks.yaml', ok: false }, { flow: 'tasks.yaml', ok: false }, { flow: 'c.yaml', ok: false, unreported: true }])
+assert.match(fail, /^### ❌ Android emulator · 3 of 6: 2 of 3 flows failed\n/)
+assert.match(fail, /\| tasks \| `apps\/maestro\/tasks\.yaml` \|/)
+assert.match(fail, /\| c \(Maestro wrote no report\) \| `apps\/maestro\/c\.yaml` \|/)
+assert.doesNotMatch(fail, /\| a \|/)
+// No results: the shard stopped first (the emulator died, the job was cancelled).
+assert.match(maestroSummary('Android emulator · 2 of 6', []), /^### ⚠️ Android emulator · 2 of 6: no test results/)
+
+// Playwright: describe titles join the spec's, the file is under e2e/, the error's first line without colours or pipes.
+const spec = (title, status, line = 3, message) => ({ title, file: 'chat.spec.ts', line, tests: [{ status, results: [{ status: 'failed', error: message && { message } }] }] })
+const report = {
+  suites: [{ title: 'chat.spec.ts', file: 'chat.spec.ts', specs: [spec('sends', 'expected'), spec('skips', 'skipped')], suites: [
+    { title: 'composer', specs: [spec('pastes', 'unexpected', 12, '\x1b[31mError: expect(a|b)\x1b[39m\n  at x'), spec('retries', 'flaky', 20)] },
+  ] }],
+  errors: [],
+}
+const red = playwrightSummary('Desktop Linux · 1 of 2', [report])
+assert.match(red, /^### ❌ Desktop Linux · 1 of 2: 1 test failed, 1 passed, 1 flaky, 1 skipped\n/)
+assert.match(red, /\| composer › pastes \| `e2e\/chat\.spec\.ts:12` \| Error: expect\(a\\\|b\) \|/)
+assert.match(red, /flaky\): `e2e\/chat\.spec\.ts:20` composer › retries/)
+const green = playwrightSummary('Desktop macOS · 2 of 2', [{ suites: [{ title: 'a.spec.ts', specs: [spec('x', 'expected')] }], errors: [] }, { suites: [{ title: 'b.spec.ts', specs: [spec('y', 'expected')] }] }])
+assert.equal(green, '### ✅ Desktop macOS · 2 of 2: 2 passed\n')
+// An error outside any test (global setup) fails the shard even with no failed test.
+assert.match(playwrightSummary('Desktop Linux · 1 of 2', [{ suites: [], errors: [{ message: 'globalSetup threw' }] }]), /^### ❌[^]*Outside any test: globalSetup threw/)
+assert.match(playwrightSummary('Desktop Linux · 1 of 2', []), /^### ⚠️/)
+
+console.log('ci-e2e-summary: ok')

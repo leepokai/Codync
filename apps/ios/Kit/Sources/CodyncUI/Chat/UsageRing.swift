@@ -9,20 +9,21 @@ struct UsageRing: View {
     var size: CGFloat = 24
 
     var body: some View {
-        let tint = plan.outOfDate ? Palette.secondary : plan.level.tint
+        let remaining = plan.remainingPercent
+        let tint = plan.outOfDate ? Palette.secondary : (remaining <= 20 ? Palette.danger : remaining <= 50 ? Palette.attention : Palette.added)
         ZStack {
             Circle().stroke(Palette.accentDim, style: StrokeStyle(lineWidth: lineWidth, dash: plan.outOfDate ? [2, 2] : []))
             Circle()
-                .trim(from: 0, to: CGFloat(plan.percent) / 100)
+                .trim(from: 0, to: CGFloat(remaining) / 100)
                 .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text(verbatim: "\(plan.percent)")
+            Text(verbatim: "\(remaining)")
                 .font(.system(size: size * 0.38, weight: .semibold).monospacedDigit())
                 .foregroundStyle(tint)
                 .minimumScaleFactor(0.6)
         }
         .frame(width: size, height: size)
-        .animation(Motion.layout, value: plan.percent)
+        .animation(Motion.layout, value: remaining)
         .accessibilityElement()
         .accessibilityLabel(L10n.tr("Usage"))
         .accessibilityValue(plan.outOfDate ? "\(plan.line()), \(L10n.tr("Out of date"))" : plan.line())

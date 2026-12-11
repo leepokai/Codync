@@ -121,9 +121,10 @@ public struct UsageTicks: View {
     public var body: some View {
         GeometryReader { geometry in
             let count = max(1, Int(geometry.size.width / 4))
-            let value = percent.isFinite ? min(100, max(0, percent)) : 0
-            let filled = Int((Double(count) * value / 100).rounded())
-            let color = value >= 90 ? full : tint
+            let used = percent.isFinite ? min(100, max(0, percent)) : 0
+            let remaining = 100 - used
+            let filled = Int((Double(count) * remaining / 100).rounded())
+            let color = remaining <= 20 ? Palette.danger : remaining <= 50 ? Palette.attention : Palette.added
             HStack(spacing: 1.5) {
                 ForEach(0..<count, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1)
@@ -133,7 +134,7 @@ public struct UsageTicks: View {
         }
         .frame(height: height)
         .accessibilityLabel("Usage")
-        .accessibilityValue("\(Int((percent.isFinite ? percent : 0).rounded())) percent")
+        .accessibilityValue("\(Int((percent.isFinite ? min(100, max(0, 100 - percent)) : 0).rounded())) percent left")
     }
 }
 

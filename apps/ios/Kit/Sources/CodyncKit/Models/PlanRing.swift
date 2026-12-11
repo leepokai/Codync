@@ -53,9 +53,14 @@ public struct PlanRing: Codable, Hashable, Sendable {
         outOfDate = (try c.decodeIfPresent(Bool.self, forKey: .outOfDate)) ?? false
     }
 
-    /// What it says out loud: "Weekly · 42% used", the window named as the Usage tab names it ("Session" for the
+    /// Whole percent remaining, 0 to 100 (wire `percent` stays used%).
+    public var remainingPercent: Int {
+        min(100, max(0, 100 - percent))
+    }
+
+    /// What it says out loud: "Weekly · 58% left", the window named as the Usage tab names it ("Session" for the
     /// 5-hour one).
     public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-        "\(tr(UsageWindow.title(ofLabel: label))) · \(L10n.fill(tr("{percent}% used"), ["percent": String(percent)]))"
+        "\(tr(UsageWindow.title(ofLabel: label))) · \(L10n.fill(tr("{percent}% left"), ["percent": String(remainingPercent)]))"
     }
 }

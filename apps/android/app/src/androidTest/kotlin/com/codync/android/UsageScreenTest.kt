@@ -57,8 +57,8 @@ class UsageScreenTest {
     @Test fun aLimitShowsItsPercentReadOutAsUsedAndANoteHasNoBar() {
         val state = offline("""{"providers":[{"id":"claude","name":"Claude","windows":[{"id":"week","label":"Weekly","percent":33},{"id":"cost","label":"Cost today","text":"$1.50"}]}]}""")
         compose.setContent { Hosted { UsageScreen(state, {}, {}, { _, _ -> }, {}) } }
-        compose.onNodeWithText("33%").assertIsDisplayed()
-        compose.onNodeWithContentDescription("33% used").assertIsDisplayed()
+        compose.onNodeWithText("67%").assertIsDisplayed()
+        compose.onNodeWithContentDescription("67% left").assertIsDisplayed()
         compose.onNodeWithText("$1.50").assertIsDisplayed()
         compose.onNodeWithText("Cost today").assertIsDisplayed()
     }

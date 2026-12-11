@@ -163,12 +163,13 @@ import kotlinx.serialization.json.JsonObject
     }
 }
 
-/** "33%", read out as "33% used"; a dash when the agent didn't say, never a zero. */
+/** "67%", read out as "67% left"; a dash when the agent didn't say, never a zero. */
 @Composable private fun PercentUsed(percent: Double?) {
+    val remaining = percent?.let { (100.0 - it).coerceIn(0.0, 100.0) }
     val spoken = usedText(percent)
-    Text(percent?.let { "${it.roundToInt()}%" } ?: "—", Modifier.semantics { contentDescription = spoken }, style = Type.subheadline.medium.monospacedDigit, color = Palette.text)
+    Text(remaining?.let { "${it.roundToInt()}%" } ?: "—", Modifier.semantics { contentDescription = spoken }, style = Type.subheadline.medium.monospacedDigit, color = Palette.text)
 }
 
-/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+/** "38% left": the share of the cap remaining (wire `percent` stays used%). */
 @Composable internal fun usedText(value: Double?) =
-    value?.let { tr("{percent}% used").replace("{percent}", "${it.roundToInt()}") } ?: "—"
+    value?.let { tr("{percent}% left").replace("{percent}", "${(100.0 - it).coerceIn(0.0, 100.0).roundToInt()}") } ?: "—"

@@ -163,21 +163,21 @@ fn window(buf: &mut Buffer, inner: Rect, y: u16, win: &Value) {
         return;
     }
     let pct = win["percent"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0);
-    let on = filled(pct, 16);
+    let remaining = (100.0 - pct).clamp(0.0, 100.0);
+    let on = filled(remaining, 16);
     // At most 16 columns each, and never past the sheet's edge on a narrow terminal.
     let room_from = |x: u16| inner.right().saturating_sub(x).min(16);
-    let mut x = put(
-        buf,
-        inner.x + 21,
-        y,
-        room_from(inner.x + 21),
-        &"▰".repeat(on.min(16)),
-        if pct >= 80.0 { t.amber } else { t.text }.patch(t.panel),
-    );
+    let bar_style = if remaining <= 20.0 {
+        t.red
+    } else if remaining <= 50.0 {
+        t.amber
+    } else {
+        t.green
+    };
+    let mut x = put(buf, inner.x + 21, y, room_from(inner.x + 21), &"▰".repeat(on.min(16)), bar_style.patch(t.panel));
     x = put(buf, x, y, room_from(x), &"▱".repeat(16 - on.min(16)), t.line.patch(t.panel));
-    // Said as used: a bare percent reads as what's left.
-    let used = tr("{percent}% used").replace("{percent}", &format!("{pct:.0}"));
-    let end = put(buf, x + 1, y, room_from(x + 1), &used, t.text.patch(t.panel));
+    let left = tr("{percent}% left").replace("{percent}", &format!("{remaining:.0}"));
+    let end = put(buf, x + 1, y, room_from(x + 1), &left, t.text.patch(t.panel));
     let reset = win["resetsAt"]
         .as_i64()
         .map(|ms| format!("resets {}", when_future(ms)))
@@ -253,8 +253,8 @@ mod tests {
         super::usage(&mut buf, area, &app, 0);
         let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
         let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what} in {text}"));
-        assert!(at("Default login profile") < at("10% used") && at("10% used") < at("Work"), "{text}");
-        assert!(at("Work") < at("90% used") && at("90% used") < at("Side") && at("Side") < at("No reading yet"));
+        assert!(at("Default login profile") < at("90% left") && at("90% left") < at("Work"), "{text}");
+        assert!(at("Work") < at("10% left") && at("10% left") < at("Side") && at("Side") < at("No reading yet"));
         assert!(!text.contains("Out of date"), "{text}");
     }
 
@@ -273,8 +273,8 @@ mod tests {
         let text: String = buf.content().iter().map(ratatui::buffer::Cell::symbol).collect();
         let first = text.find("Out of date").unwrap_or_else(|| panic!("{text}"));
         let last = text.rfind("Out of date").unwrap_or_default();
-        assert!(text.find("10% used") < Some(first) && Some(first) < text.find("Codex"), "{text}");
-        assert!(text.find("20% used") < text.find("Work") && text.find("90% used") < Some(last), "{text}");
+        assert!(text.find("90% left") < Some(first) && Some(first) < text.find("Codex"), "{text}");
+        assert!(text.find("80% left") < text.find("Work") && text.find("10% left") < Some(last), "{text}");
         assert_ne!(first, last, "{text}");
     }
 
@@ -294,12 +294,12 @@ mod tests {
     fn a_narrow_sheet_keeps_the_reading_inside_its_edge() {
         use ratatui::{buffer::Buffer, layout::Rect};
         let mut buf = Buffer::empty(Rect::new(0, 0, 60, 1));
-        // The bar ends at column 37 and "42% used" needs 8 more: a 44-column sheet cuts the reading.
+        // The bar ends at column 37 and "58% left" needs 8 more: a 44-column sheet cuts the reading.
         let inner = Rect::new(0, 0, 44, 1);
         let win = json!({"label": "5h", "percent": 42, "resetsText": "Sep 26 at 11:59am"});
         super::window(&mut buf, inner, 0, &win);
         let row: String = (0..60).map(|x| buf[(x, 0)].symbol().to_owned()).collect();
-        assert!(row[row.char_indices().nth(38).unwrap().0..].starts_with("42% us"), "{row}");
+        assert!(row[row.char_indices().nth(38).unwrap().0..].starts_with("58% le"), "{row}");
         assert!(!row.contains('…'), "no reset squeezed onto the reading: {row}");
         assert!(row.chars().skip(44).all(|c| c == ' '), "nothing past the edge: {row}");
     }

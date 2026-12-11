@@ -39,7 +39,10 @@ import kotlinx.serialization.Serializable
         }
     }
 
-    /** What it says out loud: "Weekly · 42% used", the window named as the Usage tab names it ("Session" for the 5-hour one). */
+    /** Whole percent remaining, 0 to 100 (wire `percent` stays used%). */
+    val remainingPercent: Int get() = (100 - percent.coerceIn(0, 100))
+
+    /** What it says out loud: "Weekly · 58% left", the window named as the Usage tab names it ("Session" for the 5-hour one). */
     fun line(tr: (String) -> String): String =
-        "${tr(windowTitle(label))} · ${fill(tr("{percent}% used"), "percent" to percent.coerceIn(0, 100).toString())}"
+        "${tr(windowTitle(label))} · ${fill(tr("{percent}% left"), "percent" to remainingPercent.toString())}"
 }

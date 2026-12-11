@@ -50,9 +50,14 @@ public extension UsageWindow {
     /// "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label.
     var title: String { Self.title(ofLabel: label) }
 
-    /// "62% used": the share of the cap already spent, said so (a bare percent reads as what's left).
+    /// Remaining share of the cap, 0 to 100 (wire `percent` stays used%).
+    var remainingPercent: Double {
+        percent.isFinite ? min(100, max(0, 100 - percent)) : 0
+    }
+
+    /// "38% left": the share of the cap remaining.
     var usedText: String {
-        L10n.tr("{percent}% used").replacingOccurrences(of: "{percent}", with: "\(Int(percent.rounded()))")
+        L10n.tr("{percent}% left").replacingOccurrences(of: "{percent}", with: "\(Int(remainingPercent.rounded()))")
     }
 
     /// The used percent, or the note when this window isn't a share of a cap.

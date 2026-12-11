@@ -15,6 +15,8 @@ const topic = 'Login PLAN:save PLAN:propose PLAN:save PLAN:propose'
 
 test('a plan opened with /plan shows its plan beside it, reads only, and its start card starts linked work', async () => {
   const { browser, page } = await attach()
+  // The list starts grouped by folder (the default), whatever grouping the sandbox kept from an earlier run.
+  const restorePrefs = await withPrefs(page, { threadsGroup: 'folder' })
   const name = `Plan e2e ${Date.now()}`
   let botId: string | undefined
   const work = async () => (await api<{ bot: { work: Row[] } }>(page, 'updateBot', { id: botId })).bot.work
@@ -146,6 +148,7 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(open).toHaveCount(1)
     await expect(open).toContainText('Planning')
   } finally {
+    await restorePrefs()
     if (botId) {
       await api(page, 'stopWork', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})

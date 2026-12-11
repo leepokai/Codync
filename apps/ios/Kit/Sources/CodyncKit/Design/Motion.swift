@@ -17,6 +17,10 @@ public enum Motion {
     public static let layout = Animation.spring(duration: 0.3, bounce: 0)
     /// A slightly slower, critically damped spring for a new chat message and its scroll.
     public static let conversation = Animation.spring(duration: 0.42, bounce: 0)
+    /// A message going in at the end of a conversation pops in: `.24s cubic-bezier(.23,1,.32,1)` (Grok Bot's).
+    public static let arrival = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.24)
+    /// The reader's own message going in: slower and less front-loaded than `arrival`, so the rows are seen moving up.
+    public static let send = Animation.timingCurve(0.33, 1, 0.68, 1, duration: 0.4)
 
     /// A Live Activity's phase change (working → needs you → done): a soft spring that
     /// finishes well inside the 2 s iOS gives activity updates.

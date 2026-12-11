@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.61.1
 ### zh-Hant
+- 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再瞬間跳上去。
 - 機器人之間的訊息現在是一個可以打開、你也能加入的對話。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
 - 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
@@ -27,6 +28,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Confirmations (delete, stop, sign out, start over and the like) and error notices now look like the iPhone's; tap outside one or press Back to cancel.
 - On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
 - With TalkBack, each item in a sheet is read on its own again instead of the whole sheet as one button.
+- A message you send now glides up smoothly instead of jumping into place.
 
 ## 2.60.0
 ### zh-Hant

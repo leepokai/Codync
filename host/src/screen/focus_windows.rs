@@ -16,7 +16,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{BSTR, Owned, PWSTR};
 
-/// An app that doesn't answer accessibility calls must not hang the bot's turn.
+/// An app that doesn't answer when its field is read must not hang the bot's turn.
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Further from the desktop than any real page nests its controls.
 const MAX_DEPTH: usize = 200;
@@ -32,6 +32,7 @@ pub(super) async fn fill(
     text: String,
     check: impl FnOnce(&Field) -> Result<(), Refused> + Send + 'static,
 ) -> Result<String, Refused> {
+    let (writing, mut about_to_write) = tokio::sync::oneshot::channel::<()>();
     let work = tokio::task::spawn_blocking(move || {
         // Declared first, so it outlives every UI Automation object below.
         let _com = Com::enter().map_err(unreadable)?;
@@ -43,14 +44,23 @@ pub(super) async fn fill(
             )));
         }
         check(&field)?;
+        // Refused once the caller has given up: a late write would land after its hold on the computer.
+        writing.send(()).map_err(|()| unreadable(too_slow()))?;
         set_value(&control, &text).map_err(|e| Outcome::TypeFailed.refused(e))?;
         Ok(field.app)
     });
-    match tokio::time::timeout(TIMEOUT, work).await {
-        Ok(Ok(result)) => result,
-        Ok(Err(e)) => Err(unreadable(e.into())),
-        Err(_) => Err(unreadable(anyhow!("the app didn't answer in time"))),
+    if tokio::time::timeout(TIMEOUT, &mut about_to_write).await.is_err() {
+        about_to_write.close();
+        if about_to_write.try_recv().is_err() {
+            return Err(unreadable(too_slow()));
+        }
     }
+    // A write under way is waited for, so it happens while this call still holds the computer.
+    work.await.unwrap_or_else(|e| Err(unreadable(e.into())))
+}
+
+fn too_slow() -> anyhow::Error {
+    anyhow!("the app didn't answer in time")
 }
 
 fn unreadable(e: anyhow::Error) -> Refused {

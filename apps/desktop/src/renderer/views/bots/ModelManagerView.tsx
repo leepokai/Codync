@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { isGroup } from '@shared/models'
+import { loginNameOf, modelPath } from '../../../shared/model-path.ts'
 import { AgentIcon } from '../../components/AgentIcon'
 import { AvatarWithStatus } from '../../components/Avatar'
 import { Button, DropdownMenu, Switch } from '../../components/Controls'
@@ -18,7 +19,7 @@ import { ModelPicker } from './ModelPicker'
 import { useAgentModels } from './agent-models'
 import { errorText } from './drafts'
 import { loginSeats } from './seats'
-import { agentNameOf, allKeys, applyTargets, clampSheetSize, computerBackends, defaultSheetSize, loginNameOf, modelPathWords, pauseTally, providerOptions, resizeFrom, rowModelPath, runTally, SHEET_MIN, stepSize, tallyBody, toggleKey, type ApplyPlan, type ApplyTally } from './model-manager-logic'
+import { agentNameOf, allKeys, applyTargets, clampSheetSize, computerBackends, defaultSheetSize, modelPathWords, pauseTally, providerOptions, resizeFrom, runTally, SHEET_MIN, stepSize, tallyBody, toggleKey, type ApplyPlan, type ApplyTally } from './model-manager-logic'
 import { applyBatch, createBatchRuns, pauseBatch } from './model-manager-run'
 import '../search-palette.css'
 import './model-manager.css'
@@ -215,7 +216,7 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
       if (!item) return row
       const backend = item.bot.backend
       const rowBackends = computerBackends(item)
-      const extra = modelPathWords(item.bot, agentNameOf(rowBackends, backend), loginNameOf(rowBackends, backend, item.bot.loginProfile))
+      const extra = modelPathWords(item.bot, agentNameOf(rowBackends, backend), loginNameOf(rowBackends, { backend, loginProfile: item.bot.loginProfile }))
       return { ...row, words: [...row.words, ...extra] }
     })
     const matched = new Set(matchItems(rows, query).map((row) => row.key))
@@ -380,8 +381,8 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
           // The bot's current agent, login and model path, under the name in the app's muted small text.
           const rowBackends = computerBackends(item)
           const agentName = agentNameOf(rowBackends, item.bot.backend)
-          const loginName = loginNameOf(rowBackends, item.bot.backend, item.bot.loginProfile)
-          const modelPath = rowModelPath(item.bot, agentName, loginName)
+          const loginName = loginNameOf(rowBackends, { backend: item.bot.backend, loginProfile: item.bot.loginProfile })
+          const path = modelPath(item.bot.backend, item.bot.model ?? null, agentName, loginName)
           return (
             <button key={key} type="button" role="checkbox" aria-checked={on} className="palette-row model-manager-row" disabled={applying} onClick={() => toggle(key, !on)}>
               <span className={`model-manager-check ${on ? 'on' : ''}`} aria-hidden="true">{on ? <Icon name="checkmark" size={11} /> : null}</span>
@@ -389,7 +390,7 @@ function ManagerBody({ items }: { items: RosterItem[] }) {
               <VStack as="span" gap={2} grow>
                 <Text size="body" tone="text" truncate>{item.bot.name}</Text>
                 {item.bot.paused ? <Text size="caption" tone="attention" truncate>{tr('Paused')}</Text> : null}
-                {modelPath ? <Text size="caption" tone="secondary" truncate className="model-manager-model-path">{modelPath}</Text> : null}
+                {path ? <Text size="caption" tone="secondary" truncate className="model-manager-model-path">{path}</Text> : null}
                 {line ? <Text size="subheadline" tone="secondary" truncate>{line}</Text> : null}
               </VStack>
               {outcome ? (

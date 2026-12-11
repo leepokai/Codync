@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { loginNameOf, modelPath } from '../../shared/model-path.ts'
 import type { RosterItem } from '../store/app-model'
 import type { ApplyPlan, PlanRow, RowCheck } from './bots/model-manager-logic'
-import { agentNameOf, allKeys, applyPatch, applyTargets, checkRequest, clampSheetSize, computerBackends, countApplied, countedPause, countFailure, defaultSheetSize, filterChecked, hiddenCheckedCount, loginNameOf, loginProfileFor, modelPathWords, needsCheck, pausePatch, planRows, providerOptions, remainingTargets, resizeFrom, rowModelPath, runTally, stepSize, toggleKey } from './bots/model-manager-logic.ts'
+import { agentNameOf, allKeys, applyPatch, applyTargets, checkRequest, clampSheetSize, computerBackends, countApplied, countedPause, countFailure, defaultSheetSize, filterChecked, hiddenCheckedCount, loginProfileFor, modelPathWords, needsCheck, pausePatch, planRows, providerOptions, remainingTargets, resizeFrom, runTally, stepSize, toggleKey } from './bots/model-manager-logic.ts'
 
 /** A roster row carries a store, a bot and a computer; these tests only read ref, bot and computer. */
 const item = (computerId: string, computerName: string, botId: string, name: string, description = '', loginProfile: string | null = null): RosterItem =>
@@ -351,27 +352,27 @@ test('a successful pause still counts when the sheet has closed', () => {
   assert.deepEqual(countedPause(false, true), { tally: 'failed', show: true })
 })
 
-test('rowModelPath shows agent->model, display name when known, nothing when unreadable', () => {
+test('modelPath shows agent->model, display name when known, nothing when unreadable', () => {
   // The picker knows the agent: its display name; the model shows its id.
-  assert.equal(rowModelPath({ backend: 'opencode', model: 'open-design/deepseek 4.1 flash' }, 'OpenCode'), 'OpenCode->open-design/deepseek 4.1 flash')
+  assert.equal(modelPath('opencode', 'open-design/deepseek 4.1 flash', 'OpenCode'), 'OpenCode->open-design/deepseek 4.1 flash')
   // A bot on a login profile names it between the agent and the model. The separator stays `->`.
-  assert.equal(rowModelPath({ backend: 'opencode', model: 'opendesign/deepseek-v4.1-flash-eco' }, 'OpenCode', 'Work'), 'OpenCode->Work->opendesign/deepseek-v4.1-flash-eco')
-  assert.equal(rowModelPath({ backend: 'opencode', model: 'opendesign/hy4-preview' }, 'OpenCode', '  '), 'OpenCode->opendesign/hy4-preview')
-  assert.equal(rowModelPath({ backend: 'opencode', model: 'opendesign/hy4-preview' }, 'OpenCode', null), 'OpenCode->opendesign/hy4-preview')
+  assert.equal(modelPath('opencode', 'opendesign/deepseek-v4.1-flash-eco', 'OpenCode', 'Work'), 'OpenCode->Work->opendesign/deepseek-v4.1-flash-eco')
+  assert.equal(modelPath('opencode', 'opendesign/hy4-preview', 'OpenCode', '  '), 'OpenCode->opendesign/hy4-preview')
+  assert.equal(modelPath('opencode', 'opendesign/hy4-preview', 'OpenCode', null), 'OpenCode->opendesign/hy4-preview')
   // An agent the picker doesn't know falls back to the raw id.
-  assert.equal(rowModelPath({ backend: 'mystery', model: 'some/model' }, null), 'mystery->some/model')
+  assert.equal(modelPath('mystery', 'some/model', null), 'mystery->some/model')
   // A blank display name is as good as none.
-  assert.equal(rowModelPath({ backend: 'mystery', model: 'some/model' }, '  '), 'mystery->some/model')
-  assert.equal(rowModelPath({ backend: 'mystery', model: 'some/model' }, undefined), 'mystery->some/model')
-  // Custom-command bots (backend not a string) and unreadable models show nothing.
-  assert.equal(rowModelPath({ backend: { command: 'my-bot' }, model: 'x' }, 'OpenCode'), null)
-  assert.equal(rowModelPath({ backend: 'custom', model: 'x' }, 'OpenCode'), null)
-  assert.equal(rowModelPath({ backend: 'opencode', model: null }, 'OpenCode'), null)
-  assert.equal(rowModelPath({ backend: 'opencode', model: '   ' }, 'OpenCode'), null)
-  assert.equal(rowModelPath({ backend: 'opencode', model: 5 }, 'OpenCode'), null)
-  assert.equal(rowModelPath({ backend: 'opencode' }, 'OpenCode'), null)
+  assert.equal(modelPath('mystery', 'some/model', '  '), 'mystery->some/model')
+  assert.equal(modelPath('mystery', 'some/model', undefined), 'mystery->some/model')
+  // Custom-command bots and unreadable models show nothing; modelPathWords keeps the unknown-typed guard.
+  assert.deepEqual(modelPathWords({ backend: { command: 'my-bot' }, model: 'x' }, 'OpenCode'), [])
+  assert.equal(modelPath('custom', 'x', 'OpenCode'), null)
+  assert.equal(modelPath('opencode', null, 'OpenCode'), null)
+  assert.equal(modelPath('opencode', '   ', 'OpenCode'), null)
+  assert.deepEqual(modelPathWords({ backend: 'opencode', model: 5 }, 'OpenCode'), [])
+  assert.deepEqual(modelPathWords({ backend: 'opencode' }, 'OpenCode'), [])
   // A padded model id is trimmed into the path.
-  assert.equal(rowModelPath({ backend: 'opencode', model: ' some/model ' }, 'OpenCode'), 'OpenCode->some/model')
+  assert.equal(modelPath('opencode', ' some/model ', 'OpenCode'), 'OpenCode->some/model')
 })
 
 test('agentNameOf names an agent hello knows and answers null for one it does not', () => {
@@ -388,21 +389,21 @@ test('loginNameOf names the login profile a bot picked, and nothing for the comp
     name: 'OpenCode',
     loginProfiles: [{ id: 'w', name: 'Work' }, { id: '7b3f', name: null }],
   }]
-  assert.equal(loginNameOf(backends, 'opencode', 'w'), 'Work')
-  assert.equal(loginNameOf(backends, 'opencode', null), null)
-  assert.equal(loginNameOf(backends, 'opencode', undefined), null)
-  assert.equal(loginNameOf(backends, 'opencode', ''), null)
-  assert.equal(loginNameOf(backends, 'opencode', '7b3f'), null)
-  assert.equal(loginNameOf(backends, 'mystery', 'w'), null)
-  assert.equal(loginNameOf([{ id: 'grok' }], 'grok', 'w'), null)
+  assert.equal(loginNameOf(backends, { backend: 'opencode', loginProfile: 'w' }), 'Work')
+  assert.equal(loginNameOf(backends, { backend: 'opencode', loginProfile: null }), null)
+  assert.equal(loginNameOf(backends, { backend: 'opencode' }), null)
+  assert.equal(loginNameOf(backends, { backend: 'opencode', loginProfile: '' }), null)
+  assert.equal(loginNameOf(backends, { backend: 'opencode', loginProfile: '7b3f' }), null)
+  assert.equal(loginNameOf(backends, { backend: 'mystery', loginProfile: 'w' }), null)
+  assert.equal(loginNameOf([{ id: 'grok' }], { backend: 'grok', loginProfile: 'w' }), null)
 })
 
 test('a row names the login on its own computer, not the first computer', () => {
   const work = { store: { hello: { backends: [{ id: 'opencode', name: 'OpenCode', loginProfiles: [{ id: 'w', name: 'Work' }] }] } } }
   const home = { store: { hello: { backends: [{ id: 'opencode', name: 'OpenCode', loginProfiles: [{ id: 'w', name: 'Home' }] }] } } }
-  assert.equal(loginNameOf(computerBackends(work), 'opencode', 'w'), 'Work')
-  assert.equal(loginNameOf(computerBackends(home), 'opencode', 'w'), 'Home')
-  assert.notEqual(loginNameOf(computerBackends(home), 'opencode', 'w'), 'Work')
+  assert.equal(loginNameOf(computerBackends(work), { backend: 'opencode', loginProfile: 'w' }), 'Work')
+  assert.equal(loginNameOf(computerBackends(home), { backend: 'opencode', loginProfile: 'w' }), 'Home')
+  assert.notEqual(loginNameOf(computerBackends(home), { backend: 'opencode', loginProfile: 'w' }), 'Work')
 })
 
 test('modelPathWords finds a bot by its agent, provider and model, however the model is typed', () => {

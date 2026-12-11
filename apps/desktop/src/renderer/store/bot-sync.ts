@@ -156,7 +156,7 @@ export class BotSync extends BotMirror {
     if (!live || entry.kind !== 'notice' || style !== 'error' || !author || entry.data.removed) return
     if (stopReason !== 'error' && stopReason !== 'start_failed') return
     const room = this.bots.get(entry.botId)
-    if (room?.kind === 'group' && !room.hidden && room.members.includes(author)
+    if (room?.kind === 'group' && !room.conversation && !room.hidden && room.members.includes(author)
       && !this.entries.get(room.id)?.some((row) => row.id === entry.id)) {
       this.roomFailures.set(author, entry)
     }

@@ -2761,6 +2761,11 @@ test('room failures reach the island only for a new live member failure', async 
   assert.equal(store.roomFailures.get('member'), undefined, 'replayed and updated entries stay quiet')
   notice('new', 108, { ...error, stopReason: 'start_failed' })
   assert.equal(store.roomFailures.get('member')?.id, 'new')
+
+  const pair = { id: 'pair', kind: 'group', members: ['member', 'peer'], conversation: { peer: null }, rev: 109 }
+  send({ type: 'bot', bot: pair })
+  notice('pair-failure', 110, error, 'notice', 'pair')
+  assert.equal(store.roomFailures.get('member')?.id, 'new', 'a bot conversation cannot replace a visible room notice')
 })
 
 test('the Island advances to the room after a direct reply fades and ignores a removed target', async (t) => {

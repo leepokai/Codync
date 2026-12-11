@@ -137,7 +137,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 - **One way to write, for every harness.** The bot changes memory by editing the files:
   - The built-in `memory` MCP server is the same for every harness: `read_memory` (a file, or the list),
     `edit_memory` (`append` a line, `old`/`new`, the whole `content`, or `delete`), `search_memory` (lines of the
-    files; a `MEMORY.md` line names the message it was learned from as `source`) and `search_history`. Each tool
+    files that hold any of the query's words, the lines with the most of them first, then lines of the notes whose
+    names hold more of them; a `MEMORY.md` line names the message it was learned from as `source`) and `search_history`. Each tool
     carries `_meta {"anthropic/alwaysLoad": true}`, so Claude Code never defers it behind tool search (a bot once
     called `edit_memory` without its schema). Each call sends PostHog `memory_tool` (tool, op, the file's kind,
     bot or thread, outcome and the refusal's category).

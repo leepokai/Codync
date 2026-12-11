@@ -289,3 +289,56 @@ fn each_topic_has_a_folder_and_a_session_sees_its_topics_notes_first() {
     assert!(text.contains("codync/feedback/topic-0.md"), "every note of the topic before others: {text}");
     assert!(KINDS.contains("a folder per topic of work"));
 }
+
+#[test]
+fn search_finds_lines_with_any_word_best_first() {
+    let conn = conn();
+    let flats =
+        "---\ndescription: The user's flat search\n---\n- Areas: Neukölln, Kreuzberg\n- Viewing Friday in Berlin\n";
+    record(&conn, &change(Some("a"), "housing/flats.md", Some(flats)), 10, 1).unwrap();
+    record(&conn, &change(Some("a"), MAIN, Some("- Lives in Berlin\n- Flat search in Berlin since May\n")), 10, 1)
+        .unwrap();
+    let texts = |query| -> Vec<String> {
+        search(&conn, "a", false, query, 10)
+            .unwrap()
+            .into_iter()
+            .map(|hit| format!("{}:{}", hit.name, hit.text))
+            .collect()
+    };
+
+    assert_eq!(
+        texts("flat search berlin"),
+        [
+            "MEMORY.md:- Flat search in Berlin since May",
+            "housing/flats.md:description: The user's flat search",
+            "housing/flats.md:- Viewing Friday in Berlin",
+            "MEMORY.md:- Lives in Berlin",
+        ],
+        "lines with every word first, then fewer; a note's name counts for its lines"
+    );
+    let best = search(&conn, "a", false, "flat search berlin", 1).unwrap();
+    assert_eq!(best[0].text, "- Flat search in Berlin since May", "the limit keeps the best lines");
+    assert_eq!(
+        texts("BERLIN"),
+        [
+            "MEMORY.md:- Lives in Berlin",
+            "MEMORY.md:- Flat search in Berlin since May",
+            "housing/flats.md:- Viewing Friday in Berlin"
+        ],
+        "one word finds what it always found, in file order"
+    );
+    assert_eq!(texts("tokyo"), [] as [String; 0]);
+
+    // MEMORY.md's own name and the extension aren't words of a note's name.
+    record(&conn, &change(Some("c"), MAIN, Some("- Roof leak\n")), 11, 2).unwrap();
+    record(&conn, &change(Some("c"), "bugs/server.md", Some("- Memory leak on reconnect\n")), 11, 2).unwrap();
+    let hits = search(&conn, "c", false, "memory leak md", 10).unwrap();
+    assert_eq!(hits[0].text, "- Memory leak on reconnect", "{hits:?}");
+}
+
+#[test]
+fn search_terms_are_distinct_and_capped() {
+    assert_eq!(terms("Berlin berlin  FLAT"), ["berlin", "flat"]);
+    assert_eq!(terms(&format!("{} flat", "berlin ".repeat(9))), ["berlin", "flat"], "repeats don't use up the cap");
+    assert_eq!(terms("a b c d e f g h i j").len(), 8);
+}

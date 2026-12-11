@@ -9,10 +9,12 @@
 mod edit;
 mod facts;
 mod index;
+mod search;
 
 pub use edit::{check_users, compose_note, edit_line, split_note};
 pub use facts::{Fact, admit, fact_id, facts, facts_of, set_origin, settle};
 pub use index::{INDEX_BUDGET, Index, KINDS, index, listing};
+pub use search::{Hit, search, terms};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -375,46 +377,6 @@ pub fn prune(conn: &Connection, before: i64) -> Result<()> {
     }
     conn.execute("DELETE FROM memory_dreams WHERE at < ?1", [before])?;
     Ok(())
-}
-
-/// A line of a live file that contains a search.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Hit {
-    pub bot: Option<String>,
-    pub name: String,
-    /// 1-based.
-    pub line: usize,
-    pub text: String,
-}
-
-/// Lines of the live files a bot sees (its own, and the shared ones when it uses them) that contain `query`,
-/// ignoring case.
-pub fn search(conn: &Connection, bot: &str, shared: bool, query: &str, limit: usize) -> Result<Vec<Hit>> {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut stmt = conn.prepare(
-        "SELECT f.bot, f.name, v.content FROM memory_files f JOIN memory_file_versions v ON v.id = f.version
-         WHERE f.hash != '' AND (f.bot = ?1 OR (?2 AND f.bot = '')) ORDER BY f.bot = '', f.name",
-    )?;
-    let rows = stmt.query_map(params![bot, shared], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
-    })?;
-    let mut hits = Vec::new();
-    for row in rows {
-        let (owner, name, content) = row?;
-        for (i, line) in content.unwrap_or_default().lines().enumerate() {
-            if line.to_lowercase().contains(&needle) {
-                hits.push(Hit { bot: layer_of(owner.clone()), name: name.clone(), line: i + 1, text: line.to_owned() });
-                if hits.len() == limit {
-                    return Ok(hits);
-                }
-            }
-        }
-    }
-    Ok(hits)
 }
 
 /// How a layer is stored: `''` is the shared one, since a primary key can't tell NULLs apart.

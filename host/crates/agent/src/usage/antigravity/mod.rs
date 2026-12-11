@@ -45,8 +45,7 @@ async fn collect_with_default_slot(
             {
                 return Some(windows);
             }
-        } else if cfg!(not(windows))
-            && !explicit_gemini_home
+        } else if !explicit_gemini_home
             && let Some(windows) =
                 guarded_optional_for(app, "antigravity:cli", "antigravity", cli::keychain_login_reading(cli)).await
         {

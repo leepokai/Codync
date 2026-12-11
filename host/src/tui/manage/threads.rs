@@ -426,19 +426,29 @@ impl App {
         }
     }
 
+    pub(in crate::tui) fn streamed_thread_send_due(&self) -> bool {
+        self.due_streamed_thread_sends().next().is_some()
+    }
+
     pub(in crate::tui) fn check_streamed_thread_sends(&self) {
-        let now = Instant::now();
-        for overlay in &self.overlays {
-            if let Overlay::Thread(sheet) = overlay
-                && let Some(sent) = &sheet.sending
-                && let Some(receipt) = &sent.receipt
-                && let Some((connection, revision)) = receipt.await_stream.get()
-                && self.thread_read_connection() == Some(connection)
-                && (self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision || now >= receipt.check_at)
-            {
-                self.check_thread_receipt(sheet, sent, receipt);
-            }
+        for (sheet, sent, receipt) in self.due_streamed_thread_sends() {
+            self.check_thread_receipt(sheet, sent, receipt);
         }
+    }
+
+    fn due_streamed_thread_sends(&self) -> impl Iterator<Item = (&ThreadSheet, &ThreadSend, &ThreadReceipt)> {
+        let now = Instant::now();
+        self.overlays.iter().filter_map(move |overlay| {
+            let Overlay::Thread(sheet) = overlay else { return None };
+            let sent = sheet.sending.as_deref()?;
+            let receipt = sent.receipt.as_ref()?;
+            let (connection, revision) = receipt.await_stream.get()?;
+            ((now >= receipt.check_at || self.client.rev.load(std::sync::atomic::Ordering::Relaxed) >= revision)
+                && self.thread_read_connection() == Some(connection)
+                && sheet.confirmed_connection(self) == Some(connection)
+                && receipt.checking.get() != Some(connection))
+            .then_some((sheet, sent, receipt))
+        })
     }
 
     fn check_original_thread_send(&self, s: &ThreadSheet) -> bool {
@@ -1365,8 +1375,12 @@ mod tests {
     async fn a_retried_thread_send_can_finish_on_a_quiet_stream() {
         let (url, mut requests) = recording_host().await;
         let mut app = test_app();
+        app.online = true;
         hello(&mut app);
         open_pending_file_send(&mut app, PathBuf::from("retry.txt"));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "status": "idle", "work": [
+            {"id": "1", "title": "Fix login", "status": "done", "thread": "thread-1", "talk": true}
+        ]}})));
         let reply = send_reply(&app);
         let sent = delivery(&app);
         app.on_msg(Msg::Reply(reply, Ok(sent.clone())));
@@ -1374,13 +1388,18 @@ mod tests {
         let request = sheet(&app).sending.as_ref().unwrap().request;
         app.client = crate::tui::net::Client::new(&url, Some("test"));
 
-        tokio::time::sleep(Duration::from_millis(2050)).await;
-        app.check_streamed_thread_sends();
+        app.tick();
+        assert!(!app.animating(), "the online TUI stays idle during the stream grace period");
+        tokio::time::sleep(SEND_EVENT_GRACE).await;
+        assert!(app.animating(), "the due receipt must wake the TUI without input or another stream event");
+        app.tick();
         assert!(next_request(&mut requests).await.starts_with("POST /api/history "));
+        assert!(!app.animating(), "the history reply will wake the TUI");
         let checked = After::Sheet(Reply::ThreadSendChecked { request, epoch: app.mirror_epoch(), connection: 0 });
         app.on_msg(Msg::Reply(checked, Ok(json!({"entries": [sent["entry"]]}))));
         assert!(sheet(&app).sending.is_none() && sheet(&app).files.is_empty());
         assert_eq!(app.client.rev.load(Ordering::Relaxed), 0);
+        assert!(!app.animating(), "the confirmed send leaves the TUI idle again");
     }
 
     #[tokio::test]

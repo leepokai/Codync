@@ -622,6 +622,7 @@ impl App {
             || !self.answering.is_empty()
             // A working task's time runs while its bot's chat is idle.
             || self.bots.values().any(|b| b.status == Status::Working || b.work.iter().any(|i| i.status.live()))
+            || (self.shell.is_none() && self.streamed_thread_send_due())
     }
 
     pub(in crate::tui) fn select(&mut self, id: &str) {

@@ -182,3 +182,44 @@ import Testing
     #expect(found.map(\.text) == ["find the plan", "The plan, and the Plan"])
     #expect(ConversationFind.matches(in: found, query: "plan").count == 3)
 }
+
+@Test func aRoutinesRunsInARowAreOneCountedLine() {
+    var seq: Int64 = 0
+    func notice(_ text: String, routine: String, runId: String? = nil, retry: Bool? = nil, after: Int64 = 1000) -> Entry {
+        seq += 1
+        var data = EntryData(text: text)
+        data.routineId = routine
+        data.runId = runId
+        data.retry = retry
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data,
+                     createdAt: seq * 1000 + after, updatedAt: 0)
+    }
+    func run(_ routine: String, _ name: String, after: Int64 = 1000) -> Entry {
+        notice("Routine · \(name)", routine: routine, runId: "r", after: after)
+    }
+    let lines = { (entries: [Entry]) in
+        ChatItem.build(entries).compactMap { item -> String? in
+            switch item.kind {
+            case .entry(let e, _): e.data.text
+            case .routineRuns(let e, _, let count): "\(e.data.text ?? "") (\(count))"
+            case .separator: "—"
+            default: nil
+            }
+        }
+    }
+    let scouts = (0..<12).map { _ in run("a", "Scout") } + [run("a", "Scout triage")]
+    #expect(lines(scouts) == ["—", "Routine · Scout triage (13)"])
+    #expect(ChatItem.build(scouts).last?.id == scouts[0].id, "the line keeps its identity as runs join it")
+    #expect(lines([run("a", "A"), run("a", "A"), run("b", "B"), run("a", "A"),
+                   notice("Routine could not finish: no", routine: "a", runId: "r", retry: false), run("a", "A"),
+                   notice("Updated routine: A", routine: "a"), run("a", "A"),
+                   run("a", "A", after: 4_000_000)])
+        == ["—", "Routine · A (2)", "Routine · B", "Routine · A", "Routine could not finish: no", "Routine · A",
+            "Updated routine: A", "Routine · A", "—", "Routine · A"])
+    // An older host's failure notice has no retry key.
+    var failed = notice("Routine could not finish: old", routine: "a", runId: "r")
+    failed.data.style = "error"
+    #expect(lines([run("a", "A"), failed]) == ["—", "Routine · A", "Routine could not finish: old"])
+    // An hourly routine's runs start a moment over an hour apart.
+    #expect(lines([run("a", "A"), run("a", "A", after: 3_600_500)]) == ["—", "Routine · A (2)"])
+}

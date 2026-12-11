@@ -424,7 +424,7 @@ fn classify(p: Provider, models: &[Model]) -> (Vec<String>, Vec<String>, Vec<Str
 fn spoken_names(store: &Store) -> Vec<String> {
     let mut names = vec!["Codync".to_owned()];
     for bot in store.bots().unwrap_or_default() {
-        if !bot.deleted && !names.contains(&bot.config.name) {
+        if !bot.deleted && bot.config.conversation.is_none() && !names.contains(&bot.config.name) {
             names.push(bot.config.name);
         }
     }

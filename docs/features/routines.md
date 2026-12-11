@@ -132,6 +132,14 @@ the bot's routines from it, so `save_progress` and `follow_up` work as before, a
 dropped while it waits, and tried again (the routine runs again) from the bot's Details; pausing or deleting the
 routine takes a waiting run out of the box. Stop in the chat doesn't cancel it.
 
+**Runs in a row are one line.** Every run still writes its own notice; each client draws notices of one routine that
+follow each other in the chat as one line with a count ("Routine · <name> (13)", under the latest name), which on
+iOS, Android and the desktop opens the routine like a single one (in the terminal it is text only). Anything else the chat shows ends it (a reply, the user's message, another routine, a
+failure or "Trying again" notice, "Updated routine"), and so does a pause of over 65 minutes (past the chat's hourly
+time separator, so an hourly routine's runs stay together). A run's notice is told apart from the others that carry a
+`routineId` by its fields: it has a `runId`, no `retry` key and isn't `error` style (hosts before 2.21 wrote failures without `retry`). `routine_notice_opened` reports each tap with the line's
+`count`.
+
 Every bot's runs are tasks: one with computer use or Manage the team on too, whose threads have both (under the
 computer and team locks). A successful run alerts with its
 reply through normal encrypted push delivery; a failed or interrupted one leaves a

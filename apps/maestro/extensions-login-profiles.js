@@ -5,5 +5,7 @@ const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/hello`, {
   body: '{}',
 })
 if (res.status !== 200) throw new Error(`hello: ${res.status} ${res.body}`)
-const agent = json(res.body).backends.find((b) => b.installed && b.loginProfiles)
+const backends = json(res.body).backends
+const agent = backends.find((b) => b.installed && b.loginProfiles && b.agentMcp) || backends.find((b) => b.installed && b.loginProfiles)
 output.agent = agent ? agent.name : null
+output.agentMcp = Boolean(agent && agent.agentMcp)

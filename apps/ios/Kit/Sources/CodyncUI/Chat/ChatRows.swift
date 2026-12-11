@@ -31,6 +31,8 @@ struct ChatRow: View {
     var openPlanVersion: ((Int) -> Void)?
     /// A group member's line about a task it started there: that member's thread.
     var openGroupTask: ((GroupTask) -> Void)?
+    /// A bot-to-bot request's row: the conversation it opens, by id.
+    var openConversation: ((String) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -80,6 +82,8 @@ struct ChatRow: View {
                 SessionDivider(text: entry.data.text ?? "New session").padding(.top, 10)
             } else if let card = entry.data.handoff {
                 HandoffCardRow(entry: entry, card: card).padding(.top, 10)
+            } else if let link = entry.data.conversation {
+                ConversationLinkRow(entry: entry, link: link, open: openConversation).padding(.top, 6)
             } else if let change = entry.data.agentSwitch {
                 AgentSwitchRow(entry: entry, change: change).padding(.top, 10)
             } else if let resend = entry.data.resend, let line = resend.line() {
@@ -144,15 +148,13 @@ struct TimeSeparator: View {
 /// Who wrote a message in a group: their avatar and name in their color.
 struct AuthorLabel: View {
     let botId: String?
-    /// The name for an author that isn't one of this computer's bots (a bot on another computer).
-    var name: String?
     @Environment(BotStore.self) private var model
 
     var body: some View {
         let bot = botId.flatMap { model.bots[$0] }
         HStack(spacing: 8) {
             if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
-            Text(model.authorName(botId, fallback: name))
+            Text(model.authorName(botId))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
         }

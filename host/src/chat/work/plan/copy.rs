@@ -4,7 +4,7 @@
 //!
 //! A folder in a git repository (with a commit) gets a clone of its own (`--shared`, no remote), checked out at a
 //! commit of the files as they are now (`git stash create`: committed and uncommitted changes to tracked files;
-//! untracked files are left out). Any other
+//! untracked files are left out), made on a copy of the index so a git command running there doesn't stop it. Any other
 //! folder is copied file by file, up to [`MOST_FILES`] and [`MOST_BYTES`]. Copies live outside Codync's data folder
 //! (which a plan thread may not read), in the user's cache folder.
 
@@ -61,13 +61,8 @@ pub fn make(folder: &str, task: &str) -> Result<String> {
 
 /// A detached worktree of `top`'s checkout at a commit of its files as they are now.
 fn git_copy(top: &Path, dest: &Path) -> Result<()> {
-    // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
-    let index = temporary_index(top)?;
-    let state = git_with_index(
-        top,
-        &["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"],
-        &index,
-    );
+    let index = temporary_index()?;
+    let state = stash_commit(top, &index);
     clean_temporary_index(&index);
     let state = state?;
     let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
@@ -80,9 +75,7 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn temporary_index(top: &Path) -> Result<PathBuf> {
-    let index = git(top, &["rev-parse", "--git-path", "index"])?;
-    let source = top.join(index);
+fn temporary_index() -> Result<PathBuf> {
     let folder = std::env::temp_dir().join(format!("codync-plan-index-{}", uuid::Uuid::new_v4().simple()));
     #[cfg(unix)]
     let folder_builder = {
@@ -102,39 +95,64 @@ fn temporary_index(top: &Path) -> Result<PathBuf> {
             return Err(error).context("protecting the temporary index folder");
         }
     }
-    let copy = folder.join("index");
-    match std::fs::copy(&source, &copy) {
-        Ok(_) => Ok(copy),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(copy),
-        Err(error) => {
-            clean_temporary_index(&copy);
-            Err(error).with_context(|| format!("copying {}", source.display()))
-        }
-    }
+    Ok(folder.join("index"))
 }
 
 fn clean_temporary_index(index: &Path) {
-    let _ = std::fs::remove_file(index);
-    let _ = std::fs::remove_file(index.with_extension("lock"));
-    if let Some(folder) = index.parent() {
-        let _ = std::fs::remove_dir_all(folder);
+    if let Err(error) = std::fs::remove_file(index)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove the copy of a git index");
     }
+    let _ = std::fs::remove_file(index.with_extension("lock"));
+    if let Some(folder) = index.parent()
+        && let Err(error) = std::fs::remove_dir_all(folder)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove the folder of a copied git index");
+    }
+}
+
+/// A commit of `top`'s tracked files as they are now (empty when nothing changed), made on a copy of its index kept at
+/// `index`: `git stash create` writes the index, so on theirs it fails while any other git command holds
+/// `index.lock` (a bot's folder being saved after a turn).
+fn stash_commit(top: &Path, index: &Path) -> Result<String> {
+    let theirs = top.join(git(top, &["rev-parse", "--git-path", "index"])?);
+    copy_index(&theirs, index).and_then(|()| {
+        // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.
+        let mut stash = crate::git::blocking_command(top);
+        stash.env("GIT_INDEX_FILE", index);
+        stash.args(["-c", "user.name=Codync", "-c", "user.email=codync@localhost", "stash", "create"]);
+        output(stash)
+    })
+}
+
+/// Copies the git index `theirs` to `index`. A repository without one (a clone with nothing checked out) gets none:
+/// git then reads `index` as the empty index it would read theirs as.
+fn copy_index(theirs: &Path, index: &Path) -> Result<()> {
+    // The copy keeps the index's time: git reads a file again only when it is not older than its index.
+    let written = match std::fs::metadata(theirs).and_then(|m| m.modified()) {
+        Ok(written) => written,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).context("reading the git index"),
+    };
+    std::fs::copy(theirs, index).context("copying the git index")?;
+    let copy = std::fs::File::options().write(true).open(index).context("opening the copy of the git index")?;
+    copy.set_modified(written).context("dating the copy of the git index")
 }
 
 /// Runs git in `dir`; its trimmed output.
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    run(crate::git::blocking_command(dir), args)
-}
-
-fn git_with_index(dir: &Path, args: &[&str], index: &Path) -> Result<String> {
     let mut command = crate::git::blocking_command(dir);
-    command.env("GIT_INDEX_FILE", index);
-    run(command, args)
+    command.args(args);
+    output(command)
 }
 
-fn run(mut command: std::process::Command, args: &[&str]) -> Result<String> {
-    let out = command.args(args).output().context("running git")?;
+/// Runs the git `command`; its trimmed output.
+fn output(mut command: std::process::Command) -> Result<String> {
+    let out = command.output().context("running git")?;
     if !out.status.success() {
+        let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
         bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
@@ -174,7 +192,10 @@ pub fn remove(cwd: &str) {
     let root = root();
     let Some(copy) = Path::new(cwd).strip_prefix(&root).ok().and_then(|rel| rel.components().next()) else { return };
     let copy = root.join(copy);
-    if let Err(error) = std::fs::remove_dir_all(&copy) {
+    // Not found: a copy that failed before it made anything.
+    if let Err(error) = std::fs::remove_dir_all(&copy)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
         tracing::warn!(copy = %copy.display(), error = format!("{error:#}"), "couldn't remove a plan copy");
     }
 }
@@ -216,9 +237,12 @@ mod tests {
         run(&["add", "f.txt"]);
         run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
         std::fs::write(repo.join("f.txt"), "two").expect("written");
+        // Another git command at work on the repository holds its index.
+        std::fs::write(repo.join(".git/index.lock"), "").expect("locked");
         let task = format!("t{}", uuid::Uuid::new_v4().simple());
         let copy = make(&repo.to_string_lossy(), &task).expect("copied");
         assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
+        std::fs::remove_file(repo.join(".git/index.lock")).expect("their lock is left alone");
         // The copy's repository is its own: what the agent does to it never reaches the user's.
         let in_copy = |args: &[&str]| git(Path::new(&copy), args);
         assert_eq!(in_copy(&["remote"]).expect("git"), "", "no remote to push to");
@@ -230,65 +254,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(repo);
     }
 
-    #[test]
-    fn a_folder_in_git_is_copied_while_its_index_is_locked() {
-        if !crate::git::installed() {
-            return;
-        }
-        let repo = tempfile_dir("locked-index");
-        let run = |args: &[&str]| git(&repo, args).expect("git");
-        run(&["init", "-q"]);
-        std::fs::write(repo.join("f.txt"), "one").expect("written");
-        run(&["add", "f.txt"]);
-        run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
-        std::fs::write(repo.join("f.txt"), "two").expect("written");
-        std::fs::write(repo.join(".git/index.lock"), "").expect("a lock");
-        let task = format!("t{}", uuid::Uuid::new_v4().simple());
-        let copy = make(&repo.to_string_lossy(), &task).expect("copied while git holds the index");
-        assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
-        remove(&copy);
-        let _ = std::fs::remove_dir_all(repo);
-    }
-
     #[cfg(unix)]
     #[test]
     fn the_temporary_index_copy_sits_in_an_owner_only_folder() {
         use std::os::unix::fs::PermissionsExt;
 
-        if !crate::git::installed() {
-            return;
-        }
-        let repo = tempfile_dir("protected-index");
-        let run = |args: &[&str]| git(&repo, args).expect("git");
-        run(&["init", "-q"]);
-        std::fs::write(repo.join("f.txt"), "one").expect("written");
-        run(&["add", "f.txt"]);
-        let index = temporary_index(&repo).expect("temporary index");
+        let index = temporary_index().expect("temporary index");
         let folder = index.parent().expect("temporary index folder").to_path_buf();
-        assert!(index.exists());
         assert_eq!(std::fs::metadata(&folder).expect("folder metadata").permissions().mode() & 0o777, 0o700);
         clean_temporary_index(&index);
         assert!(!folder.exists());
-        let _ = std::fs::remove_dir_all(repo);
     }
 
     #[test]
-    fn a_folder_in_git_without_an_index_is_copied() {
+    fn a_repository_without_an_index_is_still_copied() {
         if !crate::git::installed() {
             return;
         }
-        let repo = tempfile_dir("missing-index");
+        let repo = tempfile_dir("no-index");
         let run = |args: &[&str]| git(&repo, args).expect("git");
         run(&["init", "-q"]);
         std::fs::write(repo.join("f.txt"), "one").expect("written");
         run(&["add", "f.txt"]);
         run(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "f"]);
         std::fs::write(repo.join("f.txt"), "two").expect("written");
-        std::fs::remove_file(repo.join(".git/index")).expect("index removed");
+        // A clone with nothing checked out, or an index removed to have git rebuild it.
+        std::fs::remove_file(repo.join(".git/index")).expect("removed");
         let task = format!("t{}", uuid::Uuid::new_v4().simple());
-        let copy = make(&repo.to_string_lossy(), &task).expect("copied without an index");
+        let copy = make(&repo.to_string_lossy(), &task).expect("copied");
         assert_eq!(std::fs::read_to_string(Path::new(&copy).join("f.txt")).expect("read"), "two");
-        assert!(!repo.join(".git/index").exists());
+        assert!(!repo.join(".git/index").exists(), "their repository gets no index from it");
         remove(&copy);
         let _ = std::fs::remove_dir_all(repo);
     }

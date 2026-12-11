@@ -156,7 +156,7 @@ struct AgentModelPicker: View {
         .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) {
             await models.load(store, backend: backend, loginProfile: loginProfile, animation: Motion.reduced(Motion.fade, reduceMotion))
         }
-        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true) }
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
         .onAppear { if expanded, stage == .closed { stage = .settings } }
     }
 

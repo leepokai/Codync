@@ -7,11 +7,13 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 
 | Defect | Codync's patch | Upstream | Drop when |
 |---|---|---|---|
-| A running session's system prompt can't change (`--append-system-prompt` is read at start) | `host/src/agent/bot/mod.rs`, `host/src/agent/bot/session.rs`: always `_meta.systemPrompt`; after a compaction, `session/load` again, which starts the session's process again with the new prompt | none | Claude Code takes a new system prompt mid-session |
+| A running session's system prompt can't change (`--append-system-prompt` is read at start) | `host/src/agent/bot/mod.rs`, `host/src/agent/bot/session.rs`: always `_meta.systemPrompt`; the instructions stay as they are for the whole session, compactions included, and later changes go in messages | none | Claude Code takes a new system prompt mid-session |
 | A process that exits mid-session ends it ("The Claude Code session has ended") | `host/crates/agent/src/acp.rs`, `host/src/agent/bot/lifecycle.rs`: `session/close` so the next turn loads it again (any adapter's uncategorized -32603) | none | Keep: a crash can always happen |
 | Opens a session without checking the login | `host/src/agent/auth.rs`: the adapter reports `claude auth status --json` on `_auth/status_update` (`native/claude/agent.rs`), and only that counts | none | A session fails when signed out |
 | `claude auth status` can take more than 8 s on Windows | `host/src/agent/auth.rs`, `host/crates/agent/src/backends/sign_in.rs`: waits 8 s for the adapter's report (which gives the CLI 20 s), then runs the check itself for 15 s | [investigation](../investigations/windows-claude-sign-in-2026-10-20.md) | The CLI answers fast everywhere |
 | Defers MCP tools behind tool search: a bot called `message_bot` without its schema ("botId is required"), and `edit_memory` ("This tool's input schema was not in your prompt") | `host/src/chat/team.rs`: `list_bots` and `message_bot`, and `host/src/chat/memory/tools.rs`: the four memory tools, carry `_meta {"anthropic/alwaysLoad": true}` | `memory_tool` (a call that never reaches the host isn't counted: watch `ok` calls of `edit_memory` per day) | Keep: small tools a bot needs in every turn |
+| Run as root outside a sandbox (`IS_SANDBOX` not `1`), a `bypassPermissions` default in the user's settings makes it exit before `initialize` ("--dangerously-skip-permissions cannot be used with root/sudo privileges"), so no session starts ([#809](https://github.com/leepokai/Codync/issues/809)) | `host/crates/agent/src/native/claude/launch.rs`: there it gets `--settings` with `permissions.disableBypassPermissionsMode: "disable"` so a `bypassPermissions` default becomes `default`; `session.rs` (`bypass_allowed`) offers Bypass to root only when `IS_SANDBOX=1` in the child's effective env (the bot's env entry, else the host's), the same for the launch args and the mode list, as Claude Code does | none | Claude Code falls back to another mode instead of exiting |
+| In `bypassPermissions` it still asks about a shell command its parser can't read the way the shell will, e.g. any zsh parameter-expansion flag (`files=(${(f)"$(grep -rl …)"}); echo ${#files}` asks; the same with `files=$(…)` doesn't): `can_use_tool` with `decision_reason_type: "safetyCheck"`, `classifier_approvable: false`, `suppress_always_allow_rule: true` and "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal" (its `removalCheckedWhenRun` check, bypass-immune by design; 2.1.337, 2026-12-10). The card offers only Allow / Reject and doesn't say why | none: the adapter (`native/claude/session.rs`, `permission`) passes it on as a card and drops `decision_reason`. Auto-allowing it is not safe: it is Claude Code's last guard against an `rm` it couldn't read | none (deliberate) | Claude Code parses zsh expansion flags |
 | `claude auth status` still says signed in when the token was revoked | `host/crates/agent/src/backends/sign_in.rs`, `host/src/agent/bot/sign_in.rs`: a prompt refused for auth wins until a sign-in finishes | none | The status check notices |
 | A process keeps the credentials it started with | `host/src/agent/bot/sign_in.rs`: restart after a turn that failed signing in | none | Claude Code reads them again |
 | Killed during an OAuth refresh, it loses the new refresh token and with it the login | `host/crates/agent/src/acp.rs`: close stdin first, 10 s `EXIT_GRACE` | none | Keep: a graceful stop costs nothing |
@@ -32,7 +34,7 @@ every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that change
   `stop-stream`. Against the host from before the fix (`cbc05a25d`), `stop-hook` and `stop-early` took 15.1 s and the
   steered message ran after the Stop; after it, `stop-early` still took 15 s in 2 of 8 runs, when the `interrupt` found the
   message still queued.
-- The system-prompt row: `compaction` (`/compact`, then a turn of the session loaded again).
+- The system-prompt row: `compaction` (`/compact`, then the next turn in the same session).
 - The usage-limit row: `limit` (a 429 with the Agent SDK's wording; the check sets `CLAUDE_CODE_MAX_RETRIES=0`).
 - The MCP tool-search row: `mcp` (`read_memory` must be in the first request's tools).
 - The background row (#774): `background`, in a thread, whose session reports such work.
@@ -97,6 +99,15 @@ host relies on it: a Claude bot's own agent stops after 10 minutes unused (`Adap
 [idle stop and the prompt cache](../plans/idle-and-prompt-cache.md)). Claude Code's changelog has broken this before
 (2.1.90, 2.1.97, 2.1.248, …): when the first turn after a reopen inside the hour writes the whole context again
 (`turn usage` in `host.log`), add a defect row above and turn `resume_reads_cache` off for Claude until it is fixed.
+
+## Fork
+
+Checked 2026-12-11 on Claude Code 2.1.340, [documented](https://code.claude.com/docs/en/agent-sdk/sessions) as "a new
+session that starts with a copy of the original's history. The original stays unchanged." `--resume <source>
+--fork-session --session-id <new>` takes the chosen id. Forked while the source ran a shell command in the foreground:
+the fork knew everything said up to then, saw that call as interrupted (and said so when asked what was unfinished),
+and the command and the source's turn finished as usual. The fork's first turn read 42,054 of 42,381 input tokens from
+the cache through Codync's adapter. A source Claude Code doesn't have fails with `No conversation found`.
 
 ## Read only (plan threads)
 

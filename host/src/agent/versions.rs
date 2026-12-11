@@ -184,13 +184,10 @@ pub async fn restore(dir: &Path, to: &str, title_of: &str) -> Result<()> {
     Ok(())
 }
 
-/// A version's name from what its turn was asked: the first line of its words, past Codync's notes before them (a
-/// message's id, a group chat's or a task's lead), kept short.
-// ponytail: a first line of the user's own that starts with '[' is passed over too.
+/// A version's name from what its turn was asked: the first line of its words (`prompt::first_words`), kept short.
 fn title(text: &str) -> String {
     const MOST: usize = 72;
-    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
-    let line = lines().find(|l| !l.starts_with('[')).or_else(|| lines().next()).unwrap_or("A turn");
+    let line = crate::prompt::first_words(text).unwrap_or("A turn");
     let mut title: String = line.chars().take(MOST).collect();
     if line.chars().nth(MOST).is_some() {
         title.push('…');
@@ -521,9 +518,6 @@ mod tests {
     #[test]
     fn a_title_is_the_first_line_kept_short() {
         assert_eq!(title("\n  Fix the login page \nand more"), "Fix the login page");
-        let asked = "[Codync: message m1]\n[Codync: this replies to your message: \"Plan\"]\nShip it\nnow";
-        assert_eq!(title(asked), "Ship it");
-        assert_eq!(title("[Codync: Ada replied]"), "[Codync: Ada replied]", "nothing but a note");
         assert_eq!(title(""), "A turn");
         assert_eq!(title(&"a".repeat(80)), format!("{}…", "a".repeat(72)));
     }

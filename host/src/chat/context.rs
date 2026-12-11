@@ -17,7 +17,7 @@ pub use missing::Missing;
 
 use crate::chat::work::Source;
 use crate::prompt::{Element, Tag};
-use crate::store::{BotConfig, Store};
+use crate::store::{BotConfig, Store, write_kv};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
@@ -196,11 +196,7 @@ fn read_snapshot(conn: &Connection, key: &str) -> Result<Option<Snapshot>> {
 }
 
 fn write_snapshot(conn: &Connection, key: &str, snapshot: &Snapshot) -> Result<()> {
-    conn.execute(
-        "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
-        (key, serde_json::to_string(snapshot)?),
-    )?;
-    Ok(())
+    write_kv(conn, key, &serde_json::to_string(snapshot)?)
 }
 
 /// A stored snapshot. One from before the lead could move (2.33.0) told the agent its role in `system` alone.

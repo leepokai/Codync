@@ -1,7 +1,7 @@
 //! Older threads (`chat::work::archive`): ended tasks out of their bots' boxes, and the thread bots no task in a box
 //! names any more, parked out of `bots` so the lists of threads every pass reads stay short.
 
-use super::{BotConfig, Store, next_rev};
+use super::{BotConfig, Store, next_rev, write_kv};
 use crate::LockExt;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -289,10 +289,7 @@ impl Store {
                 unpark(tx, thread)?;
             }
             tx.execute("DELETE FROM thread_archive WHERE bot = ?1 AND task = ?2", [bot, task])?;
-            tx.execute(
-                "INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2",
-                params![box_key, box_data],
-            )?;
+            write_kv(tx, box_key, &box_data)?;
             Ok(thread)
         })
     }

@@ -285,6 +285,7 @@ pub(crate) fn chat_tools(chat: ChatOf) -> Value {
         list.retain(|tool| crate::chat::work::thread_may(chat, tool["name"].as_str().unwrap_or_default()));
         if chat == ChatOf::Thread {
             list.push(crate::chat::work::ask_chat::tool());
+            list.extend(crate::chat::work::peer::tools());
         }
     }
     tools

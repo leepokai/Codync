@@ -237,8 +237,8 @@ mod tests {
         };
         let at = |file: &str, kind: &str, topic| destination(topic, &note(file, kind));
         assert_eq!(
-            at("feedback_after_change.md", "feedback", Some("my-app")),
-            (false, "my-app/feedback/after-change.md".into())
+            at("feedback_code_change.md", "feedback", Some("my-app")),
+            (false, "my-app/feedback/code-change.md".into())
         );
         assert_eq!(at("reference_docs.md", "reference", None), (false, "reference/docs.md".into()));
         assert_eq!(at("appstore_review.md", "project", Some("my-app")), (false, "my-app/appstore-review.md".into()));

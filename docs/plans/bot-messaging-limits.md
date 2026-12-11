@@ -1,5 +1,8 @@
 # Bot messaging limits
 
+> Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for
 the owner are listed under [open questions](#open-questions).
 

@@ -8,6 +8,7 @@
 
 use super::tasks::{Status, Task};
 use crate::hub::Hub;
+use crate::prompt::NoteKind;
 use crate::store::{BotConfig, WorktreeMode};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -94,45 +95,48 @@ impl Worktree {
         self.left.there().then(|| serde_json::json!({"branch": self.branch, "path": self.path}))
     }
 
-    /// What its task's report says of it, for the bot to tell the user.
-    pub fn line(&self) -> String {
+    /// What its task's report says of it, for the bot to tell the user: a `<codync_note kind="worktree">`.
+    pub fn line(&self) -> crate::prompt::Element {
         let Self { branch, path, .. } = self;
-        match self.left {
-            Left::Removed => "[Codync: it worked in a git worktree of its own, which had no changes and no commits \
-                              your folder doesn't have, and was removed with its branch.]"
+        let said = match self.left {
+            Left::Removed => "It worked in a git worktree of its own, which had no changes and no commits your \
+                              folder doesn't have, and was removed with its branch."
                 .to_owned(),
             Left::Gone => format!(
-                "[Codync: it worked in a git worktree of its own on branch {branch}, whose folder is gone now: \
-                 commits it made are still on that branch unless it was deleted, and its report says what, if \
-                 anything, was merged.]"
+                "It worked in a git worktree of its own on branch {branch}, whose folder is gone now: commits it made \
+                 are still on that branch unless it was deleted, and its report says what, if anything, was merged."
             ),
             Left::Kept | Left::Settling => format!(
-                "[Codync: it worked in a git worktree of its own, away from the user's checkout: branch {branch}, \
-                 in {path}, started from the project's last commit (without the user's uncommitted changes). Its \
-                 changes are there, not in the project folder, unless its report says it merged them as the project's \
-                 own rules ask: tell the user the branch, and merge it when they ask.]"
+                "It worked in a git worktree of its own, away from the user's checkout: branch {branch}, in {path}, \
+                 started from the project's last commit (without the user's uncommitted changes). Its changes are \
+                 there, not in the project folder, unless its report says it merged them as the project's own rules \
+                 ask: tell the user the branch, and merge it when they ask."
             ),
             Left::InUse => format!(
-                "[Codync: it worked in a git worktree of its own: branch {branch}, in {path}, started from the \
-                 project's last commit (without the user's uncommitted changes). The work that follows it goes on \
-                 there.]"
+                "It worked in a git worktree of its own: branch {branch}, in {path}, started from the project's last \
+                 commit (without the user's uncommitted changes). The work that follows it goes on there."
             ),
-        }
+        };
+        // The branch and path hold the task's title: the sentence goes in as outside words.
+        NoteKind::Worktree.element().data(&said)
     }
 
-    /// What a thread that starts in it is told.
+    /// What a thread that starts in it is told: a `<codync_note kind="worktree">`.
     pub fn brief(&self) -> String {
-        format!(
-            "[Codync: you work in a git worktree of your own, away from the user's checkout: {}, on branch {}, \
-             started from the project's last commit: the user's uncommitted changes aren't here. Commit \
-             what you want kept, but never the shared folders linked in from the main folder (like node_modules). \
-             By default don't merge, and leave this worktree and its branch in place (Codync removes them once \
-             their commits are merged), unless the project's own rules or the user say otherwise. Whatever they \
-             say, never merge in the main folder, move the branch it has checked out or change its branch: a step \
-             that needs that waits for the user, so report it as one that couldn't run. Your report tells where the \
-             work is and what, if anything, was merged.]",
-            self.cwd, self.branch
-        )
+        NoteKind::Worktree
+            .element()
+            .data(&format!(
+                "You work in a git worktree of your own, away from the user's checkout: {}, on branch {}, started \
+                 from the project's last commit: the user's uncommitted changes aren't here. Commit what you want \
+                 kept, but never the shared folders linked in from the main folder (like node_modules). By default \
+                 don't merge, and leave this worktree and its branch in place (Codync removes them once their \
+                 commits are merged), unless the project's own rules or the user say otherwise. Whatever they say, \
+                 never merge in the main folder, move the branch it has checked out or change its branch: a step \
+                 that needs that waits for the user, so report it as one that couldn't run. Your report tells where \
+                 the work is and what, if anything, was merged.",
+                self.cwd, self.branch
+            ))
+            .to_string()
     }
 }
 
@@ -371,7 +375,7 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree) -> Result<Left> 
     let status = git(&["status", "--porcelain", "--untracked-files=all"]).await?;
     let on = git(&["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     // On another branch: it did something there.
-    if !only_deleted(&status) || on != worktree.branch {
+    if !status.is_empty() || on != worktree.branch {
         return Ok(Left::Kept);
     }
     let tip = git(&["rev-parse", "HEAD"]).await?;
@@ -399,16 +403,6 @@ async fn finish_cut_short(hub: Option<&Hub>, dir: &Path) -> Result<bool> {
     super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
     trash(dir).await.context(NotRemoved::Move)?;
     Ok(true)
-}
-
-/// Whether `git status --porcelain` lists nothing but tracked files deleted from the folder and not staged (` D`):
-/// nothing, or the rest of a removal that stopped halfway (their content is in the commit it is on). A deletion staged
-/// (`git rm`, `D `) is someone's work. [`crate::git::run`] trims the first line's leading space.
-fn only_deleted(status: &str) -> bool {
-    status
-        .lines()
-        .enumerate()
-        .all(|(i, line)| line.starts_with(" D ") || (i == 0 && line.starts_with("D ") && !line.starts_with("D  ")))
 }
 
 /// Removes `worktree`, in `dir`, from the repository `repo` (its common git dir), with its branch when it is merged.
@@ -782,11 +776,11 @@ mod tests {
         assert!(brief.contains("unless the project's own rules or the user say otherwise"), "{brief}");
         assert!(brief.contains("never merge in the main folder, move the branch it has checked out"), "{brief}");
         assert!(brief.contains("report it as one that couldn't run"), "{brief}");
-        let kept = worktree.line();
+        let kept = worktree.line().to_string();
         assert!(kept.contains("unless its report says it merged them") && !kept.contains("nothing was merged"));
         assert!(worktree.wire().is_some());
         let gone = Worktree { left: Left::Gone, ..worktree };
-        assert!(gone.line().contains("whose folder is gone now: commits it made are still on that branch"));
+        assert!(gone.line().to_string().contains("whose folder is gone now: commits it made are still on that branch"));
         assert!(gone.wire().is_none() && !usable(&gone), "nothing is left to go to");
     }
 
@@ -894,21 +888,19 @@ mod tests {
     async fn a_removal_that_stopped_halfway_is_finished() {
         let Some(repo) = repo().await else { return };
         let web = repo.join("web").to_string_lossy().into_owned();
-        // Tracked files deleted, nothing else: the rest of a removal cut short.
-        let half = create(&web, BOT, &task(), "Half").await.expect("a worktree");
-        std::fs::remove_file(Path::new(&half.cwd).join("index.html")).expect("deleted");
-        // A program its thread left running there stops with it.
-        #[cfg(unix)]
-        let mut left = std::process::Command::new("sleep").arg("60").current_dir(&half.cwd).spawn().expect("a program");
-        assert_eq!(settle(None, &half).await, Left::Removed);
-        assert!(!Path::new(&half.path).exists());
-        #[cfg(unix)]
-        assert!(left.try_wait().expect("its state").is_some(), "stopped before its folder went");
-        // Its `.git` file went too: no checkout is left, only files.
+        // Its `.git` file went: no checkout is left, only files. A program its thread left running there stops with it.
         let bare = create(&web, BOT, &task(), "Bare").await.expect("a worktree");
         std::fs::remove_file(Path::new(&bare.path).join(".git")).expect("deleted");
+        #[cfg(unix)]
+        let mut left = std::process::Command::new("sleep").arg("60").current_dir(&bare.cwd).spawn().expect("a program");
         assert_eq!(settle(None, &bare).await, Left::Removed);
         assert!(!Path::new(&bare.path).exists());
+        #[cfg(unix)]
+        assert!(left.try_wait().expect("its state").is_some(), "stopped before its folder went");
+        // Tracked files deleted and nothing else is a task's work (`rm`), never taken for a removal cut short: it stays.
+        let deleted = create(&web, BOT, &task(), "Deleted").await.expect("a worktree");
+        std::fs::remove_file(Path::new(&deleted.cwd).join("index.html")).expect("deleted");
+        assert_eq!(settle(None, &deleted).await, Left::Kept);
         // A deletion beside a change is work: it stays.
         let work = create(&web, BOT, &task(), "Work").await.expect("a worktree");
         std::fs::remove_file(Path::new(&work.cwd).join("index.html")).expect("deleted");
@@ -920,9 +912,10 @@ mod tests {
         assert_eq!(settle(None, &staged).await, Left::Kept);
         assert_eq!(
             branches(&repo).await,
-            "codync/bare\ncodync/staged\ncodync/work",
-            "the half removed one's branch went"
+            "codync/bare\ncodync/deleted\ncodync/staged\ncodync/work",
+            "the kept ones' branches stay"
         );
+        let _ = std::fs::remove_dir_all(&deleted.path);
         let _ = std::fs::remove_dir_all(&work.path);
         let _ = std::fs::remove_dir_all(&staged.path);
         let _ = std::fs::remove_dir_all(repo);

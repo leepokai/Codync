@@ -253,7 +253,7 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         hub.set_hop_review(true).unwrap();
-        hub.team.start_turn("b", crate::chat::team::Turn::Chat(8));
+        hub.team.start_turn("b", 8);
         let refusal = hub.team.open_review("b", 8, "text", "to").unwrap();
         hub.team.approve(refusal).unwrap();
         hub.set_hop_review(false).unwrap();
@@ -272,7 +272,7 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         hub.set_hop_review(true).unwrap();
-        hub.team.start_turn("b", crate::chat::team::Turn::Chat(8));
+        hub.team.start_turn("b", 8);
         let refusal = hub.team.open_review("b", 8, "text", "to").unwrap();
         hub.team.approve(refusal).unwrap();
 

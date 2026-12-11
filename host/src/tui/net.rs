@@ -17,7 +17,8 @@ use super::app::{After, Msg};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
-const SLOW: [&str; 7] = [
+const SLOW: [&str; 8] = [
+    "agentMcp",
     "agentAuth",
     "agentAuthenticate",
     "agentModels",

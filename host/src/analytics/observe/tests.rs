@@ -641,7 +641,7 @@ fn a_threads_model_switch_reports_its_shape_never_the_model() {
     let answer = json!({"agentChanged": true, "loginChanged": true, "onFallback": "left"});
     let switched = Value::Object(answered(event, p.clone(), &answer).expect("reported"));
     let shape = json!({"client": "local", "default": false, "options": 1, "outcome": "switched", "agentChanged": true,
-        "loginChanged": true, "onFallback": "left", "follow": false});
+        "loginChanged": true, "onFallback": "left", "follow": false, "threadSettings": false});
     assert_eq!(switched, shape);
     assert!(!switched.to_string().contains("secret"));
     let (_, default) = observe(&Caller::Local, "setThreadModel", &json!({"model": {"id": null}})).expect("tracked");
@@ -687,4 +687,17 @@ fn a_new_session_names_where_it_was_started_with_a_fixed_word() {
     assert_eq!(via(json!({"botId": "b1", "via": "menu"})), "menu");
     assert_eq!(via(json!({"botId": "b1"})), "menu", "a client from before `/new`");
     assert_eq!(via(json!({"botId": "b1", "via": "something else"})), "menu", "never the value as sent");
+}
+
+#[test]
+fn a_threads_options_report_what_changed_and_where_it_went() {
+    let b = json!({"botId": "b1", "taskId": "t1", "mode": "bypassPermissions", "compaction": 300_000});
+    let (event, p) = observe(&Caller::Local, "setThreadOptions", &b).expect("tracked");
+    assert_eq!(event, Event::ThreadOptionsSet);
+    let set = Value::Object(answered(event, p.clone(), &json!({"applied": "threadSettings"})).expect("reported"));
+    let shape = json!({"client": "local", "follow": false, "mode": "bypassPermissions", "compaction": "tokens",
+        "outcome": "set", "applied": "threadSettings"});
+    assert_eq!(set, shape);
+    let refused = crate::analytics::Refused::error("read_only", "a plan thread is read only");
+    assert_eq!(failed(event, p, &refused).map(|(_, p)| p["error"].clone()), Some(json!("read_only")));
 }

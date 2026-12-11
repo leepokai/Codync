@@ -1,35 +1,48 @@
-import type { Entry } from '@shared/models'
-import { groupExchanges, type BotExchange, type ChatSlot } from './bot-exchange'
-import { settledAs } from './requests'
+import { isChat, type Entry } from '../../../shared/models.ts'
+import { settledAs } from './requests.ts'
 
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
   | { id: string; kind: 'entry'; entry: Entry; groupStart: boolean }
-  | { id: string; kind: 'exchanges'; entry: Entry; exchanges: BotExchange[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
+  /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
+  | { id: string; kind: 'routineRuns'; entry: Entry; count: number }
+
+/**
+ * The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21) and
+ * "Created routine" (no `runId`) name a routine too.
+ */
+const routineRun = (e: Entry) =>
+  e.kind === 'notice' && e.data.runId && e.data.retry === undefined && e.data.style !== 'error' ? e.data.routineId : undefined
+
+/**
+ * The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
+ * which start a moment more or less than an hour apart, stay together.
+ */
+const ROUTINE_RUN_GAP = 65 * 60_000
 
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
- * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Runs of bot
- * exchanges with one peer fold into one item, and approvals in a row that ended alike into one.
+ * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Approvals in a row
+ * that ended alike fold into one item, and so do one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []
   let lastDate: number | null = null
   let lastAuthor: string | null = null
-  const slots: ChatSlot[] = groupExchanges(entries)
-  for (const { entry: e, exchanges } of slots) {
+  for (const e of entries.filter(isChat)) {
     const id = e.kind === 'user' && e.data.clientNonce ? `user-${e.data.clientNonce}` : e.id
+    const routine = routineRun(e)
+    const previous = out.at(-1)
+    if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine && e.createdAt - previous.entry.createdAt <= ROUTINE_RUN_GAP) {
+      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, count: previous.kind === 'routineRuns' ? previous.count + 1 : 2 }
+      lastDate = e.createdAt
+      continue
+    }
     if (lastDate === null || e.createdAt - lastDate > 3_600_000) {
       out.push({ id: `sep-${id}`, kind: 'separator', date: e.createdAt })
       lastAuthor = null
-    }
-    if (exchanges) {
-      out.push({ id, kind: 'exchanges', entry: e, exchanges })
-      lastAuthor = null
-      lastDate = e.createdAt
-      continue
     }
     const ending = settledAs(e)
     const last = out.at(-1)

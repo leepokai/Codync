@@ -13,8 +13,9 @@ use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::{self, Incoming};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
+use codync_agent::readonly;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -266,13 +267,12 @@ impl Actor {
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
             // A plan thread's own config wins over one saved for the agent: it holds the session read only.
-            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == "CODEX_CONFIG")) {
-                env.retain(|(k, _)| k != "CODEX_CONFIG");
-                env.push(("CODEX_CONFIG".into(), codex_config(&self.cfg).to_string()));
+            if self.cfg.backend == "codex" && (self.cfg.plan || !env.iter().any(|(k, _)| k == readonly::CODEX_CONFIG)) {
+                env.retain(|(k, _)| k != readonly::CODEX_CONFIG);
+                env.push((readonly::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
             }
-            if self.cfg.plan && self.cfg.backend == "opencode" {
-                env.retain(|(k, _)| k != "OPENCODE_CONFIG_CONTENT");
-                env.push(("OPENCODE_CONFIG_CONTENT".into(), codync_agent::readonly::opencode_config().to_string()));
+            if self.cfg.plan {
+                readonly::launch_env(&self.cfg.backend, &mut env);
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");
@@ -300,21 +300,14 @@ impl Actor {
         } else {
             self.conn.as_ref().map_or(Instructions::FirstMessage, Conn::instructions)
         };
-        // Claude gets the frozen instructions as its system prompt. When a compaction
-        // re-rendered them, loading the session again swaps the prompt in (the adapter
-        // rebuilds its query and resumes the same conversation).
         let current = self.session_for(slot);
-        let snapshot = match (&current, instructions) {
-            (Some(sid), Instructions::ClaudeMeta) => Some(self.snapshot(sid).await?),
-            _ => None,
-        };
         // Taken on every path, so a move left over (no session to reopen, a failed reopen) never forces a later one.
         let moved = std::mem::take(&mut self.model_moved);
         let Some(conn) = self.conn.as_ref() else { bail!("agent not running") };
         if let Some(sid) = current {
-            let prompt_current =
-                snapshot.as_ref().is_none_or(|s| self.applied_system.get(&sid).is_some_and(|t| *t == s.system));
-            if conn.loaded.contains_key(&sid) && prompt_current {
+            // A session the agent holds is never loaded again for new instructions (`compose` sends them): Claude's
+            // adapter would stop its process first, and what that runs in the background with it.
+            if conn.loaded.contains_key(&sid) {
                 if !self.servers_dropped().await {
                     self.turn_session = Some(sid);
                     return Ok(());
@@ -327,7 +320,16 @@ impl Actor {
                 self.set_session(slot, None);
                 return Box::pin(self.ensure_session(slot)).await;
             };
+            // Work still listed as running means this load ends it: the bug `reloaded` tracks.
+            for task in self.hub.runtime(&self.cfg.id).background {
+                self.capture(task.kind, "reloaded");
+            }
             self.hub.set_runtime(&self.cfg.id, |r| r.activity = "Resuming session…".into());
+            // Claude gets the instructions as they are now as the loaded session's system prompt.
+            let snapshot = match instructions {
+                Instructions::ClaudeMeta => Some(self.snapshot(&sid).await?),
+                _ => None,
+            };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
                 params["_meta"] = claude_meta(&self.cfg, &s.system);
@@ -337,7 +339,7 @@ impl Actor {
             }
             let res = self.session_request(reopen.method(), params).await;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
-            let about_agent = drop_replay(conn);
+            let not_history = drop_replay(conn);
             match res {
                 Ok(res) => {
                     // A resumed session can come back on the agent's last-used model (Cursor
@@ -370,7 +372,7 @@ impl Actor {
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
-                    for update in &about_agent {
+                    for update in &not_history {
                         self.on_session_wide(update);
                     }
                     if let Some(s) = snapshot {
@@ -380,12 +382,14 @@ impl Actor {
                         if memory::reopened(&self.hub.store, self.cfg.owner(), &sid, &s.memory)? {
                             analytics::memory_notice(&self.hub, memory::Notice::Held);
                         }
-                        self.applied_system.insert(sid.clone(), s.system);
                     }
                     self.turn_session = Some(sid);
                     return Ok(());
                 }
                 Err(e) => {
+                    for update in &not_history {
+                        self.on_session_wide(update);
+                    }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
             }
@@ -405,10 +409,7 @@ impl Actor {
         self.instruct(&mut params, instructions, &system);
         let res = self.session_request("session/new", params).await?;
         let sid = self.adopt_opened(&res, slot, renamed).await?;
-        context::adopt(&self.hub.store, &self.cfg, &sid, system.clone(), revision)?;
-        if instructions == Instructions::ClaudeMeta {
-            self.applied_system.insert(sid, system);
-        }
+        context::adopt(&self.hub.store, &self.cfg, &sid, system, revision)?;
         Ok(())
     }
 
@@ -527,24 +528,39 @@ async fn watch_servers(conn: &mut Conn) {
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen: drops it, and
-/// refuses the requests in it. What it says about itself meanwhile (its commands) isn't history: returned for
-/// `on_session_wide`.
+/// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`.
 fn drop_replay(conn: &mut Conn) -> Vec<Update> {
-    let mut about_agent = Vec::new();
+    let mut kept = Vec::new();
     while let Ok(inc) = conn.rx.try_recv() {
         // A request in it is refused as it drops.
         if let Incoming::Update(update) = inc
-            && matches!(update.event, Event::Commands(_))
+            && not_history(&update.event)
         {
-            about_agent.push(update);
+            kept.push(update);
         }
     }
-    about_agent
+    kept
+}
+
+/// What an agent says during a reopen that is about now: its commands, and background work ending (the process the
+/// session ran in stops first). Never work starting or going on, which the history could bring back from the dead.
+fn not_history(event: &Event) -> bool {
+    matches!(event, Event::Commands(_) | Event::Task(Task { change: TaskChange::Ended(_), .. }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {
+        let said = |update: Value| not_history(&Event::parse(&update));
+        assert!(said(json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "w1", "state": "lost"})));
+        let spawned = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "code-change",
+            "taskType": "workflow"});
+        assert!(!said(spawned));
+        assert!(!said(json!({"sessionUpdate": "async_task_progress", "asyncTaskId": "w1"})));
+    }
 
     #[test]
     fn a_plan_thread_gets_the_computer_to_look_at_and_nothing_that_changes_things() {

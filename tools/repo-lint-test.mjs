@@ -39,10 +39,29 @@ try {
     android: ['apps/android/app/src/main/kotlin/com/codync/android/AgentIcon.kt', () => '"claude-acp" to AgentBrand(0xFFD97757),\n"gemini" to AgentBrand(0xFF9178C7, listOf(0xFF4796E3, 0xFF9178C7, 0xFFC96673)),\n'],
   }
   for (const [path, text] of Object.values(brands)) write(path, text('top right'))
+  write('host/src/prompt/tag.rs', '    Handoff => "handoff",\n    CodyncNote => "codync_note",\n')
+  write('host/src/prompt/element.rs', 'format!("<{name}>[Codync: x]")\n')
+  // Rust slices and paths, other markup and comments aren't prompt text.
+  write('host/src/f.rs', 'fn f(t: &[Task], r: Option<handoff::Reason>) {}\nlet s = "<div><handoffs>";\n/// A `<handoff>` and a [Codync: note].\n')
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
 
+  // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
+  for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
+    write('host/tests/fixtures/g.py', `${text}\n`)
+    check(names().join() === 'prompt-format', `flags ${text}: ${names()}`)
+  }
+  rmSync(join(repo, 'host/tests/fixtures/g.py'))
+  // A file waiting for the migration keeps its count of old lines, no more, and is told to lower a count it beat.
+  const pending = 'host/crates/network/src/reach.rs'
+  write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\n')
+  check(names().length === 0, `a pending file within its count passes: ${names()}`)
+  write(pending, 'const A: &str = "[Codync: a]";\nconst B: &str = "[Codync: b]";\nconst C: &str = "[Codync: c]";\n')
+  check(names().join() === 'prompt-format', `one more line fails: ${names()}`)
+  write(pending, 'const A: &str = "a";\n')
+  check(names().join() === 'prompt-format', `a count left too high fails: ${names()}`)
+  rmSync(join(repo, pending))
   write('host/src/b.rs', 'tracing::warn!(error = %e, "x");\ntracing::warn!(error = ?err, "y");\n')
   for (const shorthand of ['tracing::warn!(%error, "x");', 'tracing::debug!(?e, bot = %id, "x");', 'tracing::warn!(err = %e, "x");']) {
     write('host/src/c.rs', `${shorthand}\n`)

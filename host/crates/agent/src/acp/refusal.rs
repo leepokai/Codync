@@ -29,6 +29,11 @@ fn limit_kind(text: &str) -> Option<&'static str> {
         .map(|&(_, kind)| kind)
 }
 
+/// Whether `text` opens with a limit or quota notice streamed by an adapter (not a real reply from the model).
+pub fn is_limit_notice(text: &str) -> bool {
+    limit_kind(text).is_some()
+}
+
 /// Whether `text` names a limit anywhere, not only at its start: a refusal that does, yet stays a refusal, may be a
 /// limit notice this module doesn't recognize yet (analytics tells those apart, never sending the text).
 pub fn mentions_limit(text: &str) -> bool {

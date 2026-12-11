@@ -8,7 +8,7 @@ import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
-import { botStatus, usedText, windowTitle, type Bot, type Entry, type FallbackReason } from './models.ts'
+import { botStatus, usedText, windowTitle, type Bot, type CompactionThreshold, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
 import { isOpenPlan, isPlan, PLAN_OPEN_LINE, planFieldsOf, type PlanFields } from './plans.ts'
 
@@ -115,6 +115,15 @@ export interface WorkTask extends PlanFields {
   loginProfile?: string
   /** It runs on an agent, login or model the user picked for it, not its bot's: it may follow the bot again. */
   pinned?: boolean
+  /** How its thread is approved: the mode it works in on the agent it runs on (its bot's threads', or that agent's
+   * stand-in for it; null: the agent's default), which its model panel changes (`setThreadOptions`); `own` when it keeps
+   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads. Undefined from an
+   * older host. */
+  permissions?: { mode: string | null; own: boolean }
+  /** Its thread's Fast mode and compaction as it works now, the rest of its model panel's footer; undefined from a host
+   * before `hello.threadOptions`. */
+  fastMode?: boolean
+  compaction?: CompactionThreshold
   /** The fallback step its thread runs on (`runsOn`, `model` and `loginProfile` are that step's); absent on its own. */
   fallback?: WorkFallback
   /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
@@ -138,9 +147,9 @@ export interface WorkTask extends PlanFields {
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */
-export type ThreadAwaiting = 'user' | 'chat' | 'resend'
+export type ThreadAwaiting = 'user' | 'chat' | 'thread' | 'resend'
 const PHASES: readonly string[] = ['turn', 'background', 'awaiting', 'settling'] satisfies ThreadPhase[]
-const AWAITING: readonly string[] = ['user', 'chat', 'resend'] satisfies ThreadAwaiting[]
+const AWAITING: readonly string[] = ['user', 'chat', 'thread', 'resend'] satisfies ThreadAwaiting[]
 
 /** How full a thread's conversation is (ACP `usage_update`): tokens in its context and its window's size. */
 export interface WorkContext {
@@ -246,6 +255,10 @@ export interface ThreadModel {
   options: Record<string, string>
 }
 
+/** What a thread's model panel changes in its footer (`setThreadOptions`): one of them, or `follow` to drop what it keeps
+ *  of its own. */
+export type ThreadOptions = { mode: string } | { fastMode: boolean } | { compaction: CompactionThreshold } | { follow: true }
+
 /** A piece of work a thread's agent reports running in the background. */
 export interface BackgroundTask {
   id: string
@@ -260,9 +273,9 @@ export interface BackgroundTask {
 export const startedByLine = (task: WorkTask, tr: Translate): string | null =>
   task.startedBy ? tr('Started by {name} (MCP)').replace('{name}', task.startedBy) : null
 
-/** "From group <name>" for a task a bot started while answering in a group chat, else null. */
-export const groupLine = (task: WorkTask, tr: Translate): string | null =>
-  task.group ? fill(tr('From group {name}'), { name: task.group.name }) : null
+/** "From group <name>" (or "From conversation <name>") for a task a bot started while answering there, else null. */
+export const groupLine = (task: WorkTask, tr: Translate, conversation = false): string | null =>
+  task.group ? fill(tr(conversation ? 'From conversation {name}' : 'From group {name}'), { name: task.group.name }) : null
 
 /** The agent a task's thread runs on, or will: its own, else the one it was started on, else its bot's (none for the
  * box of threads without a bot). */
@@ -295,7 +308,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | 'fastMode' | 'compaction' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown; fastMode?: unknown; compaction?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -335,6 +348,9 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...contextOf(t.context),
           ...planOf(t.plan),
           ...(t.pinned === true ? { pinned: true } : {}),
+          ...permissionsOf(t.permissions),
+          ...(typeof t.fastMode === 'boolean' ? { fastMode: t.fastMode } : {}),
+          ...(isCompaction(t.compaction) ? { compaction: t.compaction } : {}),
           ...fallbackOf(t.fallback),
           ...planFieldsOf(t as Record<string, unknown>),
           origin: t.origin === 'user' ? 'user' : 'bot',
@@ -346,6 +362,17 @@ export function normalizeWork(raw: unknown): WorkTask[] {
       : [],
   )
 }
+
+/** A task's `permissions`, left out when absent or malformed (an older host). */
+function permissionsOf(raw: unknown): Pick<WorkTask, 'permissions'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { mode, own } = raw as { mode?: unknown; own?: unknown }
+  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true } }
+}
+
+/** A compaction threshold as the host sends it: a named one, or a size in tokens. */
+const isCompaction = (raw: unknown): raw is CompactionThreshold =>
+  raw === 'early' || raw === 'nearLimit' || raw === 'off' || (typeof raw === 'number' && raw > 0)
 
 /** A task's `group`, left out when absent or malformed. */
 function groupOf(raw: unknown): Pick<WorkTask, 'group'> {
@@ -721,6 +748,7 @@ export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string |
       switch (task.awaiting) {
         case 'user': return 'Needs you'
         case 'chat': return "Waiting for the chat's answer"
+        case 'thread': return 'Waiting for another thread'
         case 'resend': return 'Waiting to resend'
         default: return null
       }
@@ -868,9 +896,27 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
  * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. */
 export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = ''): { told: Entry | null; rest: Entry[] } {
   const shown = entries.filter((e) => !e.data.removed)
-  const told = shown.find(isTold) ?? null
+  // Another thread's message is never what it was told first, even where the transcript starts with one.
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread) ?? null
   const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
-  return { told, rest: byTime(shown.filter((e) => e !== told), shared) }
+  return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
+}
+
+/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
+ * the agent may go on after `request_decision` (its words, steps and saved plans come later), and the card the user
+ * answers belongs at the bottom, by the message box. An answered card stays where it is, before what its answer made
+ * (the started notice, the `/start` message). Entries keep their order otherwise. */
+export function cardsLast(entries: Entry[]): Entry[] {
+  const isCard = (e: Entry) => e.kind === 'notice' && !!e.data.decision && e.data.status === 'pending'
+  const out: Entry[] = []
+  for (let i = 0; i < entries.length; ) {
+    let end = i + 1
+    while (end < entries.length && entries[end]!.turn === entries[i]!.turn) end++
+    const turn = entries.slice(i, end)
+    out.push(...turn.filter((e) => !isCard(e)), ...turn.filter(isCard))
+    i = end
+  }
+  return out
 }
 
 /** `own` and `shared`, each kept in its order, as one list in time order (`createdAt`); at the same moment `own` first. */

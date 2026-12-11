@@ -13,6 +13,7 @@ concurrency:
 jobs:
   test:
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/ios/Kit

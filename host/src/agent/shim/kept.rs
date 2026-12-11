@@ -45,6 +45,10 @@ pub(crate) struct Kept {
     pub plan_entry: Option<String>,
     pub sent: Vec<String>,
     pub last_text: Option<String>,
+    /// The text entries the attempt streamed this turn, oldest first (`Actor::turn_notes`): a takeover quotes the
+    /// last of them.
+    #[serde(default)]
+    pub turn_notes: Vec<String>,
     /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
     /// refusal a usage limit, also once this turn is taken over.
     #[serde(default)]
@@ -291,6 +295,7 @@ mod tests {
             plan_entry: None,
             sent: Vec::new(),
             last_text: None,
+            turn_notes: Vec::new(),
             agent_text: String::new(),
             seg: None,
             message: None,

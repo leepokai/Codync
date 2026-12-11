@@ -1,7 +1,9 @@
 //! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
+use super::{Back, BotRequest};
 use crate::LockExt;
 use anyhow::{Context, Result, bail};
+use codync_network::Access;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -35,18 +37,9 @@ impl std::fmt::Display for Full {
 impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
-/// user pauses near the usage limit (`limit`). Hops are counted, not capped.
+/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the sender's `limits.botRounds`.
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
-
-/// A running turn, as bot messages see it.
-#[derive(Clone, Copy)]
-pub enum Turn {
-    /// A turn in the bot's own chat, `hops` handoffs into a chain (0 for the user's own turn).
-    Chat(u8),
-    /// Answering another bot's request: the answer goes back in its reply, so it messages no one.
-    Request,
-}
 
 /// A hop refused once and put to the user: it is explained, asked about and answered, then denied or approved.
 struct Review {
@@ -110,14 +103,12 @@ pub(super) enum Claimed {
 
 #[derive(Default)]
 pub(super) struct RequestState {
-    /// Bots in a turn.
-    pub(super) active: HashMap<String, Turn>,
+    /// Bots in a turn, and the handoffs each is into its chain (0 for the user's own turn).
+    pub(super) active: HashMap<String, u8>,
     pub(super) messages: usize,
     pub(super) messages_by_sender: HashMap<String, usize>,
     /// Turns whose chain already paused (`limit`): the user gets one notice per turn.
     paused: HashSet<String>,
-    /// Bots whose last turn, now ended, answered another bot's request: that reply already went back (#725).
-    replied: HashSet<String>,
     /// Per actor: a user message increments it, and a permit from an older generation is stale.
     generations: HashMap<String, u64>,
     /// Bots on a hop-review turn: `message_bot` is unavailable and the hop-review tools are the way on.
@@ -135,6 +126,16 @@ pub(super) struct RequestState {
     /// Starts a new epoch each time review is turned off. An approval stamped with an older epoch is void: the
     /// user switched review off after making it, and turning review back on must not revive it.
     review_epoch: u64,
+    /// The requests this computer's bots were asked and haven't answered, oldest first.
+    open: Vec<(BotRequest, bool)>,
+}
+
+/// An open request, as the bot asked it sees it.
+pub(super) struct Open {
+    pub id: String,
+    pub conversation: String,
+    /// The bot has taken it up.
+    pub started: bool,
 }
 
 impl Requests {
@@ -177,19 +178,72 @@ impl Requests {
         }
     }
 
-    pub fn start_turn(&self, bot: &str, turn: Turn) {
-        let mut state = self.0.locked();
-        state.active.insert(bot.to_owned(), turn);
-        state.paused.remove(bot);
-        state.replied.remove(bot);
+    /// Keeps `request` open until it is answered. `started`: its bot already took it up.
+    pub(super) fn push(&self, request: BotRequest, started: bool) {
+        self.0.locked().open.push((request, started));
     }
 
-    /// The handoffs `turn`'s running turn is into its chain, when it runs in its own chat (0: the user's own turn).
+    /// The open requests `bot` was asked, oldest first.
+    pub(super) fn open_for(&self, bot: &str) -> Vec<Open> {
+        let state = self.0.locked();
+        state
+            .open
+            .iter()
+            .filter(|(r, _)| r.member() == bot)
+            .map(|(r, started)| Open {
+                id: r.lifetime.request_id.clone(),
+                conversation: r.conversation.clone(),
+                started: *started,
+            })
+            .collect()
+    }
+
+    /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling and the chain's hops. None once it
+    /// ended.
+    pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
+        // Taken out while it is marked: `start` writes entries, which mustn't happen under this lock.
+        let (mut request, _) = {
+            let mut state = self.0.locked();
+            let at = state.open.iter().position(|(r, _)| r.lifetime.request_id == id)?;
+            state.open.remove(at)
+        };
+        request.lifetime.start();
+        let asked = (request.lead.clone(), request.access, request.lifetime.hops);
+        self.0.locked().open.push((request, true));
+        Some(asked)
+    }
+
+    /// Request `id`, taken out: the caller ends it.
+    pub fn take(&self, id: &str) -> Option<BotRequest> {
+        let mut state = self.0.locked();
+        let at = state.open.iter().position(|(r, _)| r.lifetime.request_id == id)?;
+        Some(state.open.remove(at).0)
+    }
+
+    /// The requests `wanted` picks, taken out: the caller ends them, or drops them to cancel.
+    pub(super) fn take_all(&self, wanted: impl Fn(&BotRequest) -> bool) -> Vec<BotRequest> {
+        let mut state = self.0.locked();
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut state.open).into_iter().partition(|(r, _)| wanted(r));
+        state.open = kept;
+        taken.into_iter().map(|(r, _)| r).collect()
+    }
+
+    /// Whether a request `bot` sent from `conversation` to a bot here is still open.
+    pub(super) fn sent_from(&self, bot: &str, conversation: &str) -> bool {
+        self.0.locked().open.iter().any(|(r, _)| {
+            matches!(&r.lifetime.back, Back::Local { sender, origin } if sender == bot && origin.as_deref() == Some(conversation))
+        })
+    }
+
+    pub fn start_turn(&self, bot: &str, hops: u8) {
+        let mut state = self.0.locked();
+        state.active.insert(bot.to_owned(), hops);
+        state.paused.remove(bot);
+    }
+
+    /// The handoffs `turn`'s running turn is into its chain (0: the user's own turn).
     pub(crate) fn chain_hops(&self, turn: &str) -> Option<u8> {
-        match self.0.locked().active.get(turn) {
-            Some(&Turn::Chat(hops)) => Some(hops),
-            _ => None,
-        }
+        self.0.locked().active.get(turn).copied()
     }
 
     /// Whether this is the first time `turn`'s running turn paused its chain: the user gets one notice a turn.
@@ -197,30 +251,10 @@ impl Requests {
         self.0.locked().paused.insert(turn.to_owned())
     }
 
-    /// Whether `bot`'s running turn answers another bot's request.
-    pub fn answering(&self, bot: &str) -> bool {
-        matches!(self.0.locked().active.get(bot), Some(Turn::Request))
-    }
-
-    /// Whether `bot` has no turn running and its last one answered another bot's request.
-    pub(super) fn replied(&self, bot: &str) -> bool {
-        self.0.locked().replied.contains(bot)
-    }
-
     /// `bot`'s turn ended (or it was deleted): it can't send more until its next turn.
     pub fn end_turn(&self, bot: &str) {
         let mut state = self.0.locked();
-        // Ended once more (a thread's turn ends with its turn and again with its task): what it answered stays.
-        // ponytail: an ended request thread's id stays until the host restarts; drop it with the thread if that grows.
-        match state.active.remove(bot) {
-            Some(Turn::Request) => {
-                state.replied.insert(bot.to_owned());
-            }
-            Some(Turn::Chat(_)) => {
-                state.replied.remove(bot);
-            }
-            None => {}
-        }
+        state.active.remove(bot);
         state.paused.remove(bot);
         state.control.remove(bot);
     }
@@ -240,7 +274,6 @@ impl Requests {
         let mut state = self.0.locked();
         state.active.remove(bot);
         state.paused.remove(bot);
-        state.replied.remove(bot);
         state.control.remove(bot);
         state.drop_review(bot);
     }
@@ -655,16 +688,8 @@ impl RequestState {
             bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
         }
         match self.active.get(from) {
-            None if self.replied.contains(from) => bail!(
-                "message_bot works only while your turn runs, and the turn that answered another bot's request is over: its last message has already gone back as the reply, so a later result can't follow it. Next time, wait in the foreground for background work (a subagent, a command) and put its result in that reply"
-            ),
             None => bail!("message_bot works only while your turn runs"),
-            Some(Turn::Request) => {
-                bail!(
-                    "message_bot isn't available while answering another bot's request: say what you need in your reply"
-                )
-            }
-            Some(&Turn::Chat(hops)) => Ok(hops.saturating_add(1)),
+            Some(hops) => Ok(hops.saturating_add(1)),
         }
     }
 }
@@ -687,27 +712,15 @@ mod tests {
     #[test]
     fn a_long_chain_goes_on_counting_its_hops() {
         let requests = Requests::default();
-        requests.start_turn("a", Turn::Chat(40));
+        requests.start_turn("a", 40);
         assert_eq!(requests.chain_hops("a"), Some(40));
         assert_eq!(requests.reserve_message("a", None).unwrap(), 41);
-        requests.start_turn("a", Turn::Chat(u8::MAX));
+        requests.start_turn("a", u8::MAX);
         assert_eq!(
             requests.reserve_message("a", None).unwrap(),
             u8::MAX,
             "the count stops at its top, the chain doesn't"
         );
-        requests.start_turn("a", Turn::Request);
-        assert_eq!(requests.chain_hops("a"), None);
-    }
-
-    #[test]
-    fn a_bot_answering_a_request_cannot_send() {
-        let requests = Requests::default();
-        requests.start_turn("a", Turn::Request);
-        assert!(
-            requests.reserve_message("a", None).unwrap_err().to_string().contains("answering another bot's request")
-        );
-        assert_eq!(requests.0.locked().messages, 0);
     }
 
     #[test]
@@ -716,17 +729,9 @@ mod tests {
         assert!(
             requests.reserve_message("a", None).unwrap_err().to_string().contains("works only while your turn runs")
         );
-        requests.start_turn("a", Turn::Chat(0));
+        requests.start_turn("a", 0);
         requests.end_turn("a");
-        let refusal = requests.reserve_message("a", None).unwrap_err().to_string();
-        assert!(!refusal.contains("already gone back as the reply"), "no request was answered: {refusal}");
-        requests.start_turn("a", Turn::Request);
-        requests.end_turn("a");
-        assert!(requests.replied("a"));
-        let refusal = requests.reserve_message("a", None).unwrap_err().to_string();
-        assert!(refusal.contains("already gone back as the reply"), "{refusal}");
-        requests.start_turn("a", Turn::Chat(0));
-        assert!(!requests.replied("a"), "a new turn clears it");
+        assert!(requests.reserve_message("a", None).is_err());
     }
 
     const CAP: Option<usize> = Some(16);
@@ -735,7 +740,7 @@ mod tests {
     fn sender_quota_leaves_capacity_for_other_bots() {
         let requests = Requests::default();
         for bot in ["a", "b"] {
-            requests.start_turn(bot, Turn::Chat(0));
+            requests.start_turn(bot, 0);
         }
         for _ in 0..16 {
             requests.reserve_message("a", CAP).unwrap();
@@ -760,7 +765,7 @@ mod tests {
     #[test]
     fn concurrent_reservations_cannot_exceed_the_sender_quota() {
         let requests = Requests::default();
-        requests.start_turn("a", Turn::Chat(0));
+        requests.start_turn("a", 0);
         let barrier = std::sync::Barrier::new(64);
         let admitted = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..64)
@@ -785,13 +790,13 @@ mod tests {
     fn an_approval_is_one_permit_and_does_not_zero_the_turn() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         assert_eq!(requests.approve(refusal).unwrap(), 8);
-        assert!(matches!(requests.0.locked().active.get("a"), Some(&Turn::Chat(8))));
+        assert!(matches!(requests.0.locked().active.get("a"), Some(&8)));
         assert_eq!(requests.take_permit("a"), Some(refusal));
         assert_eq!(requests.take_permit("a"), None);
-        assert!(matches!(requests.0.locked().active.get("a"), Some(&Turn::Chat(8))));
+        assert!(matches!(requests.0.locked().active.get("a"), Some(&8)));
     }
 
     #[test]
@@ -841,7 +846,7 @@ mod tests {
     fn a_full_sender_queue_keeps_the_approval() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         for _ in 0..4 {
@@ -860,7 +865,7 @@ mod tests {
     fn an_approved_send_has_no_host_wide_cap() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         for _ in 0..64 {
@@ -880,7 +885,7 @@ mod tests {
         let error = requests.claim_approved_send("a", "a", None, "to", "text").unwrap_err();
         assert!(error.to_string().contains("works only while your turn runs"), "{error}");
         assert_eq!(requests.0.locked().messages, 0);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
     }
 
@@ -889,7 +894,7 @@ mod tests {
         let requests = Requests::default();
         assert!(!requests.review_on(), "review is off unless the switch says otherwise");
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         // Keep the matching permit in place to test the claim's switch check independently of toggle cleanup.
@@ -917,7 +922,7 @@ mod tests {
     fn a_review_turned_off_before_the_grant_is_not_approved() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         let epoch = requests.enabled_review_epoch().unwrap();
         requests.set_review_on(false);
@@ -937,7 +942,7 @@ mod tests {
     fn a_review_turned_off_and_on_before_the_grant_is_void() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         let epoch = requests.enabled_review_epoch().unwrap();
         requests.set_review_on(false);
@@ -955,7 +960,7 @@ mod tests {
     fn a_fresh_approval_after_review_is_on_again_spends_its_letter() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         let old = requests.enabled_review_epoch().unwrap();
         requests.set_review_on(false);
@@ -1017,7 +1022,7 @@ mod tests {
     fn a_rollback_opens_only_its_own_review_and_not_one_already_spent() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let first = requests.open_review("a", 8, "one", "to").unwrap();
         requests.approve(first).unwrap();
         requests.user_message_started("a");
@@ -1030,7 +1035,7 @@ mod tests {
         assert!(requests.explain("a", second, "why").is_err(), "and its review stays approved");
 
         // A permit already spent by a send that went: its rollback gives nothing back and leaves the review closed.
-        requests.start_turn("c", Turn::Chat(8));
+        requests.start_turn("c", 8);
         let sent = requests.open_review("c", 8, "three", "to").unwrap();
         requests.approve(sent).unwrap();
         assert_eq!(requests.claim_approved_send("c", "c", None, "to", "three").unwrap(), Claimed::Ready(sent));
@@ -1067,7 +1072,7 @@ mod tests {
     fn a_refused_letter_approved_and_claimed() -> (Requests, u64) {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         assert_eq!(requests.claim_approved_send("a", "a", None, "to", "text").unwrap(), Claimed::Ready(refusal));
@@ -1132,11 +1137,11 @@ mod tests {
     fn turning_review_off_opens_the_reviews_it_drops() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "to").unwrap();
         requests.approve(refusal).unwrap();
         // A second review whose letter has already gone: its permit is spent.
-        requests.start_turn("c", Turn::Chat(8));
+        requests.start_turn("c", 8);
         let sent = requests.open_review("c", 8, "sent text", "to").unwrap();
         requests.approve(sent).unwrap();
         assert_eq!(requests.claim_approved_send("c", "c", None, "to", "sent text").unwrap(), Claimed::Ready(sent));
@@ -1156,7 +1161,7 @@ mod tests {
     fn the_approval_matches_the_excerpt_the_lead_reads() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refused = format!("{}tail one", "x".repeat(MAX_REVIEW_TEXT));
         let other_tail = format!("{}tail two", "x".repeat(MAX_REVIEW_TEXT));
         let refusal = requests.open_review("a", 8, &refused, "desk").unwrap();
@@ -1169,7 +1174,7 @@ mod tests {
 
         requests.set_review_on(true);
         // A fresh actor: `a`'s first review is still registered, and one bot opens one review at a time.
-        requests.start_turn("c", Turn::Chat(8));
+        requests.start_turn("c", 8);
         let second = requests.open_review("c", 8, "readable text", "desk").unwrap();
         requests.approve(second).unwrap();
         assert_eq!(
@@ -1185,7 +1190,7 @@ mod tests {
     fn an_approval_is_for_one_network_and_address() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "text", "home:ada@desk").unwrap();
         requests.approve(refusal).unwrap();
         assert_eq!(
@@ -1203,7 +1208,7 @@ mod tests {
     fn a_different_letter_does_not_spend_the_approval() {
         let requests = Requests::default();
         requests.set_review_on(true);
-        requests.start_turn("a", Turn::Chat(8));
+        requests.start_turn("a", 8);
         let refusal = requests.open_review("a", 8, "the refused letter", "other@desk").unwrap();
         requests.approve(refusal).unwrap();
         assert_eq!(

@@ -88,13 +88,8 @@ impl Host {
         let completed = tokio::time::timeout(FLOW, async {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
-                let mut notices = sync["entries"]
-                    .as_array()
-                    .expect("entries is a list")
-                    .iter()
-                    .filter(|e| e["data"]["delegationId"].is_string());
                 if sync["bots"].as_array().expect("bots is a list").iter().all(|b| b["status"] == "idle")
-                    && notices.all(|e| e["data"]["status"] == "completed")
+                    && links(&sync).iter().all(|e| e["data"]["conversation"]["status"] == "completed")
                 {
                     return sync;
                 }
@@ -114,6 +109,12 @@ impl Host {
     }
 }
 
+/// The rows the bots' own chats hold for what they asked each other.
+fn links(sync: &Value) -> Vec<&Value> {
+    let entries = sync["entries"].as_array().expect("entries is a list");
+    entries.iter().filter(|e| e["data"]["conversation"]["id"].is_string()).collect()
+}
+
 fn finals(history: &Value) -> Vec<&str> {
     history["entries"]
         .as_array()
@@ -129,13 +130,22 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
-    // Managing the team or not, a request is a task in the reviewer's box.
+    // Managing the team or not, a request is answered in the two bots' conversation.
     host.call("updateBot", json!({"id": reviewer, "manageTeam": true})).await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
-    let permission = host.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     // The lead didn't wait: its turn ended as soon as the request was queued.
     let queued = host.wait_for(&lead, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(queued["data"]["text"], "Message queued");
+    let sync = common::snapshot(&host.base, &host.token).await;
+    let conversation = links(&sync)[0]["data"]["conversation"]["id"].as_str().expect("id is a string").to_owned();
+    let row = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == conversation).expect("the conversation");
+    assert_eq!(
+        (&row["name"], &row["kind"], &row["members"]),
+        (&json!("lead ⇄ reviewer"), &json!("group"), &json!([lead, reviewer]))
+    );
+    assert_eq!(row["conversation"], json!({}));
+    let permission =
+        host.wait_for(&conversation, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
     // Stopping the sender leaves the recipient's approval and the accepted request alone.
     host.call("stop", json!({"botId": lead})).await;
     host.call("respondPermission", json!({"entryId": permission["id"], "optionId": "allow"})).await;
@@ -146,39 +156,24 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
         .await;
     assert_eq!(relayed["data"]["text"], "Relayed: reply: PERMISSION review the changes");
     let sync = host.wait_finished().await;
-    let requests: Vec<_> =
-        sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string()).collect();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0]["data"]["delegationId"], requests[1]["data"]["delegationId"]);
-    for entry in &requests {
+    // One row in each bot's own chat, both leading to the conversation.
+    let rows = links(&sync);
+    assert_eq!(rows.len(), 2);
+    for entry in &rows {
         assert_eq!(entry["kind"], "notice");
-        assert_eq!(entry["data"]["sourceBotId"], lead);
-        assert_eq!(entry["data"]["targetBotId"], reviewer);
-        assert_eq!(entry["data"]["status"], "completed");
-        assert_eq!(entry["data"]["botMessage"]["reply"], "reply: PERMISSION review the changes");
+        assert_eq!(entry["data"]["conversation"]["id"], conversation.as_str());
+        assert_eq!(entry["data"]["conversation"]["status"], "completed");
     }
-    let conversation = host.call("botConversation", json!({"botId": lead, "peerId": reviewer})).await;
-    assert_eq!(conversation["entries"].as_array().unwrap().len(), 1);
+    let said = host.call("history", json!({"botId": conversation})).await;
+    assert_eq!(finals(&said), ["PERMISSION review the changes", "reply: PERMISSION review the changes"]);
     let recipient_history = host.call("history", json!({"botId": reviewer})).await;
     assert_eq!(finals(&recipient_history), Vec::<&str>::new(), "the answer is the lead's, not the reviewer's chat's");
-    // The request was a task in the reviewer's box: its trace is its thread's, not the reviewer's chat's.
     assert!(recipient_history["entries"].as_array().unwrap().iter().all(|e| e["kind"] != "user"));
-    let row = sync["bots"].as_array().unwrap().iter().find(|b| b["id"] == reviewer).expect("the reviewer's row");
-    let thread = row["work"][0]["thread"].as_str().expect("the request's thread").to_owned();
-    let trace = host.call("history", json!({"botId": thread})).await;
-    assert!(
-        trace["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["data"]["text"] == "reply: PERMISSION review the changes"),
-        "the reply remains available in the thread's trace"
-    );
     let lead_history = host.call("history", json!({"botId": lead})).await;
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
     let prompts = host.fixture_log("lead", "prompts.jsonl");
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].as_str().unwrap().contains("[Codync: reviewer replied to your message_bot request"));
+    assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
 }
 
 #[tokio::test]
@@ -194,8 +189,7 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
         let history = host.call("history", json!({"botId": bot})).await;
         let notices: Vec<_> = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice").collect();
         assert_eq!(notices.len(), 1);
-        assert_eq!(notices[0]["data"]["status"], "completed");
-        assert!(notices[0]["data"]["text"].as_str().unwrap().contains("Answer for the requesting bot"));
+        assert_eq!(notices[0]["data"]["conversation"]["status"], "completed");
         assert!(!history["entries"].as_array().unwrap().iter().any(|e| e["data"]["text"] == "Report for the user"));
         if bot == &reviewer {
             assert_eq!(finals(&history), Vec::<&str>::new());
@@ -209,16 +203,27 @@ async fn a_user_turn_beside_a_request_reports_in_the_recipient_chat() {
     let lead = host.bot("lead").await;
     let reviewer = host.bot("reviewer").await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
-    let permission = host.wait_for(&reviewer, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let permission = tokio::time::timeout(FLOW, async {
+        loop {
+            let sync = common::snapshot(&host.base, &host.token).await;
+            let entries = sync["entries"].as_array().unwrap();
+            if let Some(card) = entries.iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending") {
+                return card.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the conversation's approval card");
     host.call("send", json!({"botId": reviewer, "text": "REPORT"})).await;
-    host.call("respondPermission", json!({"entryId": permission["id"], "optionId": "allow"})).await;
     host.wait_for(&reviewer, |e| {
         e["kind"] == "agent" && e["data"]["final"] == true && e["data"]["text"] == "Second report for the user"
     })
     .await;
+    host.call("respondPermission", json!({"entryId": permission["id"], "optionId": "allow"})).await;
     host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: reply: PERMISSION review the changes").await;
     let sync = host.wait_finished().await;
-    // The request's limits were its thread's: the user's own turn in the chat reports as usual.
+    // The request's limits were its conversation's: the user's own turn in the chat reports as usual.
     let entries: Vec<_> = sync["entries"].as_array().unwrap().iter().filter(|e| e["botId"] == reviewer).collect();
     let reports: Vec<_> = entries
         .iter()
@@ -231,13 +236,8 @@ async fn a_user_turn_beside_a_request_reports_in_the_recipient_chat() {
     }));
     let prompts = host.fixture_log("reviewer", "prompts.jsonl");
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[0].as_str().unwrap().contains("Your final reply goes back to lead"));
+    assert!(prompts[0].as_str().unwrap().contains("sent you this request"));
     assert_eq!(prompts[1], "REPORT");
-    assert_eq!(
-        host.fixture_log("reviewer", "sessions.jsonl").len(),
-        2,
-        "the chat's session and the request's thread's"
-    );
 }
 
 #[tokio::test]
@@ -254,7 +254,7 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     host.call("send", json!({"botId": first, "text": "CHAIN"})).await;
     let handoffs = || async {
         let sync = common::snapshot(&host.base, &host.token).await;
-        sync["entries"].as_array().unwrap().iter().filter(|e| e["data"]["delegationId"].is_string()).count()
+        links(&sync).len()
     };
     common::eventually("the chain went on past 8 handoffs", FLOW, async || handoffs().await >= 12 * 2).await;
     // With the brake off (the default) `first`'s plan at 95% stops nothing; turned on, it pauses its next reply turn.

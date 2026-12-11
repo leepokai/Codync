@@ -7,6 +7,7 @@
 # cloud-key.yaml says), and INSTABOX_KEY, a key its InstaBox takes. Each run makes a cloud computer: run the phones one
 # after another, or on accounts of their own, and apart from `smoke`, whose welcome flow clears the sign-in:
 #   SIMCTL_CHILD_CODYNC_CLOUD_URL=<url> maestro --device <udid> test --include-tags cloud-first-run -e INSTABOX_KEY=<key> apps/maestro
+# maestro-run: not in CI: creates a real cloud computer with a provider key.
 appId: com.pokai.Codync.ios.dev
 tags:
   - cloud-first-run

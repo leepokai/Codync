@@ -137,7 +137,10 @@ acknowledgement in the original conversation. Repeated completed submissions
 return the completed entry. Verification failures remain pending so the user can
 correct credentials and retry. Current clients offer no way to cancel a request
 (it stays until it's done); `cancel: true` remains for older clients, and a
-cancelled request rejects submissions.
+cancelled request rejects submissions. A password, login, connector or app request nobody
+answers in 24 hours is marked `expired` (`market::requests::watch_age`, checked at host start
+and every ten minutes; `connection_request_expired`), so it stops counting as a card that waits
+on the user and clients show it as Expired.
 
 The host posts one more kind itself, `agent` (`market/agent_sign_in.rs`): when a bot's
 own agent (Claude Code…) refuses a turn because it needs signing in, the chat gets a

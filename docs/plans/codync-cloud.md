@@ -731,7 +731,7 @@ The Cloudflare Worker gates it: with `CLOUD_SECRET_KEYS` unset the apps show no 
 changes nothing; with it set, every signed-in account has Codync Cloud (no allowlist, the owner's call on 2026-11-09).
 
 1. **Dark merge into `dev`**: the branch split into reviewable commits that pass the pre-commit checks, the
-   `code-change` workflow with full e2e (it touches the host, every client and the Cloudflare Worker), `npm run deploy:dev`
+   `after-code-change` workflow with full e2e (it touches the host, every client and the Cloudflare Worker), `npm run deploy:dev`
    with migrations `0007`–`0009` on the dev D1 and dev's own `CLOUD_SECRET_KEYS`, then `npm run e2e:cloud` and the iPhone and
    Android apps against dev.
 2. **Launch on `main`**: done on 2026-11-09 with 2.43.1, the owner's call: migrations `0007`–`0009`, production's own

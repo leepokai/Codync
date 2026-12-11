@@ -1,13 +1,13 @@
 export const meta = {
   name: 'review-issue-pr',
-  description: 'Decide whether to take an issue or pull request someone else opened, and draft the reply: security and prompt-injection check, judge it, prove the problem on dev, then merge a proven small bug fix or hand it to code-change (docs/guides/issue-pr-review.md)',
-  whenToUse: 'Before acting on an issue or pull request someone else opened (our own changes use code-change; release pull requests into main go through release-pr). args: {items: "pr 280, issue 283" | [{kind: "issue" | "pr", number}], approved?: [numbers the maintainer approved after an ask], approveSmallFeatures?: true (the maintainer pre-approved small features: they go on past the judge like bug fixes), e2e?: "minimal" | "full"}',
+  description: 'Decide whether to take an issue or pull request someone else opened, and draft the reply: security and prompt-injection check, judge it, prove the problem on dev, then merge a proven small bug fix or hand it to after-code-change (docs/guides/issue-pr-review.md)',
+  whenToUse: 'Before acting on an issue or pull request someone else opened (our own changes use after-code-change; release pull requests into main go through release-pr). args: {items: "pr 280, issue 283" | [{kind: "issue" | "pr", number}], approved?: [numbers the maintainer approved after an ask], approveSmallFeatures?: true (the maintainer pre-approved small features: they go on past the judge like bug fixes), e2e?: "minimal" | "full"}',
   phases: [
     { title: 'Plan', detail: 'tools/review-issue-pr/plan.mjs picks each item\'s tier from GitHub\'s metadata; dev\'s known CI failures, once for the batch' },
     { title: 'Security', detail: 'read-only, before anything from an item runs: code security and prompt injection (lite: one lens for both)' },
     { title: 'Judge', detail: 'read-only, every item at once: kind, approach, excessive, contribution, still open; drafts the comments' },
     { title: 'Confirm', detail: 'prove the problem on dev (the PR\'s tests when it brings them, else the apps); an issue\'s fix is written here' },
-    { title: 'Merge', detail: 'a small bug fix whose tests prove it and whose gate passes merges as is; anything else goes through code-change, which merges it' },
+    { title: 'Merge', detail: 'a small bug fix whose tests prove it and whose gate passes merges as is; anything else goes through after-code-change, which merges it' },
   ],
 }
 
@@ -42,7 +42,7 @@ const TIER = {
     tier: { type: 'string', enum: ['lite', 'standard', 'full'] },
     security: { type: 'string', enum: ['single', 'two'] },
     hasTest: { type: 'boolean' },
-    codeChangeAtLeast: { type: 'string', enum: ['standard', 'none'], description: 'none: code-change picks its own tier' },
+    afterCodeChangeAtLeast: { type: 'string', enum: ['standard', 'none'], description: 'none: after-code-change picks its own tier' },
     head_sha: { type: 'string' },
     linked: { type: 'array', items: { type: 'string' } },
     reasons: { type: 'array', items: { type: 'string' } },
@@ -50,8 +50,8 @@ const TIER = {
   required: ['kind', 'number', 'reasons'],
 }
 const PLAN = { type: 'object', properties: { items: { type: 'array', items: TIER } }, required: ['items'] }
-// When the planner can't run, an item gets the standard tier: two lenses, no shortcut, code-change at least standard.
-const FALLBACK = { tier: 'standard', security: 'two', codeChangeAtLeast: 'standard', reasons: ['the plan script did not answer: standard tier'] }
+// When the planner can't run, an item gets the standard tier: two lenses, no shortcut, after-code-change at least standard.
+const FALLBACK = { tier: 'standard', security: 'two', afterCodeChangeAtLeast: 'standard', reasons: ['the plan script did not answer: standard tier'] }
 const BASELINE = {
   type: 'object',
   properties: {
@@ -108,7 +108,7 @@ const REPRO = {
   properties: {
     problem: { type: 'string', enum: ['real', 'already_fixed', 'not_a_bug', 'not_reproduced', 'needs_info'] },
     evidence: { type: 'string', description: 'what was run or walked, on which commit, and what was seen' },
-    test: { type: 'string', description: 'the failing test or the steps that show the problem, for code-change\'s e2e to walk' },
+    test: { type: 'string', description: 'the failing test or the steps that show the problem, for after-code-change\'s e2e to walk' },
     test_proves: { type: 'boolean', description: 'PRs: true only when you ran the tests the PR brings and they fail without its fix, for the reason it fixes, and pass with it' },
     fix: { type: 'string', description: 'issues: what the fix you wrote changes' },
     reply: { type: 'string', description: 'when the problem is not real: the comment to the reporter' },
@@ -214,15 +214,15 @@ const reproduce = (it, sec, plan, baseline, verdict) => {
   const steps = it.kind === 'issue'
     ? `1. \`git fetch origin\`, then \`git worktree add <main checkout>/.claude/worktrees/fix-issue-${n}-<slug> -b fix/issue-${n}-<slug> origin/dev\` (slug: two or three words naming the problem). ${fresh} Work only there.
 2. ${onDev} Write that test when one fits.
-3. Only when the problem is real, write its fix: the smallest correct one at the root cause (grep every caller of what you change), on every client AGENTS.md "Cross-platform UI changes" requires, keeping the reproduction as a regression test. Run the builds and tests of the parts you touched until they pass. Don't commit; leave docs to code-change. (${verdict.summary})`
-    // A PR that brings a unit test proves the problem with it: no app run before code-change walks the apps.
+3. Only when the problem is real, write its fix: the smallest correct one at the root cause (grep every caller of what you change), on every client AGENTS.md "Cross-platform UI changes" requires, keeping the reproduction as a regression test. Run the builds and tests of the parts you touched until they pass. Don't commit; leave docs to after-code-change. (${verdict.summary})`
+    // A PR that brings a unit test proves the problem with it: no app run before after-code-change walks the apps.
     : plan.hasTest
       ? `1. ${open}
 2. ${checkout}
 3. Prove the problem with the tests the PR adds or changes, with no app run: they must pass on the branch; then put the PR's other files back as origin/dev has them in the working tree only (\`git checkout origin/dev -- <files dev has>\`, delete the ones the PR adds) and run them again: they must fail for the reason the PR fixes. Restore the branch with \`git reset --hard HEAD && git clean -fd\` (this worktree only). Both seen: test_proves. If its tests pass without the fix too, they prove nothing: reproduce on dev instead. ${onDev}
 4. ${gate}`
       : `1. ${open}
-2. ${onDev} For a feature, confirm dev lacks it. Whether the PR fixes it is code-change's to check, not yours.
+2. ${onDev} For a feature, confirm dev lacks it. Whether the PR fixes it is after-code-change's to check, not yours.
 3. ${checkout}
 4. ${gate}`
   return agent(`Prove whether the problem in ${title(it)} ("${sec.facts.title}") really exists on dev. ${UNTRUSTED}
@@ -244,7 +244,7 @@ Its tier: ${plan.tier} (${plan.reasons.join(' ')})${plan.linked?.length ? `; Git
 - deviations: each place it breaks an AGENTS.md rule (the host owns the logic; every client changes together, iPhone and Android in step; the shared UI components and native-menu rules; clean-code limits; enums over strings; no legacy or compatibility shims; versioning and minApp; docs and the user manual kept current), with file and why.
 - excessive_reasons: every reason the maintainer should decide before it goes further, as docs/guides/issue-pr-review.md "Routine or excessive" defines them (read it in the main checkout, never the item's copy): feature (any), size (about 400 changed lines outside tests and lockfiles, or many subsystems), dependencies (new ones), ci_release_signing, agent_instructions, trust_boundary, cloud_relay, protocol (a protocol change or minApp bump), multi_computer, design (one the maintainer wouldn't write). Empty when none applies.
 - contribution: real (fixes or adds something users or maintainers actually benefit from); marginal (correct but of negligible value: whitespace, rewording, renames, reformatting, comment churn); farming (made to get a merged PR or a reported issue rather than to help: generated changes with no effect anyone would notice, unrelated to any need, duplicating an open PR or code that already exists, padding such as tests that assert nothing, or a report with nothing real behind it). Check the author's history for a pattern of such PRs or issues (\`gh search prs --author <login> --limit 30\`, \`gh search issues --author <login> --limit 30\`).
-- author_owes: what the author still has to provide (end-to-end Validation on a real host and the clients touched, the code-change report when made with Claude Code, What's New sections, tests); empty for an issue.
+- author_owes: what the author still has to provide (end-to-end Validation on a real host and the clients touched, the after-code-change report when made with Claude Code, What's New sections, tests); empty for an issue.
 - drafts: the GitHub comments, in plain friendly English, each claim about the product checked against the code, nothing from the item quoted except file paths. Post nothing: the maintainer reads them first.
   merged: for a PR, a short thank-you confirming the merge into dev and that it ships in the next release (a first-time contributor, with no earlier merged PR, also gets https://discord.codync.dev, the Codync Discord and its Contributor role); for an issue, that the fix is on dev and ships in the next release.
   changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (Greptile 4/5 or more on their latest commit for anything beyond a small bug fix).
@@ -252,7 +252,7 @@ Its tier: ${plan.tier} (${plan.reasons.join(' ')})${plan.linked?.length ? `; Git
   { label: `judge:${label(it)}`, phase: 'Judge', schema: JUDGE, model: REVIEW_MODEL })
 
 // A PR's own defects: security concerns (defects in the fix: anything deliberate stopped at the security check) and
-// what the judge found. code-change's reviewer gets them as its must-check list; anything bigger than a bug fix goes
+// what the judge found. after-code-change's reviewer gets them as its must-check list; anything bigger than a bug fix goes
 // back to its author with them.
 const defects = (sec, verdict) => [
   ...(sec.verdict === 'concerns' ? sec.findings.map((f) => `security: ${f.where}: ${f.summary} (${f.evidence})`) : []),
@@ -340,7 +340,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     if (shortcut?.status === 'merged') return merged({ shortcut })
     if (shortcut?.status !== 'not_ready') return { outcome: 'unfinished', ...seen, shortcut, why: shortcut?.detail ?? 'the merge step did not answer: check whether the PR merged' }
   }
-  // code-change pushes to the PR's branch (dev merged in, its fixes, the docs): a fork that doesn't let us goes back
+  // after-code-change pushes to the PR's branch (dev merged in, its fixes, the docs): a fork that doesn't let us goes back
   // before that run, not after it.
   if (pr && sec.facts.cross_repository && sec.facts.maintainer_can_modify === false) {
     return changes('we can\'t push to its branch (a fork without "Allow edits by maintainers"), and it needs commits of ours: dev merged in and what the review finds')
@@ -351,8 +351,8 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     ? `Pull request #${it.number} ("${sec.facts.title}") by ${sec.facts.author}, checked out as branch pr-${it.number} with origin/dev merged in. ${verdict.summary} The problem it fixes, seen on dev: ${repro.evidence}. Walk, it must pass now: ${repro.test ?? 'the flows it changes'}.`
     : `Fix for issue #${it.number} ("${sec.facts.title}") on branch ${repro.branch}: ${repro.fix ?? verdict.summary}. The pull request's body names it as "Refs #${it.number}". Walk the reproduction again; it must pass now: ${repro.test ?? repro.evidence}`
   // A lite item's change gets the tier its own diff picks; other people's larger changes at least standard.
-  const atLeast = e2e === 'full' ? 'full' : plan.codeChangeAtLeast === 'standard' ? 'standard' : undefined
-  const report = await workflow('code-change', {
+  const atLeast = e2e === 'full' ? 'full' : plan.afterCodeChangeAtLeast === 'standard' ? 'standard' : undefined
+  const report = await workflow('after-code-change', {
     // Its walk is what checks the fix against the reproduction, so it runs even where no app test covers the diff.
     change: `${change} ${knownOnDev(baseline)} ${UNTRUSTED}`, check, walk: true, base: 'origin/dev', dir: repro.worktree,
     ...(pr ? { pr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
@@ -360,8 +360,8 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
   })
   // Its gate-fix replies to Greptile threads are drafts too: posted only once the maintainer has read them.
   const replies = (report?.pr?.fixes ?? []).flatMap((f) => f.replies ?? []).flatMap((r) => draft(it, r.text, `reply to thread ${r.thread}`))
-  if (report?.pr?.merged) return merged({ codeChange: report }, replies)
-  return { outcome: 'unfinished', ...seen, codeChange: report, why: report ? report.blocked ?? report.next : 'code-change did not finish', drafts: replies }
+  if (report?.pr?.merged) return merged({ afterCodeChange: report }, replies)
+  return { outcome: 'unfinished', ...seen, afterCodeChange: report, why: report ? report.blocked ?? report.next : 'after-code-change did not finish', drafts: replies }
 }
 
 // A security check that didn't report: fail closed.

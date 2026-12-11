@@ -29,6 +29,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { avdName, emulators, serialOf } from './android-emulator.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
@@ -141,7 +142,7 @@ function sandbox() {
 
 /**
  * The phone this computer walks, as Maestro's `--device` (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): on a
- * Mac the worktree's booted simulator `Codync <name>`, elsewhere the running emulator. CI covers the other phone;
+ * Mac the worktree's booted simulator `Codync <name>`, elsewhere its running emulator `codync-<name>`. CI covers the other phone;
  * `--devices` names any others.
  */
 function devices(name) {
@@ -150,8 +151,8 @@ function devices(name) {
     const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
     return [sim?.udid].filter(Boolean)
   }
-  const emulator = output('adb', ['devices'])?.split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
-  return [emulator?.[0]].filter(Boolean)
+  // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
+  return [serialOf(avdName(name)) ?? (process.env.CI ? emulators()[0] : null)].filter(Boolean)
 }
 
 /** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
@@ -256,7 +257,7 @@ async function main() {
   if (!flows.length) return console.log('No flow left to run here.')
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
-  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : 'No running emulator: start it first (docs/guides/dev-app.md#worktree-sandboxes).')
+  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
   const runs = planRuns(flows)
   const release = values['dry-run'] ? () => {} : lock()
   let failed = 0

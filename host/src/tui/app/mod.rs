@@ -290,7 +290,8 @@ pub struct App {
     /// The replay cutoff from hosts that don't send a catch-up count.
     replay_rev: i64,
     catch_up_left: Option<u64>,
-    replayed_deletions: HashMap<String, i64>,
+    // The current stream's tombstones, including deletes staged during recovery.
+    bot_deletions: HashMap<String, i64>,
     completions_before_live: HashSet<String>,
     streamed_completions: HashMap<String, (Option<i64>, Option<String>)>,
     legacy_replies: HashMap<String, HashMap<i64, completion_history::ObservedReply>>,
@@ -420,7 +421,7 @@ impl App {
             stream_since: 0,
             replay_rev: 0,
             catch_up_left: None,
-            replayed_deletions: HashMap::new(),
+            bot_deletions: HashMap::new(),
             completions_before_live: HashSet::new(),
             streamed_completions: HashMap::new(),
             legacy_replies: HashMap::new(),

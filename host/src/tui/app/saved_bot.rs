@@ -30,6 +30,17 @@ pub struct Check {
 enum HeldRevision {
     Missing,
     Present(Option<i64>),
+    Deleted(i64),
+}
+
+impl HeldRevision {
+    fn accepts(self, incoming: Option<i64>, before: Option<Self>) -> bool {
+        match self {
+            Self::Missing => before.is_none_or(|before| before == self),
+            Self::Present(seen) => before == Some(self) || incoming >= seen,
+            Self::Deleted(at) => incoming > Some(at),
+        }
+    }
 }
 
 impl App {
@@ -60,9 +71,11 @@ impl App {
             self.check_saved_bots();
             return;
         }
-        // The event stream may already have a newer version of this bot.
-        if self.bots.get(id).is_none_or(|held| held.rev <= rev) {
+        let held = self.held_bot_revision(id);
+        if held.accepts(rev, None) {
             self.upsert_bot(bot, false);
+        } else if matches!(held, HeldRevision::Deleted(_)) {
+            return self.save_failed(save, UNCONFIRMED_SAVE.into());
         }
         self.finish_save(save, id);
     }
@@ -103,10 +116,10 @@ impl App {
         }
         if let Some(row) = row {
             let held = self.held_bot_revision(id);
-            if held == before || matches!(held, HeldRevision::Present(seen) if seen <= current_rev) {
+            if held.accepts(current_rev, Some(before)) {
                 self.upsert_bot(&row, false);
             }
-            if self.bots.get(id).is_some_and(|bot| bot.rev >= *rev) {
+            if matches!(self.held_bot_revision(id), HeldRevision::Present(seen) if seen >= *rev) {
                 self.finish_save(*save, id);
                 return;
             }
@@ -115,6 +128,9 @@ impl App {
     }
 
     fn held_bot_revision(&self, id: &str) -> HeldRevision {
+        if let Some(&deleted) = self.bot_deletions.get(id) {
+            return HeldRevision::Deleted(deleted);
+        }
         self.bots.get(id).map_or(HeldRevision::Missing, |bot| HeldRevision::Present(bot.rev))
     }
 

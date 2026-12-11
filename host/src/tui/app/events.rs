@@ -68,7 +68,7 @@ impl App {
                 self.replay_chats = None;
                 if let Some(receipts) = self.replay_sends.as_mut() {
                     receipts.clear();
-                    self.replayed_deletions.clear();
+                    self.bot_deletions.clear();
                 }
                 // The next connection may reach another host: nothing goes by this one's version.
                 self.host_version.clear();
@@ -99,7 +99,7 @@ impl App {
                 self.reply = None;
                 self.pick = None;
                 self.find = None;
-                self.replayed_deletions.clear();
+                self.bot_deletions.clear();
                 self.replay_sends = Some(HashSet::new());
                 self.replay_chats = None;
                 for send in self.sends.values_mut() {
@@ -126,7 +126,7 @@ impl App {
                 self.reload_open_libraries();
                 if let Some(receipts) = self.replay_sends.take() {
                     let deleted: Vec<_> = self
-                        .replayed_deletions
+                        .bot_deletions
                         .iter()
                         .filter(|(id, rev)| self.bots.get(*id).and_then(|bot| bot.rev).is_none_or(|seen| seen <= **rev))
                         .map(|(id, _)| id.clone())
@@ -190,7 +190,7 @@ impl App {
                 self.send_receipt_ready = true;
                 self.send_receipts.received_hello(self.send_receipt_connection);
                 self.stream_host = v["hostId"].as_str().map(str::to_owned);
-                self.replayed_deletions.clear();
+                self.bot_deletions.clear();
                 self.completions_before_live.clear();
                 if self.catch_up_left.is_some() {
                     self.completions_before_live
@@ -247,30 +247,31 @@ impl App {
         let bot = &event["bot"];
         let rev = event["rev"].as_i64();
         let live = catch_up_left.map_or_else(|| rev.is_none_or(|rev| rev > self.replay_rev), |left| left == 0);
-        let replaying = catch_up_left.is_some_and(|left| left > 0);
         let recovering = self.replay_sends.is_some();
         let deleted = bot["deleted"] == true;
         let refreshing = !live && !deleted && self.replay_chats.is_some();
         if let Some(id) = bot["id"].as_str() {
             let bot_rev = rev.or_else(|| bot["rev"].as_i64());
-            let deletion_rev = self.replayed_deletions.get(id).copied();
+            let deletion_rev = self.bot_deletions.get(id).copied();
             if !deleted && deletion_rev.is_none_or(|deleted| bot_rev.is_some_and(|incoming| incoming > deleted)) {
                 self.note_streamed_completion(id, bot, bot_rev, live);
             }
             let held_rev = self.bots.get(id).and_then(|bot| bot.rev);
             let previous_rev = held_rev.max(deletion_rev);
-            if (catch_up_left == Some(0) || recovering || deletion_rev.is_some())
+            if (deleted || catch_up_left == Some(0) || recovering || deletion_rev.is_some())
                 && bot_rev.zip(previous_rev).is_some_and(|(incoming, previous)| {
                     incoming < previous || (incoming == previous && (!refreshing || deletion_rev == Some(incoming)))
                 })
             {
                 return;
             }
-            if (replaying || recovering) && deleted {
-                self.replayed_deletions.insert(id.to_owned(), bot_rev.unwrap_or_default());
+            if deleted {
+                self.bot_deletions.insert(id.to_owned(), bot_rev.or(deletion_rev).unwrap_or_default());
                 if recovering {
                     return;
                 }
+            } else if deletion_rev.is_some() && (!recovering || bot_rev > deletion_rev) {
+                self.bot_deletions.remove(id);
             }
             if refreshing && let Some(chats) = self.replay_chats.as_mut() {
                 let chat = chats.entry(id.to_owned()).or_default();
@@ -346,7 +347,7 @@ impl App {
         for (id, ReplayChat { entries, snapshot, verified_sends }) in chats {
             if let Some((rev, bot)) = snapshot
                 && self.bots.get(&id).is_some_and(|held| held.rev == Some(rev))
-                && self.replayed_deletions.get(&id).is_none_or(|&deleted| deleted < rev)
+                && self.bot_deletions.get(&id).is_none_or(|&deleted| deleted < rev)
             {
                 self.apply_bot_event(&bot, false);
             }
@@ -587,6 +588,9 @@ impl App {
             return;
         }
         let Some(mut new) = Bot::parse(v) else { return };
+        if self.bot_deletions.get(id).is_some_and(|&deleted| new.rev > Some(deleted)) {
+            self.bot_deletions.remove(id);
+        }
         if !self.can_show_legacy_completion(&new)
             && let Some(lookup) = self.completion_lookups.get_mut(id)
         {
@@ -3260,6 +3264,86 @@ mod tests {
             }),
         );
         (routes, reads)
+    }
+
+    fn saving_new_bot(app: &mut App) -> After {
+        app.new_bot();
+        let request = uuid::Uuid::new_v4();
+        let Some(Overlay::NewBot(form)) = app.overlays.last_mut() else { panic!("the create form opens") };
+        form.saving = Some(request);
+        After::Saved(app.bot_save(request))
+    }
+
+    fn deleted_bot_event(id: &str, rev: i64) -> Value {
+        json!({"type": "bot", "rev": rev, "bot": {"id": id, "deleted": true}})
+    }
+
+    fn assert_bot_save_keeps_the_create_form(app: &App) {
+        let Some(Overlay::NewBot(form)) = app.overlays.last() else { panic!("the create form stays open") };
+        assert!(form.saving.is_none() && form.error.is_some());
+    }
+
+    #[tokio::test]
+    async fn bot_save_recheck_cannot_resurrect_a_bot_missing_before_its_deletion() {
+        let (routes, mut reads) = delayed_bot_read();
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        app.select("a");
+        let save = saving_new_bot(&mut app);
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(31, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        let saved = restored_bot("b", "Created then deleted", 30);
+        app.on_msg(Msg::Reply(save, Ok(json!({"bot": saved["bot"]}))));
+        let (request, snapshot) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        assert_eq!(request, json!({"botId": "b"}));
+        assert!(!app.bots.contains_key("b"), "not even the creation reached the main stream");
+        reconnect.send(deleted_bot_event("b", 32)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        snapshot.send((StatusCode::OK, json!({"hostId": "host", "bot": saved["bot"]}))).unwrap();
+        read_bot_snapshot(&mut app, &mut messages).await;
+
+        assert!(!app.bots.contains_key("b"), "an older getBot snapshot cannot undo a streamed deletion");
+        assert_eq!(app.selected.as_deref(), Some("a"));
+        assert_bot_save_keeps_the_create_form(&app);
+    }
+
+    #[test]
+    fn bot_save_reply_cannot_undo_a_deletion_on_the_same_connection() {
+        for rev in [Some(30), Some(31), None] {
+            let mut app = test_app();
+            app.on_msg(Msg::Event(restore_hello(20, 0)));
+            let save = saving_new_bot(&mut app);
+            app.on_msg(Msg::Event(restored_bot("b", "Created", 30)));
+            app.on_msg(Msg::Event(deleted_bot_event("b", 31)));
+            app.on_msg(Msg::Reply(save, Ok(json!({"bot": {"id": "b", "name": "Old", "rev": rev}}))));
+            assert!(!app.bots.contains_key("b"), "a save at {rev:?} cannot undo the deletion at 31");
+            assert!(app.selected.is_none());
+            assert_bot_save_keeps_the_create_form(&app);
+        }
+    }
+
+    #[tokio::test]
+    async fn bot_save_recheck_accepts_a_snapshot_newer_than_the_deletion() {
+        let (routes, mut reads) = delayed_bot_read();
+        let (RestoredStream { mut app, mut requests, mut messages, events }, _) = starting_at_revision(routes).await;
+        let save = After::Saved(app.bot_save(uuid::Uuid::new_v4()));
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 20).await;
+        reconnect.send(restore_hello(31, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        let saved = restored_bot("a", "Saved", 30);
+        app.on_msg(Msg::Reply(save, Ok(json!({"bot": saved["bot"]}))));
+        let (_, snapshot) = tokio::time::timeout(Duration::from_secs(2), reads.recv()).await.unwrap().unwrap();
+        assert_eq!(app.bots["a"].name, "Alpha");
+        reconnect.send(deleted_bot_event("a", 32)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        let recreated = restored_bot("a", "Recreated", 33);
+        snapshot.send((StatusCode::OK, json!({"hostId": "host", "bot": recreated["bot"]}))).unwrap();
+        read_bot_snapshot(&mut app, &mut messages).await;
+        assert_eq!(app.bots.get("a").map(|bot| bot.name.as_str()), Some("Recreated"));
     }
 
     #[tokio::test]

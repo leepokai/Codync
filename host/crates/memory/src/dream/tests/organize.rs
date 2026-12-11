@@ -94,7 +94,7 @@ fn loose_lines_are_filed_once_without_new_words() {
         mark_filed(&conn, Some("a"), &line.text).unwrap();
     }
     seed(&conn, Author::App, "- Opens a PR\n- Likes tea\n");
-    assert!(run(&conn, &[], plan()).0.files.is_empty());
+    assert!(run(&conn, &[], plan()).0.files.is_empty(), "filed once");
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn a_line_already_under_a_heading_stays() {
     let conn = db();
     seed(&conn, Author::Bot, "## codync\n- Opens a PR\n");
     let plan = Plan { file: vec![filing("Opens a PR", "other")], ..Plan::default() };
-    assert!(run(&conn, &[], plan).0.files.is_empty());
+    assert!(run(&conn, &[], plan).0.files.is_empty(), "nothing to file");
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn repeats_merge_into_one_line_but_never_the_users() {
 
     // What the user had forgotten doesn't come back as a merge.
     store::bury(&conn, Some("a"), ["Opens PRs into dev"], []).unwrap();
-    assert!(run(&conn, &[], plan()).0.files.is_empty());
+    assert!(run(&conn, &[], plan()).0.files.is_empty(), "the forgotten line stays out");
 
     for author in [Author::User, Author::App] {
         let conn = db();

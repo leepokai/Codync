@@ -15,9 +15,11 @@ const afterCodeChange = { e2e: { checks: [{ result: 'pass' }] }, review: { needs
 const run = async (answers, extra = {}) => {
   const args = extra === null ? {} : { merge: true, ...extra }
   const calls = []
+  const models = {}
   const seen = {}
   const agent = async (prompt, opts) => {
     calls.push(opts.label)
+    models[opts.label.split(':')[0]] = opts.model
     const key = Object.keys(answers).filter((k) => opts.label.startsWith(k)).sort((a, b) => b.length - a.length)[0]
     const a = key ? answers[key] : null
     if (typeof a === 'function') return a(prompt, opts)
@@ -33,7 +35,7 @@ const run = async (answers, extra = {}) => {
     return Object.hasOwn(answers, 'after-code-change') ? answers['after-code-change'] : afterCodeChange
   }
   const r = await body(args, agent, async () => [], () => {}, () => {}, workflow)
-  return { r, calls }
+  return { r, calls, models }
 }
 
 let failures = 0
@@ -47,8 +49,8 @@ const ready = { status: 'ready', head: sha('a'), findings: [], detail: '' }
 const notReady = { status: 'not_ready', head: sha('b'), findings: ['ci: host clippy'], detail: '' }
 const fixed = { applied: ['fixed clippy'], rerun: [], refuted: [], needs_maintainer: [], tests: 'ok' }
 const merged = { status: 'merged', merge_commit: sha('m'), detail: '' }
-const followed = { status: 'done', detail: '' }
-const base = { inspect: facts, prepare: prepared, merge: merged, 'follow-up': followed }
+const cleaned = { status: 'done', detail: '' }
+const base = { inspect: facts, prepare: prepared, merge: merged, cleanup: cleaned }
 const cloudReady = { status: 'ready', main_needs: [], detail: '' }
 const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; return f }
 
@@ -59,7 +61,7 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
 {
   const merge = capture(merged)
   const { r, calls } = await run({ ...base, merge, 'gate:': [notReady, { ...ready, head: sha('c') }], 'fix:': [fixed] })
-  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,fix:1,gate:2,merge,follow-up', 'a fixed failure merges after the next round, with the tier left to the plan: ' + calls)
+  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,fix:1,gate:2,merge,cleanup', 'a fixed failure merges after the next round, with the tier left to the plan: ' + calls)
   check(/gh pr merge 600 /.test(merge.prompt) && merge.prompt.includes('--match-head-commit ' + sha('c')), 'the merge pins the PR and the head the last gate passed')
 }
 {
@@ -120,28 +122,26 @@ for (const status of ['timed_out', 'failed']) {
 }
 {
   const { r, calls } = await run({ ...base, merge: { status: 'merge_failed', detail: 'conflict' }, 'gate:': [ready] })
-  check(r.outcome === 'stopped' && !calls.includes('follow-up'), 'a failed merge stops before the follow-up')
-  const unfinished = await run({ ...base, 'follow-up': null, 'gate:': [ready] })
-  check(unfinished.r.outcome === 'merged_incomplete' && /git merge --no-edit origin\/release\/2\.52\.1/.test(unfinished.r.next), 'a merged release whose follow-up did not finish says what is left')
+  check(r.outcome === 'stopped' && !calls.includes('cleanup'), 'a failed merge stops before the cleanup')
+  const unfinished = await run({ ...base, cleanup: null, 'gate:': [ready] })
+  check(unfinished.r.outcome === 'merged_incomplete' && /git worktree remove --force \/w/.test(unfinished.r.next), 'a merged release whose local cleanup did not finish says what is left')
 }
 {
   const prepare = capture(prepared)
-  const followUp = capture(followed)
-  const { r } = await run({ ...base, prepare, 'follow-up': followUp, inspect: { ...facts, needs_bump: true }, 'gate:': [ready] })
-  check(r.outcome === 'released' && /bump-version\.py patch\|minor/.test(prepare.prompt) && /Auto Tag/.test(followUp.prompt), 'shipped code with the version at the tag bumps and watches the tag')
-  const docsOnly = await run({ ...base, prepare, 'follow-up': followUp, inspect: { ...facts, needs_bump: true, ships_code: false }, 'gate:': [ready] })
-  check(docsOnly.r.outcome === 'released' && !/bump-version/.test(prepare.prompt) && /no bump/.test(prepare.prompt) && !/cargo build/.test(prepare.prompt) && !/Auto Tag/.test(followUp.prompt), 'no shipped code: no bump, no real agents, no tag to watch')
+  const { r } = await run({ ...base, prepare, inspect: { ...facts, needs_bump: true }, 'gate:': [ready] })
+  check(r.outcome === 'released' && /bump-version\.py patch\|minor/.test(prepare.prompt) && /Auto Tag creates v2\.52\.1/.test(r.next) && /Don't poll/.test(r.next), 'shipped code with the version at the tag bumps; CI does the tag and the release runs, nothing polls them: ' + r.next)
+  const docsOnly = await run({ ...base, prepare, inspect: { ...facts, needs_bump: true, ships_code: false }, 'gate:': [ready] })
+  check(docsOnly.r.outcome === 'released' && !/bump-version/.test(prepare.prompt) && /no bump/.test(prepare.prompt) && !/cargo build/.test(prepare.prompt) && !/Auto Tag creates/.test(docsOnly.r.next), 'no shipped code: no bump, no real agents, no tag')
 }
 {
-  const followUp = capture(followed)
+  const cleanup = capture(cleaned)
   const prereq = capture({ ...cloudReady, main_needs: ['secret FOO (created)'] })
-  const withCloud = { ...base, 'follow-up': followUp, 'prereq:cloud': prereq, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] }
-  const { r, calls } = await run(withCloud)
-  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,prereq:cloud,merge,follow-up', 'cloud/ is checked before the merge and nothing deploys from here: ' + calls)
-  check(/Never apply migrations or deploy/.test(prereq.prompt) && !/deploy:main/.test(followUp.prompt), 'the prerequisite check and the follow-up never deploy')
-  check(followUp.prompt.includes('cloudflare-deploy.yml') && followUp.prompt.includes('--commit $(gh pr view 600 ') && /is NOT rerun by you/.test(followUp.prompt), 'the follow-up watches the Cloudflare deploy of the merge commit and never reruns it')
-  const cleanupStep = followUp.prompt.slice(followUp.prompt.indexOf('Cleanup:'))
-  check(!/pull --rebase --autostash/.test(followUp.prompt) && /pull --ff-only origin dev/.test(cleanupStep), 'cleanup never autostashes the shared checkout')
+  const withCloud = { ...base, cleanup, 'prereq:cloud': prereq, inspect: { ...facts, cloud_changed: true }, 'gate:': [ready] }
+  const { r, calls, models } = await run(withCloud)
+  check(r.outcome === 'released' && calls.join() === 'inspect,prepare,gate:1,prereq:cloud,merge,cleanup', 'cloud/ is checked before the merge and nothing deploys or follows up from here: ' + calls)
+  check(/Never apply migrations or deploy/.test(prereq.prompt) && !/deploy:main/.test(cleanup.prompt), 'the prerequisite check and the cleanup never deploy')
+  check(/git worktree remove --force \/w/.test(cleanup.prompt) && !/origin dev|push/.test(cleanup.prompt.split('Nothing else')[0].replace(/The repository is[^]*?never --no-verify, never force-push\./, '')), 'the cleanup only removes the local worktree and branch')
+  check(models.inspect === 'sonnet' && models.gate === 'sonnet' && models.merge === 'haiku' && models.cleanup === 'haiku' && models.prepare === undefined, 'mechanical steps run on cheaper models, judgment ones keep theirs: ' + JSON.stringify(models))
   const held = await run({ ...withCloud, 'prereq:cloud': { ...cloudReady, status: 'needs_maintainer', detail: 'secret BAR' } })
   check(held.r.outcome === 'ask' && !held.calls.includes('merge'), 'a cloud prerequisite only the maintainer can make asks before merging')
 }
@@ -178,9 +178,9 @@ for (const status of ['timed_out', 'failed']) {
 
 {
   const plainCall = await run({ ...base, 'gate:': [ready] }, null)
-  check(plainCall.r.outcome === 'ready' && !['cloud', 'merge', 'follow-up'].some((c) => plainCall.calls.includes(c)), 'a plain "pr to main" with no args stops at the green gate: ' + plainCall.calls)
+  check(plainCall.r.outcome === 'ready' && !['cloud', 'merge', 'cleanup'].some((c) => plainCall.calls.includes(c)), 'a plain "pr to main" with no args stops at the green gate: ' + plainCall.calls)
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed] }, { merge: false })
-  check(r.outcome === 'ready' && r.pr === 600 && !calls.includes('merge') && !calls.includes('follow-up'), 'without merge: true it stops once the gate passes: ' + calls)
+  check(r.outcome === 'ready' && r.pr === 600 && !calls.includes('merge') && !calls.includes('cleanup'), 'without merge: true it stops once the gate passes: ' + calls)
   const own = { number: 650, head: 'release/2.52.1', cross_repository: false }
   const prepare = capture({ ...prepared, pr: 650 })
   const again = await run({ ...base, prepare, 'gate:': [ready], inspect: { ...facts, open_prs: [own] } })

@@ -223,5 +223,21 @@ for (const [what, judged] of [['farming', { ...feature, contribution: 'farming' 
   check(x.outcome === 'ask' && !x.ran('confirm:'), `pre-approval doesn't cover ${what}: ${x.outcome}`)
 }
 
+// Outside code (docs/guides/security-check.md#running-outside-code): an outside PR's code runs only in the VM, with
+// its git hooks off, until the maintainer approves it for this Mac; our own PRs run here as before.
+x = await run('pr 60', pr)
+check(x.passed['code-change'].untrusted === true && x.results[0].ranOn.includes('VM'), `an outside PR runs in the VM: ${JSON.stringify(x.passed['code-change'].untrusted)}`)
+check(x.prompts['confirm:pr#60'].includes('untrusted-vm.py run') && x.prompts['confirm:pr#60'].includes('GIT_CONFIG_VALUE_0=/dev/null gh pr checkout'), 'confirm runs its code in the VM and checks it out with its hooks off')
+x = await run('pr 61', { ...pr, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(x.passed['code-change'].untrusted === undefined && !x.prompts['confirm:pr#61'].includes('untrusted-vm.py') && x.results[0].ranOn.startsWith('our own'), 'our own PR keeps the local flow')
+x = await run('pr 62', { ...pr, 'security:': { ...clean, facts: { ...facts, external: undefined } } })
+check(x.passed['code-change'].untrusted === true, 'an author nobody named counts as outside')
+x = await run({ items: 'pr 63', runOnMac: [63] }, pr)
+check(x.passed['code-change'].untrusted === undefined && !x.prompts['confirm:pr#63'].includes('untrusted-vm.py') && x.results[0].ranOn.includes('approved by the maintainer'), 'an approved outside PR runs on this Mac, and the report says the maintainer approved')
+x = await run('pr 64', { ...pr, codeChange: { blocked: 'waits', macApproval: 'the walk needs this Mac: the iPhone simulator flows (chat)', next: 'n', e2e: { checks: [] } } })
+check(x.outcome === 'approve_mac' && x.results[0].why.includes('iPhone') && x.results[0].next.includes('runOnMac'), `a walk that needs this Mac asks the maintainer: ${x.outcome}`)
+x = await run('pr 65', { ...short, ...planOf(tier(65, 'lite', { files: [{ path: 'host/src/chat/a.rs', additions: 10 }, { path: 'host/src/chat/a_tests.rs', additions: 20 }] })) })
+check(x.ran('shortcut:') && x.prompts['confirm:pr#65'].includes('untrusted-vm.py run'), 'the shortcut proves an outside PR\'s tests in the VM too')
+
 if (failures) process.exit(1)
 console.log('ok')

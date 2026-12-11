@@ -9,7 +9,16 @@ too. Release pull requests into `main` go through the `release-pr` workflow ([Gi
 ```
 Workflow({ name: "review-issue-pr", args: { items: "pr 280, issue 283" } })
 Workflow({ name: "review-issue-pr", args: { items: "pr 743, pr 745, issue 763", approveSmallFeatures: true } })
+Workflow({ name: "review-issue-pr", args: { items: "pr 812", runOnMac: [812] } })   // after the maintainer approved it
 ```
+
+**Outside code runs in a VM.** A PR whose author isn't the maintainer (`leepokai`; our own bots and agents open PRs as
+the maintainer, so theirs run here as before) is an *outside* PR. Its code (build scripts, tests, its tools and git
+hooks) never runs on this Mac until the maintainer has read its diff and approved that on a card: before that, every
+build, test and walk of it runs in the `codync-untrusted` Lima VM, which holds none of this Mac's accounts
+([running outside code](security-check.md#running-outside-code)). Steps only this Mac can do (the iPhone simulator,
+the macOS app) end the item as `approve_mac`; on a yes, rerun it with `runOnMac: [<number>]`, and its result says the
+maintainer approved (`ranOn`).
 
 Each item gets a [tier](#tiers) from its diff, so a batch spends the heavy steps only where they matter.
 
@@ -59,7 +68,8 @@ added to the policy's paths, and a new trigger of those three to its events.
    wrote or pictured is no proof. A PR that brings a unit test: the test passes on its branch and fails with its
    other files put back as dev has them, with no app run (a test that passes either way proves nothing). Otherwise
    reproduce it the way a user meets it, with a failing test below the UI or on the real apps. Not reproduced: stop
-   and reply. An issue's fix is written right here, keeping the reproduction as a regression test. A PR's branch
+   and reply. An outside PR's branch is checked out with its git hooks off, and its tests run in the VM; reproducing
+   on `dev` before the checkout runs our own code, so it may use this Mac. An issue's fix is written right here, keeping the reproduction as a regression test. A PR's branch
    (its head must be the security-checked commit) gets `origin/dev` merged into it, never rebased. Failures dev's
    CI already has, read once for the batch, count as preexisting without more proof.
 4. **Merge.** A PR takes the **shortcut** when all of these hold, and is squash-merged as it is, with no reviewer
@@ -72,7 +82,9 @@ added to the policy's paths, and a new trigger of those three to its events.
      **4/5 or more** (`python3 tools/pr-gate.py <n>`; read the score, since the *Greptile Review* check passes
      whatever it is).
 
-   Everything else goes to [`code-change`](code-change.md) on the worktree: e2e with the PR applied (the
+   Everything else goes to [`code-change`](code-change.md) on the worktree (for an outside PR not yet approved for
+   this Mac, with `untrusted: true`: every step runs its code in the VM, and a walk that needs this Mac stops before
+   the review as `approve_mac`): e2e with the PR applied (the
    reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
    then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
@@ -143,6 +155,7 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
 | `changes` | A wrong approach, a conflict with `dev`, an approved feature below Greptile 4/5 or with defects of its own, or a fork we can't push to that the shortcut didn't merge (code-change needs to push) | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |
+| `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `runOnMac: [N]`. The worktree is kept. |
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:

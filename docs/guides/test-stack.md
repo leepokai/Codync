@@ -26,6 +26,23 @@ Screenshots and traces work the same headless: `page.screenshot()` and `trace: '
 
 A test that gives its host a stub CLI (a fake `ps`, `gh` or agent) puts the stub's folder in `CODYNC_PATH_FIRST` (`common::PATH_FIRST`), not first on `PATH`: a host puts the login shell's `PATH` ahead of the one it started on, so a real CLI of the same name there would win over a stub on `PATH` (`tests/search_path_e2e.rs` checks that order).
 
+### Tests never see the real home
+
+Every test runner gives its tests an empty home folder of their own: `node tools/temp-home.mjs <command>` points
+`HOME` (and `USERPROFILE` on Windows) at a new temporary folder, names it in `CODYNC_TEST_HOME`, keeps cargo's and
+rustup's own folders, and deletes it afterwards. So a test that writes `~/.codync`, reads an agent's login or looks for
+`~/.ssh` finds an empty folder instead of the maintainer's (and of an outside contributor's code, once the maintainer
+lets it run on this Mac, none of what it reads by the name `~` is theirs). `apps/desktop`'s `npm test` runs through it
+and loads `tools/temp-home-guard.mjs` first, and CI runs the host's suite as `node ../tools/temp-home.mjs cargo nextest
+run --workspace --profile ci`. Both fail loudly when a test process got the real home: the guard exits before any
+test, and the host's `tests_run_in_a_temporary_home` (Unix; Windows finds the home without `HOME`) fails. Run host
+tests the same way locally; a filtered `cargo test -p … <name>` skips that guard. `node tools/temp-home-test.mjs`
+checks the wrapper.
+
+This keeps tests from touching the real home by its usual name; it doesn't stop code that reads an absolute path.
+What stops an outside contributor's code from reading this Mac at all is that it runs in a VM:
+[running outside code](security-check.md#running-outside-code).
+
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
 `tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
@@ -213,6 +230,11 @@ A change is walked locally on the phone and desktop app of the computer it's dev
 | Linux | Android emulator | Linux app | iPhone: the release pull request into `main` |
 | Windows | Android emulator | Windows app | iPhone: the release pull request into `main` |
 
+An outside contributor's pull request is the exception: until the maintainer approves it for this Mac, its code is
+built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's Playwright specs with
+`tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
+approval ([running outside code](security-check.md#running-outside-code)).
+
 `tools/code-change/plan.mjs` says which (`e2e.phone`, `e2e.desktop`, from `process.platform`), `code-change` walks only those (when the plan gives no answer, the walker is told to pick the phone by its own OS), and `tools/maestro-run.mjs` picks that phone by itself. A change developed on Linux or Windows that touches the iPhone app still can't build it there: its iPhone side is first checked by the release pull request's `ios-e2e.yml`, so a Mac walk is worth asking for when it changes iOS-only code.
 
 ## What each e2e check runs
@@ -236,6 +258,7 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 
 ## Decisions
 
+- **2026-12-11: an outside contributor's code runs in a VM until the maintainer approves it for this Mac; tests run in a temporary home.** The security check is an AI reading the diff, and a build script, a test or a dependency hidden in a lockfile can slip past it; run on this Mac it would have every login here (`~/.ssh`, the agents', the gh token, `~/.codync`). In the `codync-untrusted` VM a miss costs a VM with no account in it ([running outside code](security-check.md#running-outside-code)). The cost: the outside PR's walk is slower and Linux-only until the maintainer approves the Mac steps on a card.
 - **2026-12-11: the full Maestro suite runs at night, in CI** (replaces 2026-11-03's "no full suite for now"). It costs no one's machine there, and a phone regression outside a change's tags shows up within a day. `code-change` still runs only `smoke` and the changed areas locally.
 - **2026-12-11: minimal e2e follows the computer's OS; the iPhone's macOS CI runs on release pull requests only** (replaces walking both phones locally on every change, and the iPhone Kit tests on every PR that touched `apps/ios`). A Mac walks the iPhone and the macOS app, Linux and Windows the Android emulator and their own app ([minimal e2e](#minimal-e2e-by-the-computers-os)); Android runs whole in CI on every PR, and the iPhone's suite, reconnect and Kit tests on the release PR into `main`, which `pr-gate.py` holds until they pass. It frees the one shared Android emulator on the Mac, which every worktree queued for, and the account's five macOS runners; the cost is that an iPhone regression from a change developed off a Mac shows only on the release PR.
 - **2026-12-11: every Android e2e test runs on each pull request, in CI** (extends the entry above): the whole Maestro suite and the instrumented suite on every PR and push to `dev` that touches the phones, their flows or the host, so a phone regression holds its own PR instead of showing the next night. Linux runners cost nothing on a public repository, and with the app and host built once a run takes about 45 minutes from push to green (first green run, 2026-12-11: build 4 min, host 3, instrumented suite 14, Maestro shards 13 to 24).

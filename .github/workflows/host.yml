@@ -56,8 +56,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
-      # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      - run: cargo nextest run --workspace --profile ci
+      # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
+      # their own (tools/temp-home.mjs), never the runner's: the host's `tests_run_in_a_temporary_home` checks it.
+      - run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

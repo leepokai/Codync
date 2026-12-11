@@ -1,0 +1,54 @@
+// Self-check for the code-change workflow's outside-code path, with canned agent results: node tools/code-change/workflow-test.mjs
+import { readFileSync } from 'node:fs'
+
+const src = readFileSync(new URL('../../.claude/workflows/code-change.js', import.meta.url), 'utf8')
+  .replace('export const meta', 'const meta')
+const AsyncFunction = (async () => {}).constructor
+const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
+
+// Each agent label gets the answer of the longest key it starts with.
+const run = async (args, answers) => {
+  const prompts = {}
+  const agent = async (prompt, opts) => {
+    prompts[opts.label] = prompt
+    const key = Object.keys(answers).filter((k) => opts.label.startsWith(k)).sort((a, b) => b.length - a.length)[0]
+    return key ? answers[key] : null
+  }
+  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null)
+  return { result, prompts, ran: (p) => Object.keys(prompts).some((l) => l.startsWith(p)) }
+}
+
+let failures = 0
+const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what) } }
+
+const head = 'a'.repeat(40)
+const plan = (e2e) => ({ tier: 'standard', reasons: ['r'], code: true, subagents: 0, e2e: { walk: true, platforms: 'this', wholeSuite: false, specs: ['chat.spec.ts'], maestro: [], ...e2e } })
+const walked = { checks: [{ platform: 'linux', flow: 'chat', result: 'pass', detail: 'ok' }], fixes: [], head }
+const review = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
+const answers = (e2e) => ({ plan: plan(e2e), 'e2e:': walked, review, docs: { status: 'none', files: [], why: 'x' } })
+const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w' }
+
+// An outside PR's walk that needs this Mac (an iPhone flow) stops for the maintainer before any review.
+let x = await run(outside, answers({ maestro: ['chat'] }))
+check(typeof x.result.macApproval === 'string' && x.result.macApproval.includes('iPhone'), `an iPhone flow waits for the maintainer: ${x.result.macApproval}`)
+check(!x.ran('review'), 'no review before the approval')
+check(x.prompts.plan.includes('<main checkout>/tools/code-change/plan.mjs'), 'the plan runs from the main checkout, never the branch\'s copy')
+const walk = x.prompts['e2e:1']
+check(walk.includes('untrusted-vm.py desktop-e2e <worktree> chat.spec.ts') && walk.includes('waits for the maintainer'), 'the walk runs the desktop specs in the VM')
+check(!walk.includes('npm run phone-account') && !walk.includes('CODYNC_HOST_BIN'), 'the walk never starts a sandbox on this Mac')
+check(walk.includes('GIT_CONFIG_VALUE_0=/dev/null') && walk.includes('with the hooks off'), 'git runs with the branch\'s hooks off')
+
+// The full tier's native checks need this Mac too.
+x = await run(outside, { ...answers({ maestro: [] }), plan: { ...plan({ maestro: [] }), tier: 'full' } })
+check(x.result.macApproval?.includes('macOS app'), `the full tier waits for the maintainer: ${x.result.macApproval}`)
+
+// Nothing that needs this Mac: the whole change runs in the VM, reviewer included.
+x = await run(outside, answers({ maestro: [] }))
+check(!x.result.macApproval && x.ran('review') && x.prompts.review.includes('OUTSIDE CODE') && x.prompts.docs.includes('OUTSIDE CODE'), 'without Mac steps it goes on, every step under the VM rule')
+
+// Our own change keeps the local flow.
+x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
+check(!x.result.macApproval && x.ran('review') && x.prompts.plan.includes('node tools/code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
+
+if (failures) process.exit(1)
+console.log('ok')

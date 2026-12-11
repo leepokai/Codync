@@ -19,8 +19,9 @@ Each step is safe to run again, and daily as a routine:
    and iPhone simulator.
 4. iPhone simulators named `Codync <task id>` with no sandbox folder (a sandbox that still has one is step 3's).
 5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the shared Android emulator
-   `codync_worktree` and the Lima VM `codync-linux` stop once their lock is free or stale (the lock is taken while
-   stopping them); a `Codync <name>` simulator that is booted while its sandbox's host isn't running shuts down.
+   `codync_worktree` and the Lima VMs `codync-linux` and `codync-untrusted` stop once their lock is free or stale
+   (the lock is taken while stopping them); a `Codync <name>` simulator that is booted while its sandbox's host
+   isn't running shuts down.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
    runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
@@ -66,7 +67,8 @@ SHARED = ("emulator", "qemu-system", "adb", "limactl", "sccache", "ssh")
 # Test devices sessions take turns on, each with its lock folder (docs/guides/dev-app.md#worktree-sandboxes).
 LOCKS = Path(f"/private/tmp/claude-{os.getuid()}") if sys.platform == "darwin" else Path(f"/tmp/claude-{os.getuid()}")
 EMULATOR_AVD = "codync_worktree"
-LIMA_VM = "codync-linux"
+# The Linux e2e VM, and the one outside pull requests run in (tools/untrusted-vm.py), with their lock folders.
+LIMA_VMS = (("codync-linux", "lima-codync-linux.lock"), ("codync-untrusted", "lima-codync-untrusted.lock"))
 LOCK_STALE_HOURS = 1
 TEMP_PATTERNS = ("playwright-artifacts-", "playwright-tracing-", "playwright_chromiumdev_profile-", "codync-e2e-")
 
@@ -615,15 +617,16 @@ def clean_lima(r, busy):
         return
     listed = run(["limactl", "list", "--json"], check=False).stdout.splitlines()
     vms = [json.loads(line) for line in listed if line.startswith("{")]
-    if not any(vm.get("name") == LIMA_VM and vm.get("status") == "Running" for vm in vms):
-        return
-    free, why = lock_free("lima-codync-linux.lock", busy=busy)
-    if not free:
-        print(f"keep the Lima VM {LIMA_VM}: its lock is {why}")
-        return
-    # Its CPU and memory stay as they were set.
-    r.do(f"stop the Lima VM {LIMA_VM}: no session holds its lock",
-         lambda: with_lock("lima-codync-linux.lock", lambda: run(["limactl", "stop", LIMA_VM]), busy))
+    for name, lock in LIMA_VMS:
+        if not any(vm.get("name") == name and vm.get("status") == "Running" for vm in vms):
+            continue
+        free, why = lock_free(lock, busy=busy)
+        if not free:
+            print(f"keep the Lima VM {name}: its lock is {why}")
+            continue
+        # Its CPU and memory stay as they were set.
+        r.do(f"stop the Lima VM {name}: no session holds its lock",
+             lambda n=name, k=lock: with_lock(k, lambda: run(["limactl", "stop", n]), busy))
 
 
 def answers(port):

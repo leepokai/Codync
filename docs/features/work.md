@@ -702,7 +702,8 @@ bot can tell the user. Analytics: `usage_guard` (`action` `held` once a task, ke
 The apps show the `Work · <title>` line on the sign-in card and on the failure, and a needs-you row reads the card's ask
 (`Needs <agent> sign-in`) and opens its thread, which shows the card, as for an approval or a resend waiting for a
 limit's reset (which has no card in the chat: only its thread's notice and Cancel); a needs-you task without a thread
-opens the chat at its card (`needs_you_opened`). When the turn left its agent signed
+opens the chat at its card (`needs_you_opened`). On desktop an open thread resumes an interrupted search
+for its older card when the chat history stream returns. When the turn left its agent signed
 out and a fallback was signed out too, there are two cards: the row names (and a task without a thread opens) the one that holds the task's
 message (`connectionRequest.entryIds`), whose sign-in is what sends the work again; an approval or choice newer than
 it comes first, as what the running turn waits on. In the task's

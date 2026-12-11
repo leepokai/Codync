@@ -87,7 +87,9 @@ slide to their new places.
   through `window.codync.island.track` to the main process, which sends them on with the host
   `track` method (`island_composition_reset`, see
   [analytics events](../reference/analytics-events.md)). For a live completion, the host identifies
-  the exact reply to show. For a direct failure, the store follows the streamed chat status, not
+  the exact reply to show. A pending live reply survives a same-host reconnect until the
+  island receives it or the notice window expires. Resetting the mirror, hiding the bot or
+  deleting it discards the pending reply. For a direct failure, the store follows the streamed chat status, not
   settings replies that can arrive ahead of the stream. It captures the live terminal notice
   (`stopReason: error` or `start_failed`) during the own-chat turn, then sends its text and entry
   revision after a later bot event reports failure. A same-host resume retains that evidence even

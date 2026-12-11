@@ -6,6 +6,8 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On desktop, revisions in the accepted chat mirror count when checking for a restored
+backup, even if they arrived on a history page. Only events advance the resume cursor.
 
 ## Why
 

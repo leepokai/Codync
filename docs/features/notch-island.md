@@ -36,7 +36,9 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and ‚å
 | Usage | The header's gauge or the usage meter | Claude and Codex limits side by side: each window's bar, percent and reset |
 
 The island shows each completion once across hiding and showing a bot. If the next queued turn
-fails before the island updates, it shows the failure.
+in the bot's own chat fails before the island updates, it shows the failure instead. Live errors
+from room turns link to their rooms. If several for the same bot arrive in one update, the
+newest shows first; press OK to see the earlier errors.
 
 Opened by hover, the island folds 0.8 s after the pointer leaves; opened by a click or a tab,
 10 s after (a 2 pt line counts down). The message field stays until it sends, Esc or a click in

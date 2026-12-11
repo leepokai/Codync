@@ -1,8 +1,8 @@
 // Checks tools/maestro-run.mjs: what it reads from a flow's header, and how it splits flows into runs.
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { planRuns, readFlow } from './maestro-run.mjs'
+import { failedFlows, narrow, planRuns, readFlow, retryCount } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -38,10 +38,34 @@ const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, '
 assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
 assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
 
+// What CI narrows: the flows it can't run, one kind of state at a time, a shard.
+assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)
+assert.equal(read.notInCI, false)
+const many = ['a', 'b', 'c', 'd', 'e'].map((file) => ({ ...flow({}, file === 'e', file), notInCI: file === 'b' }))
+const names = (options) => narrow(many, options).map((f) => f.file)
+assert.deepEqual(names({}), ['a', 'b', 'c', 'd', 'e'])
+assert.deepEqual(names({ ci: true, state: 'keeping' }), ['a', 'c', 'd'])
+assert.deepEqual(names({ ci: true, state: 'keeping', shard: '2/2' }), ['c'])
+assert.deepEqual(names({ state: 'clearing' }), ['e'])
+// A mistyped choice stops the run instead of passing with nothing run.
+assert.equal(retryCount(), 0)
+assert.equal(retryCount('2'), 2)
+for (const bad of ['-1', '1.5', 'x', '']) assert.throws(() => retryCount(bad))
+for (const options of [{ shard: '7/6' }, { shard: '0/6' }, { shard: 'x' }, { state: 'clear' }]) assert.throws(() => narrow(many, options))
+
+// A retry runs only what the report says failed.
+assert.deepEqual(failedFlows('<testsuite><testcase id="a" name="a" status="SUCCESS"/><testcase id="b" name="b" status="ERROR"><failure>no</failure></testcase><testcase id="c" name="c" status="SUCCESS"></testcase></testsuite>'), ['b'])
+
 // Every flow in apps/maestro reads, and the smoke flows are the ones that clear state.
 const dir = resolve(import.meta.dirname, '../apps/maestro')
 for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
   const f = readFlow(readFileSync(join(dir, file), 'utf8'))
   if (f.tags.includes('smoke')) assert.equal(f.clearsState, true, `${file}: a smoke flow that keeps the app's state would run beside the area flows`)
+  // A stand-in agent its scripts start is named in its own header: run without the flow that names it (another shard,
+  // --flows), the script would start `python3 'undefined'` (outside-limit.yaml and thinking-orb.yaml on CI, 2026-12-11).
+  const text = readFileSync(join(dir, file), 'utf8')
+  const scripts = [...new Set(text.match(/[\w-]+\.js\b/g) ?? [])].filter((s) => existsSync(join(dir, s)))
+  const used = new Set([text, ...scripts.map((s) => readFileSync(join(dir, s), 'utf8'))].flatMap((t) => t.match(/\b[A-Z][A-Z0-9]*_AGENT\b/g) ?? []))
+  for (const name of used) assert.ok(f.env[name], `${file}: its scripts start ${name}; name it in the header as -e ${name}="$PWD/host/tests/…"`)
 }
 console.log('maestro-run: ok')

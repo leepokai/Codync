@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { chatFallback, chatRun, fallbackNames, fallbackPhrase, sameLogin, seatRest, withBackend, type FallbackState, type Login } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
-import { draftOf, type Bot, type ModelPick, type Resting } from '@shared/models'
-import { threadFallback, type WorkTask } from '@shared/work'
+import { draftOf, type Bot, type CompactionThreshold, type ModelPick, type Resting } from '@shared/models'
+import { threadFallback, type ThreadOptions, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { DropdownMenu } from '../../components/Controls'
@@ -11,7 +11,7 @@ import type { MenuItem } from '../../components/Menu'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { useAgentModels } from '../bots/agent-models'
+import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
 import { useModeMenu } from '../bots/mode-menu'
 import { normalized } from '../bots/drafts'
 import { ModelPicker, type PickerStatus } from '../bots/ModelPicker'
@@ -94,7 +94,8 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
 /** The model panel for one thread: the rail's seats are the installed agents' signed-in logins, as in a bot's chat
  *  (a host before `threadAgent` keeps the one it runs on). Another login of its agent keeps the model; another agent
  *  starts on its default one. A pick heads the thread's chain, on a fallback too; on a fallback the status row offers
- *  Switch back, and on a pick of its own, Follow the bot. */
+ *  Switch back, on a pick of its own Follow the bot, and on settings of its own Use the bot's settings. Its footer
+ *  (`ThreadFooter`) changes its permissions, Fast mode and compaction. */
 function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
   const tr = useTr()
   const store = useStore()
@@ -116,17 +117,42 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   const choose = (backend: string, loginProfile: string | null) =>
     save({ login: { backend, loginProfile }, model: backend === pick.login.backend ? pick.model : DEFAULT_MODEL })
   const now = Date.now()
-  const resting = store.bots.get(botId)?.resting ?? []
-  const ready = readySeats({ backends: store.hello?.backends ?? [], on: pick.login, tr, note: (login) => restNote(resting, login, now, tr), pick: (b, profile) => choose(b.id, profile) })
+  const bot = store.bots.get(botId)
+  const ready = readySeats({ backends: store.hello?.backends ?? [], on: pick.login, tr, note: (login) => restNote(bot?.resting ?? [], login, now, tr), pick: (b, profile) => choose(b.id, profile) })
   // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
   const own = pick.login.backend === 'custom' ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }] : []
   const seats = store.switchesThreadAgents ? [...own, ...ready] : own.length ? own : ready.filter((s) => s.on)
+  const footer = useThreadFooter(botId, task, models, bot)
   const follow = task.pinned && store.threadsFollowBots ? [{ title: tr('Follow the bot'), action: () => void store.followBot(botId, task.id) }] : []
+  const ownOptions = footer && task.permissions?.own ? [{ title: tr("Use the bot's settings"), action: () => void store.setThreadOptions(botId, task.id, { follow: true }) }] : []
+  const actions = [...follow, ...ownOptions]
   const state = threadFallback(task)
   const status: PickerStatus | null = state
-    ? fallbackStatus(state, name, now, tr, () => store.switchBack(botId, task.id), follow)
-    : follow.length ? { fallback: false, back: false, line: tr('Picked for this thread'), actions: follow } : null
-  return <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} readOnly={isPlan(task)} />
+    ? fallbackStatus(state, name, now, tr, () => store.switchBack(botId, task.id), actions)
+    : actions.length ? { fallback: false, back: false, line: tr(follow.length ? 'Picked for this thread' : 'Settings picked for this thread'), actions } : null
+  return (
+    <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status}
+      readOnly={isPlan(task)} {...(footer ?? {})} />
+  )
+}
+
+/** A thread's footer as a bot chat's: its permissions, Fast mode (where its agent has it, or it is on) and compaction
+ *  (where its bot's chat is summarized by Codync), as it works in them now, each change sent alone
+ *  (`setThreadOptions`). None for a plan thread (Read only) or from a host before `threadOptions`. */
+function useThreadFooter(botId: string, task: WorkTask, models: AgentModelsState, bot: Bot | undefined) {
+  const store = useStore()
+  const change = (options: ThreadOptions) => void store.setThreadOptions(botId, task.id, options)
+  const modes = useModeMenu(task.permissions?.mode ?? null, models, (mode) => change({ mode }))
+  if (!store.changesThreadOptions || isPlan(task) || !task.permissions) return null
+  const fastOn = task.fastMode ?? false
+  return {
+    modes,
+    fast: models.catalog?.fastMode || fastOn ? { on: fastOn, set: (on: boolean) => change({ fastMode: on }) } : null,
+    compaction: bot && bot.compaction !== null && task.compaction !== undefined ? {
+      selection: task.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
+      pick: (compaction: CompactionThreshold) => change({ compaction }),
+    } : null,
+  }
 }
 
 /** An agent's default model, with no settings: where another agent starts. */

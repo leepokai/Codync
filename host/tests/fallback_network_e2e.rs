@@ -103,7 +103,7 @@ async fn offline_the_chat_keeps_its_agent_and_goes_out_again_on_it_once_back_onl
         .await;
     let asked = prompts(&folder, "primary");
     assert_eq!(asked.len(), 2, "the failed try, and the one once back online: {asked:?}");
-    assert!(asked[1].ends_with("Fix the build"), "{asked:?}");
+    assert!(asked[1].ends_with("Fix the build\n</user_message>"), "{asked:?}");
     assert!(!switched(&chat(&host, &bot).await));
     assert_eq!(prompts(&folder, "standin").len(), 0);
 }

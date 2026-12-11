@@ -54,10 +54,11 @@ that isn't signed in to it; oh-my-pi keeps its logins in a database; Hermes buil
 Rules that hold for every agent:
 
 - **The agent signs in and out itself**, through its CLI or its ACP server. For an account, Codync never stores a
-  token, never uses one to sign the agent in or out, and never asks the provider who it is: the name shown comes from the login's own files
-  (`.claude.json`, the ID token in `auth.json`, the claims of a saved ChatGPT token, `google_accounts.json`), or is
-  "Login profile 2" where they don't say. The user can name any login profile, the default one too
-  (`renameLoginProfile`). A usage reader that documents otherwise (Devin's) reads the login only for that reading.
+  token, never uses one to sign the agent in or out, and never asks the provider who it is: the name shown comes
+  from the login's own files (`.claude.json`, the ID token in `auth.json`, the claims of a saved ChatGPT token,
+  `google_accounts.json`), or is "Login profile 2" where they don't say. The user can name any login profile, the
+  default one too (`renameLoginProfile`). A usage reader that documents otherwise (Devin's) reads the login only for
+  that reading.
 - **One account is one slot.** Bots on the same account share it. A second copy of a login would sign the first one
   out when its token is renewed.
 - **`HOME` stays.** Replacing it would hide the Keychain and the logins of `git`, `ssh` and `gh`.
@@ -124,6 +125,44 @@ Known limits: a setup folder the slot already filled stays its own, and a Codex 
 (`config.toml`) is the slot's own copy from then on. In Codex's keyring mode the sign-ins of MCP servers are shared
 by every slot (its keyring names them by server, not by home).
 
+## The MCP servers a login brings (`agentMcp`)
+
+A login's account decides some MCP servers that no file on the computer lists: Claude Code's `claude.ai *` connectors,
+Codex's ChatGPT apps. `agentGear` only scans the user's home, so it can't show them. `agentMcp {backend, loginProfile?,
+refresh?}` asks the agent run on that login (`agent/mcp_status/`), in the environment a bot's agent would start with
+(`auth::launch_env`, so keys and homes saved for the agent count): Claude Code through `claude mcp list` (the
+`CLAUDE_CONFIG_DIR` of the slot; about 9 s), Codex through its `app-server` (`app/list`, the apps the account connected
+that are reachable, OpenAI's own `connector_openai_*` tools left out, and `mcpServerStatus/list` with `detail:
+toolsAndAuthOnly`; the apps list takes about 45 s on a login with many apps). It answers `{supported, checkedAt,
+servers: [{name, group, state, detail, reason?}]}`: `group` is `account` or `shared` (the user's setup and plugins),
+`state` is `connected`, `needsAuth`, `failed`, `unchecked` (Claude didn't try it: a folder it doesn't trust) or
+`disabled` (a Codex app switched off). `detail` is a URL's origin or a command with credentials removed, the same rule
+as `agentGear`. Other agents answer `supported: false` and keep the static connectors row.
+
+The last answer is kept per agent and login (`kv` `mcp.<backend>/<profile>`): a kept answer comes at once, one older
+than 5 minutes is read again behind it, `refresh: true` and no kept answer wait for a read, and a failed read keeps the
+old answer and is an error to the client. When only Codex's `app/list` fails, the read answers the new shared servers
+with the kept account ones, under the kept `checkedAt`. Asks for the same login that come meanwhile share one read
+(`Hub::mcp_views`); signing in to a login or removing it drops its answer. Every read reports `agent_mcp_read` (`agent`,
+`outcome`, `reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
+
+`hello.backends` marks each supported agent with `agentMcp: true` (absent on older hosts, which keep the static
+Connectors row). Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
+by default* (skills, rules, plugins: `agentGear`, the same for every login); its connectors row is left out there, since
+the card replaces it. The card's title row has a login picker like the computer's (Default login, then the agent's login
+profiles; an API key profile is marked *Shared setup only* and has no account servers). It opens on Default login from
+Extensions, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
+show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason on
+tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
+pick drops an earlier answer), *No account connectors on this login*, *Sign in to see this login's connectors* for a
+signed-out login, and *Couldn't load this login's connectors.* with Refresh. The terminal sheet (`What the agent brings`)
+has the same two groups under its counts, ←/→ steps the login, Enter/Space expands a server's reason, and `r` reads
+again.
+
+Checked against two signed-in Claude Code accounts on one computer: `claude mcp list` with each slot's
+`CLAUDE_CONFIG_DIR` listed 20 `claude.ai *` connectors for one account and a single one (Claude Docs) for the other, and
+none for an empty slot, so they really come with the account. Codex was read on the default login only.
+
 ## Bots, limits and removal
 
 - `loginProfile` on a bot is the id, or absent for the default one. A bot moved to another agent, or given a
@@ -181,7 +220,7 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Not built
 
-- **Limits of an account** of an agent other than Claude Code, Codex and Devin: its row says **No reading yet**.
+- **Limits of an account** of an agent other than Claude Code, Codex, Google Antigravity and Devin: its row says **No reading yet**.
 - **Devin account profiles on Windows.** Devin account profiles are read on Unix through `XDG_DATA_HOME`; the Windows CLI keeps its login in `%APPDATA%` rather than following that variable, so a second Devin account cannot currently sign in there on Windows.
 - **A second real account on each agent.** Only Claude Code has had two accounts signed in at once here. The
   others are checked as far as the table says.
@@ -194,5 +233,5 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 - **Swapping the computer's one login.** Only one account at a time, and it races the agents already running.
 - **A long-lived token in the environment.** Codync would have to keep the token, and the agent can do less with it.
 - **A proxy or account pool.** It calls the provider with the agent's credentials, which the
-  [usage rule](../../CLAUDE.md#architecture) forbids and providers' terms name.
+  [usage rule](../../AGENTS.md#architecture-rules) forbids and providers' terms name.
 - **Each account as its own agent id.** Many places compare agent ids as strings and would break in silence.

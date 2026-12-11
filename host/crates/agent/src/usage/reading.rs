@@ -34,10 +34,11 @@ pub enum Stage {
 /// Agents being read: a second reading meanwhile doesn't start a second copy.
 static READING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-struct Reading(String);
+/// Holds `agent`'s key while it is read.
+pub(super) struct Reading(String);
 
 impl Reading {
-    fn start(agent: &str) -> Option<Self> {
+    pub(super) fn start(agent: &str) -> Option<Self> {
         READING.locked().insert(agent.to_owned()).then(|| Self(agent.to_owned()))
     }
 }
@@ -46,6 +47,12 @@ impl Drop for Reading {
     fn drop(&mut self) {
         READING.locked().remove(&self.0);
     }
+}
+
+/// The key one login profile of `agent` is read, guarded and reported under: profiles read apart from the default
+/// login and from each other.
+pub fn profile_key(agent: &str, profile: &str) -> String {
+    format!("{agent}:{profile}")
 }
 
 /// Whether `agent` is being read now, by a reader that starts it: a failure meanwhile is that reading's to tell.
@@ -75,10 +82,43 @@ pub(super) async fn guarded(
     agent: &str,
     reading: impl Future<Output = Result<Vec<Window>, Stage>>,
 ) -> Option<Vec<Window>> {
-    let _reading = Reading::start(agent)?;
+    guarded_for(app, agent, agent, reading).await
+}
+
+/// A reading under `guard_key`, reported as `report_agent`: profiles need their own guard without turning the
+/// profile id into the agent name the app reports.
+pub(super) async fn guarded_for(
+    app: &dyn App,
+    guard_key: &str,
+    report_agent: &str,
+    reading: impl Future<Output = Result<Vec<Window>, Stage>>,
+) -> Option<Vec<Window>> {
+    let _reading = Reading::start(guard_key)?;
     let outcome = reading.await;
-    report(app, agent, &outcome);
+    report(app, report_agent, &outcome);
     outcome.ok()
+}
+
+/// A reading under `guard_key`, reported as `report_agent`: `Ok(None)` means nothing to read (signed out), so
+/// it reports nothing.
+pub(super) async fn guarded_optional_for(
+    app: &dyn App,
+    guard_key: &str,
+    report_agent: &str,
+    reading: impl Future<Output = Result<Option<Vec<Window>>, Stage>>,
+) -> Option<Vec<Window>> {
+    let _reading = Reading::start(guard_key)?;
+    match reading.await {
+        Ok(Some(windows)) => {
+            report::<()>(app, report_agent, &Ok(()));
+            Some(windows)
+        }
+        Ok(None) => None,
+        Err(stage) => {
+            report::<()>(app, report_agent, &Err(stage));
+            None
+        }
+    }
 }
 
 /// Tells the app how a check ended.

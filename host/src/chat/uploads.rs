@@ -112,10 +112,12 @@ pub fn remove(root: &Path, upload: &str) -> Result<()> {
     std::fs::remove_dir_all(dir(root, upload)?).context("deleting the upload")
 }
 
-/// What the agent reads after the message text.
-pub fn prompt_suffix(paths: &[PathBuf]) -> String {
+/// What the agent reads after the message text: an `<attachments>` with the files' paths.
+pub fn files(paths: &[PathBuf]) -> crate::prompt::Element {
     let list: Vec<String> = paths.iter().map(|p| format!("- {}", p.display())).collect();
-    format!("\n\n[Attached files — read them from these paths]\n{}", list.join("\n"))
+    crate::prompt::Element::new(crate::prompt::Tag::Attachments)
+        .ours("Attached files — read them from these paths:")
+        .data(&list.join("\n"))
 }
 
 #[cfg(test)]

@@ -1,9 +1,8 @@
 //! Subscription usage: which agents' plan limits this computer reads, when, and what the apps get.
 //!
 //! Each agent's reader is in the agent crate (`codync_agent::usage`): its CLI's own report, its server's account API,
-//! or its files here (Cursor's and Devin's saved logins read their own account services, the only provider requests).
-//! The host adds
-//! Claude's status line and the ACP rate-limit event ([`claude`]), chooses which agents are read and shown
+//! or its files here (Cursor's and Devin's saved logins read their own account services, the only provider
+//! requests). The host adds Claude's status line and the ACP rate-limit event ([`claude`]), chooses which agents are read and shown
 //! ([`services`]), lands each reading on its login, and reports failures ([`reading`]).
 
 mod claude;
@@ -22,6 +21,7 @@ use codync_agent::usage::{self, Outcome};
 use futures::future::BoxFuture;
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde::Serialize;
+use services::ProfileRead;
 use services::{Reader, Service};
 use std::sync::Arc;
 use std::time::Duration;
@@ -404,7 +404,10 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
         }
         for profile in listed_profiles(hub, reader) {
             readings.push(Box::pin(async move {
-                let reading = read_profile(hub, reader, &profile).await.map_or(Reading::Unknown, Reading::All);
+                let guard_key = usage::profile_key(reader.id, &profile);
+                let Some(reading) = profile_reading(hub, reader, &profile, &guard_key).await else {
+                    return;
+                };
                 hub.update_usage(|usage| usage.land(reader, reader.source, Some(&profile), reading));
             }));
         }
@@ -419,6 +422,26 @@ fn default_logins_read() -> bool {
     std::env::var("CODYNC_DEFAULT_LOGIN_USAGE").map_or(true, |value| value != "off")
 }
 
+/// One profile's reading, or `None` to land nothing: a check that found nothing while the same profile's reading
+/// is still under way is that reading's to tell.
+async fn profile_reading(hub: &Hub, reader: &Reader, profile: &str, guard_key: &str) -> Option<Reading> {
+    profile_reading_with(hub, reader, profile, usage::busy, guard_key).await
+}
+
+async fn profile_reading_with<F: Fn(&str) -> bool>(
+    hub: &Hub,
+    reader: &Reader,
+    profile: &str,
+    busy: F,
+    guard_key: &str,
+) -> Option<Reading> {
+    match read_profile(hub, reader, profile).await {
+        Some(windows) => Some(Reading::All(windows)),
+        None if busy(guard_key) => None,
+        None => Some(Reading::Unknown),
+    }
+}
+
 /// The login profiles listed under `reader`'s agent, when it can read one.
 fn listed_profiles(hub: &Hub, reader: &Reader) -> Vec<String> {
     if reader.read_profile.is_none() {
@@ -429,7 +452,8 @@ fn listed_profiles(hub: &Hub, reader: &Reader) -> Vec<String> {
     rows.unwrap_or_default().iter().map(|row| row.id.clone()).collect()
 }
 
-/// `profile`'s windows, read by its agent's own CLI pointed at the profile's folder. `None`: it couldn't tell.
+/// `profile`'s windows, read by its agent's own CLI pointed at the profile's folder, or by the agent started on
+/// that profile. `None`: it couldn't tell.
 async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<Window>> {
     use crate::agent::login_profiles;
     use anyhow::Context;
@@ -440,7 +464,10 @@ async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<W
         anyhow::Ok((running, login_profiles::env(&hub.store, reader.id, Some(profile))?.0))
     };
     match ready() {
-        Ok((_running, env)) => read(hub, env).await,
+        Ok((_running, env)) => match read {
+            ProfileRead::Cli(read) => read(env).await,
+            ProfileRead::App(read) => read(hub, profile, env).await,
+        },
         Err(error) => {
             tracing::debug!(agent = reader.id, error = format!("{error:#}"), "couldn't read a login profile's usage");
             None
@@ -451,10 +478,84 @@ async fn read_profile(hub: &Hub, reader: &Reader, profile: &str) -> Option<Vec<W
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::login_profiles;
     use serde_json::Value;
 
     fn reader(id: &str) -> &'static Reader {
         services::reader(id).expect("a reader")
+    }
+
+    /// Login profile ids are UUIDs: the profile's folder is named after its id.
+    const BUSY: &str = "00000000-0000-0000-0000-0000000000b1";
+    const FREE: &str = "00000000-0000-0000-0000-0000000000b2";
+    const GOOD: &str = "00000000-0000-0000-0000-0000000000b3";
+    const BAD: &str = "00000000-0000-0000-0000-0000000000b4";
+
+    #[tokio::test]
+    async fn a_busy_profile_reading_is_left_to_the_reader_in_flight() {
+        use services::ProfileRead;
+        static SAME_NAME: Reader = Reader {
+            id: "antigravity",
+            source: "antigravity",
+            found_without_cli: None,
+            read: |_| Box::pin(async { Outcome::Failed }),
+            read_profile: Some(ProfileRead::App(|_hub, profile, _env| {
+                let profile = profile.to_owned();
+                Box::pin(async move { (profile == FREE).then(|| vec![Window::new("seven_day", "Weekly", 10.0, None)]) })
+            })),
+        };
+        let hub = services::tests::hub();
+        login_profiles::tests::insert(&hub.store, &[(BUSY, "antigravity"), (FREE, "antigravity")]);
+        login_profiles::note_signed_in(&hub.store, BUSY, true);
+        login_profiles::note_signed_in(&hub.store, FREE, true);
+        set_shown(&hub, "antigravity", true).expect("the agent is wanted");
+        services::sync(&hub);
+        let busy_key = usage::profile_key("antigravity", BUSY);
+        let free_key = usage::profile_key("antigravity", FREE);
+        let busy = |key: &str| key == busy_key || usage::busy(key);
+        assert!(profile_reading_with(&hub, &SAME_NAME, BUSY, &busy, &busy_key).await.is_none());
+        assert!(matches!(
+            profile_reading_with(&hub, &SAME_NAME, FREE, &busy, &free_key).await,
+            Some(Reading::All(windows)) if windows == vec![Window::new("seven_day", "Weekly", 10.0, None)]
+        ));
+        let no_busy = |_: &str| false;
+        assert!(matches!(
+            profile_reading_with(&hub, &SAME_NAME, BUSY, no_busy, &busy_key).await,
+            Some(Reading::Unknown)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_failed_profile_reading_does_not_hold_up_the_other_logins() {
+        use services::ProfileRead;
+        static MULTI: Reader = Reader {
+            id: "antigravity",
+            source: "antigravity",
+            found_without_cli: None,
+            read: |_| Box::pin(async { Outcome::Failed }),
+            read_profile: Some(ProfileRead::App(|_hub, profile, _env| {
+                let profile = profile.to_owned();
+                Box::pin(async move { (profile != BAD).then(|| vec![Window::new("seven_day", "Weekly", 10.0, None)]) })
+            })),
+        };
+        let hub = services::tests::hub();
+        login_profiles::tests::insert(&hub.store, &[(GOOD, "antigravity"), (BAD, "antigravity")]);
+        login_profiles::note_signed_in(&hub.store, GOOD, true);
+        login_profiles::note_signed_in(&hub.store, BAD, true);
+        set_shown(&hub, "antigravity", true).expect("the agent is wanted");
+        services::sync(&hub);
+        let rows = listed_profiles(&hub, &MULTI);
+        assert_eq!(rows, [GOOD, BAD]);
+
+        read(&hub, vec![&MULTI]).await;
+        let usage = hub.usage.locked();
+        let profiles = &usage.providers.iter().find(|p| p.id == "antigravity").unwrap().login_profiles;
+        let one = profiles.iter().find(|row| row.id == GOOD).unwrap();
+        let bad = profiles.iter().find(|row| row.id == BAD).unwrap();
+        assert_eq!(one.windows.len(), 1, "a good login still lands");
+        assert!(one.checked.updated_at > 0);
+        assert_eq!(bad.windows, Vec::new(), "a failed login has no numbers");
+        assert!(bad.checked.failed_at.is_some(), "the failed one is marked, not silently empty");
     }
 
     pub(super) fn land(usage: &mut Usage, id: &str, source: &'static str, profile: Option<&str>, reading: Reading) {

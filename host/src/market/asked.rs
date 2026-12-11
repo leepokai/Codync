@@ -1,6 +1,7 @@
 //! What a message asks for by `/<id>`: the skills its words name (Codync's the bot has on, and the agent's own the
 //! host found the file of), and the "read this skill first" lines the agent gets for them.
 
+use crate::prompt::{Element, NoteKind};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -131,10 +132,16 @@ pub fn asked_skills(skills: Askable<'_>, gone: &[String], text: &str, words: Wor
 }
 
 /// A message naming `/<skill id>`s of `skills`, at its start or later in the text, asks for those skills: the agent
-/// gets told to read each first. One that starts the message is taken off it (the rest is the task); one later in the
-/// text stays where it was written. A message that starts with another `/name` (the agent's own command) asks for none,
-/// and so does a later one the user didn't write (`Words`). `None` sends the message as written.
-pub fn expand_command(store: &crate::store::Store, skills: Askable<'_>, text: &str, words: Words) -> Option<String> {
+/// gets told to read each first (a `<codync_note kind="skill">` each). One that starts the message is taken off it
+/// (the rest is the task); one later in the text stays where it was written. A message that starts with another
+/// `/name` (the agent's own command) asks for none, and so does a later one the user didn't write (`Words`). `None`
+/// sends the message as written.
+pub fn expand_command<'t>(
+    store: &crate::store::Store,
+    skills: Askable<'_>,
+    text: &'t str,
+    words: Words,
+) -> Option<Expanded<'t>> {
     let ids = asked_ids(skills, text, words);
     if ids.is_empty() {
         return None;
@@ -152,26 +159,39 @@ pub fn expand_command(store: &crate::store::Store, skills: Askable<'_>, text: &s
     if picked.is_empty() {
         return None;
     }
-    let note = picked
+    // A skill's name and path are the user's: the sentence goes in whole as outside words.
+    let notes = picked
         .iter()
         .map(|(name, file)| {
-            format!(
-                "[Codync: the user picked the \"{name}\" skill for this message. Read {} first and follow it.]",
+            NoteKind::Skill.element().data(&format!(
+                "The user picked the \"{name}\" skill for this message. Read {} first and follow it.",
                 file.display()
-            )
+            ))
         })
-        .collect::<Vec<_>>()
-        .join("\n");
+        .collect();
     let task = match slash_command(text) {
         Some((id, rest)) if matches!(ids.first(), Some(Asked::Codync(first)) if *first == id) => {
             rest.unwrap_or_default()
         }
         _ => text,
     };
-    Some(match task.trim() {
-        "" => note,
-        task => format!("{note}\n\n{task}"),
-    })
+    Some(Expanded { notes, task: task.trim() })
+}
+
+/// What a message that asks for skills becomes ([`expand_command`]): a note for each skill, then the task.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Expanded<'t> {
+    pub notes: Vec<Element>,
+    pub task: &'t str,
+}
+
+impl Expanded<'_> {
+    /// As the agent reads it with nothing around it: the notes, then the task.
+    #[cfg(test)]
+    fn render(&self) -> String {
+        let notes = self.notes.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+        if self.task.is_empty() { notes } else { format!("{notes}\n\n{}", self.task) }
+    }
 }
 
 #[cfg(test)]
@@ -179,6 +199,16 @@ mod tests {
     use super::*;
     use crate::market::{Skill, save};
     use serde_json::json;
+
+    /// How a skill's note starts, naming `name`.
+    fn picked(name: &str) -> String {
+        format!("{}\nThe user picked the \"{name}\" skill", NoteKind::Skill.open())
+    }
+
+    /// How expanded words end: the last note, then `task`.
+    fn then(task: &str) -> String {
+        format!("{}\n\n{task}", crate::prompt::Tag::CodyncNote.close())
+    }
 
     #[test]
     fn slash_commands_name_an_enabled_skill() {
@@ -191,15 +221,17 @@ mod tests {
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", std::slice::from_ref(&pdf)).expect("save skills");
         let on = ["pdf".to_owned()];
-        let asked =
-            expand_command(&store, Askable::codync(&on), "/pdf  merge these ", Words::User).expect("an enabled skill");
-        assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
+        let asked = expand_command(&store, Askable::codync(&on), "/pdf  merge these ", Words::User)
+            .expect("an enabled skill")
+            .render();
+        assert!(asked.starts_with(&picked("PDF")), "{asked}");
         assert!(asked.contains(&pdf.dir().join("SKILL.md").display().to_string()));
-        assert!(asked.ends_with("]\n\nmerge these"), "{asked}");
+        assert!(asked.ends_with(&then("merge these")), "{asked}");
         assert!(
             expand_command(&store, Askable::codync(&on), "/pdf", Words::User)
                 .expect("no task")
-                .ends_with("follow it.]")
+                .render()
+                .ends_with(&format!("follow it.\n{}", crate::prompt::Tag::CodyncNote.close()))
         );
         assert_eq!(
             expand_command(&store, Askable::codync(&[]), "/pdf merge", Words::User),
@@ -229,13 +261,15 @@ mod tests {
         save(&store, "skills", &[pdf, xlsx]).expect("save skills");
         let on = ["pdf".to_owned(), "xlsx".to_owned()];
         let asked = expand_command(&store, Askable::codync(&on), "merge these with /pdf please", Words::User)
-            .expect("a skill mid-text");
-        assert!(asked.starts_with("[Codync: the user picked the \"PDF\" skill"), "{asked}");
-        assert!(asked.ends_with("]\n\nmerge these with /pdf please"), "the words stay as written: {asked}");
+            .expect("a skill mid-text")
+            .render();
+        assert!(asked.starts_with(&picked("PDF")), "{asked}");
+        assert!(asked.ends_with(&then("merge these with /pdf please")), "the words stay as written: {asked}");
         let both = expand_command(&store, Askable::codync(&on), "/pdf then\n/xlsx and /pdf again", Words::User)
-            .expect("two skills");
-        assert_eq!(both.matches("[Codync: the user picked").count(), 2, "each skill once: {both}");
-        assert!(both.ends_with("]\n\nthen\n/xlsx and /pdf again"), "{both}");
+            .expect("two skills")
+            .render();
+        assert_eq!(both.matches("The user picked").count(), 2, "each skill once: {both}");
+        assert!(both.ends_with(&then("then\n/xlsx and /pdf again")), "{both}");
         assert_eq!(expand_command(&store, Askable::codync(&on), "a/pdf", Words::User), None, "inside a word");
         assert_eq!(
             expand_command(&store, Askable::codync(&on), "/compact keep /pdf notes", Words::User),
@@ -263,15 +297,17 @@ mod tests {
         let on = ["pdf".to_owned()];
         let agent = [("eli5".to_owned(), PathBuf::from("/home/u/.claude/skills/eli5/SKILL.md"))];
         let skills = Askable { enabled: &on, agent: &agent };
-        let asked = expand_command(&store, skills, "explain this /eli5 with /pdf", Words::User).expect("both skills");
+        let asked =
+            expand_command(&store, skills, "explain this /eli5 with /pdf", Words::User).expect("both skills").render();
         assert!(
-            asked.starts_with(
-                "[Codync: the user picked the \"eli5\" skill for this message. Read /home/u/.claude/skills/eli5/SKILL.md first"
-            ),
+            asked.starts_with(&format!(
+                "{} for this message. Read /home/u/.claude/skills/eli5/SKILL.md first",
+                picked("eli5")
+            )),
             "{asked}"
         );
-        assert_eq!(asked.matches("[Codync: the user picked").count(), 2, "{asked}");
-        assert!(asked.ends_with("]\n\nexplain this /eli5 with /pdf"), "the words stay as written: {asked}");
+        assert_eq!(asked.matches("The user picked").count(), 2, "{asked}");
+        assert!(asked.ends_with(&then("explain this /eli5 with /pdf")), "the words stay as written: {asked}");
         assert_eq!(
             expand_command(&store, skills, "/eli5 the sky", Words::User),
             None,

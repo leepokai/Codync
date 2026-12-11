@@ -68,6 +68,8 @@ For one more look at something in a conversation you're already having ("check t
 
 A run posts in the bot's chat: a line with the routine's name, such as "Routine · Morning summary", then the bot's reply, which is the result. The run has its own thread (on the **Threads** tab, and in the bot's **Details** under **Threads** while it runs and **Recent** after). Tap the routine line to open the routine.
 
+Runs of one routine with nothing between them share one line with a count, such as "Routine · Morning summary (13)". A reply, your message, another routine, a failed run or a pause of over 65 minutes starts a new line, so an hourly routine's runs stay on one.
+
 - A successful run sends you a notification with its reply.
 - If there's nothing to report and the instruction allows silence, the run finishes without a message: a reply that is `(pass)`, or whose last line ends with `(pass)` right after a finished sentence ("Nothing new. (pass)"), is not posted. Anything the bot wrote before it stays in the run's steps.
 - A run that fails leaves a "Routine could not finish" line and notifies you.

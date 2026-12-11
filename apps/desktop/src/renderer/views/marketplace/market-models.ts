@@ -264,10 +264,11 @@ export const replacePage = <T>(items: T[], id: (t: T) => string) => appendPage(e
 
 export type ExtensionSection = 'agents' | 'logins' | 'connectors' | 'skills'
 
-/** Where Extensions opens: a tab, and on Login profiles the agent to scroll to. */
+/** Where Extensions opens: a tab, and on Login profiles the agent (and optionally its bot's login profile) to focus. */
 export interface ExtensionFocus {
   section: ExtensionSection
   agent?: string
+  loginProfile?: string | null
 }
 
 /** Each section with the line saying where its items come from. */

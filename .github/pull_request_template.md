@@ -14,17 +14,17 @@ For a feature, reaching that score is part of the PR.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
-- [ ] Ran CI's checks for the parts touched (host: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; desktop: `npm run typecheck && npm test`; Android: the Gradle checks; iOS: the Kit tests)
+- [ ] Ran the tests of what changed locally; the full checks pass in this PR's CI
 - [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots pasted into this description (Ctrl+V or drag), never committed to the repo
 - [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
-- [ ] Made with Claude Code: ran the `after-change` workflow (`.claude/workflows/after-change.js`) from the change's worktree and pasted its final report below
+- [ ] Made with Claude Code: ran the `code-change` workflow (`.claude/workflows/code-change.js`) from the change's worktree and pasted its final report below
 - [ ] Targets `dev`, not `main`
 
 ### Notes
 
-<!-- Optional: the after-change report, or anything else the reviewer should know. -->
+<!-- Optional: the code-change report, or anything else the reviewer should know. -->
 
 ## What's New: iPhone
 

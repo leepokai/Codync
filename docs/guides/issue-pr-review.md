@@ -175,10 +175,11 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:
-Replies we drafted to Greptile threads on someone else's PR are posted only after the maintainer reads them, so until then the gate lists those threads in `unhandled` and the PR doesn't merge.
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed). Greptile reviews each
 push itself; `@greptileai review` is commented once, and only when the head is stable and CI is green.
+Replies we drafted to Greptile threads on someone else's PR are posted only after the maintainer reads them, so until
+then the gate lists those threads in `unhandled` and the PR doesn't merge.
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
 workflow's routing with canned agent results (CI runs both), and

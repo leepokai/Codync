@@ -47,9 +47,13 @@ private let modeless = #"{"models":[],"modes":[{"id":"ask","name":"Ask me","desc
     let bypass = ModeChoice.choices(mode: "bypassPermissions", catalog: list)
     #expect(bypass.all.map(\.label) == ["Auto review", "Read-only", "Full access", "bypassPermissions"])
     #expect((bypass.selected.label, bypass.selected.listed, bypass.selected.icon) == ("bypassPermissions", false, "exclamationmark.shield"))
-    // Codync's own the list lacks shows by its name, to translate.
+    // A mode Codync offers for an eligible Antigravity bot, but the agent doesn't list as an ACP mode.
+    let turbo = ModeChoice.choices(mode: AgentMode.turbo, catalog: try catalog(codex))
+    #expect((turbo.selected.label, turbo.selected.listed, turbo.selected.codync, turbo.selected.icon) == ("Turbo", false, true, "bolt"))
+
     let own = ModeChoice.choices(mode: "approveAll", catalog: list).selected
-    #expect((own.label, own.listed, own.codync) == ("Approve automatically", false, true))
+    #expect(own.label == "Approve automatically")
+    #expect(own.listed == false && own.codync)
     // An older host's agent without modes: Auto is its default, as no mode.
     let none = ModeChoice.choices(mode: "auto", catalog: try catalog(#"{"models":[],"modes":[]}"#))
     #expect(none.all.map(\.label) == ["Ask me"])

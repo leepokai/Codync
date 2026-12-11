@@ -21,8 +21,9 @@ struct AgentModelPicker: View {
     var installHint: String?
     var restLine: String?
     /// The mode the bot works in (its permissions, `ModeMenu`); nil for a fallback's or the threads' agent, which run
-    /// in the bot's.
+    /// in the bot's. With `botId`, the computer may add permission modes that belong to this one bot (Turbo).
     var mode: Binding<String?>?
+    var botId: String?
     /// When the bot's chat is summarized, where Codync can do it (the bot's own agent only).
     var compaction: Binding<CompactionThreshold>?
     /// Starts open on its choices (a fallback just added).
@@ -75,7 +76,7 @@ struct AgentModelPicker: View {
             option.isReasoning && !option.values.isEmpty ? option.values[option.restingLevel(options[option.id])].name
                 : option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
         }
-        let permissions = mode.map { ModeChoice.choices(mode: $0.wrappedValue, catalog: models.catalog).selected.shownLabel }
+        let permissions = mode.map { ModeChoice.choices(mode: $0.wrappedValue, catalog: models.modeCatalog).selected.shownLabel }
         return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : []) + [permissions].compactMap(\.self))
             .joined(separator: " · ")
     }
@@ -144,7 +145,7 @@ struct AgentModelPicker: View {
                 if showsFastMode, let fastMode {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.catalog)
+                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.modeCatalog)
                 if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
                 if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {
@@ -153,8 +154,8 @@ struct AgentModelPicker: View {
                 }
             }
         }
-        .task(id: models.key(store, backend: backend, loginProfile: loginProfile)) {
-            await models.load(store, backend: backend, loginProfile: loginProfile, animation: Motion.reduced(Motion.fade, reduceMotion))
+        .task(id: models.key(store, backend: backend, loginProfile: loginProfile, botId: botId)) {
+            await models.load(store, backend: backend, loginProfile: loginProfile, botId: botId, animation: Motion.reduced(Motion.fade, reduceMotion))
         }
         .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
         .onAppear { if expanded, stage == .closed { stage = .settings } }

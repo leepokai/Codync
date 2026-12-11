@@ -702,9 +702,10 @@ public extension HostClient {
 
     /// Starts the agent to see whether it's signed in and how it can be (first run may download it).
     /// `loginProfile`: the login profile to list them for; nil for the computer's own. The computer answers with the
-    /// list it kept when it has one; `refresh` waits for a new one.
-    func agentModels(_ backend: String, loginProfile: String? = nil, refresh: Bool = false) async throws -> AgentModels {
-        try await call("agentModels", AgentModelsRequest(backend: backend, loginProfile: loginProfile, refresh: refresh ? true : nil), timeout: 300)
+    /// list it kept when it has one; `refresh` waits for a new one. `botId` asks for the permission modes that depend
+    /// on one saved bot (Antigravity's Turbo), which the computer only offers where that bot is eligible.
+    func agentModels(_ backend: String, loginProfile: String? = nil, refresh: Bool = false, botId: String? = nil) async throws -> AgentModels {
+        try await call("agentModels", AgentModelsRequest(backend: backend, loginProfile: loginProfile, refresh: refresh ? true : nil, botId: botId), timeout: 300)
     }
 
     func agentAuth(_ backend: String) async throws -> AgentAuth {
@@ -792,9 +793,10 @@ public extension HostClient {
     }
 }
 
-/// `agentModels`' body: no `loginProfile` (the default login) when it's nil.
+/// `agentModels`' body: no `loginProfile` (the default login) when it's nil, no `botId` for a shared list.
 struct AgentModelsRequest: Encodable {
     var backend: String
     var loginProfile: String?
     var refresh: Bool?
+    var botId: String?
 }

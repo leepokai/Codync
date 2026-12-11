@@ -35,7 +35,7 @@ export function modelChoices(catalog: AgentModels | null, selection: string | nu
  * at once (`store.modelsFor`, which the host's `models` events keep current); `reload` asks it to read the agent again.
  * A custom command lists no models, only Codync's modes (Ask me, Approve automatically) for its permission control.
  */
-export function useAgentModels(backend: string, loginProfile?: string | null): AgentModelsState {
+export function useAgentModels(backend: string, loginProfile?: string | null, botId?: string | null): AgentModelsState {
   const store = useStore()
   const online = store.connection.kind === 'online'
   const [loading, setLoading] = useState(false)
@@ -44,7 +44,8 @@ export function useAgentModels(backend: string, loginProfile?: string | null): A
   const asked = useRef(0)
   const custom = backend === 'custom'
   const profile = normalizeLoginProfile(loginProfile)
-  const catalog = store.modelsFor(backend, profile)
+  const [local, setLocal] = useState<AgentModels | null>(null)
+  const catalog = botId ? local : store.modelsFor(backend, profile)
 
   useEffect(() => {
     setFailure(null)
@@ -59,15 +60,20 @@ export function useAgentModels(backend: string, loginProfile?: string | null): A
     let cancelled = false
     setLoading(true)
     client
-      .call<AgentModels>('agentModels', agentModelsRequest(backend, profile, refresh), 300_000)
-      .then((res) => !cancelled && store.keepModels(backend, profile, res))
+      .call<AgentModels>('agentModels', agentModelsRequest(backend, profile, refresh, botId), 300_000)
+      .then((res) => {
+        if (cancelled) return
+        // A bot-specific catalog (Turbo) must not leak into the shared per-agent cache.
+        if (botId) setLocal(res)
+        else store.keepModels(backend, profile, res)
+      })
       // A host before Codync's modes for a custom command has no list for it: its picker stays as it was, no failure.
       .catch((e: unknown) => !cancelled && !custom && setFailure(`Couldn't load models: ${errorText(e)}`))
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
     }
-  }, [store, store.computer.id, store.client, backend, profile, online, retry, custom])
+  }, [store, store.computer.id, store.client, backend, profile, botId, online, retry, custom])
 
   return { catalog, loading, failure, reload: () => setRetry((r) => r + 1) }
 }

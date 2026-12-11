@@ -19,7 +19,7 @@ class AgentSettingsScreenTest {
         actualConnection = LinkState.Ready(HostRoute.Direct))
 
     @Composable private fun Picker(state: AppState, backend: String, selected: String?, choose: (String?) -> Unit, load: suspend (String) -> AgentModels) =
-        AgentModelPicker(state, { id, _, _ -> load(id) }, backend, selected, emptyMap(), false, null, { id, _ -> choose(id) }, {})
+        AgentModelPicker(state, { id, _, _, _ -> load(id) }, backend, selected, emptyMap(), false, null, { id, _ -> choose(id) }, {})
 
     private fun showing(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
@@ -60,11 +60,30 @@ class AgentSettingsScreenTest {
         compose.onNodeWithText("old advertised model").assertDoesNotExist()
     }
 
+    @Test fun aBotsTurboModesStayOutOfTheSharedModelList() {
+        val asked = mutableListOf<String?>()
+        val state = AppState(previewComputer, loading = false, actualConnection = LinkState.Ready(HostRoute.Direct),
+            modelLists = mapOf(modelListKey("agent", null) to AgentModels(listOf(AgentModel("gpt", "Shared model")),
+                modes = listOf(AgentMode("auto", "Auto")))))
+        compose.setContent { Hosted {
+            AgentModelPicker(state, { _, _, _, botId ->
+                asked += botId
+                AgentModels(listOf(AgentModel("scoped", "Scoped model")), modes = listOf(AgentMode(AgentMode.TURBO, "Turbo")))
+            }, "agent", null, emptyMap(), false, null, { _, _ -> }, {}, mode = AgentMode.TURBO, setMode = {}, botId = "b1")
+        } }
+        compose.waitUntil { showing("agent · Default · Turbo") }
+        assertEquals(listOf("b1"), asked)
+        assertEquals(listOf("gpt"), state.modelLists[modelListKey("agent", null)]?.models?.map { it.id })
+        compose.onNodeWithText("agent · Default · Turbo").performClick()
+        compose.onNodeWithText("Scoped model").assertDoesNotExist()
+        compose.onNodeWithText("Shared model").assertIsDisplayed()
+    }
+
     @Test fun anotherLoginProfileListsItsOwnModels() {
         var profile by mutableStateOf<String?>(null)
         compose.setContent { Hosted { Column {
             TextButton(onClick = { profile = "pro-7" }) { Text("Switch login") }
-            AgentModelPicker(online, { id, login, _ -> AgentModels(listOf(AgentModel("$id-${login ?: "main"}", "${login ?: "main"} login model"))) },
+            AgentModelPicker(online, { id, login, _, _ -> AgentModels(listOf(AgentModel("$id-${login ?: "main"}", "${login ?: "main"} login model"))) },
                 "agent", null, emptyMap(), false, null, { _, _ -> }, {}, loginProfile = profile)
         } } }
         compose.onNodeWithText("agent · Default").performClick()
@@ -79,7 +98,7 @@ class AgentSettingsScreenTest {
         val asked = mutableListOf<String?>()
         compose.setContent { Hosted { Column {
             TextButton(onClick = { profile = "pro-7" }) { Text("Switch login") }
-            AgentModelPicker(online, { _, login, _ -> asked += login
+            AgentModelPicker(online, { _, login, _, _ -> asked += login
                 AgentModels(emptyList(), modes = listOf(AgentMode("plan", "${login ?: "main"} plan"))) },
                 "agent", null, emptyMap(), false, null, { _, _ -> }, {}, loginProfile = profile, mode = "plan", setMode = {})
         } } }
@@ -91,7 +110,7 @@ class AgentSettingsScreenTest {
 
     @Test fun retryModelListAlsoFillsThePermissionsModes() {
         val failing = AtomicBoolean(true)
-        val load: ModelLoad = { _, _, _ ->
+        val load: ModelLoad = { _, _, _, _ ->
             if (failing.get()) throw java.io.IOException("Agent not ready")
             AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto"), AgentMode("plan", "Plan")))
         }

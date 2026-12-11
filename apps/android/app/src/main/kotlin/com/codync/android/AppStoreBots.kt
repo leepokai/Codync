@@ -216,12 +216,16 @@ internal suspend fun AppStore.hostQuery(method: String, payload: JsonObject, tim
 }
 /**
  * [loginProfile]: the login profile to list them for; null for the default login. The computer answers with the list it
- * kept when it has one; [refresh] waits for a new one. The answer is kept in [AppState.modelLists] too.
+ * kept when it has one; [refresh] waits for a new one. [botId] asks for the permission modes of one saved bot
+ * (Antigravity's Turbo), which the computer only offers where that bot is eligible. A reply with that mode is not
+ * kept in [AppState.modelLists]: those lists belong to an agent login, not a bot. An older host's shared reply still is.
  */
-suspend fun AppStore.agentModels(backend: String, loginProfile: String?, refresh: Boolean = false): AgentModels {
-    val request = body("backend" to backend, "loginProfile" to loginProfile).let { if (refresh) JsonObject(it + ("refresh" to JsonPrimitive(true))) else it }
+suspend fun AppStore.agentModels(backend: String, loginProfile: String?, refresh: Boolean = false, botId: String? = null): AgentModels {
+    val request = body("backend" to backend, "loginProfile" to loginProfile, "botId" to botId)
+        .let { if (refresh) JsonObject(it + ("refresh" to JsonPrimitive(true))) else it }
     val models = WireJson.decodeFromJsonElement<AgentModels>(hostQuery("agentModels", request, timeoutMillis = 300_000))
-    keepModels(backend, loginProfile, models)
+    // A host before bot-scoped lists ignores `botId`; its answer is the shared list and belongs in the cache.
+    if (botId == null || models.modes?.any { it.id == AgentMode.TURBO } != true) keepModels(backend, loginProfile, models)
     return models
 }
 /** The `models` events: a list the computer read that differs from the one it kept. */

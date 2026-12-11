@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { modeChoices, modeIcon } from './agent-mode.ts'
+import { modeChoices, modeIcon, TURBO_MODE } from './agent-mode.ts'
 import { withBackend } from './fallbacks.ts'
 import type { BotDraft } from './models.ts'
 
@@ -49,6 +49,9 @@ test('a bot never shows as more careful than it is', () => {
   // A mode the list lacks shows as its id, untranslated, and picking it changes nothing.
   const other = modeChoices('bypassPermissions', codex)
   assert.deepEqual([other.selected.label, other.selected.listed, other.selected.codync], ['bypassPermissions', false, false])
+  const turbo = modeChoices(TURBO_MODE, codex)
+  assert.deepEqual([turbo.selected.label, turbo.selected.codync, turbo.selected.listed], ['Turbo', true, false])
+  assert.equal(modeIcon(turbo.selected), 'bolt')
   const own = modeChoices('approveAll', codex)
   assert.deepEqual([own.selected.label, own.selected.listed, own.selected.codync], ['Approve automatically', false, true])
   assert.equal(other.choices.at(-1), other.selected)
@@ -65,8 +68,9 @@ test('each mode has its icon', () => {
   const icon = (id: string, label: string) => modeIcon({ id, label })
   assert.deepEqual(
     [icon('ask', 'Ask me'), icon('approveAll', 'Approve automatically'), icon('plan', 'Plan'), icon('read-only', 'Read-only'),
-      icon('acceptEdits', 'Accept edits'), icon('bypassPermissions', 'Bypass permissions'), icon('agent-full-access', 'Full access'), icon('auto', 'Auto')],
-    ['hand.raised', 'checkmark.shield', 'list.bullet.clipboard', 'eye', 'pencil', 'exclamationmark.shield', 'exclamationmark.shield', 'shield'],
+      icon('acceptEdits', 'Accept edits'), icon('bypassPermissions', 'Bypass permissions'), icon('agent-full-access', 'Full access'),
+      icon('turbo', 'Turbo'), icon('auto', 'Auto')],
+    ['hand.raised', 'checkmark.shield', 'list.bullet.clipboard', 'eye', 'pencil', 'exclamationmark.shield', 'exclamationmark.shield', 'bolt', 'shield'],
   )
 })
 

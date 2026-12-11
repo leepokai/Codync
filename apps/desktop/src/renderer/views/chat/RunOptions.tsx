@@ -42,7 +42,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const name = useLoginName()
   const picks = store.picksChatModels
   const run = chatRun(picks ? bot : { ...bot, agentStep: null })
-  const own = useAgentModels(bot.backend, bot.loginProfile)
+  const own = useAgentModels(bot.backend, bot.loginProfile, bot.id)
   const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
   const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change }, bot)).catch((e: unknown) => store.setError(String(e)))
   const ways = useModeMenu(bot.mode, own, (mode) => save({ mode }))

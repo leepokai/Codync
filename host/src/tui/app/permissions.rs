@@ -1,12 +1,13 @@
-//! The bot form's Permissions, in its agent's section: the modes its agent lists (`codync_agent::modes`), its Auto
-//! mode first, which alone say how the bot is approved. For an agent with no modes of its own the host lists Codync's
-//! Ask me and Approve automatically ([`ASK`], [`APPROVE`]). A bot without a mode (or in Auto on an agent without one)
-//! shows as Ask me, one in Codync's own the list lacks as that one, and one in another mode the list lacks as that
-//! mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
+//! The bot form's Permissions, in its agent's section: the modes its agent lists (`codync_agent::modes`), Auto first,
+//! which alone say how the bot is approved. The host also offers Turbo on eligible Antigravity bots. For an agent with no
+//! modes of its own the host lists Codync's Ask me and Approve automatically ([`ASK`], [`APPROVE`]). A bot without a mode
+//! (or in Auto on an agent without one) shows as Ask me, one in Codync's own the list lacks as that one, and one in
+//! another mode the list lacks as that mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
 
 use super::super::l10n::tr;
 use super::{App, Form, Scope, cycle};
 use codync_agent::modes::{APPROVE, ASK, AUTO, Mode};
+use codync_agent::turbo::TURBO;
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub struct ModeChoice {
 
 impl ModeChoice {
     fn of(mode: &Mode) -> Self {
-        let codyncs = mode.id == ASK || mode.id == APPROVE;
+        let codyncs = mode.id == ASK || mode.id == APPROVE || mode.id == TURBO;
         let shown = |text: &str| if codyncs { tr(text).into_owned() } else { text.to_owned() };
         Self { mode: Some(mode.id.clone()), label: shown(&mode.name), note: mode.description.as_deref().map(shown) }
     }
@@ -29,6 +30,7 @@ impl ModeChoice {
     /// (Ask me); Codync's own shows by its name; any other is its id.
     fn unlisted(mode: Option<&str>, loading: bool) -> Self {
         let label = match mode {
+            Some(TURBO) => tr("Turbo").into_owned(),
             Some(AUTO) if loading => tr("Auto").into_owned(),
             None | Some(AUTO | ASK) => tr("Ask me").into_owned(),
             Some(APPROVE) => tr("Approve automatically").into_owned(),
@@ -144,6 +146,12 @@ mod tests {
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Ask me"]);
         f.chat.mode = Some("bypassPermissions".into());
         assert_eq!(app.mode_choice(&f, Scope::Chat).label, "bypassPermissions");
+        app.cycle_mode(&mut f, Scope::Chat, 1);
+        assert_eq!(f.chat.mode.as_deref(), Some("auto"));
+
+        let mut f = form(&mut app, &json!({"id": "b", "backend": "codex", "mode": TURBO}));
+        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Turbo");
+        assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Turbo"]);
         app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.chat.mode.as_deref(), Some("auto"));
 

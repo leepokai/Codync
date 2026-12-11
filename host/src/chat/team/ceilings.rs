@@ -35,6 +35,11 @@ const UNDER_CEILING: [&str; 18] = [
     "read_memory",
 ];
 
+/// Whether a network rule leaves a bot free to use a mode that asks nothing, including Antigravity's Turbo.
+pub fn access_allows_automatic_approval(access: Access) -> bool {
+    access == Access::Allow
+}
+
 /// Each bot's ceiling, keyed by the bot whose turn runs (a thread's own id for a thread); a bot under none has no entry.
 #[derive(Default)]
 pub struct Ceilings(Mutex<HashMap<String, Access>>);
@@ -60,6 +65,11 @@ impl Ceilings {
     /// Whether `bot` works under a network rule's ceiling.
     pub fn holds(&self, bot: &str) -> bool {
         self.access(bot).is_ceiling()
+    }
+
+    /// Whether this bot may use a mode that asks nothing, including Antigravity's Turbo.
+    pub fn allows_automatic_approval(&self, bot: &str) -> bool {
+        access_allows_automatic_approval(self.access(bot))
     }
 
     /// Refuses `tool` to a bot under a ceiling unless it is one of [`UNDER_CEILING`].
@@ -132,7 +142,11 @@ mod tests {
         assert!(ceilings.approves_agent_requests(&bot("antigravity", "bypassPermissions")));
         assert!(!ceilings.approves_agent_requests(&bot("claude", "bypassPermissions")));
         ceilings.set("a", Access::Ask);
+        assert!(!ceilings.allows_automatic_approval("a"));
         assert!(!ceilings.approves_agent_requests(&bot("antigravity", "bypassPermissions")));
+        ceilings.set("a", Access::Allow);
+        assert!(ceilings.allows_automatic_approval("a"));
+        assert!(!access_allows_automatic_approval(Access::Deny));
     }
 
     #[test]

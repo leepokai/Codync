@@ -71,8 +71,12 @@ private const val NEWEST = 6
     bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null,
     status: (@Composable () -> Unit)? = null,
-    seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null, modifier: Modifier = Modifier) {
-    val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile)
+    seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null,
+    /** The saved bot whose permissions this panel changes; null for a thread, a fallback's own settings or a draft. */
+    botId: String? = null, modifier: Modifier = Modifier) {
+    // A plan thread reads permissions as Read only and a fallback only shows its settings: neither asks for bot-only modes.
+    val scopedBotId = botId?.takeIf { setMode != null && !readOnly && locked == null }
+    val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile, scopedBotId)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -138,7 +142,7 @@ private const val NEWEST = 6
             }
         }
         // While searching, the list gets the room the keyboard leaves.
-        if (!searching) SettingsCard(catalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
+        if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal, compaction, readOnly,
             locked, ownModes)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
@@ -196,7 +200,7 @@ private const val NEWEST = 6
  * summarized ([compaction], middle) and the permission control (right, when [setMode] is given): one card, none when
  * there's nothing to set.
  */
-@Composable private fun SettingsCard(catalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
+@Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
     compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?) {
     val settings: List<ModelOption> = catalog.settings(model)
@@ -229,6 +233,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, catalog, setMode, readOnly, locked, ownModes)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, ownModes)
     }
 }

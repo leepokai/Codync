@@ -296,7 +296,8 @@ pub(crate) async fn start_agent(
 }
 
 impl Conn {
-    /// The agent `acp` runs as `command`, which answered `initialize` with `init`.
+    /// The agent `acp` runs as `command`, which answered `initialize` with `init`. `turbo` records the actual
+    /// launch flag, so a later mode or ceiling change knows this process must be retired.
     pub(crate) fn new(acp: Arc<Acp>, rx: mpsc::UnboundedReceiver<Incoming>, init: Value, command: &str) -> Self {
         let sessions = Capabilities::from_initialize(&init);
         Self {
@@ -304,6 +305,7 @@ impl Conn {
             rx,
             init,
             command: command.to_owned(),
+            turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),

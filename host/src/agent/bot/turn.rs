@@ -84,6 +84,11 @@ impl Actor {
         for first in [self.relay.carried.take(), automatic, self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
+        if snapshot.unprompted
+            && let Some(note) = self.fork_note(sid)
+        {
+            prompt = format!("{note}\n\n{prompt}");
+        }
         // A compaction may have dropped the profile the session's first message carried.
         let resend = instructions == Instructions::FirstMessage && self.profile_resend.remove(sid);
         if snapshot.unprompted || resend {

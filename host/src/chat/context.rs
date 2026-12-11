@@ -743,6 +743,7 @@ pub fn task_skills_update(
     Some((text, identity))
 }
 
+#[derive(Clone, Copy)]
 pub enum SystemSkillsDelivery<'a> {
     Immediate,
     MayDefer(Option<&'a str>),
@@ -785,7 +786,7 @@ pub fn system_skills_reopened(
         }
         current.confirmed_opening_skills = Some(skills.to_owned());
         if !deferred && differs_from_announced {
-            current.announced.skills_brief = skills.to_owned();
+            skills.clone_into(&mut current.announced.skills_brief);
         }
         Ok(true)
     })

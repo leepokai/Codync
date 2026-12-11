@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One CI phone's run (.github/workflows/mobile-e2e.yml): the flows that clear the app's state, then pairing with the
+# One CI phone's run (.github/workflows/android-e2e.yml): the flows that clear the app's state, then pairing with the
 # host tools/ci-e2e-host.sh started, then the flows that need that computer. Takes tools/maestro-run.mjs's choice of
 # flows (--tags, --all, --shard).
 set -euo pipefail

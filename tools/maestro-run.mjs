@@ -4,7 +4,7 @@
 //
 //   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
-//   CI (.github/workflows/mobile-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
+//   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second) and --retries 1 (run the flows that failed once more).
 //
@@ -135,12 +135,19 @@ function sandbox() {
   return { name, port, token: readFileSync(join(home, 'token'), 'utf8').trim() }
 }
 
-/** The worktree's booted simulator `Codync <name>` and the running emulator, as Maestro's `--device`. */
+/**
+ * The phone this computer walks, as Maestro's `--device` (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): on a
+ * Mac the worktree's booted simulator `Codync <name>`, elsewhere the running emulator. CI covers the other phone;
+ * `--devices` names any others.
+ */
 function devices(name) {
-  const booted = output('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'])
-  const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
+  if (process.platform === 'darwin') {
+    const booted = output('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'])
+    const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
+    return [sim?.udid].filter(Boolean)
+  }
   const emulator = output('adb', ['devices'])?.split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
-  return [sim?.udid, emulator?.[0]].filter(Boolean)
+  return [emulator?.[0]].filter(Boolean)
 }
 
 /** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
@@ -206,7 +213,7 @@ function main() {
   if (!flows.length) return console.log('No flow left to run here.')
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
-  if (!ids.length) throw new Error(`No booted simulator "Codync ${box.name}" and no emulator: boot them first (docs/guides/dev-app.md#worktree-sandboxes).`)
+  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : 'No running emulator: start it first (docs/guides/dev-app.md#worktree-sandboxes).')
   const runs = planRuns(flows)
   const release = values['dry-run'] ? () => {} : lock()
   let failed = 0

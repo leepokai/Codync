@@ -1,5 +1,5 @@
-//! The notes on the apps' memory screen: each layer's list, and one note to read or edit with its recent versions.
-//! `MEMORY.md` shows as the layer's facts instead.
+//! The files on the apps' memory screen: each layer's list of notes, and one file (`MEMORY.md` or a note) to read
+//! or edit with its recent versions.
 
 use super::files;
 use crate::hub::Hub;
@@ -28,7 +28,7 @@ pub fn listing(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
     }))
 }
 
-/// A note as it is on disk now, and its recent versions.
+/// A file as it is on disk now, and its recent versions.
 pub fn detail(hub: &Hub, cfg: &BotConfig, b: &Value) -> Result<Value> {
     let name = b["file"].as_str().ok_or_else(|| anyhow!("file required"))?;
     let layer = (b["shared"] != true).then_some(cfg.id.as_str());

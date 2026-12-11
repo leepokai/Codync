@@ -1,49 +1,12 @@
-//! The user's own edits in an app: one line of `MEMORY.md`, a note as its description and body, and what the checks
-//! say of them. Unlike a bot's, these may change or take out anything; the checks refuse only what memory may never
+//! The user's own edits in an app: `MEMORY.md` whole or a note as its description and body, and what the checks say of
+//! them. Unlike a bot's, these may change or take out anything; the checks refuse only what memory may never
 //! hold, and room only warns.
 
 use super::facts::gained;
 use super::{FILE_CAP, MAIN, cap, description, frontmatter};
 use crate::check::{self, Refusal};
-use crate::store::{MARKERS, fingerprint, unmarked};
+use crate::store::unmarked;
 use crate::tokens;
-
-/// `content` with the line whose fact is `old` replaced by `new` (`None`: taken out), keeping its list marker;
-/// without `old`, `new` added as a new line. The same fact on other lines (case, a trailing stop) goes too, as the
-/// apps show it once. `None` when `old` isn't a line of it.
-pub fn edit_line(content: &str, old: Option<&str>, new: Option<&str>) -> Option<String> {
-    let Some(old) = old else {
-        let new = new?.trim();
-        let mut out = content.to_owned();
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str("- ");
-        out.push_str(new);
-        out.push('\n');
-        return Some(out);
-    };
-    let fact = |line: &str| !line.trim_start().starts_with('#') && !unmarked(line).is_empty();
-    content.split_inclusive('\n').find(|line| fact(line) && unmarked(line) == old.trim())?;
-    let key = fingerprint(old);
-    let mut found = false;
-    let mut out = String::with_capacity(content.len());
-    for line in content.split_inclusive('\n') {
-        if !fact(line) || fingerprint(line) != key {
-            out.push_str(line);
-            continue;
-        }
-        if let Some(new) = new.filter(|_| !found) {
-            let indent = &line[..line.len() - line.trim_start().len()];
-            let list = MARKERS.into_iter().find(|m| line.trim_start().starts_with(m)).unwrap_or("");
-            for part in [indent, list, new.trim(), if line.ends_with('\n') { "\n" } else { "" }] {
-                out.push_str(part);
-            }
-        }
-        found = true;
-    }
-    Some(out)
-}
 
 /// A note's description and body, as the apps edit them: the frontmatter goes, its other lines too.
 pub fn split_note(content: &str) -> (Option<String>, String) {
@@ -107,30 +70,6 @@ pub fn check_users(name: &str, bot: Option<&str>, before: Option<&str>, after: &
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_line_is_added_changed_or_taken_out_by_its_fact() {
-        let content = "## work\n- Ships on Fridays\n* Uses pnpm\n";
-        assert_eq!(edit_line(content, None, Some("Likes tea")).unwrap(), format!("{content}- Likes tea\n"));
-        assert_eq!(edit_line("- a", None, Some("b")).unwrap(), "- a\n- b\n");
-        assert_eq!(
-            edit_line(content, Some("Uses pnpm"), Some("Uses bun")).unwrap(),
-            "## work\n- Ships on Fridays\n* Uses bun\n"
-        );
-        assert_eq!(edit_line(content, Some("Ships on Fridays"), None).unwrap(), "## work\n* Uses pnpm\n");
-        assert_eq!(edit_line(content, Some("work"), None), None, "a heading isn't a fact");
-        assert_eq!(edit_line(content, Some("Gone"), Some("x")), None);
-        let twice = "- Lives in Taipei\n- likes tea\n- lives in taipei.\n";
-        assert_eq!(
-            edit_line(twice, Some("Lives in Taipei"), None).unwrap(),
-            "- likes tea\n",
-            "every copy is forgotten"
-        );
-        assert_eq!(
-            edit_line(twice, Some("Lives in Taipei"), Some("Lives in Tainan")).unwrap(),
-            "- Lives in Tainan\n- likes tea\n"
-        );
-    }
 
     #[test]
     fn a_note_splits_into_description_and_body_and_back() {

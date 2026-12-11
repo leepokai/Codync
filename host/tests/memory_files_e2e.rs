@@ -19,12 +19,15 @@ fn files(view: &Value, layer: &str) -> Vec<String> {
         .collect()
 }
 
-fn texts(layer: &Value) -> Vec<String> {
-    layer["entries"]
-        .as_array()
-        .expect("entries is a list")
-        .iter()
-        .map(|e| e["text"].as_str().expect("text is a string").to_owned())
+/// The lines of a layer's MEMORY.md as the host last recorded it, without headings and list markers.
+async fn texts(host: &Host, bot: &str, shared: bool) -> Vec<String> {
+    let detail = host.call("memoryFile", json!({"botId": bot, "file": "MEMORY.md", "shared": shared})).await;
+    detail["versions"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.trim_start_matches("- ").to_owned())
         .collect()
 }
 
@@ -91,20 +94,17 @@ async fn memory_md_is_the_bots_to_keep_and_forgetting_holds() {
     let bot = host.fixture_bot("Keeper", "memory_files_agent.py", "").await;
     let main = host.home.join("bots").join(&bot).join("bot-memory/MEMORY.md");
 
-    // The bot writes MEMORY.md with its own tools; the apps show its lines as the bot's.
+    // The bot writes MEMORY.md with its own tools.
     host.reply(&bot, &format!("WRITE {}\n- Likes tea\n- Has two cats", main.display())).await;
     let deadline = Instant::now() + Duration::from_secs(15);
-    let view = loop {
-        let view = host.memory(&bot).await;
-        if texts(&view["bot"]).len() == 2 {
-            break view;
-        }
-        assert!(Instant::now() < deadline, "MEMORY.md wasn't taken: {view}");
+    while texts(&host, &bot, false).await.len() != 2 {
+        assert!(Instant::now() < deadline, "MEMORY.md wasn't taken");
         tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    assert_eq!(texts(&view["bot"]), ["Likes tea", "Has two cats"]);
-    assert_eq!(view["bot"]["entries"][0]["author"], "bot");
-    assert_eq!(view["bot"]["entries"][0]["evidence"].as_array().unwrap().len(), 1, "learned from that message");
+    }
+    assert_eq!(texts(&host, &bot, false).await, ["Likes tea", "Has two cats"]);
+    let found = host.tool(&bot, "search_memory", json!({"query": "cats"})).await;
+    assert!(found["results"][0]["source"].is_string(), "learned from that message: {found}");
+    let view = host.memory(&bot).await;
     assert_eq!(files(&view, "bot"), [] as [String; 0], "MEMORY.md isn't listed among the notes");
     host.call("newSession", json!({"botId": bot})).await;
     host.reply(&bot, "hello").await;
@@ -117,7 +117,7 @@ async fn memory_md_is_the_bots_to_keep_and_forgetting_holds() {
     // The user has it forget the cats, in their own turn.
     host.reply(&bot, &format!("WRITE {}\n- Likes tea", main.display())).await;
     let deadline = Instant::now() + Duration::from_secs(15);
-    while texts(&host.memory(&bot).await["bot"]).len() != 1 {
+    while texts(&host, &bot, false).await.len() != 1 {
         assert!(Instant::now() < deadline, "the line stayed");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -129,7 +129,7 @@ async fn memory_md_is_the_bots_to_keep_and_forgetting_holds() {
     // Asked for again in the user's own turn, they do.
     host.reply(&bot, &format!("WRITE {}\n- Likes tea\n- Has two cats", main.display())).await;
     let deadline = Instant::now() + Duration::from_secs(15);
-    while texts(&host.memory(&bot).await["bot"]).len() != 2 {
+    while texts(&host, &bot, false).await.len() != 2 {
         assert!(Instant::now() < deadline, "the line didn't come back");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -143,7 +143,7 @@ async fn a_shell_edit_is_the_bots_and_outside_the_users_turn_only_adds() {
     let both = "- Likes tea\n- Has two cats";
     host.reply(&bot, &format!("WRITE {}\n{both}", main.display())).await;
     let deadline = Instant::now() + Duration::from_secs(15);
-    while texts(&host.memory(&bot).await["bot"]).len() != 2 {
+    while texts(&host, &bot, false).await.len() != 2 {
         assert!(Instant::now() < deadline, "MEMORY.md wasn't taken");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -180,7 +180,7 @@ async fn a_shell_edit_is_the_bots_and_outside_the_users_turn_only_adds() {
     host.reply(&bot, &format!("SHELL {}\n- Likes tea", main.display())).await;
     let detail = versions(&host, &bot, MAIN, 2).await;
     assert_eq!(detail["versions"][0]["author"], "bot", "{detail}");
-    assert_eq!(texts(&host.memory(&bot).await["bot"]), ["Likes tea"]);
+    assert_eq!(texts(&host, &bot, false).await, ["Likes tea"]);
 }
 
 #[tokio::test]
@@ -267,40 +267,36 @@ async fn the_apps_read_notes_and_the_bot_writes_them() {
 async fn the_user_edits_memory_in_the_app_and_what_they_take_out_stays_forgotten() {
     let host = Host::start().await;
     let bot = host.bot("Edits", "approveAll").await;
-    let line = |body: Value| {
-        let mut body = body;
-        body["botId"] = json!(bot);
-        host.call("editMemoryLine", body)
+    // MEMORY.md saved whole over the hash the app read.
+    let main = |shared: bool, content: &'static str| {
+        let host = &host;
+        let bot = bot.clone();
+        async move {
+            let at = host.call("memoryFile", json!({"botId": bot, "file": MAIN, "shared": shared})).await;
+            let body = json!({"botId": bot, "shared": shared, "file": MAIN, "base": at["hash"], "content": content});
+            host.call("saveMemoryFile", body).await
+        }
     };
-
-    // Added and changed in the app: the user's, and the file says so.
-    assert_eq!(line(json!({"new": "Lives in Taipei"})).await["saved"], true);
-    assert_eq!(line(json!({"old": "Lives in Taipei", "new": "Lives in Tainan"})).await["saved"], true);
-    let view = host.memory(&bot).await;
-    assert_eq!(texts(&view["bot"]), ["Lives in Tainan"]);
-    assert_eq!(view["bot"]["entries"][0]["author"], "user");
+    assert_eq!(main(false, "- Lives in Taipei\n").await["saved"], true);
+    assert_eq!(main(false, "- Lives in Tainan\n").await["saved"], true);
     let path = host.home.join("bots").join(&bot).join("bot-memory").join(MAIN);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "- Lives in Tainan\n");
 
-    // A line that isn't there any more is a conflict with the file as it is now; a secret is refused.
-    let stale = line(json!({"old": "Lives in Taipei", "new": "x"})).await;
+    // Saved over a stale hash: a conflict with the file as it is now; a secret is refused.
+    let stale = json!({"botId": bot, "file": MAIN, "base": "stale", "content": "- x\n"});
+    let stale = host.call("saveMemoryFile", stale).await;
     assert_eq!(stale["conflict"]["content"], "- Lives in Tainan\n", "{stale}");
-    let secret = json!({"botId": bot, "new": "My password is hunter2hunter2"});
-    assert!(host.refused("editMemoryLine", secret).await.contains("never stored"));
+    let secret = json!({"botId": bot, "file": MAIN, "base": stale["conflict"]["hash"],
+        "content": "- My password is hunter2hunter2\n"});
+    assert!(host.refused("saveMemoryFile", secret).await.contains("never stored"));
 
     // Taken out in the app: forgotten, so a bot outside the user's own turn can't write it back.
-    assert_eq!(line(json!({"old": "Lives in Tainan"})).await["saved"], true);
+    assert_eq!(main(false, "").await["saved"], true);
     let back = json!({"file": MAIN, "append": "- Lives in Tainan"});
     assert!(host.tool_refused(&bot, "edit_memory", back).await.contains("forgotten"));
     // Added again in the app, it is remembered again.
-    assert_eq!(line(json!({"new": "Lives in Tainan"})).await["saved"], true);
-
-    // Moved into a note word for word: still remembered there, not forgotten.
-    let moved = line(json!({"old": "Lives in Tainan", "to": "places/home.md"})).await;
-    assert_eq!(moved["saved"], true, "{moved}");
-    let note = host.call("memoryFile", json!({"botId": bot, "file": "places/home.md"})).await;
-    assert!(note["content"].as_str().unwrap().contains("- Lives in Tainan"), "{note}");
-    assert_eq!(texts(&host.memory(&bot).await["bot"]), Vec::<String>::new());
+    assert_eq!(main(false, "- Lives in Tainan\n").await["saved"], true);
+    assert_eq!(texts(&host, &bot, false).await, ["Lives in Tainan"]);
 
     // A note made, saved over a stale hash (a conflict), renamed, an old version brought back, deleted.
     let save = |body: Value| {
@@ -358,16 +354,10 @@ async fn the_user_edits_memory_in_the_app_and_what_they_take_out_stays_forgotten
     assert!(host.refused("restoreMemoryFile", none).await.contains("no such version"));
 
     // The shared layer ("yours"): its own file, and a version of the bot's own can't be brought back over it.
-    let shared = |body: Value| {
-        let mut body = body;
-        body["botId"] = json!(bot);
-        body["shared"] = json!(true);
-        host.call("editMemoryLine", body)
-    };
-    assert_eq!(shared(json!({"new": "Allergic to cats"})).await["saved"], true);
-    assert_eq!(texts(&host.memory(&bot).await["yours"]), ["Allergic to cats"]);
-    assert_eq!(shared(json!({"old": "Allergic to cats"})).await["saved"], true);
-    assert_eq!(texts(&host.memory(&bot).await["yours"]), Vec::<String>::new());
+    assert_eq!(main(true, "- Allergic to cats\n").await["saved"], true);
+    assert_eq!(texts(&host, &bot, true).await, ["Allergic to cats"]);
+    assert_eq!(main(true, "").await["saved"], true);
+    assert_eq!(texts(&host, &bot, true).await, Vec::<String>::new());
     let crossed = json!({"botId": bot, "shared": true, "file": "trips.md", "version": may});
     assert!(host.refused("restoreMemoryFile", crossed).await.contains("no such version"));
 }

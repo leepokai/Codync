@@ -133,7 +133,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (keepPlace.current !== null && !followingRef.current) {
       el.scrollTop = el.scrollHeight - keepPlace.current
       keepPlace.current = null
-    } else if (followingRef.current) toBottom()
+    } else if (followingRef.current) {
+      // A page that came in while following (a short chat filling itself) has no place to keep: one left here would
+      // move the reader later, once they scroll up.
+      keepPlace.current = null
+      toBottom()
+    }
   })
 
   // A message the user sends brings the chat back to the newest.

@@ -205,12 +205,20 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   the user's messages and the bot's replies count:
   - a new session (also when its parked session won't load): a recap of the chat (the last summary of the session it
     takes over from, the latest messages, the open plan, the ledger below, a `search_history` bookmark), sized to
-    the agent's window once that is known;
+    the agent's window once that is known; also on a thread's first turn, with no messages yet, when there is a
+    summary, an open plan or a ledger to tell;
   - a session it had: a catch-up of what was said since it left, with the ledger of what the other agents did
     meanwhile (an agent that never started keeps its mark);
-  - and when agents failed this turn: who stopped last and why, then each failed agent's tool calls, the messages it
-    sent and its last note, with "check what's already done before you redo any step". It follows a handoff the user
-    approved, which waits for the next turn if this one can't start at all.
+  - and when agents failed this turn: who stopped last and why, then what each failed agent did, as a summary read by
+    rule from its calls (`carry::turn_work`): the files it changed, its commands each on one line (cut at 160 bytes,
+    repeats counted "(×3)", failed and unfinished first, with Claude Code's own description of a command), its other
+    actions (the files it only read just when it did nothing else, never its bookkeeping), the messages it sent, and
+    its last three progress notes (never a usage-limit notice the agent streamed as text), with "check what's
+    already done before you redo any step". It follows a handoff the user approved, which waits for the next turn if
+    this one can't start at all.
+  - In a thread, a recap that carried the conversation stands for the thread's own picked-up work (`work::picked_up`,
+    `work::went_on`), so the task, its report and the message aren't told twice; a retried turn doesn't note the
+    user's message in its task again.
 - **A switch the user makes** (the bot's agent or login profile changed in its settings, `agent/bot/fallback/handoff.rs`):
   the main session is left as on a move down the chain (`owe_recap`), so the next main-chat message carries a recap.
   A bot with a session posts an `agentSwitch` line in its own chat with `manual: true`, `state: "pending"` and
@@ -351,7 +359,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the step's place, `agentStep.step`, so two models of one login aren't both in use), and a ⋯ menu (Move
   up, Move down, Remove); "No fallbacks yet."; a caption; and the "Let the bot change its fallbacks" switch. Then, from
   a host that has it, the **Thread settings** switch; while it's on, **Threads' agent** (the threads' agent, model and
-  login, picked in place like the bot's own, with its rest line) and **Threads' fallbacks** (rows as above, with no
+  login, picked in place like the bot's own, with its rest line, and the chat agent card's footer: the threads' own
+  Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
 - **Chat**: one line where another agent took over ("Claude Code reached its usage limit (resets in 2 h). Codex carried
@@ -381,7 +390,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next step (the bot's own agent on a login the
   chain doesn't have, then another agent on one, else the bot's own login again) or cycles a fallback's model,
   `a` changes its agent, `c` changes its login (the bot's own included: another model on it), `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
-  then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile) and
+  then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile), Threads' Fast mode, Threads' summarize and Threads' permissions (the chat's fields' keys, from a host with `hello.threadOptions`) and
   Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
   and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude
   Code reached its usage limit, resets 15:00", the recovered line as it is), a thread on a fallback has ↪ after its title
@@ -409,7 +418,7 @@ All additive (no `minApp` change):
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
 - Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
   `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
-- Analytics: `agent_fell_back {agent, reason}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
+- Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.

@@ -207,6 +207,75 @@ fn a_failed_claude_result_carries_its_errors() {
 }
 
 #[test]
+fn a_claude_error_assistant_message_is_not_streamed_as_text_but_feeds_the_failed_result() {
+    let mut reader = claude::Reader::new();
+    let err_line = json!({
+        "type": "assistant",
+        "error": "rate_limit",
+        "message": {"id": "m_err", "content": [{"type": "text", "text": "You've hit your 5-hour limit · resets 3:50am (Asia/Taipei)"}]}
+    });
+    assert_eq!(reader.read(err_line).events, [], "synthetic limit text must not overwrite progress notes");
+    let ended = reader.read(json!({"type": "result", "subtype": "error_during_execution", "is_error": true})).events;
+    assert_eq!(
+        ended,
+        [Event::TurnEnded(TurnEnd {
+            outcome: TurnOutcome::Failed,
+            reason: None,
+            error: Some("You've hit your 5-hour limit · resets 3:50am (Asia/Taipei)".into()),
+            category: Some("rate_limit".into()),
+        })]
+    );
+    // The next turn starts clean: nothing of that failure is left.
+    let next = reader.read(json!({"type": "result", "subtype": "success", "is_error": false})).events;
+    assert_eq!(
+        next,
+        [Event::TurnEnded(TurnEnd { outcome: TurnOutcome::Completed, reason: None, error: None, category: None })]
+    );
+}
+
+#[test]
+fn a_claude_failed_result_s_own_error_wins_over_the_error_message() {
+    let mut reader = claude::Reader::new();
+    let err_line = json!({
+        "type": "assistant",
+        "error": "rate_limit",
+        "message": {"id": "m_err", "content": [{"type": "text", "text": "API Error: 429"}]}
+    });
+    reader.read(err_line);
+    let ended = reader
+        .read(json!({"type": "result", "subtype": "success", "is_error": true, "result": "Rate limited by the API"}))
+        .events;
+    assert_eq!(
+        ended,
+        [Event::TurnEnded(TurnEnd {
+            outcome: TurnOutcome::Failed,
+            reason: None,
+            error: Some("Rate limited by the API".into()),
+            category: Some("rate_limit".into()),
+        })]
+    );
+}
+
+#[test]
+fn a_claude_error_message_followed_by_a_successful_result_is_the_agent_s_text() {
+    let mut reader = claude::Reader::new();
+    let err_line = json!({
+        "type": "assistant",
+        "error": "overloaded",
+        "message": {"id": "m_err", "content": [{"type": "text", "text": "Retried after an overload."}]}
+    });
+    assert_eq!(reader.read(err_line).events, []);
+    let ended = reader.read(json!({"type": "result", "subtype": "success", "is_error": false})).events;
+    assert_eq!(
+        ended,
+        [
+            Event::Text { text: "Retried after an overload.".into(), notice: None },
+            Event::TurnEnded(TurnEnd { outcome: TurnOutcome::Completed, reason: None, error: None, category: None }),
+        ]
+    );
+}
+
+#[test]
 fn codex_turn_reads_as_a_command_text_usage_and_its_end() {
     let events = codex_events(lines(CODEX));
     assert_eq!(events[0], Event::Model { model: "fake-model".into() });

@@ -23,6 +23,7 @@ struct ModeMenu: View {
         .accessibilityLabel(L10n.tr("Permissions"))
         .accessibilityValue(selected.shownLabel)
         .help(L10n.tr("Permissions"))
+        .accessibilityIdentifier("permissions-menu")
     }
 }
 

@@ -412,7 +412,9 @@ impl Actor {
         }
     }
 
-    /// The running turn's session was summarized.
+    /// The running turn's session was summarized: the next turn is told again what the summary may have dropped (see
+    /// `context`, `memory::compacted`), a harness that got its instructions in its first message gets them again, and
+    /// the chat shows the summary.
     pub(super) fn compacted(&mut self, id: &str, summary: Option<String>) {
         let Some(sid) = self.turn_session.clone() else { return };
         self.compacted_for(&sid, id, summary);
@@ -744,8 +746,8 @@ impl Actor {
         }
     }
 
-    /// Runs a compaction the host decided on, as a hidden turn in the main chat. Dreaming goes first, and Claude's
-    /// opening is rendered again, so the compaction keeps current memory (render, load, compact).
+    /// Runs a compaction the host decided on, as a hidden turn in the main chat. Dreaming goes first; the session and
+    /// its instructions stay as they are.
     pub(super) async fn start_compaction(
         &mut self,
         idle: bool,
@@ -770,9 +772,6 @@ impl Actor {
         }
         crate::analytics::context_compacted(&self.hub, &self.cfg.backend, idle, at, CompactBy::Command);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
-        if let Err(error) = context::refresh(&self.hub.store, self.cfg.owner(), &sid) {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't refresh the opening");
-        }
         self.compacting = Some(idle);
         self.compacting_sessions.insert(sid.clone(), idle);
         self.compaction_notice.remove(&sid);

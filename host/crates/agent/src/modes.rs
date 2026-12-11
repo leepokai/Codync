@@ -177,6 +177,12 @@ impl Modes {
         own.filter(|m| self.rank_of(m) <= limit).or_else(|| self.freest_within(limit))
     }
 
+    /// The mode an agent is held read only in, whatever the bot's: its read-only mode, else its asking mode. `None`
+    /// when it has neither, so nothing in the session holds it.
+    pub fn careful(&self) -> Option<&Mode> {
+        self.under(None, Ceiling::ReadOnly).or_else(|| self.under(None, Ceiling::Ask))
+    }
+
     /// How freely `mode` lets this agent act: its Auto mode ranks as Auto; any other the higher of what its id and
     /// name say, [`UNKNOWN`] when neither says.
     fn rank_of(&self, mode: &Mode) -> u8 {
@@ -250,6 +256,18 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
         (Some(mode), _) if modes.current.as_deref() != Some(&mode.id) => Switch::To(mode),
         (Some(_), _) | (None, None) => Switch::Stay,
         (None, Some(id)) => modes.stand_in(id).map_or(Switch::Missing, Switch::StandIn),
+    }
+}
+
+/// The mode a bot that wants `wanted` works in on agent `backend`, whose modes clients were offered as `catalog`
+/// ([`Modes::catalog`], none while unread): `wanted` where the agent has it or it carries over, else the agent's
+/// [`Modes::stand_in`] for it, by its catalog id, so clients show the mode in effect. `wanted` as it is when the agent
+/// has none to stand in, since its turns don't start then.
+pub fn in_effect(catalog: &Value, backend: &str, wanted: Option<&str>) -> Option<String> {
+    let modes = Modes::from_session(&json!({"modes": {"availableModes": catalog}}), backend);
+    match (modes.as_ref(), switch(modes.as_ref(), wanted)) {
+        (Some(modes), Switch::StandIn(mode)) => Some(modes.catalog_id(mode)),
+        _ => wanted.map(str::to_owned),
     }
 }
 
@@ -422,6 +440,20 @@ mod tests {
     }
 
     #[test]
+    fn the_mode_in_effect_is_the_wanted_one_or_the_agents_stand_in_by_its_catalog_id() {
+        let codex = Modes::from_session(&codex(), "codex").unwrap().catalog();
+        assert_eq!(in_effect(&codex, "codex", Some("bypassPermissions")).as_deref(), Some("agent-full-access"));
+        assert_eq!(in_effect(&codex, "codex", Some("plan")).as_deref(), Some("read-only"));
+        assert_eq!(in_effect(&codex, "codex", Some(AUTO)).as_deref(), Some(AUTO), "Auto carries over");
+        assert_eq!(in_effect(&codex, "codex", Some("read-only")).as_deref(), Some("read-only"), "its own");
+        assert_eq!(in_effect(&codex, "codex", None), None, "the agent's default");
+        let claude = Modes::from_session(&claude(), "claude").unwrap().catalog();
+        assert_eq!(in_effect(&claude, "claude", Some("agent-full-access")).as_deref(), Some(AUTO));
+        assert_eq!(in_effect(&claude, "claude", Some("build")).as_deref(), Some("build"), "none stands in");
+        assert_eq!(in_effect(&Value::Null, "codex", Some("plan")).as_deref(), Some("plan"), "no list read yet");
+    }
+
+    #[test]
     fn a_mode_the_agent_lacks_runs_in_its_stand_in_never_a_freer_one() {
         let codex = Modes::from_session(&codex(), "codex").unwrap();
         assert_eq!(to(&codex, Some("plan")).as_deref(), Some("as read-only"), "Plan never becomes Auto review");
@@ -501,6 +533,14 @@ mod tests {
         let goose = Modes::from_session(&goose(), "goose").unwrap();
         assert_eq!(under(&goose, None, Ceiling::Ask), None);
         assert_eq!(under(&goose, Some("auto"), Ceiling::Auto), None);
+        // Held read only: the read-only mode, else the asking one, else nothing.
+        assert_eq!(claude.careful().map(|m| m.id.as_str()), Some("plan"));
+        assert_eq!(codex.careful().map(|m| m.id.as_str()), Some("read-only"));
+        assert_eq!(goose.careful(), None);
+        let ask = json!({"modes": {"currentModeId": "auto", "availableModes": [
+            {"id": "auto", "name": "Auto"}, {"id": "default", "name": "Default"}]}});
+        let ask = Modes::from_session(&ask, "claude").unwrap();
+        assert_eq!(ask.careful().map(|m| m.id.as_str()), Some("default"));
         // An agent without Auto keeps its mode for a bot that wants Auto: a ceiling never frees it.
         let gemini = json!({"modes": {"currentModeId": "default", "availableModes": [
             {"id": "default", "name": "Default"}, {"id": "autoEdit", "name": "Auto Edit"}, {"id": "yolo", "name": "YOLO"},

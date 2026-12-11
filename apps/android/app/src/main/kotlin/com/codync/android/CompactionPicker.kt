@@ -89,7 +89,7 @@ private fun compactionRows(choice: Compaction, tokens: CompactionTokens?, select
     LaunchedEffect(shown) { if (shown) text = current?.let { (it / 1000).toString() }.orEmpty().let { TextFieldValue(it, TextRange(it.length)) } }
     val typed = Compaction.typed(text.text)
     val submit: () -> Unit = { typed?.let { save(tokens.fit(it)) } }
-    CodyncDialog("Custom size", shown, dismiss, message = "Thousands of tokens, rounded to 10K, up to what the model holds.", field = {
+    TextPrompt("Custom size", shown, dismiss, message = "Thousands of tokens, rounded to 10K, up to what the model holds.", field = {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         PlainTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus).pill(Palette.background),

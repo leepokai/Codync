@@ -33,7 +33,7 @@ Built differently from the plan below, for now:
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
 - A memory notice is one line naming the files that changed, never their content: the bot reads them when they
-  matter, and a compaction renders the whole memory into its instructions again.
+  matter, and after a compaction it names them again (`memory::compacted`).
 - The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
   not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
 - The host compacts ahead of time any harness that reports its context use (ACP `usage_update`): Claude and Codex
@@ -47,8 +47,8 @@ Built differently from the plan below, for now:
   chat line: the user owns their computer. A line of it, or its description, that fails the checks is left out of
   the opening.
 
-In one line: **memory records what makes the bot better next time (how the user wants work done, decisions, fixes, where things are, and the person), the transcript stays in the host, the opening stays frozen until
-compaction, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
+In one line: **memory records what makes the bot better next time (how the user wants work done, decisions, fixes, where things are, and the person), the transcript stays in the host, the opening stays frozen for the
+whole session, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
 
 ## Why redesign
 
@@ -327,7 +327,7 @@ The opening, in order:
 3. yours;
 4. this bot.
 
-It stays byte-identical until compaction or a new session.
+It stays byte-identical until a new session; a compaction keeps it.
 
 - **Claude transport.** Send the object form, which the adapter spreads into the SDK preset:
   `_meta: {"systemPrompt": {"append": …, "excludeDynamicSections": true}}`.
@@ -336,8 +336,8 @@ It stays byte-identical until compaction or a new session.
   - `excludeDynamicSections` moves the working directory, git status and similar per-session context into the
     first user message. The opening is then identical across a bot's chat, group turns and routines, and a new
     session reads the cache.
-- **Change the opening only at compaction or rollover.** Every change restarts the adapter's query and replays
-  history. Resume has had regressions, such as 2.1.288 dropping files a compaction had just restored.
+- **Change the opening only at rollover** (a new session); a compaction keeps it. Every change restarts the adapter's
+  query, ending its background work, and replays history. Resume has had regressions, such as 2.1.288 dropping files a compaction had just restored.
   - The SDK has undocumented mid-session invalidation hooks (`liveAppendSections`,
     `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`).
   - They are unstable and any re-render invalidates the system-prompt cache layer, so the design doesn't depend on
@@ -366,7 +366,7 @@ it offers (`Instructions` in `agent/bot`):
    `{"mode": "append", "content": [text]}` on `session/new` and `session/load` (the session's current snapshot). The
    agent keeps it at system level, across compaction.
 3. **Every other agent: the first message.** A `<bot-profile>` block precedes the first prompt of a new session, and each retry until a prompt carrying it succeeds (the snapshot's `unprompted`, kept across a host restart).
-   After a compaction the next prompt carries a fresh one that says it replaces any earlier profile, so the agent
+   After a compaction the next prompt carries it again, saying it replaces any earlier profile, so the agent
    never holds two versions that disagree. The compaction is the agent's `compaction_update`, or, for an agent
    that never sent one, its `usage_update.used` falling below half of a previous value of at least 20k. A stream's
    start reports zero use before the model has answered, which is not a reading (issue #496).

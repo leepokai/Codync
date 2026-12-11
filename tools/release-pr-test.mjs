@@ -9,11 +9,11 @@ const src = readFileSync(new URL('../.claude/workflows/release-pr.js', import.me
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
 
-// A gate fix's after-change run that reviewed and walked it: one e2e check, nothing failed.
-const afterChange = { e2e: { checks: [{ result: 'pass' }] }, review: { confirmed: [] }, fix: {} }
+// A gate fix's code-change run that walked and reviewed it: one e2e check, nothing holding it.
+const codeChange = { e2e: { checks: [{ result: 'pass' }] }, review: { needsUser: [] }, blocked: null }
 
 // Each agent label gets the answer of the longest key it starts with; an array answers its calls in turn. The
-// 'after-change' answer is that workflow's report (afterChange when not given). It runs as a merge run unless told otherwise; `null` runs it with no args at all, as a plain "pr to main".
+// 'code-change' answer is that workflow's report (codeChange when not given). It runs as a merge run unless told otherwise; `null` runs it with no args at all, as a plain "pr to main".
 const run = async (answers, extra = {}) => {
   const args = extra === null ? {} : { merge: true, ...extra }
   const calls = []
@@ -29,8 +29,10 @@ const run = async (answers, extra = {}) => {
   }
   const workflow = async (name, a) => {
     // The plan script picks a release's gate-fix tier from its diff: nothing forces or raises it.
-    if (a.tier || a.atLeast || a.e2e) calls.push('after-change:tier-forced')
-    return Object.hasOwn(answers, 'after-change') ? answers['after-change'] : afterChange
+    if (a.tier || a.atLeast || a.e2e) calls.push('code-change:tier-forced')
+    // The release has its own pull request: code-change must not open one.
+    if (a.ship !== false) calls.push('code-change:ships')
+    return Object.hasOwn(answers, 'code-change') ? answers['code-change'] : codeChange
   }
   const r = await body(args, agent, async () => [], () => {}, () => {}, workflow)
   return { r, calls }
@@ -69,13 +71,14 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], rerun: ['run 1'] }] })
   check(r.outcome === 'released' && gates(calls) === 2, 'a rerun alone takes another round')
 }
-{
-  const { r } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-change': { e2e: { checks: [{ result: 'pass' }] }, unfinished: ['docs'] } })
-  check(r.outcome !== 'stopped', `gate fixes whose docs step ran out go on: ${r.outcome}`)
+for (const [report, why] of [[null, 'did not finish'], [{ ...codeChange, blocked: 'review did not finish' }, 'is blocked: review did not finish'], [{ ...codeChange, e2e: { checks: [] } }, 'ran no e2e check']]) {
+  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'code-change': report })
+  check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose code-change ' + why + ' stop before the next round')
 }
-for (const [report, why] of [[null, 'did not finish'], [{ e2e: { checks: [{ result: 'pass' }] }, unfinished: ['fix'] }, 'left fix unfinished'], [{ e2e: { checks: [] } }, 'ran no e2e check'], [{ e2e: { checks: [{ result: 'fail' }] } }, 'failed an e2e check']]) {
-  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-change': report })
-  check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose after-change ' + why + ' stop before the next round')
+{
+  const asking = { ...codeChange, review: { needsUser: [{ summary: 's' }] }, blocked: 'needs a decision: s' }
+  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'code-change': asking })
+  check(r.outcome === 'ask' && !calls.includes('merge'), `gate fixes with a problem left for the maintainer ask: ${r.outcome}`)
 }
 {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], refuted: [{ item: 'clippy', why: 'no' }] }] })

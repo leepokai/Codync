@@ -41,6 +41,8 @@ export const NEAR_USAGE: LimitSpec[] = [
 export const WITHOUT_YOU: LimitSpec[] = [
   spec('waitingRequests', 'Limit waiting requests to bots', "Refuse the bot's requests to other bots while this many wait to start.", [4, 100, 4, 16]),
   spec('waitingTasks', 'Limit waiting tasks', "The bot can't add more tasks to its box while this many wait to start.", [5, 100, 5, 20]),
+  spec('threadMessages', 'Limit messages between threads', "One task's thread can't send the bot's other threads more than this many messages.", [5, 100, 5, 20]),
+  spec('botRounds', 'Limit bot-to-bot rounds', 'How many times bots can pass a request back and forth before it stops.', [2, 50, 2, 8]),
   spec('followUpChain', 'Limit follow-ups in a row', 'After this many follow-ups in a row without a word from you, the bot stops and asks you.', [4, 100, 4, 24]),
   spec('waitingFollowUps', 'Limit waiting follow-ups', "The bot can't set more follow-ups while this many wait.", [2, 50, 2, 10]),
   spec('routineQueue', 'Limit queued routine runs', "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.", [4, 100, 4, 16]),

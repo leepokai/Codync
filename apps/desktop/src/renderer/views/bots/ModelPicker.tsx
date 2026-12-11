@@ -161,7 +161,11 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {/* Another agent or login is added (installed, signed in) in Extensions, then shows here. */}
             {openExtensions ? (
               <button className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
-                onClick={() => { close(); openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: backend } : { section: 'agents' }) }}>
+                onClick={() => {
+                  const activeLogin = seats.find((s) => s.on)?.loginProfile ?? null
+                  close()
+                  openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: backend, loginProfile: activeLogin } : { section: 'agents' })
+                }}>
                 <Icon name="plus" size={13} color="var(--secondary)" />
               </button>
             ) : null}

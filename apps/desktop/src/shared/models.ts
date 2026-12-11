@@ -772,9 +772,9 @@ export function windowTitle(w: { label: string }) {
   return model ?? w.label
 }
 
-/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
+/** "38% left": the share of the cap remaining, derived from the host's used percent. */
 export const usedText = (percent: number, tr: (text: string) => string) =>
-  fill(tr('{percent}% used'), { percent: String(Math.round(percent)) })
+  fill(tr('{percent}% left'), { percent: String(Math.round(Math.min(100, Math.max(0, 100 - percent)))) })
 
 /** One login profile's plan windows: none while it has no reading yet. */
 export interface UsageLoginProfile {

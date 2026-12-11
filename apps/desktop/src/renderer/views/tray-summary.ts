@@ -14,7 +14,7 @@ import { avatarColor, isDark, palette } from '../lib/theme'
 import type { AppModel } from '../store/app-model'
 import { computerSymbol } from './ComputerBadge'
 import { logins } from './usage/usage-logins'
-import { providerTint, resetDate, untilText, windowReading } from './usage/usage-model'
+import { resetDate, untilText, windowReading } from './usage/usage-model'
 import { drawMascot, nearlyUsedUp } from './usage/ProviderMascot'
 
 const isMac = window.codync.platform === 'darwin'
@@ -76,20 +76,22 @@ function avatarIcon(bot: Bot) {
  * with nothing to say, where it works. */
 export const botDetail = (bot: Bot) => summaryLine(bot, tr) ?? folderName(bot, tr)
 
-/** One usage limit's bar in the provider's color: amber from 70%, red from 90%. */
+/** One usage limit's bar (remaining share, KD finalized 3-color thresholds): >50% green, <=50% yellow, <=20% red. */
 function barIcon(providerId: string, window: UsageWindow) {
-  const percent = Math.round(window.percent)
+  const remaining = Math.min(100, Math.max(0, 100 - window.percent))
+  const percent = Math.round(remaining)
   return canvasImage(`bar|${providerId}|${percent}`, 60, 16, (ctx) => {
     const dark = isDark()
-    const color = window.percent >= 90 ? palette(dark).danger : window.percent >= 70 ? palette(dark).warning : providerTint(providerId)
+    const p = palette(dark)
+    const color = remaining <= 20 ? p.danger : remaining <= 50 ? p.warning : '#22c55e'
     ctx.fillStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'
     ctx.beginPath()
     ctx.roundRect(0, 5.5, 60, 5, 2.5)
     ctx.fill()
-    if (window.percent > 0) {
+    if (remaining > 0) {
       ctx.fillStyle = color
       ctx.beginPath()
-      ctx.roundRect(0, 5.5, Math.max(5, 60 * Math.min(1, window.percent / 100)), 5, 2.5)
+      ctx.roundRect(0, 5.5, Math.max(5, 60 * Math.min(1, remaining / 100)), 5, 2.5)
       ctx.fill()
     }
   })

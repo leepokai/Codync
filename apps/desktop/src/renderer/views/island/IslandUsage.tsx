@@ -51,7 +51,7 @@ export function UsageMeter({ model }: { model: IslandModel }) {
       <span className="island-meter-bar">
         <UsageBar percent={window.percent} tint={providerTintCSS(provider.id)} />
       </span>
-      <span className="island-meter-value">{`${Math.round(window.percent)}%`}</span>
+      <span className="island-meter-value">{`${Math.round(Math.min(100, Math.max(0, 100 - window.percent)))}%`}</span>
     </button>
   )
 }

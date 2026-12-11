@@ -1,13 +1,22 @@
 import { ProgressBar } from '../../components/Controls'
 import './usage.css'
 
-/** A capsule filled to `percent`: the provider's tint below 70%, then amber, red from 90%. */
-export function UsageBar({ percent, tint }: { percent: number; tint: string }) {
-  const fill = percent >= 90 ? 'var(--danger)' : percent >= 70 ? 'var(--warning)' : tint
+/**
+ * A capsule filled to the remaining share (KD finalized 3-color thresholds):
+ * >50% green (#22c55e), <=50% yellow (var(--warning)), <=20% red (var(--danger)).
+ */
+export function UsageBar({ percent }: { percent: number; tint?: string }) {
+  const remaining = Math.min(100, Math.max(0, 100 - percent))
+  const fill =
+    remaining <= 20
+      ? 'var(--danger)'
+      : remaining <= 50
+        ? 'var(--warning)'
+        : '#22c55e'
   return (
     <ProgressBar
-      value={Math.min(1, Math.max(0.02, percent / 100))}
-      label={`${Math.round(percent)}% used`}
+      value={remaining <= 0 ? 0 : Math.min(1, Math.max(0.02, remaining / 100))}
+      label={`${Math.round(remaining)}% left`}
       fill={fill}
       className="usage-bar"
     />

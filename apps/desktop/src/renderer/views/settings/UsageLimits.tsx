@@ -8,7 +8,7 @@ import { useResetLine, useTr } from '../../lib/use-language'
 import { ProviderMascot } from '../usage/ProviderMascot'
 import { UsageBar } from '../usage/UsageBar'
 import { isOutOfDate, logins, type UsageLogin } from '../usage/usage-logins'
-import { providerTintCSS, resetDescription } from '../usage/usage-model'
+import { providerTintCSS, resetDescription, windowReading } from '../usage/usage-model'
 import { UsageChooser } from './UsageChooser'
 import './settings.css'
 
@@ -115,7 +115,7 @@ function WindowLimit({ window: w, providerId }: { window: UsageWindow; providerI
         ) : (
           <>
             <Text tone="secondary" truncate grow>{resetLine(resetDescription(w) ?? '')}</Text>
-            <Text tone="text" weight="medium" tabular>{Math.round(w.percent)}%</Text>
+            <Text tone="text" weight="medium" tabular>{windowReading(w, tr)}</Text>
           </>
         )}
       </HStack>

@@ -66,9 +66,6 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.list(for: claude, query: "Review", place: .midText, skills: installed).map(\.name) == ["code-review"], "by title too")
     let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
     #expect(SlashCommands.list(for: group, members: [claude], query: "", place: .midText, skills: installed).map(\.name) == ["pdf", "code-review"])
-    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.57.1").count == 2)
-    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.56.2").isEmpty,
-            "an older host reads a skill only at the start")
 }
 
 @Test func aThreadListsTheSkillsAndAgentCommandsButNotCodyncsOwn() throws {
@@ -103,7 +100,6 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.groups(mid).map(\.agent) == [nil, "claude"])
     #expect(SlashCommands.list(for: claude, query: "ti", place: .midText, skills: installed).map(\.name) == ["tidy"])
     #expect(SlashCommands.list(for: claude, query: "comp", place: .midText, skills: installed).isEmpty, "/compact only at the start")
-    #expect(SlashCommands.list(for: claude, query: "", place: .midText, skills: installed, hostVersion: "2.56.2").isEmpty)
     let all = SlashCommands.list(for: claude, query: "", skills: installed)
     #expect(all.map(\.name) == ["side", "new", "pdf", "tidy", "review", "compact"], "at the start, every command as before")
     #expect(SlashCommands.capsuleWords("fix /tidy now", commands: all, later: true) == [4..<9], "the agent's skill is a capsule anywhere")
@@ -167,12 +163,6 @@ private func trigger(_ marked: String) -> SlashTrigger? {
     #expect(SlashCommands.builtIn(for: offered, draft: "/new")?.action == .newSession, "a bare /new starts a new session, with no confirm")
     #expect(SlashCommands.builtIn(for: offered, draft: "/fast") == nil, "no longer a command: it reaches the agent")
     #expect(SlashCommands.builtIn(for: offered, draft: "/side")?.action == .side, "a bare /side fills in the question")
-    #expect(SlashCommands.builtIn(for: offered, draft: "/side", hostVersion: "2.54.0") == nil, "an older host would run it as a turn")
-    #expect(SlashCommands.list(for: offered, query: "side", skills: [], hostVersion: "2.54.0").isEmpty)
-    #expect(SlashCommands.builtIn(for: offered, draft: "/new", hostVersion: "2.57.2") == nil,
-            "an older host draws no divider: the menu's New session, with its confirm")
-    #expect(SlashCommands.builtIn(for: offered, draft: "/new", hostVersion: "2.57.3")?.action == .newSession)
-    #expect(SlashCommands.builtIn(for: offered, draft: "/side", hostVersion: "2.55.0")?.action == .side)
     let group = try bot(#"{"id":"g","kind":"group","members":["b"]}"#)
     #expect(SlashCommands.list(for: group, members: [offered], query: "side", skills: []).isEmpty, "not in a group")
     #expect(SlashCommands.builtIn(for: group, draft: "/new") == nil, "a group has no session of its own")
@@ -250,17 +240,17 @@ private func trigger(_ marked: String) -> SlashTrigger? {
 
 @MainActor @Test func backspaceOnACapsuleInTheBoxTakesItWholeAndTheWordsStay() {
     var input = ComposerText(text: "/pd merge")
-    #expect(input.edited(from: "/pdf merge", commands: [skill("pdf")], later: true) == .start, "reported as a capsule taken out, leading the box")
+    #expect(input.edited(from: "/pdf merge", commands: [skill("pdf")]) == .start, "reported as a capsule taken out, leading the box")
     #expect(input.text == " merge")
     #expect(input.selection == TextSelection(insertionPoint: input.text.startIndex))
     input = ComposerText(text: "fix /tid now")
-    #expect(input.edited(from: "fix /tidy now", commands: [skill("tidy")], later: true) == .text)
+    #expect(input.edited(from: "fix /tidy now", commands: [skill("tidy")]) == .text)
     #expect(input.text == "fix  now")
     input = ComposerText(text: "fix /tid")
-    #expect(input.edited(from: "fix /ti", commands: [skill("tidy")], later: true) == nil, "typing")
+    #expect(input.edited(from: "fix /ti", commands: [skill("tidy")]) == nil, "typing")
     #expect(input.text == "fix /tid")
     input = ComposerText(text: "/pla auth")
-    #expect(input.edited(from: "/plan auth", commands: [SlashCommands.plan], later: true) == .start, "a leading command too")
+    #expect(input.edited(from: "/plan auth", commands: [SlashCommands.plan]) == .start, "a leading command too")
 }
 
 @Test func backspaceAtTheEndOfASkillLaterInTheTextTakesTheWord() {

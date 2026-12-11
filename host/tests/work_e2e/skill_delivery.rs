@@ -36,6 +36,109 @@ async fn prompt(host: &Host, bot: &str, words: &str) -> Value {
     wait(words, async || host.log(bot, "prompts.jsonl").into_iter().find(|p| text(p).contains(words))).await
 }
 
+fn assert_skill_revocation_on_reopens(
+    host: &Host,
+    bot: &str,
+    initial: &Value,
+    replies: &[Value],
+    method: &str,
+    update: &str,
+    deferred: bool,
+) {
+    let session = &initial["session"];
+    let events: Vec<_> = host
+        .log(bot, "standard_sessions.jsonl")
+        .into_iter()
+        .filter(|event| &event["session"] == session && event["system"].is_string())
+        .collect();
+    let (opening, reopens) = events.split_first().unwrap();
+    assert_eq!(opening["method"], "session/new");
+    assert_eq!(opening["pid"], initial["pid"]);
+    assert_eq!(reopens.len(), replies.len());
+    let system = opening["system"].as_str().unwrap();
+    let (before, skills_and_after) = system.split_once("\n\nSkills you can use when they fit the request:\n").unwrap();
+    let (skills, after) = skills_and_after.split_once("\n\n").unwrap();
+    assert!(skills.contains(SKILL));
+    let expected = format!("{before}\n\n{after}");
+    for (event, reply) in reopens.iter().zip(replies) {
+        assert_eq!(event["method"], method);
+        assert_eq!(&reply["session"], session);
+        assert_eq!(reply["pid"], event["pid"]);
+        assert_eq!(event["system"], expected, "{method} must remove B and preserve the rest of the opening");
+        if deferred {
+            assert_eq!(event["activeSystem"], opening["system"], "the adapter still has the old system prompt");
+        }
+    }
+    assert!(text(&replies[0]).contains(update) && text(&replies[0]).contains("\nSkills: none.\n"));
+    assert!(!text(&replies[1]).contains(update), "don't repeat an acknowledged revocation: {}", replies[1]);
+}
+
+#[tokio::test]
+async fn standard_reopens_do_not_restore_a_disabled_skill_in_a_handed_out_task() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard resume-only track-skills").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "ADD Ship it|Finish the release").await;
+    let mut done = task(&host, &bot, TITLE, "done").await;
+    let [opening] = task_prompts(&host, &bot, TITLE).try_into().unwrap();
+    disable_skills(&host, &bot).await;
+
+    let mut replies = Vec::new();
+    for message in ["continue the task without B", "continue the task again"] {
+        assert_eq!(tell(&host, &bot, &done, message).await["reopened"], true);
+        done = result(&host, &bot, TITLE, &format!("Thread {message}:")).await;
+        replies.push(prompt(&host, &bot, message).await);
+    }
+    assert_skill_revocation_on_reopens(&host, &bot, &opening, &replies, "session/resume", "<skills_update>", false);
+}
+
+#[tokio::test]
+async fn standard_reopens_do_not_restore_a_disabled_skill_in_chat() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard").await;
+    enable_skill(&host, &bot).await;
+    host.reply(&bot, "open a chat with B").await;
+    let opening = prompt(&host, &bot, "open a chat with B").await;
+    disable_skills(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "description": "Updated agent description"})).await;
+
+    let mut replies = Vec::new();
+    for message in ["continue the chat without B", "continue the chat again"] {
+        host.restart(|_| {}).await;
+        host.reply(&bot, message).await;
+        replies.push(prompt(&host, &bot, message).await);
+    }
+    assert_skill_revocation_on_reopens(
+        &host,
+        &bot,
+        &opening,
+        &replies,
+        "session/load",
+        "<agent_profile_update>",
+        false,
+    );
+    assert!(text(&replies[0]).contains("Current description: Updated agent description"));
+}
+
+#[tokio::test]
+async fn standard_reopens_do_not_restore_a_disabled_skill_in_a_user_started_thread() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system").await;
+    enable_skill(&host, &bot).await;
+    host.call("startThread", json!({"botId": bot, "text": TITLE})).await;
+    let mut done = result(&host, &bot, TITLE, "Thread Ship it:").await;
+    let opening = prompt(&host, &bot, TITLE).await;
+    disable_skills(&host, &bot).await;
+
+    let mut replies = Vec::new();
+    for message in ["continue the thread without B", "continue the thread again"] {
+        assert_eq!(tell(&host, &bot, &done, message).await["reopened"], true);
+        done = result(&host, &bot, TITLE, &format!("Thread {message}:")).await;
+        replies.push(prompt(&host, &bot, message).await);
+    }
+    assert_skill_revocation_on_reopens(&host, &bot, &opening, &replies, "session/load", "<agent_profile_update>", true);
+}
+
 #[tokio::test]
 async fn a_failed_reopen_keeps_live_work_completion_without_replaying_history() {
     let host = Host::start().await;

@@ -4420,7 +4420,12 @@ async fn compacted_task_skills_on_reopen(mode: &str, skill: CompactedSkill) {
         assert_eq!(finished["thread"], done["thread"]);
         let loads = loads();
         assert_eq!(loads.len(), load_count);
-        assert_eq!(loads.last().unwrap()["system"], applied);
+        let expected = if mode.starts_with("standard") && !enabled && load_count > 1 {
+            opening["system"].as_str().unwrap()
+        } else {
+            applied
+        };
+        assert_eq!(loads.last().unwrap()["system"], expected);
         ended(&loads.last().unwrap()["pid"]).await;
         let prompt = thread_prompts(&host, &bot)
             .into_iter()

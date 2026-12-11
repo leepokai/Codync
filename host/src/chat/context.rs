@@ -18,7 +18,7 @@ pub use missing::Missing;
 use crate::chat::work::Source;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -87,7 +87,7 @@ const NOT_LEAD: &str = "Lead: you are no longer the user's lead bot; ignore the 
 pub struct Snapshot {
     pub session: String,
     pub epoch: u32,
-    /// The rendered instructions, exactly as the agent got them.
+    /// The rendered opening instructions, before any wire-only skill refresh on a standard ACP reopen.
     pub system: String,
     /// The identity rendered into `system`.
     pub system_identity: Identity,
@@ -99,7 +99,7 @@ pub struct Snapshot {
     /// The prompt update still awaiting a receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_announcement: Option<PendingAnnouncement>,
-    /// The skill block from the last opening accounted for in this session.
+    /// The skill block from the last opening accounted for in this session, not the last update.
     #[serde(
         default,
         rename = "confirmedTaskSkills",
@@ -108,8 +108,8 @@ pub struct Snapshot {
     )]
     confirmed_opening_skills: Option<String>,
     /// The skill block sent on a standard reopen that still needs confirmation in a prompt.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pending_task_skills: Option<String>,
+    #[serde(default, rename = "pendingTaskSkills", skip_serializing_if = "Option::is_none")]
+    pending_reopen_skills: Option<String>,
     /// A prompt or a reopened session may have replaced the last acknowledged skill list.
     #[serde(default, rename = "taskSkillsUncertain", skip_serializing_if = "std::ops::Not::not")]
     skills_uncertain: bool,
@@ -265,7 +265,7 @@ pub fn resolve(store: &Store, cfg: &BotConfig, session: &str, opening_in_prompt:
                 announced_epoch: None,
                 pending_announcement: None,
                 confirmed_opening_skills: None,
-                pending_task_skills: None,
+                pending_reopen_skills: None,
                 skills_uncertain: false,
                 memory,
                 unprompted: opening_in_prompt && epoch > 0,
@@ -325,7 +325,7 @@ pub fn adopt(
         announced_epoch: None,
         pending_announcement: None,
         confirmed_opening_skills,
-        pending_task_skills: None,
+        pending_reopen_skills: None,
         skills_uncertain: false,
         memory,
         unprompted: true,
@@ -420,6 +420,39 @@ pub fn render_with_identity(store: &Store, cfg: &BotConfig) -> (String, Identity
         render_bot(store, cfg, OWN_CHAT, &identity)
     };
     (system, identity)
+}
+
+/// Changes only the skills section of a standard ACP reopen, without rewriting its frozen snapshot.
+pub fn standard_reopen_prompt<'a>(
+    store: &Store,
+    cfg: &BotConfig,
+    snapshot: &'a Snapshot,
+) -> Result<(Cow<'a, str>, String)> {
+    let system = snapshot.system.as_str();
+    let body = system.strip_prefix(&identity_lines(&snapshot.system_identity).join("\n")).unwrap_or(system);
+    let keep_at = body
+        .find("\n\nWhen your context is summarized, ")
+        .context("the session instructions have no compaction paragraph")?;
+    let (before, after) = system.split_at(system.len() - body.len() + keep_at);
+    let frozen = &snapshot.system_identity.skills_brief;
+    let (before, opening) = before
+        .strip_suffix(frozen.as_str())
+        .filter(|_| !frozen.is_empty())
+        .and_then(|head| head.strip_suffix("\n\n"))
+        .map(|head| (head, frozen.as_str()))
+        .or_else(|| {
+            before.rsplit_once("\n\n").filter(|(_, block)| block.starts_with(crate::market::SKILLS_BRIEF_HEADING))
+        })
+        .unwrap_or((before, ""));
+    let skills = current_skills(store, cfg);
+    let system = if opening == skills {
+        Cow::Borrowed(system)
+    } else if skills.is_empty() {
+        Cow::Owned(format!("{before}{after}"))
+    } else {
+        Cow::Owned(format!("{before}\n\n{skills}{after}"))
+    };
+    Ok((system, skills))
 }
 
 /// Who the bot is: its name and description.
@@ -628,7 +661,7 @@ pub fn profile_update(
     let identity = Identity::of(store, cfg);
     let heard = &snapshot.announced;
     let resend_profile = resend || snapshot.pending_announcement.is_some();
-    let resend_skills = resend_profile || snapshot.skills_uncertain;
+    let resend_skills = resend_profile || snapshot.skills_uncertain || snapshot.pending_reopen_skills.is_some();
     if !resend_skills && identity == *heard {
         return None;
     }
@@ -687,7 +720,7 @@ pub fn task_skills_update(
     if !resend
         && snapshot.pending_announcement.is_none()
         && !snapshot.skills_uncertain
-        && snapshot.pending_task_skills.is_none()
+        && snapshot.pending_reopen_skills.is_none()
         && skills_brief == snapshot.announced.skills_brief
     {
         return None;
@@ -700,36 +733,39 @@ pub fn task_skills_update(
     Some((text, identity))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TaskSystemDelivery {
+pub enum SystemSkillsDelivery<'a> {
     Immediate,
-    MayDefer,
+    MayDefer(&'a str),
 }
 
-/// Accounts for the skills in a successfully reopened task's system prompt.
-pub fn task_system_reopened(store: &Store, bot_id: &str, sent: &Snapshot, delivery: TaskSystemDelivery) -> Result<()> {
-    let skills = &sent.system_identity.skills_brief;
+/// Accounts for the skills sent on reopen; standard ACP may still need to confirm them in a prompt.
+pub fn system_skills_reopened(
+    store: &Store,
+    bot_id: &str,
+    sent: &Snapshot,
+    delivery: SystemSkillsDelivery<'_>,
+) -> Result<()> {
+    let (skills, deferred) = match delivery {
+        SystemSkillsDelivery::Immediate => (sent.system_identity.skills_brief.as_str(), false),
+        SystemSkillsDelivery::MayDefer(skills) => (skills, true),
+    };
     update_if_current(store, bot_id, sent, |_, current| {
-        let differs_from_announced = &current.announced.skills_brief != skills;
-        let changed = current.confirmed_opening_skills.as_ref().map_or(differs_from_announced, |last| last != skills);
-        if delivery == TaskSystemDelivery::MayDefer
-            && (current.confirmed_opening_skills.is_none()
-                || (changed && differs_from_announced)
-                || current.pending_task_skills.is_some())
-        {
-            if current.pending_task_skills.as_ref() == Some(skills) {
+        let differs_from_announced = current.announced.skills_brief != skills;
+        let previous = current.confirmed_opening_skills.as_deref();
+        if deferred && (previous.is_none() || differs_from_announced || current.pending_reopen_skills.is_some()) {
+            if current.pending_reopen_skills.as_deref() == Some(skills) {
                 return Ok(false);
             }
-            current.pending_task_skills = Some(skills.clone());
+            current.pending_reopen_skills = Some(skills.to_owned());
             return Ok(true);
         }
-        let cleared = current.pending_task_skills.take().is_some();
-        if current.confirmed_opening_skills.as_ref() == Some(skills) {
+        let cleared = current.pending_reopen_skills.take().is_some();
+        if previous == Some(skills) {
             return Ok(cleared);
         }
-        current.confirmed_opening_skills = Some(skills.clone());
-        if changed && delivery == TaskSystemDelivery::Immediate {
-            current.announced.skills_brief.clone_from(skills);
+        current.confirmed_opening_skills = Some(skills.to_owned());
+        if !deferred && differs_from_announced {
+            current.announced.skills_brief = skills.to_owned();
         }
         Ok(true)
     })
@@ -786,8 +822,8 @@ fn record_announced(current: &mut Snapshot, sent: &Snapshot, identity: Identity)
     let changed = current.announced != identity;
     current.announced = identity;
     let previous = current.announced_epoch.replace(sent.epoch);
-    if sent.pending_task_skills.is_some() && current.pending_task_skills == sent.pending_task_skills {
-        current.confirmed_opening_skills = current.pending_task_skills.take();
+    if sent.pending_reopen_skills.is_some() && current.pending_reopen_skills == sent.pending_reopen_skills {
+        current.confirmed_opening_skills = current.pending_reopen_skills.take();
         return true;
     }
     changed || previous != Some(sent.epoch)
@@ -1081,6 +1117,32 @@ mod tests {
         let (text, _) = profile_update(&store, &first, &a, false).expect("the description changed");
         let text = text.expect("something to say");
         assert!(text.contains("- Release: When shipping a release or a hotfix"), "{text}");
+    }
+
+    #[test]
+    fn a_standard_reopen_refreshes_only_the_skill_section_of_the_saved_opening() {
+        let store = store();
+        let catalog = serde_json::json!([
+            {"id": "release", "name": "Release", "description": "Ship it"},
+            {"id": "review", "name": "Review", "description": "Check it"}
+        ]);
+        store.kv_set("skills", &catalog.to_string()).expect("save skills");
+        let description = format!("Frozen description\n\n{}", codync_mem::compaction::KEEP);
+        let mut bot = cfg("Fixer", &description);
+        bot.skills = vec!["release".into(), "review".into()];
+        let (system, identity) = render_with_identity(&store, &bot);
+        let snapshot = adopt(&store, &bot, "s1", system, identity, String::new()).expect("save opening");
+        bot.skills = vec!["review".into()];
+        bot.description = "Live description".into();
+        store.save_bot(&bot).expect("edit owner");
+
+        let (wire, sent_skills) = standard_reopen_prompt(&store, &bot, &snapshot).expect("reopen instructions");
+        assert!(sent_skills.contains("- Review: Check it") && !sent_skills.contains("- Release:"));
+        let opening_skills = &snapshot.system_identity.skills_brief;
+        assert_eq!(wire, snapshot.system.replacen(opening_skills, &sent_skills, 1));
+        let saved = resolve(&store, &bot, "s1", false).expect("saved snapshot");
+        assert_eq!(saved.system, snapshot.system);
+        assert_eq!(&saved.announced.skills_brief, opening_skills);
     }
 
     #[test]

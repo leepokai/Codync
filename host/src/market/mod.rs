@@ -46,7 +46,9 @@ pub use connector_update::update_connector;
 pub use custom::add_custom_connector;
 pub use install::{InstallRefused, import_connectors, install_connector, list_connectors, remove_connector};
 pub use registry::{browse_connectors, connector_info, refresh_first_page};
-pub(crate) use skills::{SkillSaveError, add_enabled_custom_skill, body as skill_body, front_matter};
+pub(crate) use skills::{
+    SKILLS_BRIEF_HEADING, SkillSaveError, add_enabled_custom_skill, body as skill_body, front_matter,
+};
 pub use skills::{
     add_custom_skill, adopt_thread_skills, browse_skills, install_skill, list_skills, remove_skill, skill_details,
     skills_brief, turn_on_installed_once, update_custom_skill,

@@ -35,12 +35,8 @@ if [ -n "$workflows" ]; then
     # shellcheck disable=SC2086 # one argument per file name; workflow names have no spaces.
     (cd "$repo" && git checkout-index --prefix="$staged/" -- $workflows $configs)
     if command -v actionlint >/dev/null 2>&1; then
-        # shellcheck disable=SC2086 # as above. It reads .github/actionlint.yaml from the scratch folder.
-        # The scratch folder has no .git, so actionlint doesn't look for its config: name it.
-        lintconf=
-        [ -f "$staged/.github/actionlint.yaml" ] && lintconf="-config-file .github/actionlint.yaml"
-        # shellcheck disable=SC2086 # as above.
-        (cd "$staged" && actionlint $lintconf $workflows)
+        # shellcheck disable=SC2086 # as above. The scratch folder has no .git, where actionlint looks for its config.
+        (cd "$staged" && actionlint -config-file .github/actionlint.yaml $workflows)
     else
         missing actionlint
     fi

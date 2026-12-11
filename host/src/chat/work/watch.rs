@@ -5,11 +5,12 @@
 //! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
 //! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
 //! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
-//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug.
+//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug. The same look
+//! finds threads whose changes would conflict (`overlap`).
 
 use super::phase::{self, Phase};
 use super::tasks::{self, Task};
-use super::{Status, prompts};
+use super::{Status, overlap, prompts};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback;
@@ -182,7 +183,9 @@ fn look(hub: &Arc<Hub>, awake: i64) {
         let Some(cfg) = hub.store.bot(&bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else {
             continue;
         };
-        for task in tasks::load(&hub.store, &bot).into_iter().filter(|i| i.status == Status::Working) {
+        let box_tasks = tasks::load(&hub.store, &bot);
+        overlap::look(hub, &cfg, &box_tasks);
+        for task in box_tasks.into_iter().filter(|i| i.status == Status::Working) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);

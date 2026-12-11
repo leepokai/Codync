@@ -44,6 +44,11 @@ fn claude_options(cfg: &BotConfig) -> Value {
     if cfg.plan {
         codync_agent::readonly::claude_settings(&mut settings);
     }
+    // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
+    // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
+    if cfg.is_thread() && !cfg.plain {
+        acp::claude::refuse_peer_sessions(&mut settings);
+    }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
 }
 

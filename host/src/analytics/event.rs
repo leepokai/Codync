@@ -533,6 +533,8 @@ pub enum Event {
     AssistantTool,
     /// `codync-host network setup` set up (or removed) one agent (`reported::SetupOutcome`).
     NetworkSetup,
+    /// Relay connect/keepalive timeout or sleep/wake probe outcome (`RelayProbeTrigger`, `RelayProbeOutcome`).
+    RelayProbe,
     /// Error tracking (`errors`): a panic or an uncaught error.
     Exception,
 }
@@ -808,6 +810,7 @@ impl Event {
             Self::AssistantClient => "assistant_client",
             Self::AssistantTool => "assistant_tool",
             Self::NetworkSetup => "network_setup",
+            Self::RelayProbe => "relay_probe",
             Self::Exception => "$exception",
         }
     }

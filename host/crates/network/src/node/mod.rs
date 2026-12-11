@@ -11,7 +11,7 @@ use crate::guard::{self, Guard};
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
-use crate::types::{Address, Connector, Letter, Message, Peer, Sent};
+use crate::types::{Address, Connector, Letter, Message, NodeOptions, Peer, Sent};
 use crate::wire::{self, ALPN, Agent, Request, Response, Ticket};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::Connection;
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
@@ -62,8 +62,18 @@ struct Inner {
     asked: Mutex<VecDeque<(String, EndpointId, String)>>,
     outbox: Mutex<Vec<outbox::Queued>>,
     inbox: mpsc::Sender<Message>,
+    /// Addressing overrides (`CODYNC_NETWORK_PEER_ADDRS` / `CODYNC_NETWORK_ADVERTISE_ADDRS` / saved config).
+    options: NodeOptions,
     /// The open connection to each other computer, whichever side opened it ([`conns`]).
     conns: Mutex<HashMap<EndpointId, Connection>>,
+    /// Last observed activity (`(conn.stable_id(), Instant)`) for each peer connection.
+    conn_activity: Mutex<HashMap<EndpointId, (usize, Instant)>>,
+    /// Per-peer outbox / reconnect backoff state (reset on Hello / dial success).
+    peer_backoff: Mutex<HashMap<EndpointId, outbox::BackoffState>>,
+    /// Per-peer `Deliver` backoff state when peer returns `Response::Later` (never reset by `Hello`).
+    deliver_backoff: Mutex<HashMap<EndpointId, outbox::BackoffState>>,
+    /// Event-driven wakeup for `outbox::retry_loop`.
+    retry_notify: Arc<Notify>,
     /// One connection attempt at a time per computer.
     dialing: Mutex<HashMap<EndpointId, Arc<tokio::sync::Mutex<()>>>>,
     /// The command an agent the network knocks on runs to answer.
@@ -84,6 +94,15 @@ impl Node {
     /// Starts this computer's node. State (its key and the roster) lives in `dir`. Messages for
     /// agents the app delivers to ([`Reach::App`]) come out of the returned inbox.
     pub async fn start(dir: &Path, connector: &Connector) -> Result<(Self, mpsc::Receiver<Message>)> {
+        Self::start_with_options(dir, connector, NodeOptions::from_env()).await
+    }
+
+    /// Starts this computer's node with explicit [`NodeOptions`].
+    pub async fn start_with_options(
+        dir: &Path,
+        connector: &Connector,
+        options: NodeOptions,
+    ) -> Result<(Self, mpsc::Receiver<Message>)> {
         std::fs::create_dir_all(dir)?;
         let key = endpoint::load_key(dir)?;
         let endpoint = endpoint::bind(dir, key, connector).await?;
@@ -106,7 +125,12 @@ impl Node {
             asked: Mutex::default(),
             outbox: Mutex::default(),
             inbox: tx,
+            options,
             conns: Mutex::default(),
+            conn_activity: Mutex::default(),
+            peer_backoff: Mutex::default(),
+            deliver_backoff: Mutex::default(),
+            retry_notify: Arc::new(Notify::new()),
             dialing: Mutex::default(),
             reply_command: Mutex::new("codync-network".into()),
             network_name: Mutex::default(),
@@ -146,7 +170,8 @@ impl Node {
             bail!("this computer is already in a network");
         }
         let key = self.inner.endpoint.secret_key();
-        let (new, root) = Roster::create(key, check_name(name)?, self.inner.endpoint.addr(), wire::now_ms());
+        let addr = self.inner.sanitize_local_addr(self.inner.endpoint.addr());
+        let (new, root) = Roster::create(key, check_name(name)?, addr, wire::now_ms());
         self.inner.save(&new)?;
         *roster = Some(new);
         Ok(roster::recovery_code(&root))
@@ -161,7 +186,8 @@ impl Node {
         let secret = wire::random_hex(16);
         locked(&self.inner.invites).insert(secret.clone(), Instant::now() + INVITE_FOR);
         let name = locked(&self.inner.network_name).clone();
-        Ticket { network: roster.network, secret, addr: self.inner.endpoint.addr(), name }.encode()
+        let addr = self.inner.sanitize_local_addr(self.inner.endpoint.addr());
+        Ticket { network: roster.network, secret, addr, name }.encode()
     }
 
     pub async fn join(&self, ticket: &str, name: &str) -> Result<()> {
@@ -182,12 +208,8 @@ impl Node {
                     bail!("the inviting computer gave an unexpected answer");
                 }
                 // Where this computer is; nothing to add when it knows no address yet.
-                let addr = self.inner.endpoint.addr();
-                let _ = roster.sign(
-                    self.inner.endpoint.secret_key(),
-                    wire::now_ms(),
-                    Change::Locate { addr: roster::bounded_addr(addr) },
-                );
+                let addr = self.inner.sanitize_local_addr(self.inner.endpoint.addr());
+                let _ = roster.sign(self.inner.endpoint.secret_key(), wire::now_ms(), Change::Locate { addr });
                 // Held across saving and keeping it, so whoever `changes` wakes sees it.
                 let mut guard = locked(&self.inner.roster);
                 self.inner.save(&roster)?;
@@ -368,6 +390,7 @@ impl Node {
             Ok(Response::Later { reason }) if local => bail!("{reason}"),
             Ok(Response::Later { reason }) => {
                 tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
+                self.inner.deliver_backoff_record(id);
                 self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }

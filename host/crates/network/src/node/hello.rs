@@ -16,14 +16,19 @@ impl Inner {
         let agents = match answer {
             Ok(Response::Hello { roster, agents }) => {
                 self.merge(&roster)?;
+                self.backoff_reset(id);
                 self.clone().flush(id);
                 agents
             }
             Ok(Response::Refused { reason }) => {
                 self.saw(id, None);
+                self.backoff_record_failure(id);
                 bail!("{reason}")
             }
-            Ok(_) => bail!("unexpected answer"),
+            Ok(_) => {
+                self.backoff_record_failure(id);
+                bail!("unexpected answer")
+            }
             Err(e) => {
                 self.saw(id, None);
                 return Err(e);
@@ -66,7 +71,38 @@ impl Inner {
         let Some(mine) = guard.as_mut() else { return Ok(()) };
         if mine.merge(theirs) {
             self.save(mine)?;
+            drop(guard);
+            self.notify_retry();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Node;
+    use super::locked;
+    use crate::types::Connector;
+    use crate::wire;
+
+    #[tokio::test]
+    async fn hello_dial_failure_records_single_backoff_failure() {
+        let root = std::env::temp_dir().join(format!("codync-network-hello-backoff-{}", wire::random_hex(8)));
+        let (desk, _) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("network");
+        let unreachable = iroh::SecretKey::generate().public();
+
+        let err = desk.inner.hello(unreachable).await.expect_err("unreachable peer fails");
+        let _ = err;
+        let state =
+            locked(&desk.inner.peer_backoff).get(&unreachable).copied().expect("backoff recorded once on dial failure");
+        let inspect = format!("{state:?}");
+        assert!(
+            inspect.contains("failures: 1"),
+            "single failed hello must increment backoff once (not twice): {inspect}"
+        );
+
+        desk.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 }

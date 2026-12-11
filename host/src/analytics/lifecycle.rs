@@ -211,6 +211,55 @@ pub fn discovery_failed(hub: &Hub, stage: DiscoveryStage) {
     capture(hub, Event::DiscoveryFailed, p);
 }
 
+/// What triggered a relay probe or timeout (`relay_probe`'s `trigger`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayProbeTrigger {
+    Connect,
+    Periodic,
+    Wake,
+}
+
+/// Outcome of a relay connection timeout, periodic keepalive failure, or sleep/wake probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayProbeOutcome {
+    Answered,
+    ConnectTimeout,
+    SendTimeout,
+    ReplyTimeout,
+    SilentTimeout,
+}
+
+/// `relay_probe`: privacy-safe outcome for relay connect/keepalive timeouts and sleep/wake probes
+/// (never includes relay URLs, tokens, or error messages).
+pub fn relay_probe(
+    hub: &Hub,
+    trigger: RelayProbeTrigger,
+    outcome: RelayProbeOutcome,
+    kind: crate::remote::cloud::RelayKind,
+) {
+    let trigger = match trigger {
+        RelayProbeTrigger::Connect => "connect",
+        RelayProbeTrigger::Periodic => "periodic",
+        RelayProbeTrigger::Wake => "wake",
+    };
+    let outcome = match outcome {
+        RelayProbeOutcome::Answered => "answered",
+        RelayProbeOutcome::ConnectTimeout => "connect_timeout",
+        RelayProbeOutcome::SendTimeout => "send_timeout",
+        RelayProbeOutcome::ReplyTimeout => "reply_timeout",
+        RelayProbeOutcome::SilentTimeout => "silent_timeout",
+    };
+    let relay = match kind {
+        crate::remote::cloud::RelayKind::Codync => "codync",
+        crate::remote::cloud::RelayKind::Private => "private",
+    };
+    let mut p = Map::new();
+    p.insert("trigger".into(), trigger.into());
+    p.insert("outcome".into(), outcome.into());
+    p.insert("relay".into(), relay.into());
+    capture(hub, Event::RelayProbe, p);
+}
+
 impl Analytics {
     /// Whether `phone` connects for the first time on `day`. Memory only: a restart may count one more.
     fn first_today(&self, phone: &str, day: chrono::NaiveDate) -> bool {
@@ -340,6 +389,50 @@ mod tests {
                 json!({"event": "cloud_sleep_asked", "outcome": "update", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "in_use", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "failed", "routine": true}),
+            ]
+        );
+    }
+
+    #[test]
+    fn relay_probe_reports_only_privacy_safe_enum_fields() {
+        use crate::remote::cloud::RelayKind;
+        let sent = queued(|hub| {
+            relay_probe(hub, RelayProbeTrigger::Wake, RelayProbeOutcome::Answered, RelayKind::Codync);
+            relay_probe(hub, RelayProbeTrigger::Wake, RelayProbeOutcome::ReplyTimeout, RelayKind::Private);
+            relay_probe(hub, RelayProbeTrigger::Connect, RelayProbeOutcome::ConnectTimeout, RelayKind::Codync);
+        });
+        let own = |e: &Value| {
+            json!({
+                "event": e["event"],
+                "trigger": e["properties"]["trigger"],
+                "outcome": e["properties"]["outcome"],
+                "relay": e["properties"]["relay"],
+            })
+        };
+        assert_eq!(
+            sent.iter().map(own).collect::<Vec<_>>(),
+            [
+                json!({"event": "relay_probe", "trigger": "wake", "outcome": "answered", "relay": "codync"}),
+                json!({"event": "relay_probe", "trigger": "wake", "outcome": "reply_timeout", "relay": "private"}),
+                json!({"event": "relay_probe", "trigger": "connect", "outcome": "connect_timeout", "relay": "codync"}),
+            ]
+        );
+        let mut keys: Vec<&str> = sent[0]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "$lib",
+                "$os",
+                "$process_person_profile",
+                "$session_id",
+                "app_version",
+                "arch",
+                "computer",
+                "env",
+                "outcome",
+                "relay",
+                "trigger",
             ]
         );
     }

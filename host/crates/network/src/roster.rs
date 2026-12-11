@@ -100,7 +100,21 @@ pub enum Change {
 /// `addr` cut to the addresses a location may hold: what this computer signs, and compares with
 /// the location it signed before.
 pub fn bounded_addr(addr: EndpointAddr) -> EndpointAddr {
-    EndpointAddr::from_parts(addr.id, addr.addrs.into_iter().take(MAX_ADDRS))
+    use iroh::TransportAddr;
+    if addr.addrs.len() <= MAX_ADDRS {
+        return addr;
+    }
+    let mut relays = Vec::new();
+    let mut ips = Vec::new();
+    for a in addr.addrs {
+        match a {
+            TransportAddr::Relay(url) => relays.push(TransportAddr::Relay(url)),
+            TransportAddr::Ip(sock) => ips.push(sock),
+            other => relays.push(other),
+        }
+    }
+    let prioritized = crate::types::prioritize_direct_addrs(ips).into_iter().map(TransportAddr::Ip);
+    EndpointAddr::from_parts(addr.id, relays.into_iter().chain(prioritized).take(MAX_ADDRS))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -47,6 +47,8 @@ struct Fake {
     state: std::sync::Mutex<Value>,
     /// State pulls to fail (500) before answering.
     state_failures: std::sync::Mutex<u32>,
+    /// Optional HTTP status code to return from `/v1/host/state` (e.g. 401/403).
+    state_status: std::sync::Mutex<Option<u16>>,
     signatures_ok: std::sync::Mutex<Vec<bool>>,
     /// Each request's path and its `Codync-Relay-Token`, in order.
     relay_tokens: std::sync::Mutex<Vec<(String, Option<String>)>>,
@@ -89,6 +91,11 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
             get(move |State(f): State<Arc<Fake>>, req: Request| async move {
                 note_token(&f, &req);
                 f.signatures_ok.locked().push(check_sig(&req, &sign_pub, &a1));
+                if let Some(code) = *f.state_status.locked() {
+                    let status = axum::http::StatusCode::from_u16(code).unwrap();
+                    return (status, axum::Json(json!({"error": {"code": "unauthorized", "message": "revoked"}})))
+                        .into_response();
+                }
                 let mut failures = f.state_failures.locked();
                 if *failures > 0 {
                     *failures -= 1;
@@ -445,7 +452,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
 }
 
 /// A session whose sink is a real WebSocket, so what it sends can be read.
-async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>) {
+async fn test_session_with_stream(hub: Arc<Hub>) -> (Session, Stream, mpsc::UnboundedReceiver<Value>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let (out_tx, out_rx) = mpsc::unbounded_channel();
@@ -459,7 +466,7 @@ async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>
         }
     });
     let (client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}")).await.unwrap();
-    let (sink, _stream) = client.split();
+    let (sink, stream) = client.split();
     let address = cloud::Address { url: "http://127.0.0.1".into(), token: None, kind: cloud::RelayKind::Codync };
     let session = Session {
         hub,
@@ -474,6 +481,11 @@ async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>
         retried: false,
         outage: None,
     };
+    (session, stream, out_rx)
+}
+
+async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>) {
+    let (session, _stream, out_rx) = test_session_with_stream(hub).await;
     (session, out_rx)
 }
 
@@ -728,4 +740,206 @@ async fn after_a_host_restart_a_reconnecting_iphone_catches_up_only_new_messages
     let caught: Vec<_> = events[1..].iter().map(|e| e["entry"]["id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(caught, new);
     assert!(phone.session.links.contains_key("after"), "no link overflowed");
+}
+
+#[tokio::test]
+async fn tcp_keepalive_configures_on_connected_socket() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accept = tokio::spawn(async move { listener.accept().await.unwrap().0 });
+    let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    configure_tcp_keepalive(&stream).unwrap();
+    let enabled = socket2::SockRef::from(&stream).keepalive().unwrap();
+    assert!(enabled, "SO_KEEPALIVE must be enabled on relay TCP sockets");
+    let _ = accept.await;
+}
+
+#[tokio::test]
+async fn ping_timeout_detects_half_open_silent_relay_socket() {
+    let hub = temp_hub();
+    hub.store.kv_set("test_cloud_url", "http://127.0.0.1").unwrap();
+    in_an_account(&hub);
+    let (mut session, mut stream, mut out_rx) = test_session_with_stream(hub).await;
+
+    tokio::time::pause();
+    let err = run_session_loop(&mut session, &mut stream).await.unwrap_err();
+    assert!(err.to_string().contains("relay ping timed out"), "unexpected error: {err:#}");
+
+    tokio::time::resume();
+    let saw_ping = timeout(Duration::from_secs(2), async {
+        while let Some(msg) = out_rx.recv().await {
+            if msg["t"] == "ping" {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    assert!(saw_ping, "session must send ping before timing out");
+}
+
+#[tokio::test]
+async fn sync_cache_preserves_transient_reconnect_and_invalidates_on_owner_expiry_or_401() {
+    let hub = temp_hub();
+    let fake = Arc::new(Fake::default());
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    let address = cloud::Address { url: base.clone(), token: None, kind: cloud::RelayKind::Codync };
+    in_an_account(&hub);
+
+    assert!(!has_fresh_sync(&hub, &address));
+    pull_state(hub.clone(), address.clone()).await;
+    assert!(hub.cloud_synced.load(Ordering::Acquire));
+    assert!(has_fresh_sync(&hub, &address));
+
+    // URL mismatch invalidates cache.
+    let other_url = cloud::Address { url: "http://127.0.0.2".into(), token: None, kind: cloud::RelayKind::Codync };
+    assert!(!has_fresh_sync(&hub, &other_url));
+
+    // Re-sync then change owner -> invalidates cache.
+    pull_state(hub.clone(), address.clone()).await;
+    assert!(has_fresh_sync(&hub, &address));
+    owner::remember(&hub, Some(&cloud::Owner { user_id: "usr_other".into(), email: None })).unwrap();
+    assert!(!has_fresh_sync(&hub, &address));
+
+    // Re-sync with current owner, then test 401 revocation.
+    *fake.state.locked() = json!({"owner": {"userId": "usr_other"}, "requests": [], "grants": []});
+    pull_state(hub.clone(), address.clone()).await;
+    assert!(has_fresh_sync(&hub, &address));
+    *fake.state_status.locked() = Some(401);
+    pull_state(hub.clone(), address.clone()).await;
+    assert!(!hub.cloud_synced.load(Ordering::Acquire));
+    assert!(!has_fresh_sync(&hub, &address));
+
+    // Re-sync then advance past STATE_EVERY -> cache expires.
+    *fake.state_status.locked() = None;
+    pull_state(hub.clone(), address.clone()).await;
+    assert!(has_fresh_sync(&hub, &address));
+    tokio::time::pause();
+    tokio::time::advance(STATE_EVERY + Duration::from_secs(1)).await;
+    assert!(!has_fresh_sync(&hub, &address));
+}
+
+#[test]
+fn connect_timeout_is_ten_seconds_and_sleep_wake_detector_handles_wall_and_mono_jumps() {
+    assert_eq!(CONNECT_TIMEOUT, Duration::from_secs(10));
+
+    let w0 = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let m0 = Instant::now();
+
+    assert!(!detect_sleep_wake(w0, w0 + Duration::from_secs(5), m0, m0 + Duration::from_secs(5), WAKE_DRIFT));
+    assert!(!detect_sleep_wake(w0, w0 + Duration::from_secs(15), m0, m0 + Duration::from_secs(15), WAKE_DRIFT));
+    // Backward NTP clock adjustment must not trigger a false sleep/wake probe.
+    assert!(!detect_sleep_wake(w0 + Duration::from_mins(1), w0, m0, m0 + Duration::from_secs(5), WAKE_DRIFT,));
+    // macOS sleep: monotonic clock paused (5s), wall clock jumped (+120s).
+    assert!(detect_sleep_wake(w0, w0 + Duration::from_secs(125), m0, m0 + Duration::from_secs(5), WAKE_DRIFT));
+    // Linux/process suspension: monotonic clock jumped across a tick (>15s).
+    assert!(detect_sleep_wake(w0, w0 + Duration::from_secs(20), m0, m0 + Duration::from_secs(20), WAKE_DRIFT));
+}
+
+#[tokio::test]
+async fn sleep_wake_clock_jump_immediately_probes_and_times_out_within_10s() {
+    let hub = temp_hub();
+    hub.store.kv_set("test_cloud_url", "http://127.0.0.1").unwrap();
+    in_an_account(&hub);
+    let (mut session, mut stream, mut out_rx) = test_session_with_stream(hub.clone()).await;
+
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let base_wall = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+    tokio::time::pause();
+    let start_mono = Instant::now();
+    let err = run_session_loop_with_clock(&mut session, &mut stream, || {
+        let n = calls.fetch_add(1, Ordering::Relaxed);
+        if n == 0 {
+            base_wall
+        } else {
+            // Simulate waking from a 120s sleep while monotonic clock only advanced by one 5s tick.
+            base_wall + Duration::from_mins(2)
+        }
+    })
+    .await
+    .unwrap_err();
+    let virtual_elapsed = start_mono.elapsed();
+    assert!(err.to_string().contains("relay ping timed out"), "unexpected error: {err:#}");
+    assert!(
+        virtual_elapsed <= WAKE_CHECK_EVERY + WAKE_PROBE_TIMEOUT + Duration::from_millis(100),
+        "expected fast wake failure within ~15s virtual time, took {virtual_elapsed:?}"
+    );
+
+    let events = crate::analytics::tests::drained(&hub);
+    let probe = events.iter().find(|e| e["event"] == "relay_probe").expect("relay_probe event");
+    assert_eq!(probe["properties"]["trigger"], "wake");
+    assert_eq!(probe["properties"]["outcome"], "reply_timeout");
+    assert_eq!(probe["properties"]["relay"], "codync");
+
+    tokio::time::resume();
+    let saw_ping = timeout(Duration::from_secs(2), async {
+        while let Some(msg) = out_rx.recv().await {
+            if msg["t"] == "ping" {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    assert!(saw_ping, "wake detector must actively send ping before 10s deadline");
+}
+
+#[tokio::test]
+async fn sleep_wake_probe_records_answered_telemetry_when_pong_arrives() {
+    let hub = temp_hub();
+    hub.store.kv_set("test_cloud_url", "http://127.0.0.1").unwrap();
+    in_an_account(&hub);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        while let Some(Ok(msg)) = ws.next().await {
+            if let Message::Text(t) = msg
+                && serde_json::from_str::<Value>(t.as_str()).is_ok_and(|v| v["t"] == "ping")
+            {
+                ws.send(Message::Text(r#"{"t":"pong"}"#.into())).await.unwrap();
+                let _ = ws.close(None).await;
+                break;
+            }
+        }
+    });
+
+    let (client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}")).await.unwrap();
+    let (sink, mut stream) = client.split();
+    let mut session = Session {
+        hub: hub.clone(),
+        address: cloud::Address { url: "http://127.0.0.1".into(), token: None, kind: cloud::RelayKind::Codync },
+        sink,
+        links: HashMap::new(),
+        outs: StreamMap::new(),
+        pulls: JoinSet::new(),
+        assistant: JoinSet::new(),
+        held: None,
+        ready: true,
+        retried: false,
+        outage: None,
+    };
+
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let base_wall = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let res = run_session_loop_with_clock(&mut session, &mut stream, || {
+        let n = calls.fetch_add(1, Ordering::Relaxed);
+        if n == 0 { base_wall } else { base_wall + Duration::from_mins(2) }
+    })
+    .await;
+    assert!(res.is_ok(), "clean close after answered wake probe: {res:?}");
+    server.await.unwrap();
+
+    let events = crate::analytics::tests::drained(&hub);
+    let probe = events.iter().find(|e| e["event"] == "relay_probe").expect("relay_probe event");
+    assert_eq!(probe["properties"]["trigger"], "wake");
+    assert_eq!(probe["properties"]["outcome"], "answered");
+    assert_eq!(probe["properties"]["relay"], "codync");
 }

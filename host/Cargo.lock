@@ -958,6 +958,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "shlex",
+ "socket2",
  "tar",
  "tokio",
  "tokio-stream",

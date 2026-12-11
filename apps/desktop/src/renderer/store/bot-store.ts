@@ -939,13 +939,6 @@ export class BotStore extends BotSync {
     return bot
   }
 
-  /** Shows the agent list a call answered with. */
-  private showBackends(backends: Hello['backends']) {
-    if (!this.hello) return
-    this.hello = { ...this.hello, backends }
-    this.changed()
-  }
-
   protected override setupFinished() {
     void this.refreshBackends()
   }

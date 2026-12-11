@@ -139,7 +139,8 @@ pub(super) fn remember(store: &Store, setup: &Setup) {
 }
 
 /// What the last thread without a bot started on, for the next one to start on; none when there was none, or its
-/// agent isn't installed or its login is signed out or gone now (the app's own default then).
+/// agent isn't installed, is turned off for new picks, or its login is signed out or gone now (the app's own
+/// default then).
 pub fn last(hub: &Hub) -> Result<Option<Setup>> {
     last_on(hub, &codync_agent::backends::list())
 }
@@ -147,6 +148,11 @@ pub fn last(hub: &Hub) -> Result<Option<Setup>> {
 /// [`last`] with the computer's `agents` (`backends::list`).
 fn last_on(hub: &Hub, agents: &[serde_json::Value]) -> Result<Option<Setup>> {
     let Some(last) = kept_last(&hub.store) else { return Ok(None) };
+    if last.backend.as_deref().is_some_and(|backend| {
+        crate::agent::agents::disabled_set(&hub.store).contains(codync_agent::backends::agent_id(backend))
+    }) {
+        return Ok(None);
+    }
     let Some(owner) = find(&hub.store)?.map(|id| hub.store.bot(&id)).transpose()?.flatten() else { return Ok(None) };
     Ok(super::thread_model::runs_here(hub, &last.over(&owner.config), agents).then_some(last))
 }

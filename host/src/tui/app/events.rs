@@ -81,6 +81,8 @@ impl App {
             // Not a rev event. An open workflow page loads again; every other screen ignores it.
             Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
+            // An agent was enabled, disabled or uninstalled on another client: the pickers here follow at once.
+            Some("backends") => self.backends = v["backends"].as_array().cloned().unwrap_or_default(),
             // Not a rev event: a model list the computer read again.
             Some("models") => {
                 if let Some(backend) = v["backend"].as_str() {

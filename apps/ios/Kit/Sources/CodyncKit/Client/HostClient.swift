@@ -23,6 +23,9 @@ public enum HostEvent: Sendable {
     case network(NetworkView)
     /// Where the computer's installs stand, after any of them changed (started, asked something, ended).
     case agentSetups([AgentSetup])
+    /// The computer's agent list changed (an agent enabled, disabled or uninstalled on any device): the
+    /// pickers here follow at once. No rev.
+    case backends([Backend])
     /// The computer took a new name (a cloud computer renamed from any device): its `hello` says it from now on.
     case name(String)
     /// The computer's automatic bot order was switched (from any device): its `hello` says it from now on.
@@ -174,6 +177,10 @@ public struct HostClient: Sendable {
         case "agentSetups":
             // Not worth a rewind: the next stream's hello carries them again.
             return .agentSetups(AgentSetup.list(in: data, event: true, decoder: d) ?? [])
+        case "backends":
+            // Not worth a rewind: the next stream's hello carries them again.
+            struct BackendsWrap: Decodable { var backends: [Backend] }
+            return (try? d.decode(BackendsWrap.self, from: data)).map { .backends($0.backends) } ?? .undecodable(type: "backends")
         case "name":
             struct NameWrap: Decodable { var name: String }
             return (try? d.decode(NameWrap.self, from: data)).map { .name($0.name) }

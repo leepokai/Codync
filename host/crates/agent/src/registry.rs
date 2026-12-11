@@ -259,7 +259,12 @@ async fn prepare_npx(package: &str, name: &str, progress: &impl Fn(&str)) -> Res
         .kill_on_drop(true)
         .output();
     let failure = match tokio::time::timeout(Duration::from_mins(20), install).await {
-        Ok(Ok(out)) if out.status.success() => return Ok(()),
+        // The marker names it as Codync's download: an entry already in the cache (the user's own npx run)
+        // has none, and an uninstall never removes it.
+        Ok(Ok(out)) if out.status.success() => {
+            let _ = tokio::fs::write(dir.join(".codync"), "").await;
+            return Ok(());
+        }
         Ok(Ok(out)) => npm_error(&String::from_utf8_lossy(&out.stderr)).to_owned(),
         Ok(Err(e)) => format!("{e}"),
         Err(_) => "timed out".to_owned(),
@@ -369,13 +374,18 @@ fn npm_cache_sync() -> Option<&'static Path> {
     .as_deref()
 }
 
-/// Codync has `agent`'s npx package in npm's cache, checked without awaiting, for the agent list.
+/// Codync has `agent`'s npx package in npm's cache as its own download (the `.codync` marker [`prepare_npx`]
+/// leaves), checked without awaiting, for the agent list. An entry that was already in the cache -- the user's
+/// own npx run -- has no marker, so an uninstall never removes it.
 pub fn npx_cached(agent: &Value) -> bool {
     if launch_kind(agent) != Some(Launch::Npx) {
         return false;
     }
     let Some(package) = agent["distribution"]["npx"]["package"].as_str() else { return false };
-    npm_cache_sync().is_some_and(|cache| cache.join("_npx").join(npx_hash(package)).join("package.json").is_file())
+    npm_cache_sync().is_some_and(|cache| {
+        cache.join("_npx").join(npx_hash(package)).join("package.json").is_file()
+            && cache.join("_npx").join(npx_hash(package)).join(".codync").is_file()
+    })
 }
 
 /// Removes `agent`'s npx package from npm's cache (only its own per-package folder, which npm recreates on

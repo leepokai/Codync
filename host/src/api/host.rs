@@ -171,10 +171,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"backends": agents(hub)})
         }
         // Whether an agent is offered for new picks (`agent::agents`); bots already set to it keep running.
+        // The new list also broadcasts to this computer's other open clients, so every one follows at once.
         "setAgentEnabled" => {
             let enabled = b["enabled"].as_bool().context("enabled must be a boolean")?;
             crate::agent::agents::set_enabled(&hub.store, str_arg(&b, "backend")?, enabled)?;
-            json!({"backends": agents(hub)})
+            let backends = agents(hub);
+            let _ = hub.events.send(json!({"type": "backends", "backends": backends}));
+            json!({"backends": backends})
         }
         // Who still uses an agent, by name: for the warning before disabling one, and the refusal before
         // uninstalling it (`uninstallAgent` checks again under its own guard).
@@ -182,9 +185,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"users": crate::agent::agents::users(&hub.store, str_arg(&b, "backend")?)})
         }
         // Everything Codync installed for an agent comes off this computer; refused while it is still used.
+        // The new list also broadcasts to this computer's other open clients, so every one follows at once.
         "uninstallAgent" => {
             crate::agent::agents::uninstall(hub, str_arg(&b, "backend")?).await?;
-            json!({"backends": agents(hub)})
+            let backends = agents(hub);
+            let _ = hub.events.send(json!({"type": "backends", "backends": backends}));
+            json!({"backends": backends})
         }
         // A new login profile for an agent, not signed in yet: `kind` is `account` (its sign-in follows:
         // `agentSetup` or `agentAuthenticate` with it) or `apiKey` (`setLoginProfileKeys` gives it its keys).

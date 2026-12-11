@@ -188,6 +188,9 @@ extension BotStore {
             network = view
         case let .agentSetups(setups):
             applyAgentSetups(setups)
+        case let .backends(backends):
+            // An agent was enabled, disabled or uninstalled on another device: the pickers here follow at once.
+            hello?.backends = backends
         case let .name(name):
             hello?.name = name
         case let .autoOrder(on):

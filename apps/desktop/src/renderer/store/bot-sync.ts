@@ -50,6 +50,13 @@ function syncStamp(hello: Hello) {
  * graces, waiting for the link before an action, and read acknowledgements.
  */
 export class BotSync extends BotMirror {
+  /** Shows the agent list a call answered with or the `backends` event carries. */
+  protected showBackends(backends: Hello['backends']) {
+    if (!this.hello) return
+    this.hello = { ...this.hello, backends }
+    this.changed()
+  }
+
   readonly artifacts = new Artifacts(() => this.changed())
   /** The calls in this app, by id: each hands what the computer tells its voice to its engine. */
   readonly callCues = new Map<string, (cue: CallCue) => void>()
@@ -356,6 +363,10 @@ export class BotSync extends BotMirror {
         break
       case 'usage':
         this.usage = event.usage
+        break
+      case 'backends':
+        // An agent was enabled, disabled or uninstalled on another client: the pickers here follow at once.
+        this.showBackends(event.backends)
         break
       case 'models':
         this.keepModels(event.backend, event.loginProfile, event.models)

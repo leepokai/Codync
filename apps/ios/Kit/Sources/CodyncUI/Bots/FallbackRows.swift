@@ -150,8 +150,7 @@ struct FallbackList: View {
     private func add() {
         let agents = choices.filter { $0.id != head.backend }
         guard let agent = agents.first(where: { $0.available && $0.isEnabled })
-            ?? choices.first(where: { $0.available && $0.isEnabled })
-            ?? agents.first(where: \.available) ?? choices.first(where: \.available) ?? choices.first else { return }
+            ?? choices.first(where: { $0.available && $0.isEnabled }) else { return }
         append(BotFallback.on(agent, taken: taken(but: fallbacks.count)))
     }
 

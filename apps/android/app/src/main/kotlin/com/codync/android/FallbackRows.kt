@@ -83,7 +83,6 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
             val sameAgent = free.firstOrNull { it.id == own.backend }?.suggestedLogins(own, chain)?.firstOrNull()
             val agent = free.firstOrNull { it.available && it.isEnabled && it.id != own.backend }
                 ?: free.firstOrNull { it.available && it.isEnabled }
-                ?: free.firstOrNull { it.available && it.id != own.backend } ?: free.firstOrNull { it.available } ?: free.firstOrNull()
             val step = sameAgent?.let { Fallback(it.backend, loginProfile = it.loginProfile) } ?: agent?.stepOn(chain)
             if (list.size < MAX_FALLBACKS && step != null) IconButton("Add fallback", "plus") {
                 added = list.size

@@ -10,7 +10,8 @@ files, and what it already found there drops out. Nothing from the change runs: 
     the PR's base branch, or --base)
 
 Exit 0: nothing found. 1: warnings only (the reviewer judges them). 2: a high finding (the item waits for the
-maintainer; CI fails). A tool that is missing or fails is a warning saying the check didn't run."""
+maintainer; CI fails). 3: the scan itself broke. A tool that is missing or fails is a warning saying the check
+didn't run."""
 
 import json
 import re
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 HIGH, WARN = "high", "warn"
@@ -283,7 +285,8 @@ def pull_request(number, pinned):
                                       check=True, capture_output=True, text=True).stdout)
     head = about["headRefOid"]
     if pinned and pinned != head:
-        sys.exit(f"the PR's head is {head}, not the pinned {pinned}: it moved; check the new head")
+        print(f"the PR's head is {head}, not the pinned {pinned}: it moved; check the new head", file=sys.stderr)
+        sys.exit(3)
     git("fetch", "-q", "origin", about["baseRefName"], f"pull/{number}/head")
     base = f"origin/{about['baseRefName']}"
     return git("merge-base", base, head).strip(), head, base
@@ -316,4 +319,8 @@ def main(args):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception:  # noqa: BLE001 # any crash: Python would exit 1, which here means "warnings only".
+        traceback.print_exc()
+        sys.exit(3)

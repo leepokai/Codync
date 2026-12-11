@@ -99,4 +99,9 @@ with tempfile.TemporaryDirectory() as repo:
     gitleaks_run = next(r for r in report["runs"] if r["tool"]["driver"]["name"] == "gitleaks")
     assert "locations" not in gitleaks_run["results"][0], gitleaks_run
 
+    # A scan that breaks (a revision git doesn't have) exits 3, never the 1 that means "warnings only".
+    broke = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("security-scan.py")),
+                            "--base", "no-such-rev", "--head", head], cwd=repo, capture_output=True, text=True)
+    assert broke.returncode == 3, (broke.returncode, broke.stderr)
+
 print("security-scan: all checks passed")

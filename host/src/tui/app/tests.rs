@@ -319,7 +319,7 @@ async fn a_long_field_help_wraps_to_a_second_row() {
     app.selected = Some("b".into());
     app.edit_bot();
     let Some(Overlay::Form(f)) = app.overlays.last_mut() else { panic!("the editor opens") };
-    f.field = FIELDS.iter().position(|x| *x == Field::Compaction).expect("a compaction field");
+    f.field = FIELDS.iter().position(|x| *x == Field::Compaction(Scope::Chat)).expect("a compaction field");
     let mut terminal = Terminal::new(TestBackend::new(100, 44)).expect("terminal");
     terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the form");
     let drawn = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect::<String>();

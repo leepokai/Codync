@@ -641,3 +641,18 @@ test("a plan thread's choice card goes after the other entries of its turn, and 
   assert.deepEqual(order([answered, entry('n1', 'notice', 1, { planWork: ['w1'] }), entry('a1', 'agent', 1)]), ['c1', 'n1', 'a1'], 'an answered card stays before what its answer made')
   assert.deepEqual(order([card('c1', 1), card('c2', 1), entry('a1', 'agent', 1)]), ['a1', 'c1', 'c2'], 'cards keep their order')
 })
+
+test("a thread's permissions read as the host sends them, and as nothing from an older host", () => {
+  const row = (extra: object) => normalizeWork([{ id: 't', title: 'Fix', status: 'working', ...extra }])[0]
+  assert.deepEqual(row({ permissions: { mode: 'agent-full-access' } }).permissions, { mode: 'agent-full-access', own: false })
+  assert.deepEqual(row({ permissions: { mode: null, own: true } }).permissions, { mode: null, own: true }, "the agent's default")
+  assert.equal(row({}).permissions, undefined, 'an older host')
+})
+
+test("a thread's Fast mode and compaction read as the host sends them, and as nothing from an older host", () => {
+  const row = (extra: object) => normalizeWork([{ id: 't', title: 'Fix', status: 'working', ...extra }])[0]
+  assert.deepEqual([row({ fastMode: true, compaction: 'early' }).fastMode, row({ fastMode: true, compaction: 'early' }).compaction], [true, 'early'])
+  assert.equal(row({ compaction: 120000 }).compaction, 120000, 'a size in tokens')
+  assert.equal(row({ compaction: 'soon' }).compaction, undefined, 'one this app does not know')
+  assert.deepEqual([row({}).fastMode, row({}).compaction], [undefined, undefined], 'an older host')
+})

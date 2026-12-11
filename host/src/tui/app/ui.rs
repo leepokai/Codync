@@ -249,7 +249,8 @@ pub enum Field {
     LoginProfile,
     Model,
     ModelOptions,
-    Fast,
+    /// Fast mode, the chat's or with Thread settings on the threads'.
+    Fast(Scope),
     Fallbacks,
     SelfFallbacks,
     /// Thread settings: the bot's threads run on an agent of their own; only on a host that has it.
@@ -281,9 +282,11 @@ pub enum Field {
     PauseNearLimit,
     /// One of the bot's limits (`limits`), on or off and its number; only on a host that sends it.
     Limit(LimitKey),
-    /// The agent's mode, which alone says how the bot is approved; in the agent's section, after Fast mode.
-    Permissions,
-    Compaction,
+    /// The agent's mode, which alone says how the bot (or with Thread settings its threads) is approved; in the
+    /// agent's section, after Fast mode.
+    Permissions(Scope),
+    /// When Codync summarizes the chat's (or with Thread settings the threads') conversation.
+    Compaction(Scope),
     Notify,
     Computer,
     Team,
@@ -295,22 +298,34 @@ pub enum Field {
     Skills,
 }
 
-pub const FIELDS: [Field; 42] = [
+/// Whose settings a field edits: the chat's, or with Thread settings on its threads' (`threadMode`, `threadFastMode`,
+/// `threadCompaction`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scope {
+    Chat,
+    Threads,
+}
+
+pub const FIELDS: [Field; 45] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
     Field::LoginProfile,
     Field::Model,
     Field::ModelOptions,
-    Field::Fast,
+    Field::Fast(Scope::Chat),
     // Between Fast mode and Permissions, as in the middle of the apps' model panel footer: Claude Code and Codex
     // compact there too.
-    Field::Compaction,
-    Field::Permissions,
+    Field::Compaction(Scope::Chat),
+    Field::Permissions(Scope::Chat),
     Field::Fallbacks,
     Field::SelfFallbacks,
     Field::ThreadSettings,
     Field::ThreadAgent,
+    // The threads' own, in the chat's order.
+    Field::Fast(Scope::Threads),
+    Field::Compaction(Scope::Threads),
+    Field::Permissions(Scope::Threads),
     Field::ThreadFallbacks,
     Field::Projects,
     Field::ProjectSettings,
@@ -350,6 +365,18 @@ pub struct Toggle {
     pub on: bool,
 }
 
+/// How a conversation runs on its agent, the chat's or the threads': what Fast mode, Summarize and Permissions edit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Runs {
+    /// Permissions: the agent's mode (`codync_agent::modes`).
+    pub mode: Option<String>,
+    pub fast: bool,
+    /// `None`: Codync doesn't summarize this agent's chats.
+    pub compaction: Option<codync_mem::compaction::Threshold>,
+    /// The digits of a size being typed, in thousands of tokens.
+    pub compaction_typed: String,
+}
+
 pub struct Form {
     pub bot_id: String,
     pub name: Editor,
@@ -360,7 +387,8 @@ pub struct Form {
     pub model: Editor,
     /// Model settings (effort, fast…) and the model they were picked for.
     pub model_options: (String, BTreeMap<String, String>),
-    pub fast: bool,
+    /// The chat's Fast mode, Permissions and Summarize.
+    pub chat: Runs,
     /// Agents that carry on, in order, when the bot's own can't answer.
     pub fallbacks: Vec<crate::store::Fallback>,
     pub self_fallbacks: bool,
@@ -369,6 +397,10 @@ pub struct Form {
     /// With Thread settings on, the agent the threads run on; `None`: off.
     pub thread_agent: Option<crate::store::Fallback>,
     pub thread_fallbacks: Vec<crate::store::Fallback>,
+    /// The host has Thread settings' Fast mode, Permissions and Summarize (`hello.threadOptions`).
+    pub has_thread_options: bool,
+    /// With Thread settings on, the threads' Fast mode, Permissions and Summarize.
+    pub threads: Runs,
     pub cwd: String,
     /// The most threads it runs at once; `None`: the host has no event box.
     pub max_threads: Option<super::Threads>,
@@ -390,8 +422,6 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
-    /// Permissions: the agent's mode (`codync_agent::modes`).
-    pub mode: Option<String>,
     pub notify: bool,
     pub computer: bool,
     /// `None`: the host has no Manage the team.
@@ -399,14 +429,10 @@ pub struct Form {
     /// `None`: the host has no per-bot network switches.
     pub offered_to_network: Option<bool>,
     pub reachable_by_assistants: Option<bool>,
-    /// `None`: Codync doesn't summarize this agent's chats.
-    pub compaction: Option<codync_mem::compaction::Threshold>,
     /// `None` until the agent has told its window.
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
-    /// The digits of a size being typed, in thousands of tokens.
-    pub compaction_typed: String,
     pub color: usize,
     pub shape: usize,
     pub connectors: Vec<Toggle>,

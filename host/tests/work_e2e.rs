@@ -4502,7 +4502,7 @@ async fn compacted_task_skills_on_reopen(mode: &str, skill: CompactedSkill) {
         if enabled {
             assert!(announced.contains(skill_line));
         } else {
-            assert!(announced.is_empty());
+            assert_eq!(announced, "");
         }
     }
     for text in [notice, replay] {

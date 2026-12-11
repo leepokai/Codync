@@ -365,7 +365,7 @@ fn add_custom_skill_with(
     if result.is_err()
         && let Err(error) = std::fs::remove_file(&path).and_then(|()| std::fs::remove_dir(&dir))
     {
-        tracing::warn!(skill = %skill.id, %error, "couldn't clean up a skill that failed to save");
+        tracing::warn!(skill = %skill.id, error = format!("{error:#}"), "couldn't clean up a skill that failed to save");
     }
     result?;
     Ok(skill)

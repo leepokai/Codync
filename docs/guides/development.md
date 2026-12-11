@@ -128,6 +128,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck` | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
 | APNs relay | `cd relay && npm ci && npm test && npm run typecheck` | Separate package from `cloud/` |
+| Dependency vulnerabilities | `git ls-files \| grep -E '(Cargo\.lock\|package-lock\.json\|Package\.resolved\|bun\.lock)$' \| sed 's/^/--lockfile=/' \| xargs osv-scanner scan source --config=osv-scanner.toml` | `brew install osv-scanner`. Fix with the smallest upgrade (in range, then an `overrides` entry or `cargo update -p`); what can't be fixed yet goes in the root `osv-scanner.toml` with a reason and an `ignoreUntil` date |
 
 ### Rust toolchain
 

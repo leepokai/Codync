@@ -919,6 +919,9 @@ pub fn restore(hub: &Arc<Hub>) {
             host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
         }
     }
+    if let Err(error) = thread::restore_plan_feedback(hub) {
+        host_error!(hub, "couldn't recover plan feedback", error = format!("{error:#}"));
+    }
     sources::settle_runs(hub);
     worktree::tidy(hub);
     archive::prune(hub);

@@ -3611,6 +3611,49 @@ async fn retrying_a_plan_message_keeps_the_start_card_it_produced() {
 }
 
 #[tokio::test]
+async fn plan_feedback_waiting_at_restart_reaches_the_plan_agent_once() {
+    let mut host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    let title = "Login PLAN:save PLAN:propose PLAN:wait PAUSE:old-plan";
+    host.call("send", json!({"botId": bot, "text": format!("/plan {title}"), "clientNonce": "open"})).await;
+    let task = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    let send = json!({"botId": bot, "taskId": task["id"], "expectedThreadId": task["thread"],
+        "text": "Revise PLAN:save PLAN:propose", "clientNonce": "feedback"});
+    let first = host.call("send", send.clone()).await;
+    assert_eq!(first["queued"], true, "the old agent is blocked after posting its card");
+    let read = json!({"botId": bot, "taskId": task["id"]});
+    assert_eq!(host.call("readPlan", read.clone()).await["version"], 1);
+    host.crash();
+    host.restart(|_| {}).await;
+
+    wait("the recovered feedback to save the next version", async || {
+        let plan = host.call("readPlan", read.clone()).await;
+        (plan["version"] == 2).then_some(())
+    })
+    .await;
+    let next = wait_for_row(&host, &bot, title, |row| row["startCard"] == true).await;
+    assert!(next["started"].as_array().is_none_or(Vec::is_empty));
+    let (again, concurrent) = tokio::join!(host.call("send", send.clone()), host.call("send", send.clone()));
+    for retry in [again, concurrent] {
+        assert_eq!(retry["entry"]["id"], first["entry"]["id"]);
+        assert_eq!(retry["entry"]["data"]["status"], "sent");
+        assert!(retry["queued"].is_null() && retry["reopened"].is_null());
+    }
+    assert!(work(&host, &bot).await.iter().any(|row| row["id"] == task["id"] && row["startCard"] == true));
+    assert_eq!(host.call("readPlan", read).await["version"], 2);
+    let transcript = host.call("threadEntries", json!({"botId": bot, "threadId": task["thread"]})).await;
+    let entries = transcript["entries"].as_array().unwrap();
+    assert_eq!(entries.iter().filter(|e| e["data"]["clientNonce"] == "feedback").count(), 1);
+    assert_eq!(entries.iter().filter(|e| e["data"]["planStart"].is_object()).count(), 2);
+    let mut not_yet = send;
+    not_yet["text"] = "Not yet".into();
+    not_yet["clientNonce"] = "not-yet".into();
+    host.call("send", not_yet).await;
+    let after = wait_for_row(&host, &bot, title, |row| row["startCard"] != true).await;
+    assert!(after["started"].as_array().is_none_or(Vec::is_empty));
+}
+
+#[tokio::test]
 async fn plan_tools_are_a_plan_threads_alone_and_plan_opens_from_the_chat() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;

@@ -356,6 +356,15 @@ theirs (`users`).
 - `/start` in a plan thread: `plan::on_message`, first in `work::thread::message`; anywhere else it reaches the agent.
 - The start and open cards are decision cards (`data.planStart`, `data.planOpen`) answered through `respondDecision`,
   which hands them to `plan::start::answer`.
+- Feedback that ends a start card saves the message, expires that exact card, and clears the plan's pointer in one
+  SQLite transaction. The host records its plan task and thread with the message. Retrying the same nonce offers the
+  original entry again only while it is still waiting for delivery, and host startup offers those entries again
+  even when the client has gone. The actor queues each entry once; an in-memory queue or mailbox send does not
+  settle the durable record. Neither retry path reinterprets the text as an answer to a newer card.
+- The host records an attempt before writing the feedback's prompt (or sending it into a running turn). A restart
+  at that boundary cannot prove whether the agent received it. The original entry is marked failed and is not
+  automatically replayed or resent by the same nonce; an interrupted turn can still resume in its original session.
+  A successful prompt write means the transport sent it, not that the agent finished applying the feedback.
 
 ### Wire
 

@@ -110,6 +110,9 @@ async fn plan_feedback_rolls_back_when_clearing_its_start_card_fails() {
     assert_eq!((sent["reopened"].as_bool(), sent["queued"].as_bool()), (Some(true), Some(false)));
     assert_eq!(hub.store.entry(&card).unwrap().data["status"], "expired");
     assert!(matches!(actor.try_recv().unwrap(), Cmd::Send { entry_id, .. } if sent["entry"]["id"] == entry_id));
+    let mut accepted = hub.store.find_by_nonce(&thread.id, "feedback").unwrap();
+    accepted.data["status"] = "sent".into();
+    hub.store.update_entry(&accepted.id, &accepted.data).unwrap();
     let duplicate = send().unwrap();
     assert_eq!(duplicate["entry"]["id"], sent["entry"]["id"]);
     assert!(duplicate["reopened"].is_null() && duplicate["queued"].is_null());
@@ -117,4 +120,63 @@ async fn plan_feedback_rolls_back_when_clearing_its_start_card_fails() {
     drop(db);
     drop(hub);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn same_nonce_recovers_plan_feedback_after_actor_channel_closes() {
+    use crate::api::{devices::Caller, dispatch};
+
+    let hub = hub();
+    let (thread, card) = plan_with_start_card(&hub);
+    drop(hub.attach_bot_for_test(&thread.id));
+    let send = |expected: &str, text: &str| {
+        dispatch(
+            &hub,
+            &Caller::Local,
+            "send",
+            json!({
+                "botId": "b1", "taskId": "p1", "expectedThreadId": expected,
+                "text": text, "clientNonce": "feedback",
+            }),
+        )
+    };
+
+    let error = send(&thread.id, "use two threads instead").await.unwrap_err();
+    assert!(format!("{error:#}").contains("bot stopped"));
+    assert_eq!(analytics::category(&error), "plan_feedback_handoff");
+    let saved = hub.store.find_by_nonce(&thread.id, "feedback").unwrap();
+    assert_eq!(hub.store.entry(&card).unwrap().data["status"], "expired");
+    tools::call(&hub, &thread.id, tools::PROPOSE, &json!({})).unwrap();
+    let later = plan_task(&hub.store, "b1", "p1").unwrap().start_card.unwrap();
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+    assert!(send("replaced", "Not yet").await.is_err());
+    assert!(actor.try_recv().is_err());
+    let retried = send(&thread.id, "/start").await.unwrap();
+    assert_eq!(retried["entry"]["id"], saved.id);
+    assert!(
+        matches!(actor.try_recv(), Ok(Cmd::Send { entry_id, text, .. }) if entry_id == saved.id
+        && text.contains("use two threads instead")),
+        "a saved entry was never handed to the replacement actor"
+    );
+    assert_eq!(hub.store.entry(&later).unwrap().data["status"], "pending");
+    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+}
+
+#[tokio::test]
+async fn restart_does_not_replay_feedback_with_an_uncertain_agent_write() {
+    let hub = hub();
+    let (thread, _) = plan_with_start_card(&hub);
+    let mut actor = hub.attach_bot_for_test(&thread.id);
+    let send = || super::super::thread::message(&hub, "b1", "p1", Some(&thread.id), "revise this", &[], "feedback");
+    let first = send().unwrap();
+    actor.try_recv().unwrap();
+    let entry = hub.store.find_by_nonce(&thread.id, "feedback").unwrap();
+    hub.mark_plan_feedback_handoff(&[entry.id], crate::store::PlanFeedbackHandoff::Writing, None).unwrap();
+
+    hub.store.expire_pending().unwrap();
+    assert!(hub.store.pending_plan_feedback().unwrap().is_empty());
+    let retry = send().unwrap();
+    assert_eq!(retry["entry"]["id"], first["entry"]["id"]);
+    assert_eq!(retry["entry"]["data"]["status"], "failed");
+    assert!(actor.try_recv().is_err());
 }

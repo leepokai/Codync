@@ -290,7 +290,7 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards and queued sends from a previous run can't be honored anymore.
+        // Close the old host's cards and non-recoverable sends before spawning any actors.
         let expired = self.store.expire_pending()?;
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
@@ -372,6 +372,13 @@ impl Hub {
     /// Whether `bot_id`'s actor runs.
     pub fn has_actor(&self, bot_id: &str) -> bool {
         self.bots.locked().contains_key(bot_id)
+    }
+
+    pub(crate) fn forget_closed_actor(&self, bot_id: &str) {
+        let mut bots = self.bots.locked();
+        if bots.get(bot_id).is_some_and(|handle| handle.tx.is_closed()) {
+            bots.remove(bot_id);
+        }
     }
 
     /// Stops `bot_id`'s actor, and so its agent process; its row and transcript stay.
@@ -694,6 +701,19 @@ impl Hub {
             }
             Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
         }
+    }
+
+    pub(crate) fn mark_plan_feedback_handoff(
+        &self,
+        ids: &[String],
+        state: crate::store::PlanFeedbackHandoff,
+        inflight: Option<(&str, &str)>,
+    ) -> Result<()> {
+        let _g = self.emit_lock.locked();
+        for e in &self.store.mark_plan_feedback_handoff(ids, state, inflight)? {
+            let _ = self.events.send(entry_event(e));
+        }
+        Ok(())
     }
 
     fn update_entry(&self, id: &str, turn: Option<i64>, data: &Value) -> Option<Entry> {

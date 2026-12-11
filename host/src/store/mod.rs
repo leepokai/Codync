@@ -20,6 +20,7 @@ pub use archive::Archived;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
 pub use entries::INTERRUPTED;
+pub(crate) use entries::PlanFeedbackHandoff;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation,

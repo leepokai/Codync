@@ -189,6 +189,8 @@ pub(super) enum Author<'a> {
     User { uploads: &'a [String], expected: Option<&'a str>, start_card: Option<&'a str> },
     /// An outside app (`external`), with no files: its words are marked as its own.
     App(&'a super::external::StartedBy),
+    /// Recovery uses the exact stored entry, including messages with no client nonce.
+    SavedFeedback { entry: &'a str, thread: &'a str },
 }
 
 /// [`message`] from `author`; `check` sees the task and its bot under the box's lock before anything is written (an
@@ -206,6 +208,7 @@ pub(super) fn send(
     let expected = match author {
         Author::User { expected, .. } => expected,
         Author::App(_) => None,
+        Author::SavedFeedback { thread, .. } => Some(thread),
     };
     super::archive::bring_back_if(hub, bot, id, |archived| {
         if expected.is_some() {
@@ -218,27 +221,34 @@ pub(super) fn send(
     let (entry, reopened, queued) = tasks::change(hub, bot, |tasks| {
         let task = tasks::find(tasks, id)?;
         let mut thread = resolve_thread(&hub.store, task, expected)?;
-        // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies. An
-        // app's `clientRequestId` answers for its days only (`external::KEPT_MS`): past them it is a new message.
-        let sent = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n));
+        // A duplicate returns the stored message; only still-pending feedback is offered again.
+        // An app's `clientRequestId` deduplicates only within `external::KEPT_MS`.
+        let sent = match author {
+            Author::SavedFeedback { entry, .. } => Some(
+                hub.store
+                    .read_entry(entry)?
+                    .filter(|e| e.bot_id == thread.id)
+                    .ok_or_else(|| anyhow!("feedback is gone"))?,
+            ),
+            _ => Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n)),
+        };
         let kept = |e: &Entry| !matches!(author, Author::App(_)) || now_ms() - e.created_at <= super::external::KEPT_MS;
         if let Some(sent) = sent.filter(kept) {
+            if thread.plan && !matches!(author, Author::App(_)) && sent.pending_plan_feedback() == Some((bot, id)) {
+                let reopening = reopening(hub, &owner, tasks, id, &mut thread)?;
+                hub.forget_closed_actor(&thread.id);
+                ready_to_post(hub, &thread);
+                hand_on(hub, &thread, &sent)?;
+                let reopened = finish_reopen(hub, &owner, tasks, id, reopening)?;
+                return Ok((sent, reopened.then_some(true), None));
+            }
             return Ok((sent, None, None));
         }
         check(task, &owner)?;
-        let ended = task.status.ended();
-        // Its thread may be on a task that followed it by now: the message is for that session all the same.
-        let reopened = ended && tasks::of_thread(tasks, &thread.id).is_none();
-        let reopening = if reopened {
-            let mut task = tasks::find(tasks, id)?.clone();
-            reopen(hub, &owner, &mut task, &mut thread)?;
-            Some(task)
-        } else {
-            None
-        };
+        let reopening = reopening(hub, &owner, tasks, id, &mut thread)?;
         let uploads = match author {
             Author::User { uploads, .. } => uploads,
-            Author::App(_) => &[],
+            _ => &[],
         };
         let root = crate::chat::uploads::root(&thread);
         let attachments = crate::chat::uploads::resolve_all(&root, uploads)?;
@@ -256,18 +266,8 @@ pub(super) fn send(
         if !added {
             return Ok((entry, None, None));
         }
-        messages::hand_on(hub, &thread, &entry)?;
-        if let Some(mut reopening) = reopening {
-            let seated = reopening.source.seated();
-            let task = tasks::find(tasks, id)?;
-            // The reopen is written only if delivery succeeds; keep the already-saved card state.
-            reopening.start_card.clone_from(&task.start_card);
-            *task = reopening;
-            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
-            if let Some(over) = over.filter(|_| seated) {
-                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
-            }
-        }
+        hand_on(hub, &thread, &entry)?;
+        let reopened = finish_reopen(hub, &owner, tasks, id, reopening)?;
         Ok((entry, Some(reopened), Some(queued)))
     })?;
     if reopened == Some(true) {
@@ -275,6 +275,61 @@ pub(super) fn send(
         super::dispatch(hub, bot);
     }
     Ok(json!({"entry": entry, "reopened": reopened, "queued": queued}))
+}
+
+fn hand_on(hub: &Arc<Hub>, thread: &BotConfig, entry: &Entry) -> Result<()> {
+    messages::hand_on(hub, thread, entry).map_err(|error| {
+        if entry.pending_plan_feedback().is_some() {
+            Refused::error(
+                "plan_feedback_handoff",
+                format!("plan feedback was saved but not queued to the actor: {error:#}"),
+            )
+        } else {
+            error
+        }
+    })
+}
+
+fn reopening(
+    hub: &Hub,
+    owner: &BotConfig,
+    tasks: &mut [Task],
+    id: &str,
+    thread: &mut BotConfig,
+) -> Result<Option<Task>> {
+    let task = tasks::find(tasks, id)?;
+    let ended = task.status.ended();
+    // Its thread may be on a task that followed it by now: the message is for that session all the same.
+    if !ended || tasks::of_thread(tasks, &thread.id).is_some() {
+        return Ok(None);
+    }
+    let mut task = tasks::find(tasks, id)?.clone();
+    reopen(hub, owner, &mut task, thread)?;
+    Ok(Some(task))
+}
+
+fn finish_reopen(hub: &Hub, owner: &BotConfig, tasks: &mut [Task], id: &str, reopening: Option<Task>) -> Result<bool> {
+    let Some(mut reopening) = reopening else { return Ok(false) };
+    let seated = reopening.source.seated();
+    let task = tasks::find(tasks, id)?;
+    reopening.start_card.clone_from(&task.start_card);
+    *task = reopening;
+    let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+    if let Some(over) = over.filter(|_| seated) {
+        tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+    }
+    Ok(true)
+}
+
+pub(super) fn restore_plan_feedback(hub: &Arc<Hub>) -> Result<()> {
+    for entry in hub.store.pending_plan_feedback()? {
+        let Some((bot, task)) = entry.pending_plan_feedback() else { continue };
+        let saved = Author::SavedFeedback { entry: &entry.id, thread: &entry.bot_id };
+        if let Err(error) = send(hub, bot, task, "", "", saved, |_, _| Ok(())) {
+            tracing::warn!(bot, task, entry = %entry.id, error = format!("{error:#}"), "couldn't recover plan feedback");
+        }
+    }
+    Ok(())
 }
 
 /// Posts `data` to `thread`'s chat as a message, its actor started again if it ended. Answers the entry, and whether

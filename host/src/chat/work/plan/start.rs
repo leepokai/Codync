@@ -276,6 +276,7 @@ pub(in crate::chat::work) fn save_feedback(
     decision::mark_expired(&mut card.data, "the plan moved on");
     task.start_card = None;
     data["status"] = "queued".into();
+    data["planFeedback"] = json!({"botId": bot, "taskId": task_id});
     let (entry, added) = hub
         .add_plan_feedback(
             &Lane::main(&thread.id),

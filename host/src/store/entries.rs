@@ -36,6 +36,31 @@ const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting on the user.
 const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
+const PLAN_FEEDBACK: &str = "json_type(data, '$.planFeedback') IS 'object'";
+const FEEDBACK_ATTEMPT: &str = "(json_extract(data, '$.planFeedbackSending') IS 1
+  OR json_extract(data, '$.steering') IS 1)";
+
+#[derive(Clone, Copy)]
+pub(crate) enum PlanFeedbackHandoff {
+    Writing,
+    Sent,
+    Failed,
+}
+
+impl Entry {
+    pub(crate) fn pending_plan_feedback(&self) -> Option<(&str, &str)> {
+        if self.kind != EntryKind::User.as_str()
+            || self.data["status"] != "queued"
+            || self.data["removed"] == true
+            || self.data["planFeedbackSending"] == true
+            || self.data["steering"] == true
+        {
+            return None;
+        }
+        let scope = &self.data["planFeedback"];
+        Some((scope["botId"].as_str()?, scope["taskId"].as_str()?))
+    }
+}
 
 /// Why a request that was running when the host stopped has no reply.
 pub const INTERRUPTED: &str = "Interrupted by host restart. Partial work may have happened; check before retrying.";
@@ -428,6 +453,48 @@ impl Store {
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub(crate) fn pending_plan_feedback(&self) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'user' AND {PLAN_FEEDBACK}
+             AND json_extract(data, '$.status') = 'queued' AND {NOT_REMOVED} AND NOT {FEEDBACK_ATTEMPT}
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn mark_plan_feedback_handoff(
+        &self,
+        ids: &[String],
+        state: PlanFeedbackHandoff,
+        inflight: Option<(&str, &str)>,
+    ) -> Result<Vec<Entry>> {
+        self.with_immediate(|tx| {
+            let mut updated = Vec::with_capacity(ids.len());
+            for id in ids {
+                let mut entry = read_entry(tx, id)?.context("plan feedback is gone")?;
+                let writing = matches!(state, PlanFeedbackHandoff::Writing);
+                if writing {
+                    ensure!(entry.pending_plan_feedback().is_some(), "plan feedback is no longer waiting");
+                } else {
+                    ensure!(entry.data["planFeedbackSending"] == true, "plan feedback has no transport attempt");
+                }
+                entry.data["planFeedbackSending"] = writing.into();
+                entry.data["status"] = match state {
+                    PlanFeedbackHandoff::Writing => "queued",
+                    PlanFeedbackHandoff::Sent => "sent",
+                    PlanFeedbackHandoff::Failed => "failed",
+                }
+                .into();
+                updated.push(update_entry_turn(tx, id, None, &entry.data)?.context("plan feedback is gone")?);
+            }
+            if let Some((key, mark)) = inflight {
+                write_kv(tx, key, mark)?;
+            }
+            Ok(updated)
+        })
+    }
+
     /// Cards still waiting for the user to sign in to agent `backend`, oldest first.
     // ponytail: scans notices without an index; sign-ins are rare, add one if it shows up in profiles.
     pub fn pending_sign_ins(&self, backend: &str) -> Result<Vec<Entry>> {
@@ -599,15 +666,16 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Permission and choice cards left `pending` (and sends left `queued`) by a crash or restart
-    /// can never be honored; returns how many were closed out. Requests between bots are left to
-    /// `chat::team::restart`, which sends them again or tells their senders.
+    /// Closes cards and queued sends from the old host. Plan feedback not yet dispatched survives for recovery.
     pub fn expire_pending(&self) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
             let mut st = c.prepare(&format!(
                 "SELECT id FROM entries WHERE {OPEN_CARD}
-                  OR (kind = 'user' AND json_extract(data, '$.status') = 'queued')
+                  OR (kind = 'user' AND (
+                     (NOT {PLAN_FEEDBACK} AND json_extract(data, '$.status') = 'queued')
+                     OR ({PLAN_FEEDBACK} AND {FEEDBACK_ATTEMPT}
+                         AND json_extract(data, '$.status') IN ('queued', 'sent'))))
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
@@ -627,6 +695,10 @@ impl Store {
                     e.data["style"] = "error".into();
                     "failed"
                 } else if e.kind == EntryKind::User.as_str() {
+                    if e.data["planFeedback"].is_object() {
+                        e.data["steering"] = false.into();
+                        e.data["planFeedbackSending"] = false.into();
+                    }
                     "failed"
                 } else {
                     "expired"

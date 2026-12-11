@@ -337,6 +337,14 @@ pub(super) fn on_message(
     }
     if parse_start(text) {
         let thread = task.thread.clone().context("the plan thread hasn't started yet")?;
+        if !nonce.is_empty()
+            && hub
+                .store
+                .find_by_nonce(&thread, nonce)
+                .is_some_and(|e| e.pending_plan_feedback() == Some((bot, task_id)))
+        {
+            return send(None);
+        }
         let data = json!({"text": text.trim(), "status": "sent", "planCommand": "start", "clientNonce": nonce});
         let (entry, added) = hub.add_user_entry(&Lane::main(&thread), hub.store.live_turn(&thread), &data, None)?;
         if !added {

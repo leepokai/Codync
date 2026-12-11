@@ -11,7 +11,7 @@ use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{NoteKind, note};
 use crate::remote::push::{self, AlertKind};
-use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, PlanFeedbackHandoff, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
@@ -151,9 +151,14 @@ impl Actor {
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
             |e| e.turn,
         );
+        let mut feedback = Vec::new();
         for id in entry_ids {
             // Bot-message notices belong to `chat::team`; writing them here would race its final status.
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
+                if e.pending_plan_feedback().is_some() {
+                    feedback.push(e.id);
+                    continue;
+                }
                 e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
                 self.hub.set_entry(id, &e.data);
             }
@@ -179,7 +184,10 @@ impl Actor {
         }
         // A reply turn is marked only once its prompt is out and its replies are relayed (`queue`): a restart before
         // that sends them again from their notices, and resuming as well would hand them over twice.
-        self.set_inflight(self.resumes() && self.reply_hops.is_none());
+        let resumes = self.resumes() && self.reply_hops.is_none();
+        if feedback.is_empty() {
+            self.set_inflight(resumes);
+        }
         // A message the host wrote in the user's place (`from: host`) isn't the user asking.
         let typed = |id: &&String| self.hub.store.entry(id).is_some_and(|e| e.data["from"] != "host");
         let message = if from_user { entry_ids.iter().rev().find(typed).cloned() } else { None };
@@ -213,7 +221,9 @@ impl Actor {
         self.note_detached().await;
         let written = self.written_to_thread(entry_ids);
         // A question of its bot's among them: the thread's next message answers it.
-        work::reply::heard(&self.hub, &self.cfg, entry_ids);
+        if feedback.is_empty() {
+            work::reply::heard(&self.hub, &self.cfg, entry_ids);
+        }
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
@@ -270,7 +280,10 @@ impl Actor {
         } else {
             History::Untold
         };
-        let picked_up = self.hear_thread(&written, history);
+        let picked_up = self.thread_context(&written, history);
+        if feedback.is_empty() {
+            self.keep_thread_words(&written);
+        }
         let fresh_thread =
             written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
         // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
@@ -308,8 +321,24 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
+        if !feedback.is_empty() {
+            // After this write a crash cannot tell whether the transport sent the prompt.
+            let (key, value) = self.inflight_row(resumes);
+            self.hub.mark_plan_feedback_handoff(&feedback, PlanFeedbackHandoff::Writing, Some((&key, &value)))?;
+        }
         // Written before this returns, so a Stop right after is sent after the prompt.
-        let answer = acp.session(&sid).prompt(prompt).await?;
+        let answer = acp.session(&sid).prompt(prompt).await;
+        let handoff = if answer.is_ok() { PlanFeedbackHandoff::Sent } else { PlanFeedbackHandoff::Failed };
+        if !feedback.is_empty()
+            && let Err(error) = self.hub.mark_plan_feedback_handoff(&feedback, handoff, None)
+        {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record plan feedback handoff");
+        }
+        let answer = answer?;
+        if !feedback.is_empty() {
+            work::reply::heard(&self.hub, &self.cfg, entry_ids);
+            self.keep_thread_words(&written);
+        }
         self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
@@ -344,21 +373,19 @@ impl Actor {
         work::Passed::kept(entries.iter().map(|e| &e.data))
     }
 
-    /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
-    /// report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
-    /// session that did it couldn't be picked up and this one is new — unless `carry_in` already carried the thread's
-    /// history (`history`) or a rewind recap is owed.
-    fn hear_thread(&mut self, written: &[String], history: History) -> Option<String> {
+    /// What a new thread session hears before the user's message, unless a recap already covers it.
+    fn thread_context(&self, written: &[String], history: History) -> Option<String> {
         if written.is_empty() {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
-        let picked_up =
-            fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
-        if !self.relay.retrying_turn() {
+        fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten()
+    }
+
+    fn keep_thread_words(&self, written: &[String]) {
+        if !written.is_empty() && !self.relay.retrying_turn() {
             work::heard(&self.hub, &self.cfg, written);
         }
-        picked_up
     }
 
     /// A thread whose folder went (a worktree it removed, as the project's rules asked) works where its row says now

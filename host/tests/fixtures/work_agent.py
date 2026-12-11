@@ -509,6 +509,8 @@ def plan(text, session):
             notes.append(said(chat_tool("propose_start_work", {}), "Proposed: "))
         elif step == "ask":
             notes.append(ask())
+        elif step == "wait":
+            hold(text, "PAUSE")
     return "Plan: " + "; ".join(notes)
 
 

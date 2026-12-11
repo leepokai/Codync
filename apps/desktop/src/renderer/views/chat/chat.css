@@ -499,3 +499,14 @@
 .group-task-line:hover {
   opacity: 0.7;
 }
+
+/* A request between bots in a bot's chat: opens their conversation. */
+.conversation-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 8px 0;
+  text-align: left;
+}

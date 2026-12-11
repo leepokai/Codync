@@ -49,15 +49,38 @@ pub fn claude_settings(settings: &mut serde_json::Value) {
     permissions["ask"] = serde_json::json!(["Bash"]);
 }
 
-/// Codex's config (`CODEX_CONFIG`) for a read-only session: its OS sandbox refuses every write.
+/// The environment variable Codync's Codex adapter reads its config from (a JSON object).
+pub const CODEX_CONFIG: &str = "CODEX_CONFIG";
+
+/// The environment variable OpenCode reads extra config from (a JSON object).
+pub const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
+
+/// Codex's config ([`CODEX_CONFIG`]) for a read-only session: its OS sandbox refuses every write.
 pub fn codex_config(config: &mut serde_json::Value) {
     config["sandbox_mode"] = "read-only".into();
 }
 
-/// OpenCode's config (`OPENCODE_CONFIG_CONTENT`) for a read-only session: edits refused, every shell command and web
+/// OpenCode's config ([`OPENCODE_CONFIG`]) for a read-only session: edits refused, every shell command and web
 /// fetch asked about.
 pub fn opencode_config() -> serde_json::Value {
     serde_json::json!({"permission": {"edit": "deny", "bash": "ask", "webfetch": "ask"}})
+}
+
+/// Sets in `env`, the launch environment of agent `backend`, what holds it read only from launch: Codex's read-only
+/// sandbox (over the config already there, kept otherwise) and OpenCode's asking config. Other agents get nothing.
+pub fn launch_env(backend: &str, env: &mut Vec<(String, String)>) {
+    let (key, config) = match backend {
+        "codex" => {
+            let saved = env.iter().find(|(k, _)| k == CODEX_CONFIG).and_then(|(_, v)| serde_json::from_str(v).ok());
+            let mut config = saved.filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+            codex_config(&mut config);
+            (CODEX_CONFIG, config)
+        }
+        "opencode" => (OPENCODE_CONFIG, opencode_config()),
+        _ => return,
+    };
+    env.retain(|(k, _)| k != key);
+    env.push((key.into(), config.to_string()));
 }
 
 impl Hold {
@@ -78,5 +101,20 @@ mod tests {
         assert_eq!(hold("gemini"), Hold::Copy, "not checked yet");
         assert_eq!(hold("some-new-agent"), Hold::Copy);
         assert!(!hold("goose").in_place());
+    }
+
+    #[test]
+    fn codex_gets_a_read_only_sandbox_over_its_saved_config_and_opencode_asks() {
+        let mut env = vec![(CODEX_CONFIG.to_owned(), serde_json::json!({"model_provider": "mine"}).to_string())];
+        launch_env("codex", &mut env);
+        assert_eq!(env.len(), 1);
+        let config: serde_json::Value = serde_json::from_str(&env[0].1).expect("json");
+        assert_eq!(config, serde_json::json!({"model_provider": "mine", "sandbox_mode": "read-only"}));
+        let mut env = Vec::new();
+        launch_env("opencode", &mut env);
+        assert_eq!(env, [(OPENCODE_CONFIG.to_owned(), opencode_config().to_string())]);
+        let mut env = Vec::new();
+        launch_env("gemini", &mut env);
+        assert!(env.is_empty(), "nothing at launch holds it");
     }
 }

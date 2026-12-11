@@ -177,4 +177,4 @@ Before a UI change is done, for each new or changed element:
 - Does it use only the tokens above (ink, fill steps, type roles, spacing, radius)?
 - Is it the card anatomy, a row, or an existing control, rather than a new shape?
 - Does it look right in dark mode and at the largest text size?
-- Is it the same on the desktop, iPhone, Android and terminal ([cross-platform rule](../../CLAUDE.md))?
+- Is it the same on the desktop, iPhone, Android and terminal ([cross-platform rule](../../AGENTS.md#cross-platform-ui-changes))?

@@ -122,6 +122,7 @@ class WorkWordsTest {
             taskLine(task(WorkStatus.Working, activity = "Thinking…").copy(phase = phase, awaiting = awaiting), english)
         assertEquals("In the background", line(ThreadPhase.Background))
         assertEquals("Waiting for the chat's answer", line(ThreadPhase.Awaiting, ThreadAwaiting.Chat))
+        assertEquals("Waiting for another thread", line(ThreadPhase.Awaiting, ThreadAwaiting.Thread))
         assertEquals("Waiting to resend", line(ThreadPhase.Awaiting, ThreadAwaiting.Resend))
         assertEquals("Writing its report", line(ThreadPhase.Settling))
         assertEquals("a turn's activity says more", "Thinking…", line(ThreadPhase.Turn))
@@ -159,6 +160,8 @@ class WorkWordsTest {
         val own = task(WorkStatus.Working)
         assertEquals("From group Crew", groupLine(own.copy(group = FromGroup("g", "Crew")), english))
         assertNull("a task not from a group says nothing", groupLine(own, english))
+        val conversation = com.codync.android.core.Bot("c", "A ⇄ B", kind = "group", conversation = com.codync.android.core.BotConversation())
+        assertEquals("From conversation A ⇄ B", groupLine(own.copy(group = FromGroup("c", "A ⇄ B")), english, listOf(conversation)))
     }
 
     @Test fun `a member's line about its task in a group is worded from its status, the title filled in after`() {

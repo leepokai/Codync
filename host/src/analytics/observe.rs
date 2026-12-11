@@ -116,6 +116,16 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("on".into(), (b["shown"] == true).into());
             Event::SettingChanged
         }
+        "previewFiles" | "previewRead" | "previewRaw" => {
+            // The kind of read, never the path, file name or contents.
+            let kind = match method {
+                "previewFiles" => "files",
+                "previewRead" => "text",
+                _ => "raw",
+            };
+            p.insert("kind".into(), kind.into());
+            Event::WorkspacePreviewed
+        }
         "setThreadKeepDays" => {
             p.insert("setting".into(), "thread_keep_days".into());
             p.insert("on".into(), (b["days"].as_u64().unwrap_or(0) > 0).into());
@@ -473,6 +483,9 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
 /// still there to cancel. `None`: not an event.
 pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Option<Map<String, Value>> {
     match event {
+        Event::WorkspacePreviewed => {
+            p.insert("outcome".into(), "done".into());
+        }
         Event::ConnectorsImported => {
             p.insert("count".into(), answer["items"].as_array().map_or(0, Vec::len).into());
         }
@@ -587,6 +600,12 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         | Event::ThreadRenamed
         | Event::ArtifactPublished
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),
+        Event::WorkspacePreviewed => {
+            let category = error
+                .downcast_ref::<crate::api::workspace::Error>()
+                .map_or("other", crate::api::workspace::Error::category);
+            Some(refused(event, p, category))
+        }
         Event::SettingChanged if p.get("setting").and_then(Value::as_str) == Some(VOICE_SERVER) => {
             Some(refused(event, p, crate::analytics::category(error)))
         }

@@ -14,6 +14,7 @@ mod mcp;
 mod network;
 mod remote;
 mod workflows;
+pub(crate) mod workspace;
 
 pub use events::{events_stream, term_events};
 pub use http::router;
@@ -41,6 +42,9 @@ impl std::error::Error for UnknownMethod {}
 
 /// HTTP status and message for a failed call; channels send the same pair in `err`.
 pub fn error_status(e: &anyhow::Error) -> (StatusCode, String) {
+    if let Some(error) = e.downcast_ref::<workspace::Error>() {
+        return (error.http_status(), error.to_string());
+    }
     if e.is::<UnknownMethod>() {
         (StatusCode::NOT_FOUND, e.to_string())
     } else if e.is::<Forbidden>() {
@@ -115,6 +119,9 @@ async fn route(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Resul
         ControlFlow::Break(v) => return Ok(v),
         ControlFlow::Continue(b) => b,
     };
+    if let Some(value) = workspace::call(hub, caller, method, &b).await? {
+        return Ok(value);
+    }
     let b = match bots::call(hub, caller, method, b).await? {
         ControlFlow::Break(v) => return Ok(v),
         ControlFlow::Continue(b) => b,

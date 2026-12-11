@@ -171,6 +171,9 @@ jobs:
   android:
     needs: [android-build, host]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice.
     timeout-minutes: 75
     strategy:
@@ -195,7 +198,16 @@ jobs:
         with:
           name: android-e2e-host
           path: host/target/debug
+      # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
+      # (no install scripts: Electron's download isn't needed).
+      - name: Install the stand-ins' tools
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
       - name: Start a host
+        env:
+          # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
+          GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x host/target/debug/codync-host
           tools/ci-e2e-host.sh
@@ -236,6 +248,13 @@ jobs:
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-e2e-flows.sh $FLOWS
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh; fi
+      # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
+      - name: Delete the test account
+        if: always() && matrix.shard == 1
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+        run: |
+          if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

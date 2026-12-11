@@ -5,7 +5,8 @@
 # tests and the desktop's Playwright spec. Signed in and paired as for `model-chip`:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags model-effort \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "Search models" never shows (2026-12-11, not yet fixed).
+# maestro-run: not in CI: needs Claude Code's model list (its models and effort levels), which only an installed,
+# signed-in Claude Code gives; CI's computer has none.
 appId: com.pokai.Codync.ios.dev
 tags:
   - model-effort

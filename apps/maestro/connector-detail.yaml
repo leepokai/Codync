@@ -8,7 +8,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the connector's description never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - extensions
@@ -90,8 +89,9 @@ tags:
 - tapOn: "Search agents, connectors and skills"
 - inputText: "github-mcp-server"
 - pressKey: Enter
-- extendedWaitUntil:
-    visible: "Connect AI assistants to GitHub.*"
+# The registry's order changes: GitHub's own server isn't always first.
+- scrollUntilVisible:
+    element: "Connect AI assistants to GitHub.*"
     timeout: 20000
 - tapOn: "Connect AI assistants to GitHub.*"
 - extendedWaitUntil:

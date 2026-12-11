@@ -75,18 +75,24 @@ internal sealed interface ChatItem {
     /** [runs]: how many of one routine's runs in a row the line stands for; [entry] is then the latest. */
     data class Message(override val id: String, val entry: Entry, val groupStart: Boolean, val runs: Int = 1) : ChatItem
     data class Pending(override val id: String, val send: PendingSend, val groupStart: Boolean) : ChatItem
+    /** Requests in a row in one conversation between bots, as one line. */
+    data class Conversation(override val id: String, val entries: List<Entry>) : ChatItem
 }
 
 /** The row to bring into view for [target], a row's id or its message's entry id (a user row is keyed by its nonce); null for none. */
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
-    if (target == null) null else indexOfFirst { it.id == target || (it is ChatItem.Message && it.entry.id == target) }.takeIf { it >= 0 }
+    if (target == null) null else indexOfFirst { row ->
+        row.id == target || (row is ChatItem.Message && row.entry.id == target) ||
+            (row is ChatItem.Conversation && row.entries.any { it.id == target })
+    }.takeIf { it >= 0 }
 
 /** The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
  *  start a moment more or less than an hour apart, stay together. */
 private const val ROUTINE_RUN_GAP_MS = 65 * 60_000L
 
-/** Chat-visible entries plus time separators (gaps over an hour) and author grouping; one routine's runs in a row are
- *  one line (up to [ROUTINE_RUN_GAP_MS] apart, with no separator between them). While the bot is [busy], queued
+/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
+ *  conversation between bots are one line, and so are one routine's runs in a row (up to [ROUTINE_RUN_GAP_MS] apart,
+ *  with no separator between them). While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
@@ -105,8 +111,16 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
             last = at
             continue
         }
+        val conversation = (slot as? Entry)?.conversationLink?.id
+        val run = out.lastOrNull() as? ChatItem.Conversation
+        if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
+            out[out.lastIndex] = run.copy(entries = run.entries + slot as Entry)
+            last = at
+            continue
+        }
         if (last == null || at - last > 3_600_000) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
+        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot as Entry)); author = null; continue }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty(); else -> slot.kind }
@@ -157,13 +171,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 store.respond(entry, it)
             }
         }
-        else -> if (entry.conversationLink != null) entry.conversationLink?.let { link ->
-            ConversationLinkRow(link, entry.text, state) {
-                val found = state.bots.any { it.id == link.id }
-                Analytics.capture(AnalyticsEvent.ConversationOpened(found))
-                if (found) store.openBot(link.id)
-            }
-        } else if (entry.isDecision) Box(Modifier.padding(top = 12.dp)) {
+        else -> if (entry.isDecision) Box(Modifier.padding(top = 12.dp)) {
             DecisionCard(entry, answering = "decision:" + entry.id in state.busy, respond = { store.decide(entry, it) },
                 reply = { store.sendText(entry.botId, it) })
         } else if (entry.data["connectionRequest"] is JsonObject) Box(Modifier.padding(top = 12.dp)) {
@@ -200,25 +208,35 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
 
-/** A request between two bots, in the chat it came from (iOS `ConversationLinkRow`): who this bot is talking with and
- *  how it stands. A tap opens their conversation. */
-@Composable private fun ConversationLinkRow(link: ConversationLink, text: String, state: AppState, open: () -> Unit) {
-    val waiting = (state.bots.firstOrNull { it.id == link.id }?.waiting ?: 0) > 0
-    val status = tr(link.state(waiting))
-    val ink = if (link.failed) Palette.danger else Palette.secondary
-    Column(Modifier.fillMaxWidth().plainButton(action = open).semantics(mergeDescendants = true) {}.padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(fill(tr(link.title), "name" to link.name), Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
-                color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            // The request's text gives way to the state, never the other way round.
-            if (text.isNotEmpty()) Text(text, Modifier.weight(1f, fill = false), style = Type.footnote, color = ink, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text(if (text.isEmpty()) status else "· $status", style = Type.footnote, color = ink, maxLines = 1)
-        }
+/** The compact line requests between this chat's bot and another leave in it (iOS `ConversationLinkRow`): who, never
+ *  what. A tap opens their conversation. [entries] is a run of the chat's notices in one conversation, oldest first. */
+@Composable internal fun ConversationLinkRow(entries: List<Entry>, state: AppState, store: AppStore) {
+    val links = entries.mapNotNull { it.conversationLink }
+    val link = links.lastOrNull() ?: return
+    val conversation = state.bots.firstOrNull { it.id == link.id }
+    val peerId = conversation?.members?.firstOrNull { it != entries.first().botId }
+    val peer = state.bots.firstOrNull { it.id == peerId }
+    val waiting = (conversation?.waiting ?: 0) > 0
+    val status = links.state(waiting)
+    val failed = links.failed
+    val lead = fill(tr(links.lead), "count" to links.size.toString())
+    // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
+    val label = listOfNotNull(lead, link.name, status?.let { tr(it) }).joinToString(" ")
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
+        Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
+        if (conversation != null) store.openBot(link.id)
+    }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        if (failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
+        Text(lead, style = Type.footnote,
+            color = if (failed) Palette.danger else Palette.secondary, maxLines = 1)
+        if (peer != null) BotAvatar(peer, state.bots, 18.dp)
+        // The name gives way to the state, never the other way round.
+        Text(link.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
+            color = if (failed) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (status != null) Text("· ${tr(status)}", style = Type.footnote,
+            color = if (waiting) Palette.attention else Palette.secondary, maxLines = 1)
+        Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
     }
 }
 
@@ -307,8 +325,7 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  */
 internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<CommandMark>> {
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
-    val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
-    return SlashCommands.leading(entry.text, commands) to SlashCommands.marks(entry.text, commands, later)
+    return SlashCommands.leading(entry.text, commands) to SlashCommands.marks(entry.text, commands, later = entry.userWrote)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */

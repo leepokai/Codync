@@ -189,7 +189,6 @@ impl App {
             .filter_map(|item| match item {
                 Item::Entry(e)
                     if e.is_message()
-                        || e.conversation_link().is_some()
                         || e.unfolds()
                         || e.retries()
                         || e.continues()
@@ -198,6 +197,7 @@ impl App {
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
+                Item::Conversation(run) => Some((run[0].id.clone(), false)),
                 Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();

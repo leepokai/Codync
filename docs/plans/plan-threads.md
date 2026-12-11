@@ -83,7 +83,7 @@ Two traps the research turned up:
   started from the chat). The terminal has no new-thread page; `/plan` is its way in.
 - **The lead bot asks**: when it judges a piece of work needs a plan first, `open_plan` posts a card in its chat
   (**Open plan thread** / **Not now**). Only the yes opens the plan thread, with the same `Planning · <title>` notice;
-  Not now ends the card and nothing opens. Only the lead bot lists the tool.
+  Not now ends the card and nothing opens. The card alerts as one that needs the user. Only the lead bot lists the tool.
 
 A plan thread opened from the chat starts with the chat's last messages (the `/side` snapshot, and the message a
 `/plan` replies to), shown in the thread as one folded **From the chat** block (the first user message's
@@ -145,7 +145,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 - **Snapshot**: kept on the plan task as `context`, given in the thread's instructions every session, so a session that
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
-- **Start card**: `start_card` holds the open card's entry id.
+- **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
+  itself (`plan::open_start_card`): a host restart expires the card without the plan hearing of it
+  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again.
 
 ### Seats, dispatch and status
 
@@ -412,7 +414,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |
 | `plan_work_proposed` | `version`, `parts` |
-| `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`) |
+| `plan_work_answered` | `outcome` (`started`, `not_yet`, `changes`, `superseded`, `stopped`, `restart`) |
 | `plan_work_started` | `via` (`card`, `command`), `threads`, `version` |
 | `plan_viewed` (iOS, Android, desktop) | `version` |
 | `plan_link_opened` (iOS, Android) | `to` (`working`, `plan`), `stacked` |

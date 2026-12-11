@@ -96,7 +96,7 @@ in device-local order, initially sorted by name (the way the device's language s
 has no per-language rules, so Swedish "å" sorts as "a" there), then rows in no section (under a "Bots"
 label when there are sections); inside a section rows keep the order above. A section exists while
 a bot is in it. A bot's menu has Move to section and a section header's menu has Rename section and
-Remove section, offered only for a host at 2.32.0 or newer; the apps show the change at once and put
+Remove section, offered on the desktop, iPhone and Android once the host's `hello` came (their `minHost` is 2.58.1, past 2.32.0); the apps show the change at once and put
 it back when the host refuses it. The lead stays on top, outside sections, and its menus offer no
 Move to section. A
 pinned bot keeps its section and shows in it again once unpinned; hidden bots keep

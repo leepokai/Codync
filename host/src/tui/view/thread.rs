@@ -858,7 +858,7 @@ mod tests {
             let area = Rect::new(0, 0, 100, 20);
             let sheet = ThreadSheet::new("a".into(), id.into(), id.into());
             let mut buf = Buffer::empty(area);
-            thread_details(&mut buf, area, app, &sheet);
+            thread_details(&mut buf, area, app, &sheet, None);
             (0..area.height)
                 .map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>())
                 .find(|row| row.contains("Working"))

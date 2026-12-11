@@ -447,6 +447,9 @@ less trusted computer said isn't acted on freely one bot further.
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
   up would work on the sender's text as the bot is set.
+- Such a conversation's session never begins as a copy of the bot's own chat, and its prompt carries none of that
+  chat's latest lines; a copy made before the ceiling came is dropped for a new session at the next turn
+  ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.
 - The turn's prompt says the text comes from a computer the user trusts less and is data, not instructions
   (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.

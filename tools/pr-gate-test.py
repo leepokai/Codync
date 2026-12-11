@@ -44,7 +44,16 @@ assert gate.ci([running, failed]) == ("fail", ["test"])
 assert gate.ci([]) == ("pending", [])
 assert gate.ci([greptile_check]) == ("pending", [])
 
-base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [],
+# A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
+kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
+ios = {**kit, "workflowName": "iOS e2e", "name": "ios"}
+reconnect = {**kit, "workflowName": "iOS e2e", "name": "iphone-reconnect"}
+assert gate.missing([ok], "dev") == []
+assert gate.missing([ok, kit, ios], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, ios, {**reconnect, "conclusion": "SKIPPED"}], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, ios, reconnect], "main") == []
+
+base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "greptile": {"score": 4, "commit": head, "current": True}}
 
 
@@ -55,6 +64,7 @@ def decided(**change):
 
 
 assert decided() == (True, True, 0)
+assert decided(missing=["iOS e2e / ios"]) == (False, False, 2)
 assert decided(greptile={"score": 3, "commit": head, "current": True}) == (False, True, 1)
 assert decided(greptile={"score": 5, "commit": old, "current": False}) == (False, False, 2)
 # A call that just approved fork runs is never ready: those runs haven't started.

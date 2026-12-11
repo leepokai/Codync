@@ -9,6 +9,8 @@ import json
 import os
 import sys
 
+from prompt_tags import check, unwrap
+
 fast = "off"
 mode = "read-only"
 
@@ -59,7 +61,7 @@ for line in sys.stdin:
             update = {"sessionUpdate": "config_option_update",
                       **options("Faster responses on supported models — requires extra usage")}
             send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
-        text = " ".join(b.get("text", "") for b in params.get("prompt", []))
+        text = unwrap(check(" ".join(b.get("text", "") for b in params.get("prompt", []))))
         update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"fast {fast} · {text}"}}
         send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
         send({"id": rid, "result": {"stopReason": "end_turn"}})

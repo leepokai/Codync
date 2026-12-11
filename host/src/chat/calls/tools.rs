@@ -58,12 +58,10 @@ fn relay(hub: &Arc<Hub>, cfg: &BotConfig, call: &str, text: &str) -> Result<Valu
         return Ok(json!({"error": "Nothing to send."}));
     }
     let said = super::take_said(&hub.store, call)?;
-    let text = if said.is_empty() || said == text {
-        text.to_owned()
-    } else {
-        format!("{text}\n\n[The user's own words on the call: «{said}»]")
-    };
-    let data = json!({"text": text, "attachments": [], "call": call, "from": "voice"});
+    let mut data = json!({"text": text, "attachments": [], "call": call, "from": "voice"});
+    if !said.is_empty() && said != text {
+        data[super::CALL_WORDS] = said.into();
+    }
     crate::chat::messages::post(hub, cfg, data)?;
     Ok(json!({"sent": true, "note": "The bot's reply will arrive as a separate message."}))
 }

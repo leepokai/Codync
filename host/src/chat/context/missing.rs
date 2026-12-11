@@ -16,6 +16,9 @@ pub enum Missing {
     FollowUp,
     /// The bot's box (`work::BRIEF`).
     Work,
+    /// How the bot's own chat tells its conversations apart ([`super::OWN_CHAT`]): the tag a user message comes in,
+    /// another bot's reply. Changed with the prompts' XML tags (docs/architecture/prompt-format.md).
+    Conversations,
 }
 
 impl Missing {
@@ -25,8 +28,9 @@ impl Missing {
             Self::Messages => crate::chat::outbox::instructions(false),
             Self::FollowUp => crate::routines::BRIEF.to_owned(),
             Self::Work => crate::chat::work::BRIEF.to_owned(),
+            Self::Conversations => super::OWN_CHAT.to_owned(),
         };
-        format!("[Codync: {paragraph}]")
+        crate::prompt::note(crate::prompt::NoteKind::Instructions, &paragraph)
     }
 
     /// What `system` lacks: in every chat a bot works in (its own, a group's, a thread's), that the user's own
@@ -38,6 +42,7 @@ impl Missing {
             (Self::Messages, messages.as_str()),
             (Self::FollowUp, crate::routines::BRIEF),
             (Self::Work, "add_task"),
+            (Self::Conversations, super::OWN_CHAT),
         ];
         lacks
             .into_iter()

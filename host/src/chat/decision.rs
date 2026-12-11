@@ -215,12 +215,12 @@ pub enum Via {
 }
 
 impl Via {
-    /// Records the answer, content-free.
-    pub fn capture(self, hub: &Hub) {
+    /// Records the answer, content-free; `chat`: where it was given (`BotConfig::chat_kind`: `chat` or `thread`).
+    pub fn capture(self, hub: &Hub, chat: &str) {
         crate::analytics::capture(
             hub,
             crate::analytics::Event::DecisionAnswered,
-            serde_json::Map::from_iter([("via".into(), json!(self))]),
+            serde_json::Map::from_iter([("via".into(), json!(self)), ("chat".into(), chat.into())]),
         );
     }
 }

@@ -97,13 +97,9 @@ fn asks(app: &App, bot: &str, task: &WorkTask) -> Option<String> {
     card.data["title"].as_str().or_else(|| card.data["question"].as_str()).map(str::to_owned)
 }
 
-/// Where a task came from, before its title: the routine mark for a routine's run, the asking bot's name for a
-/// request from a bot on this computer; nothing for the bot's own work.
-fn source_mark(app: &App, task: &WorkTask) -> Option<String> {
-    match task.source.as_ref()? {
-        Source::Routine => Some("↻".into()),
-        Source::Request(from) => app.bots.get(from.as_deref()?).map(|b| format!("{} ›", truncate(&b.name, 12))),
-    }
+/// Where a task came from, before its title: the routine mark for a routine's run; nothing for the bot's own work.
+fn source_mark(task: &WorkTask) -> Option<&'static str> {
+    matches!(task.source, Some(Source::Routine)).then_some("↻")
 }
 
 /// A task's mark, and what its row says after the title: a thread that needs the user says what its card asks.
@@ -184,8 +180,8 @@ pub(in crate::tui) fn work_row(
     let (glyph, glyph_style, line, line_style) = mark_and_line(app, bot, row, task);
     // A place in line past the ninth is two cells wide.
     let mut x = put(buf, inner.x, y, 3, &glyph, glyph_style.patch(base)) + 1;
-    if let Some(source) = source_mark(app, task) {
-        x = put(buf, x, y, 14, &source, t.dim.patch(base)) + 1;
+    if let Some(source) = source_mark(task) {
+        x = put(buf, x, y, 14, source, t.dim.patch(base)) + 1;
     }
     let edge = if row.outside() { outside_mark(buf, inner, y, base) } else { inner.right() };
     let mut right = rput(buf, edge, y, &time(task), t.dim.patch(base));
@@ -390,14 +386,11 @@ mod tests {
     #[tokio::test]
     async fn a_row_says_where_its_task_came_from_and_what_a_choice_card_asks() {
         let mut app = test_app();
-        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "mika", "name": "Mika"}})));
         bot(
             &mut app,
             &json!([
                 {"id": "r", "title": "Morning summary", "status": "working", "source": {"kind": "routine", "id": "r1"}},
-                {"id": "m", "title": "Review the PR", "status": "needsYou", "source": {"kind": "request", "id": "mika"}},
-                {"id": "e", "title": "Elsewhere", "status": "waiting", "source": {"kind": "request"}},
-                {"id": "g", "title": "Gone", "status": "waiting", "source": {"kind": "request", "id": "deleted"}},
+                {"id": "m", "title": "Review the PR", "status": "needsYou"},
                 {"id": "o", "title": "Own", "status": "working", "source": {"kind": "later"}},
                 {"id": "s", "title": "Login", "status": "needsYou"},
             ]),
@@ -418,10 +411,8 @@ mod tests {
         let rows = [
             DetailRow::Thread(&work[0]),
             DetailRow::Thread(&work[1]),
-            DetailRow::Waiting(1, &work[2]),
-            DetailRow::Waiting(2, &work[3]),
-            DetailRow::Thread(&work[4]),
-            DetailRow::Thread(&work[5]),
+            DetailRow::Thread(&work[2]),
+            DetailRow::Thread(&work[3]),
         ];
         let area = Rect::new(0, 0, 60, 6);
         let lines = screen(area, |buf| {
@@ -431,11 +422,9 @@ mod tests {
         });
         let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
         assert_eq!(lines[0], "⠋ ↻ Morning summary · Working", "a routine's run");
-        assert_eq!(lines[1], "◆ Mika › Review the PR · Squash or merge?", "the asking bot, and the choice's question");
-        assert_eq!(lines[2], "1 Elsewhere · Waiting", "a bot on another computer: nothing");
-        assert_eq!(lines[3], "2 Gone · Waiting", "a bot no longer here: nothing");
-        assert_eq!(lines[4], "⠋ Own · Working", "a source this terminal doesn't know reads as the bot's own");
-        assert_eq!(lines[5], "◆ Login · Needs Kimi Code sign-in", "the agent its sign-in card in the chat waits on");
+        assert_eq!(lines[1], "◆ Review the PR · Squash or merge?", "the choice's question");
+        assert_eq!(lines[2], "⠋ Own · Working", "a source this terminal doesn't know reads as the bot's own");
+        assert_eq!(lines[3], "◆ Login · Needs Kimi Code sign-in", "the agent its sign-in card in the chat waits on");
     }
 
     #[tokio::test]
@@ -459,18 +448,17 @@ mod tests {
         assert_eq!(at("⠋ Write docs · Reading files"), Some(first + 1));
         assert!(at("↵ Cut in · esc Cancel").is_some());
 
-        // A routine's run and another bot's request are stopped, never set aside: the dialog doesn't list them.
+        // A routine's run is stopped, never set aside: the dialog doesn't list it.
         bot(
             &mut app,
             &json!([
                 {"id": "w", "title": "Write docs", "status": "working"},
                 {"id": "r", "title": "Morning summary", "status": "working", "source": {"kind": "routine", "id": "r1"}},
-                {"id": "m", "title": "Review the PR", "status": "working", "source": {"kind": "request"}},
                 {"id": "q", "title": "Refactor", "status": "waiting"},
             ]),
         );
         let lines = screen(area, |buf| cut_in(buf, area, &app, &ask));
         let listed = |text: &str| lines.iter().any(|line| line.contains(text));
-        assert!(listed("⠋ Write docs") && !listed("Morning summary") && !listed("Review the PR"), "{lines:?}");
+        assert!(listed("⠋ Write docs") && !listed("Morning summary"), "{lines:?}");
     }
 }

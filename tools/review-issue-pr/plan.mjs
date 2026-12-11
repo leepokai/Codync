@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { classify } from '../after-change/plan.mjs'
+import { classify } from '../code-change/plan.mjs'
 
 // Lite: a small change in one area. Counted without tests and docs, which add no behavior.
 export const LITE_CODE_LINES = 150
@@ -18,7 +18,7 @@ export const FULL_TOTAL_LINES = 1000
 
 // Paths that steer agents, or run on CI, on commit, or while building: the same patterns as tools/pr-security-scan.py's
 // STEERS_AGENTS and RUNS_CODE, which plan-test.mjs checks they stay.
-export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot`)
+export const STEERS_AGENTS = new RegExp(String.raw`(^|/)(CLAUDE\.md|AGENTS\.md|SKILL\.md)$|(^|/)\.(claude|agents|cursor)/|^\.github/copilot|^\.github/triage\.md$`)
 export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tools/|(^|/)package(-lock)?\.json$|(^|/)Cargo\.(toml|lock)$|` +
   String.raw`(^|/)[^/]+\.gradle(\.kts)?$|(^|/)gradle(-wrapper)?\.properties$|(^|/)libs\.versions\.toml$|(^|/)rust-toolchain(\.toml)?$|` +
   String.raw`(^|/)\.cargo/|(^|/)\.npmrc$|(^|/)wrangler\.(toml|jsonc?)$|(^|/)[^/]+\.config\.[cm]?[jt]s$|` +
@@ -28,10 +28,10 @@ export const RUNS_CODE = new RegExp(String.raw`^\.github/|^\.githooks/|(^|/)tool
 // any folder or file name counts.
 const TRUST = /^(cloud|relay|private-relay|discord)\/|^host\/src\/(remote|vault)\/|^host\/crates\/network\/|(^|\/)[^/]*(device|vault|pair|crypto|approval|permission|auth|token|keychain|signing|secret|oauth|login|account|credential|(?<![a-z])key(s|store)?(?![a-z]))[^/]*(\/|$)/i
 // Tests add no behavior, nor do the end-to-end specs and flows: none of them count toward the size. Only a unit test
-// shows a fix without an app run.
+// (hasTest) proves a problem without an app run.
 const isUnitTest = (path) => classify(path).area === 'unit-tests'
 const isTest = (path) => isUnitTest(path) || classify(path).area === 'desktop-e2e' || /^apps\/maestro\//.test(path)
-// after-change counts the website as inert (it ships on its own), but its code is code someone else wrote.
+// code-change counts the website as inert (it ships on its own), but its code is code someone else wrote.
 const isCode = (path) => !isTest(path) && (!classify(path).inert || (/^web\//.test(path) && !/\.mdx?$/.test(path)))
 // Item paths are named in the reasons only when they are plain, so no text from the item reaches an agent.
 const plain = (path) => /^[A-Za-z0-9._/-]{1,120}$/.test(path)
@@ -50,17 +50,17 @@ const fullBy = (paths) => {
   add((p) => STEERS_AGENTS.test(p), 'agent instructions')
   add((p) => RUNS_CODE.test(p), 'CI, hooks, dependencies or build tooling')
   add((p) => TRUST.test(p), 'a trust boundary')
-  add((p) => Boolean(classify(p).full), 'packaging, platform code or the wire (the after-change full tier)')
+  add((p) => Boolean(classify(p).full), 'packaging, platform code or the wire (the code-change full tier)')
   return why
 }
 
-// What each tier runs: one security reader or two, and the lowest after-change tier (none: its own plan picks it).
+// What each tier runs: one security reader or two, and the lowest code-change tier (none: its own plan picks it).
 const SHAPE = {
-  lite: { security: 'single', afterChangeAtLeast: 'none' },
-  standard: { security: 'two', afterChangeAtLeast: 'standard' },
-  full: { security: 'two', afterChangeAtLeast: 'standard' },
+  lite: { security: 'single', codeChangeAtLeast: 'none' },
+  standard: { security: 'two', codeChangeAtLeast: 'standard' },
+  full: { security: 'two', codeChangeAtLeast: 'standard' },
 }
-const shaped = (base, tier, confirm, reasons) => ({ ...base, tier, ...SHAPE[tier], confirm, reasons })
+const shaped = (base, tier, reasons) => ({ ...base, tier, ...SHAPE[tier], reasons })
 
 /**
  * One item's plan. `meta`: for a PR {state, isDraft, headRefOid, files: [{path, additions, deletions}], additions, deletions, changedFiles}, for an issue
@@ -71,8 +71,8 @@ export const planItem = (kind, number, meta) => {
   if (meta.state !== 'OPEN') return { ...item, skip: `${kind} is ${String(meta.state).toLowerCase()}`, reasons: [] }
   if (kind === 'issue') {
     const linked = (meta.closedByPullRequestsReferences ?? []).map((p) => `#${Number(p.number)} (${String(p.state).toLowerCase()})`)
-    return shaped({ ...item, linked }, 'lite', 'auto',
-      ['issue: its text is checked by one lens, and its fix is our own code, so after-change runs at the tier its diff picks'])
+    return shaped({ ...item, linked }, 'lite',
+      ['issue: its text is checked by one lens, and its fix is our own code, so code-change runs at the tier its diff picks'])
   }
   if (meta.isDraft) return { ...item, skip: 'pr is a draft: not ready for review', reasons: [] }
   const files = meta.files ?? []
@@ -89,12 +89,11 @@ export const planItem = (kind, number, meta) => {
   if (codeLines > FULL_CODE_LINES || total > FULL_TOTAL_LINES) why.push(`large: ${size}`)
   if ((meta.changedFiles ?? 0) > files.length) why.push(`${meta.changedFiles} files, more than GitHub lists`)
   const base = { ...item, head_sha: meta.headRefOid, size, hasTest }
-  if (why.length) return shaped(base, 'full', 'auto', why.map((w) => `full: ${w}`))
+  if (why.length) return shaped(base, 'full', why.map((w) => `full: ${w}`))
   if (codeLines <= LITE_CODE_LINES && total <= LITE_TOTAL_LINES && files.length <= LITE_FILES && areas.length <= 1) {
-    return shaped(base, 'lite', hasTest ? 'test' : 'auto',
-      [`lite: ${size}${hasTest ? '; it brings a unit test, which shows the fix without an app run' : ''}`])
+    return shaped(base, 'lite', [`lite: ${size}`])
   }
-  return shaped(base, 'standard', 'auto', [`standard: ${size}`])
+  return shaped(base, 'standard', [`standard: ${size}`])
 }
 
 /** "pr 748, issue 763" → [{kind, number}]. */

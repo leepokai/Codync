@@ -43,7 +43,7 @@ first, each with its own windows. An agent on one login looks as it always did.
   ([Antigravity](#an-agents-own-slash-command)). The profile can't be removed while that check runs
   (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs
   on (the status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). The host calls no provider API for
-  Claude, Codex or Antigravity; Devin's makes the same account-service request as its default login, with the
+  Claude, Codex or Antigravity; Devin makes the same account-service request as its default login, with the
   profile's own token. The other agents' accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
   and the agent's row in the chooser while none of its logins has any.

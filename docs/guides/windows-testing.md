@@ -28,7 +28,9 @@ Windows architectures without requiring Mac signing secrets or running Linux pac
 ## The VM
 
 - **UTM "Codync Windows"**: Windows 11 ARM64 (use the ARM64 build for native checks, x64 for Prism emulation),
-  8 GB / 4 cores / 64 GB NVMe, account `codync` / `codync`, signs in automatically.
+  8 GB / 4 cores / 64 GB NVMe, account `codync` / `codync`, signs in automatically. Stuck on the lock
+  screen with an expired password: `ssh codync-win 'Set-LocalUser -Name codync -PasswordNeverExpires $true'`,
+  then sign in over VNC.
 - **Start / stop** from the Mac, never through UTM's window:
   `osascript -e 'tell application "UTM" to start virtual machine named "Codync Windows"'`
   (`stop … by force` only when a normal stop hangs; `query ip of …` works). `utmctl` fails with

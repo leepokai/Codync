@@ -9,16 +9,26 @@
 // in the real home (cargo, rustup) keep their folders. The folder is deleted afterwards; the exit status is the
 // command's.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const XDG = ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']
 
-const inside = (dir, root) => {
-  const rel = relative(root, dir)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+const inside = (dir, root, path = { relative, isAbsolute }) => {
+  const rel = path.relative(root, dir)
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+/**
+ * Where the temporary home goes: the system's temporary folder, unless that is inside the real home. Windows keeps it
+ * there by default (`%USERPROFILE%\\AppData\\Local\\Temp`), so there it moves to `codync-test-homes` at the system
+ * drive's root, which every signed-in user may create.
+ */
+export function tempBase(tmp, real, platform = process.platform, env = process.env) {
+  if (platform !== 'win32' || !inside(tmp, real, win32)) return tmp
+  return win32.join(`${env.SystemDrive ?? 'C:'}\\`, 'codync-test-homes')
 }
 
 /** The environment a test command gets: `home` as its home, nothing else pointing into `real`. */
@@ -40,7 +50,9 @@ const main = () => {
     return 2
   }
   const real = userInfo().homedir
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'codync-test-home-')))
+  const base = tempBase(tmpdir(), real)
+  mkdirSync(base, { recursive: true })
+  const home = realpathSync(mkdtempSync(join(base, 'codync-test-home-')))
   if (inside(home, real)) {
     console.error(`temp-home: the temporary folder ${home} is inside the real home ${real}: set TMPDIR elsewhere`)
     return 2

@@ -224,7 +224,12 @@ Also fill in its facts (\`gh ${it.kind} view ${it.number} --json ...\`).`,
 
 const reproduce = (it, sec, plan, baseline, verdict) => {
   const n = it.number
-  const fresh = 'If that worktree is left from an earlier review of this item, remove it and its branch first, unless it holds uncommitted or unpushed work: then leave it as it is and stop with blocked leftover_work.'
+  // A rerun the maintainer approved for this Mac continues the earlier VM review's worktree (its fixes are committed
+  // there, unpushed) instead of stopping on it as leftover work.
+  const resume = outside(it, sec) && approvedForMac(it, sec)
+    ? ` One exception: this rerun is the maintainer's approval to run this PR on this Mac, so a worktree <main checkout>/.claude/worktrees/pr-${n} left by the earlier review in the VM is the work to continue. When it is on branch pr-${n}, \`git status --porcelain\` is empty and \`git merge-base --is-ancestor ${sec.facts.head_sha} HEAD\` succeeds (the checked head with only that review's merges and fixes on top, which live only in this local branch), keep it: skip creating the worktree, the checkout and the merge, and do the rest there. Otherwise stop with blocked leftover_work as above.`
+    : ''
+  const fresh = `If that worktree is left from an earlier review of this item, remove it and its branch first, unless it holds uncommitted or unpushed work: then leave it as it is and stop with blocked leftover_work.${resume}`
   const open = `${sec.facts.base === 'main' ? `The PR targets main: retarget it with \`gh pr edit ${n} --base dev\`.` : 'It targets dev.'} \`git fetch origin\`, then \`git worktree add <main checkout>/.claude/worktrees/pr-${n} --detach origin/dev\`. ${fresh} Work only there.`
   const vm = untrusted(it, sec)
   const checkout = `\`${vm ? `${NO_HOOKS} ` : ''}gh pr checkout ${n} --branch pr-${n}\` in the worktree. Its head must be ${sec.facts.head_sha}, the commit whose diff was security-checked; if it isn't, stop with blocked head_moved. Merge origin/dev into it (\`git merge --no-edit origin/dev\`, never a rebase), resolving only conflicts you fully understand; any other conflict: stop with blocked conflict.`
@@ -308,7 +313,7 @@ const NEXT = {
   reply: SHOW,
   changes: `Add why it goes back (why) to the review draft where it lacks it. ${SHOW} It is posted as a review requesting changes. Remove its worktree if it has one (confirm.worktree).`,
   merged: `${SHOW} Then close the linked issues with "fixed on dev by #N, ships in the next release" (gh issue close N --reason completed): a fix merged into dev closes its issue. \`git -C <main checkout> pull --ff-only origin dev\`.`,
-  approve_mac: 'Everything that could run in the codync-untrusted VM ran there (afterCodeChange.e2e). What is left needs this Mac (why). Show the maintainer the PR\'s whole diff (`gh pr diff N`, at security.facts.head_sha) and the VM results, then ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with runOnMac: [{number: N, head: security.facts.head_sha}], the head they read (a head pushed since isn\'t covered: it runs in the VM again and asks again); its report says the maintainer approved. The worktree is kept.',
+  approve_mac: 'Everything that could run in the codync-untrusted VM ran there (afterCodeChange.e2e). What is left needs this Mac (why). Show the maintainer the PR\'s whole diff (`gh pr diff N`, at security.facts.head_sha) and the VM results, then ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with runOnMac: [{number: N, head: security.facts.head_sha}], the head they read (a head pushed since isn\'t covered: it runs in the VM again and asks again); its report says the maintainer approved. The worktree is kept, and the rerun continues it.',
   unfinished: 'Report to the maintainer what stopped it (why). Its worktree is kept: stop its `npm run dev` sandbox, keeping the files. A head that moved needs a fresh run (never resumeFromRunId, which replays the old security check) before anything else. Any drafts (replies to Greptile threads): ' + SHOW,
 }
 

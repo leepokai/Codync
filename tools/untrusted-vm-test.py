@@ -85,6 +85,24 @@ with tempfile.TemporaryDirectory() as tmp:
     (lock / "owner").write_text(str(pathlib.Path(tmp) / "gone"))
     assert vm.lock_stale(lock)
 
+# The VM's copy has no origin/dev, so the Mac decides whether the desktop specs get the sandbox's own local cloud.
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)  # noqa: E731
+    git("init", "-q")
+    (repo / "a.txt").write_text("a\n")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+    git("update-ref", "refs/remotes/origin/dev", "HEAD")
+    assert not vm.changes_cloud(repo) and "--local-cloud" not in vm.desktop_e2e(repo, ["x.spec.ts"])
+    (repo / "cloud").mkdir()
+    (repo / "cloud" / "w.ts").write_text("x\n")
+    assert vm.changes_cloud(repo), "an uncommitted cloud/ change counts"
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "cloud")
+    command = vm.desktop_e2e(repo, ["cloud-assistants.spec.ts"])
+    assert vm.changes_cloud(repo) and "--cdp --local-cloud <" in command and "e2e -- cloud-assistants.spec.ts" in command
+
 # The template shares nothing with the Mac.
 template = vm.TEMPLATE.read_text()
 for line in ("plain: true", "mounts: []", "forwardAgent: false", "propagateProxyEnv: false", "ignore: true", "loadDotSSHPubKeys: false"):

@@ -10,7 +10,8 @@ python3 -I tools/untrusted-vm.py run <worktree> -- <command>
                                                        syncs, then runs <command> (a shell line) in that copy as the
                                                        VM's `pr` user, with no sudo and an empty environment
 python3 -I tools/untrusted-vm.py desktop-e2e <worktree> [spec ...]
-                                                       the Linux desktop app's Playwright specs in that copy
+                                                       the Linux desktop app's Playwright specs in that copy (on
+                                                       the sandbox's own local cloud when it changes cloud/)
 python3 -I tools/untrusted-vm.py stop | delete         stops or deletes the VM
 
 Run it from the main checkout (`-I`: no module from the current folder), never from the pull request's worktree,
@@ -174,6 +175,21 @@ def run(worktree, command, do_sync=True):
         return subprocess.run(as_pr(f"cd {shlex.quote(dest)} && {command}")).returncode
 
 
+def changes_cloud(worktree):
+    """Whether the worktree changes cloud/ against origin/dev, as apps/desktop/tools/local-cloud.mjs's changesCloud
+    decides on this Mac: the VM's copy is a single snapshot commit with no origin/dev, so it can't tell there."""
+    git = lambda *a: subprocess.run(["git", "-C", str(worktree), *a], env=git_env(),  # noqa: E731
+                                    capture_output=True, text=True).stdout.strip()
+    base = git("merge-base", "origin/dev", "HEAD")
+    return bool(base and (git("diff", "--name-only", base, "--", "cloud") or git("status", "--porcelain", "--", "cloud")))
+
+
+def desktop_e2e(worktree, specs):
+    """The VM command for the Linux desktop app's specs, with the sandbox on its own local cloud when cloud/ changes."""
+    cloud = "--local-cloud" if changes_cloud(worktree) else ""
+    return DESKTOP_E2E.replace("{cloud}", cloud).replace("{specs}", shlex.join(specs))
+
+
 # `npm run dev` builds the Linux host itself (apps/desktop/tools/dev.mjs).
 DESKTOP_E2E = """set -e
 # rustup picks the toolchain by the folder it runs in, and npm runs cargo from apps/desktop: name the host's pin.
@@ -182,7 +198,7 @@ cd apps/desktop
 npm ci
 log=$(mktemp)
 # Its own process group, so the whole sandbox (Vite, Electron, the host) stops with it below.
-setsid xvfb-run -a npm run dev -- --sandbox --cdp < /dev/null > "$log" 2>&1 &
+setsid xvfb-run -a npm run dev -- --sandbox --cdp {cloud} < /dev/null > "$log" 2>&1 &
 sandbox=$!
 up=
 for _ in $(seq 1 150); do
@@ -278,7 +294,7 @@ def main(argv=None):
             p.error("run needs a command after --")
         return run(a.worktree, command[0] if len(command) == 1 else shlex.join(command), not a.no_sync)
     if a.cmd == "desktop-e2e":
-        return run(a.worktree, DESKTOP_E2E.replace("{specs}", shlex.join(a.specs)))
+        return run(a.worktree, desktop_e2e(a.worktree, a.specs))
     if a.cmd in ("stop", "delete"):
         return subprocess.run(["limactl", a.cmd, *(["--force"] if a.cmd == "delete" else []), VM]).returncode
     return 2

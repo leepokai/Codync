@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { testEnv } from './temp-home.mjs'
+import { tempBase, testEnv } from './temp-home.mjs'
 
 const env = testEnv({ PATH: '/bin', XDG_CONFIG_HOME: '/Users/me/.config', XDG_CACHE_HOME: '/var/cache/x' }, '/tmp/h', '/Users/me', 'darwin')
 assert.equal(env.HOME, '/tmp/h')
@@ -15,6 +15,12 @@ assert.equal(env.XDG_CACHE_HOME, '/var/cache/x', 'one outside it stays')
 assert.equal(env.USERPROFILE, undefined)
 assert.equal(testEnv({ CARGO_HOME: '/opt/cargo' }, '/tmp/h', '/Users/me', 'win32').USERPROFILE, '/tmp/h')
 assert.equal(testEnv({ CARGO_HOME: '/opt/cargo' }, '/tmp/h', '/Users/me').CARGO_HOME, '/opt/cargo')
+
+// Windows keeps its temporary folder in the profile, so the home goes to the system drive instead.
+assert.equal(tempBase('C:\\Users\\me\\AppData\\Local\\Temp', 'C:\\Users\\me', 'win32', { SystemDrive: 'D:' }), 'D:\\codync-test-homes')
+assert.equal(tempBase('c:\\users\\ME\\AppData\\Local\\Temp', 'C:\\Users\\me', 'win32', {}), 'C:\\codync-test-homes')
+assert.equal(tempBase('D:\\a\\_temp', 'C:\\Users\\me', 'win32', {}), 'D:\\a\\_temp')
+assert.equal(tempBase('/var/folders/x/T', '/Users/me', 'darwin'), '/var/folders/x/T')
 
 // End to end: the command sees a new, empty home that isn't the real one, the guard passes there, and the folder goes.
 const node = process.execPath

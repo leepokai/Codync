@@ -152,10 +152,14 @@ impl Actor {
             |e| e.turn,
         );
         let mut feedback = Vec::new();
+        let mut unheard_feedback = Vec::new();
         for id in entry_ids {
             // Bot-message notices belong to `chat::team`; writing them here would race its final status.
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
-                if e.pending_plan_feedback().is_some() {
+                if e.is_plan_feedback() {
+                    if e.data["status"] != "sent" {
+                        unheard_feedback.push(e.id.clone());
+                    }
                     feedback.push(e.id);
                     continue;
                 }
@@ -321,10 +325,12 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
+        let retrying = self.relay.retrying_turn();
         if !feedback.is_empty() {
             // After this write a crash cannot tell whether the transport sent the prompt.
             let (key, value) = self.inflight_row(resumes);
-            self.hub.mark_plan_feedback_handoff(&feedback, PlanFeedbackHandoff::Writing, Some((&key, &value)))?;
+            let handoff = if retrying { PlanFeedbackHandoff::FallbackWriting } else { PlanFeedbackHandoff::Writing };
+            self.hub.mark_plan_feedback_handoff(&feedback, handoff, Some((&key, &value)))?;
         }
         // Written before this returns, so a Stop right after is sent after the prompt.
         let answer = acp.session(&sid).prompt(prompt).await;
@@ -337,7 +343,14 @@ impl Actor {
         let answer = answer?;
         if !feedback.is_empty() {
             work::reply::heard(&self.hub, &self.cfg, entry_ids);
-            self.keep_thread_words(&written);
+            if retrying {
+                let newly_heard = self.written_to_thread(&unheard_feedback);
+                if !newly_heard.is_empty() {
+                    work::heard(&self.hub, &self.cfg, &newly_heard);
+                }
+            } else {
+                self.keep_thread_words(&written);
+            }
         }
         self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {

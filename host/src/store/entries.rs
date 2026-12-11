@@ -43,13 +43,19 @@ const FEEDBACK_ATTEMPT: &str = "(json_extract(data, '$.planFeedbackSending') IS 
 #[derive(Clone, Copy)]
 pub(crate) enum PlanFeedbackHandoff {
     Writing,
+    /// The live relay still owns the turn, including feedback that a nonce retry or restart would not offer again.
+    FallbackWriting,
     Sent,
     Failed,
 }
 
 impl Entry {
+    pub(crate) fn is_plan_feedback(&self) -> bool {
+        self.kind == EntryKind::User.as_str() && self.data["planFeedback"].is_object()
+    }
+
     pub(crate) fn pending_plan_feedback(&self) -> Option<(&str, &str)> {
-        if self.kind != EntryKind::User.as_str()
+        if !self.is_plan_feedback()
             || self.data["status"] != "queued"
             || self.data["removed"] == true
             || self.data["planFeedbackSending"] == true
@@ -59,6 +65,19 @@ impl Entry {
         }
         let scope = &self.data["planFeedback"];
         Some((scope["botId"].as_str()?, scope["taskId"].as_str()?))
+    }
+
+    fn allows_plan_feedback_handoff(&self, state: PlanFeedbackHandoff) -> bool {
+        match state {
+            PlanFeedbackHandoff::Writing => self.pending_plan_feedback().is_some(),
+            PlanFeedbackHandoff::FallbackWriting => {
+                self.is_plan_feedback()
+                    && self.data["removed"] != true
+                    && self.data["steering"] != true
+                    && matches!(self.data["status"].as_str(), Some("queued" | "sent" | "failed"))
+            }
+            PlanFeedbackHandoff::Sent | PlanFeedbackHandoff::Failed => self.data["planFeedbackSending"] == true,
+        }
     }
 }
 
@@ -473,19 +492,18 @@ impl Store {
             let mut updated = Vec::with_capacity(ids.len());
             for id in ids {
                 let mut entry = read_entry(tx, id)?.context("plan feedback is gone")?;
-                let writing = matches!(state, PlanFeedbackHandoff::Writing);
-                if writing {
-                    ensure!(entry.pending_plan_feedback().is_some(), "plan feedback is no longer waiting");
-                } else {
-                    ensure!(entry.data["planFeedbackSending"] == true, "plan feedback has no transport attempt");
-                }
+                ensure!(entry.allows_plan_feedback_handoff(state), "plan feedback changed before handoff");
+                let writing = matches!(state, PlanFeedbackHandoff::Writing | PlanFeedbackHandoff::FallbackWriting);
                 entry.data["planFeedbackSending"] = writing.into();
-                entry.data["status"] = match state {
-                    PlanFeedbackHandoff::Writing => "queued",
-                    PlanFeedbackHandoff::Sent => "sent",
-                    PlanFeedbackHandoff::Failed => "failed",
-                }
-                .into();
+                entry.data["status"] =
+                    if matches!(state, PlanFeedbackHandoff::Sent) || entry.data["status"] == "sent" {
+                        "sent"
+                    } else if writing {
+                        "queued"
+                    } else {
+                        "failed"
+                    }
+                    .into();
                 updated.push(update_entry_turn(tx, id, None, &entry.data)?.context("plan feedback is gone")?);
             }
             if let Some((key, mark)) = inflight {
@@ -695,11 +713,14 @@ impl Store {
                     e.data["style"] = "error".into();
                     "failed"
                 } else if e.kind == EntryKind::User.as_str() {
-                    if e.data["planFeedback"].is_object() {
+                    let plan_feedback = e.is_plan_feedback();
+                    let already_sent =
+                        plan_feedback && e.data["planFeedbackSending"] == true && e.data["status"] == "sent";
+                    if plan_feedback {
                         e.data["steering"] = false.into();
                         e.data["planFeedbackSending"] = false.into();
                     }
-                    "failed"
+                    if already_sent { "sent" } else { "failed" }
                 } else {
                     "expired"
                 };
@@ -720,6 +741,42 @@ mod tests {
     use super::*;
     use crate::store::tests::temp_store;
     use serde_json::json;
+
+    #[test]
+    fn restart_does_not_replay_an_interrupted_plan_feedback_fallback() {
+        use PlanFeedbackHandoff::{Failed, FallbackWriting, Sent, Writing};
+
+        let store = temp_store();
+        let feedback = || {
+            store
+                .insert_entry(
+                    &Lane::main("thread"),
+                    EntryKind::User,
+                    1,
+                    &json!({"status": "queued", "planFeedback": {"botId": "owner", "taskId": "plan"}}),
+                )
+                .unwrap()
+                .id
+        };
+        let (undelivered, delivered, waiting) = (feedback(), feedback(), feedback());
+        let handoff = |id: &String, state| store.mark_plan_feedback_handoff(std::slice::from_ref(id), state, None);
+        handoff(&undelivered, Writing).unwrap();
+        handoff(&undelivered, Failed).unwrap();
+        assert!(handoff(&undelivered, Writing).is_err(), "a new send cannot retry a failed write");
+        handoff(&delivered, Writing).unwrap();
+        handoff(&delivered, Sent).unwrap();
+        handoff(&delivered, FallbackWriting).unwrap();
+        assert_eq!(handoff(&delivered, Failed).unwrap()[0].data["status"], "sent", "the first receipt still counts");
+        handoff(&delivered, FallbackWriting).unwrap();
+        handoff(&undelivered, FallbackWriting).unwrap();
+
+        store.expire_pending().unwrap();
+        assert_eq!(store.entry(&undelivered).unwrap().data["status"], "failed");
+        assert_eq!(store.entry(&delivered).unwrap().data["status"], "sent");
+        let pending = store.pending_plan_feedback().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, waiting);
+    }
 
     #[test]
     fn history_search_matches_every_term_in_chat_messages() {

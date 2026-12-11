@@ -19,7 +19,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
+import { type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -1048,13 +1048,16 @@ export class BotStore extends BotSync {
     return answer && normalizePullRequest(answer.pr)
   }
 
-  /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded
+  /** The card waiting in the bot's chat for task `taskId` (the one its host names, `work[].card`), older pages loaded
    * until it is there (`CARD_PAGES` at most). */
   async cardOf(botId: string, taskId: string): Promise<Entry | undefined> {
-    let found = pendingCards(this.allEntries(botId)).get(taskId)
+    const id = this.bots.get(botId)?.work.find((t) => t.id === taskId)?.card?.id
+    if (!id) return undefined
+    const find = () => this.allEntries(botId).find((e) => e.id === id)
+    let found = find()
     for (let page = 0; !found && page < CARD_PAGES && this.canLoadOlder(botId); page++) {
       await this.loadOlder(botId)
-      found = pendingCards(this.allEntries(botId)).get(taskId)
+      found = find()
     }
     return found
   }

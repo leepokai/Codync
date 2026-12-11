@@ -23,6 +23,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+/// An `avatarImage` is a data URL of up to 5 MiB, i.e. about 6.7 MiB of base64 JSON. Give `/api/manageCall` the
+/// same bounded body as `/api/setIcon`, so the bridge's `manageCall` reaches image validation instead of Axum's
+/// default 2 MiB extractor limit, while leaving every other `/api/{method}` route at Axum's 2 MiB default.
+/// Webhooks keep their own much smaller limits.
+const ICON_BODY_LIMIT: usize = 8 * 1024 * 1024;
+
 pub fn router(hub: Arc<Hub>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -30,7 +36,11 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/hooks/workflows/{id}", post(workflow_hook))
         .route("/events", get(events))
         .route("/api/{method}", post(command))
-        .route("/api/setIcon", post(icon_command).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
+        .route(
+            "/api/manageCall",
+            post(manage_call_command).layer(axum::extract::DefaultBodyLimit::max(ICON_BODY_LIMIT)),
+        )
+        .route("/api/setIcon", post(icon_command).layer(axum::extract::DefaultBodyLimit::max(ICON_BODY_LIMIT)))
         .route("/term/{id}", get(term_stream))
         .route("/ingest/statusline", post(statusline))
         .route("/channel", get(channel))
@@ -152,6 +162,15 @@ async fn statusline(
     StatusCode::NO_CONTENT
 }
 
+async fn manage_call_command(
+    State(hub): State<Arc<Hub>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    command_with(&hub, peer, &headers, "manageCall", body).await
+}
+
 async fn command(
     State(hub): State<Arc<Hub>>,
     Path(method): Path<String>,
@@ -159,8 +178,18 @@ async fn command(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    command_with(&hub, peer, &headers, &method, body).await
+}
+
+async fn command_with(
+    hub: &Arc<Hub>,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    method: &str,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     // The token is checked before the body is even looked at.
-    if !authorized(&hub, &headers, peer) {
+    if !authorized(hub, headers, peer) {
         return Err(unauthorized());
     }
     let body = if body.is_empty() {
@@ -168,7 +197,7 @@ async fn command(
     } else {
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
     };
-    dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
+    dispatch(hub, &Caller::Local, method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
         ApiError(status, message)
     })
@@ -370,5 +399,47 @@ mod tests {
         assert!(!is_loopback(ip("192.168.1.20")));
         assert!(!is_loopback(ip("::ffff:192.168.1.20")));
         assert!(!is_loopback(ip("100.101.102.103")));
+    }
+
+    #[tokio::test]
+    async fn manage_call_raises_only_its_own_body_limit() {
+        let (hub, dir) = temp_hub();
+        let token = hub.token.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(hub).into_make_service_with_connect_info::<SocketAddr>()).await.unwrap();
+        });
+        let client = reqwest::Client::new();
+        let post = |path: &str, body: Vec<u8>| {
+            client
+                .post(format!("http://{addr}/api/{path}"))
+                .bearer_auth(&token)
+                .header("content-type", "application/json")
+                .body(body)
+                .send()
+        };
+
+        let over_default = format!(
+            r#"{{"botId":"missing","name":"list_team","arguments":{{"pad":"{}"}}}}"#,
+            "a".repeat(2 * 1024 * 1024 + 4096)
+        );
+        let accepted = post("manageCall", over_default.as_bytes().to_vec()).await.expect("manageCall >2 MiB");
+        assert_ne!(accepted.status(), StatusCode::PAYLOAD_TOO_LARGE, "/api/manageCall allows >2 MiB bodies");
+        assert_eq!(accepted.status(), StatusCode::BAD_REQUEST);
+
+        let other_route = post("updateBot", over_default.into_bytes()).await.expect("updateBot >2 MiB");
+        assert_eq!(
+            other_route.status(),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "other /api/{{method}} routes keep 2 MiB limit"
+        );
+
+        let over_max = format!(r#"{{"pad":"{}"}}"#, "a".repeat(ICON_BODY_LIMIT));
+        let rejected = post("manageCall", over_max.into_bytes()).await.expect("manageCall >8 MiB");
+        assert_eq!(rejected.status(), StatusCode::PAYLOAD_TOO_LARGE, "/api/manageCall rejects >8 MiB bodies");
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

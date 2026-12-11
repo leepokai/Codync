@@ -10,6 +10,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.61.2
 ### zh-Hant
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。
+- 指令標籤前面加上來源圖示，樣子和電腦版一致。
 - 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再瞬間跳上去。
 - 機器人之間的訊息現在是一個可以打開、你也能加入的對話。需要更新到這一版才能繼續使用。
 - 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
@@ -22,6 +23,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ### en-US
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself.
+- Commands now show their source's icon, as on the computer.
 - Messages between bots are now a conversation you can open and join. Updating to this version is required.
 - A bot's threads can now message each other directly.
 - A routine that runs again and again now takes one line in the chat, with a count.

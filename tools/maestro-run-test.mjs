@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, planRuns, readFlow, retryCount, setupEnv } from './maestro-run.mjs'
+import { failedFlows, narrow, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -46,6 +46,11 @@ assert.equal(read.setup, null)
 const withSetup = planRuns([flow({}, false, 'h', true), { ...flow({}, false, 's'), setup: 'x.mjs' }, flow({}, false, 'a')])
 assert.deepEqual(withSetup.map((r) => [r.flows.map((f) => f.file), r.setup]), [[['a'], null], [['s'], 'x.mjs'], [['h'], null]])
 assert.deepEqual(setupEnv('ready\n-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), { CHAIN_IOS: 'abc', CHAIN_ANDROID: 'd-1' })
+// Ready only on a whole line: a chunk that ends mid-line would cut the last value short.
+assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_AND'), false)
+assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
+assert.equal(setupReady('rea'), false)
+assert.equal(setupReady('ready\n'), true)
 
 // What CI narrows: the flows it can't run, one kind of state at a time, a shard.
 assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)

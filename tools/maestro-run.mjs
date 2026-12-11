@@ -179,6 +179,11 @@ export function setupEnv(output) {
   return Object.fromEntries([...output.matchAll(/-e ([A-Z][A-Z0-9_]*)=(\S+)/g)].map(([, key, value]) => [key, value]))
 }
 
+/** Whether a setup script's output has a whole `ready` or `-e` line (a line still arriving could cut a value short). */
+export function setupReady(output) {
+  return /^(ready|-e .*)\r?\n/m.test(output)
+}
+
 /**
  * Starts a flow's setup script (apps/maestro/<script> <port> <token> <sandbox data folder>) and waits up to 3 minutes for its `ready` or
  * `-e` line.
@@ -197,7 +202,7 @@ function startSetup(script, box) {
     child.stdout.on('data', (chunk) => {
       process.stdout.write(chunk)
       output += chunk
-      if (!/^(ready|-e .*)$/m.test(output)) return
+      if (!setupReady(output)) return
       clearTimeout(timer)
       resolve({ env: setupEnv(output), stop })
     })
@@ -273,12 +278,15 @@ async function main() {
         : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
       const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : run.setup ? ` (after ${run.setup})` : ''
       console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
-      for (const args of commands) {
-        console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
-        if (values['dry-run']) continue
-        if (!maestro(args, files, retries)) failed += 1
+      try {
+        for (const args of commands) {
+          console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
+          if (values['dry-run']) continue
+          if (!maestro(args, files, retries)) failed += 1
+        }
+      } finally {
+        await setup?.stop()
       }
-      await setup?.stop()
     }
   } finally {
     release()

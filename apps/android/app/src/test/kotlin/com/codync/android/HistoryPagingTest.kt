@@ -29,6 +29,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The per-card bound these tests check; production keeps a card inside it by construction (small fields and ids). */
+private const val SIGN_IN_RESERVE_CHARS = 16_384L
+
 class HistoryPagingTest {
     @Test fun `paging waits until the earlier row is on screen and a page would move the chat`() {
         assertFalse(pageEarlier(settled = false, visible = true, loading = false, shown = 10, floor = 40, askedShown = -1, askedFloor = Long.MAX_VALUE))

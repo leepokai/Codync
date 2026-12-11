@@ -180,8 +180,8 @@ internal fun windowRows(newestFirst: Sequence<StoredRow>, target: Int, budget: L
      * Every card is kept, however many a chat has waiting: what is bounded is the record, not how many. One bot's chat
      * can hold a card per waiting thread, and dropping the older ones is exactly the loss this fixes. So each record is
      * [SIGN_IN_FIELDS], one sentence and at most [SIGN_IN_IDS_CHARS] of ids, and the walk admits all of them. What the
-     * chat may add is therefore bounded by [SIGN_IN_RESERVE_CHARS] per card, and the scan past the edge is already
-     * bounded by the caller's query.
+     * chat may add is therefore bounded per card by construction, and the scan past the edge is already bounded by the
+     * caller's query.
      */
     fun keepSignIn(row: StoredRow): Boolean {
         val request = row.signInRequest() ?: return false
@@ -305,13 +305,6 @@ internal const val UNPROVEN_RESERVE_CHARS = APPROVAL_RESERVE_CHARS / 2
  * again the unproven slice, because both kinds of candidate are already counted in what the window holds.
  */
 internal const val BEYOND_EDGE_READ_CHARS = APPROVAL_RESERVE_CHARS + UNPROVEN_RESERVE_CHARS
-
-/**
- * The most a single pending agent sign-in card's kept record may weigh: its small fields, one sentence, and a bounded
- * list of the ids the host still holds. Every card is kept, so this bounds one card; how many a chat has is bounded by
- * the caller's already-bounded query, not by a shared slice, because dropping the older cards is the loss this fixes.
- */
-internal const val SIGN_IN_RESERVE_CHARS = 16_384L
 
 /** Whether [this] row's own fields name a permission: one row the reserve past [windowRows]' edge admits. */
 private fun StoredRow.namesPermission(): Boolean = headFields(text)["kind"] == "permission"

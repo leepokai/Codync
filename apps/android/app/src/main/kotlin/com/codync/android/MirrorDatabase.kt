@@ -147,15 +147,18 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     }
 
     /**
-     * One row's payload as far as the sheet that opens it reads: at most [PER_MESSAGE_CHARS] characters of it, however
-     * long the stored row is, so a message bigger than one cursor window still opens. [StoredSlice.complete] says
-     * whether that is the row itself; a slice short of it is closed by the caller (`closedPayloadSlice`). Null when the
-     * row is gone. A caller that needs the whole row, such as an approval's answers, reads [storedPayload] instead.
+     * One row's payload as far as [maxChars] characters, however long the stored row is, so a message bigger than one
+     * cursor window still opens. [StoredSlice.complete] says whether that is the row itself; a slice short of it is
+     * closed by the caller (`closedPayloadSlice`). Null when the row is gone. A caller that needs the whole row, such
+     * as an approval's answers, reads [storedPayload] instead.
      */
-    @Synchronized internal fun storedSlice(botId: String, id: String): StoredSlice? = readableDatabase.rawQuery(
-        "SELECT length(payload), substr(payload, 1, $PER_MESSAGE_CHARS) FROM entries WHERE bot_id=? AND id=? LIMIT 1",
-        arrayOf(botId, id)).use {
-        if (it.moveToFirst()) StoredSlice(it.getString(1).orEmpty(), it.getLong(0) <= PER_MESSAGE_CHARS) else null
+    @Synchronized internal fun storedSlice(botId: String, id: String, maxChars: Int = PER_MESSAGE_CHARS): StoredSlice? {
+        require(maxChars > 0)
+        return readableDatabase.rawQuery(
+            "SELECT length(payload), substr(payload, 1, ?) FROM entries WHERE bot_id=? AND id=? LIMIT 1",
+            arrayOf(botId, id, maxChars.toString())).use {
+            if (it.moveToFirst()) StoredSlice(it.getString(1).orEmpty(), it.getLong(0) <= maxChars) else null
+        }
     }
 
     /**

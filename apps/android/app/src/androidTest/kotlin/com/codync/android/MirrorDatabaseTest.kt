@@ -310,6 +310,24 @@ class MirrorDatabaseTest {
         assertEquals(setOf("n-bot-1"), mirror.confirmedNonces(listOf(artifact, unsent)))
     }
 
+    @Test fun aStoredSliceReadsTheRequestedBound() {
+        val row = entry(1, "x".repeat(40_000))
+        val payload = WireJson.encodeToString(row)
+        storeRaw(row, payload)
+        val short = mirror.storedSlice("bot", "message", 1_000)
+        assertNotNull(short)
+        assertEquals(1_000, short!!.payload.length)
+        assertFalse(short.complete)
+        val whole = mirror.storedSlice("bot", "message", payload.length)
+        assertNotNull(whole)
+        assertTrue(whole!!.complete)
+        assertEquals(payload, whole.payload)
+        val default = mirror.storedSlice("bot", "message")
+        assertNotNull(default)
+        assertEquals(PER_MESSAGE_CHARS, default!!.payload.length)
+        assertFalse(default.complete)
+    }
+
     @Test fun largeRowsStopAChatFromGrowingPastItsByteBudgetAndAPreviewKeepsItsNewestRow() {
         val filler = "x".repeat(60_000)
         fun big(seq: Long) = Entry("e-big-$seq", seq, "big", rev = seq, kind = "user",

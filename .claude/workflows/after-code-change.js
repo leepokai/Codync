@@ -1,9 +1,9 @@
 export const meta = {
-  name: 'code-change',
-  description: 'Finish a code change (a diff with no code in it goes straight to its pull request): walk it end to end, one reviewer that fixes what it can prove, the walk again if it changed code, the docs, then the pull request into dev, fixed until CI and Greptile pass and merged (docs/guides/code-change.md)',
-  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the reviewer must settle], walk?: true to walk the change\'s flows (its reproduction) even when the plan picks no app test, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
+  name: 'after-code-change',
+  description: 'Finish a code change (a diff with no code in it goes straight to its pull request): walk it end to end, one reviewer that fixes what it can prove, the walk again if it changed code, the docs, then the pull request into dev, fixed until CI and Greptile pass and merged (docs/guides/after-code-change.md)',
+  whenToUse: 'For every code change of our own, once it is written and its tests pass, before its pull request (a diff of docs alone, or none, ends right after the plan; issues and PRs from other people go through review-issue-pr, which runs this on them). Run it from the change\'s worktree. args: {change: what changed, what it is for and which flows to walk, ship?: false to stop before the pull request (the workflows that have their own), pr?: {number, headRef, head: the security-checked sha} for someone else\'s pull request (pushed to its branch and squash-merged; review-issue-pr sets it), check?: [findings the reviewer must settle], walk?: true to walk the change\'s flows (its reproduction) even when the plan picks no app test, base?: git ref (default origin/dev), tier?: "light" | "standard" | "full" (forces the tier; by default tools/after-code-change/plan.mjs picks it from the diff), atLeast?: the lowest tier to run, dir?: the worktree\'s path when not run from it}',
   phases: [
-    { title: 'Plan', detail: 'tools/code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
+    { title: 'Plan', detail: 'tools/after-code-change/plan.mjs reads the diff: no code changed ends here; else it picks the tier and the e2e tests' },
     { title: 'E2E', detail: 'one agent walks the changed flows and fixes what the change broke (3 rounds at most), then commits' },
     { title: 'Review', detail: 'one reviewer (Fable, else Opus) fixes the bugs, gaps and refactors it can prove; by tier it may start up to 0 / 2 / 4 read-only subagents' },
     { title: 'Retest', detail: 'only when the reviewer changed code: the same walk once more' },
@@ -173,7 +173,7 @@ const PHONE = {
 phase('Plan')
 const flags = [input.tier ? `--tier ${input.tier}` : '', input.atLeast ? `--at-least ${input.atLeast}` : ''].filter(Boolean).join(' ')
 const planPrompt = `Run this one command and return the JSON it prints, field for field (copy every spec and tag exactly; add nothing):
-\`${cd}timeout 120 node tools/code-change/plan.mjs --base ${base}${flags ? ` ${flags}` : ''}\`
+\`${cd}timeout 120 node tools/after-code-change/plan.mjs --base ${base}${flags ? ` ${flags}` : ''}\`
 If it fails, return this JSON with the error as the only reason: ${JSON.stringify(FALLBACK)}`
 const planned = (await withLimit(LIMITS.plan, 'plan', agent(planPrompt, { label: 'plan', phase: 'Plan', schema: PLAN, model: 'haiku', effort: 'low' }))) ?? FALLBACK
 const { tier, e2e, subagents } = planned
@@ -344,7 +344,7 @@ const nativeText = tier === 'full'
   ? ' This is the full tier: also check here what CI can\'t, where the change touches it: the packaged app (`npm run dist:mac:dev`), system permission prompts and computer use.'
   : ''
 
-const walk = (intro, round, name) => withLimit(e2eMinutes, `e2e:${round}`, agent(`Make a code change work end to end on the real apps, as its writer: walk it, fix what it broke, walk that again. The tier is ${tier} (docs/guides/code-change.md); tools/code-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}
+const walk = (intro, round, name) => withLimit(e2eMinutes, `e2e:${round}`, agent(`Make a code change work end to end on the real apps, as its writer: walk it, fix what it broke, walk that again. The tier is ${tier} (docs/guides/after-code-change.md); tools/after-code-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}
 ${scope}
 ${shell(e2eMinutes)}
 ${intro}

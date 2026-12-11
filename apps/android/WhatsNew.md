@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.61.1
 ### zh-Hant
+- 機器人的問題、登入和密碼要求會亮黃點直到回答；密碼和連接器要求 24 小時後過期；修正重啟後 plan 卡在「需要你」。
 - 指令標籤前面加上來源圖示，和電腦版一致。
 - 機器人之間的訊息現在是可以打開、加入的對話；需要更新到這一版。
 - 同一個機器人的 thread 可以互傳訊息。
@@ -20,15 +21,16 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - TalkBack 會分開朗讀面板、對話框與顏色選單裡的每個項目；送出的訊息會平順地滑上去。
 
 ### en-US
+- Questions keep the amber dot until answered.
 - Commands show their source's icon.
-- Bot-to-bot messages are a conversation you can join; update required.
+- Bot-to-bot messages are a conversation; update required.
 - A bot's threads can message each other.
 - Repeated routine runs take one line.
-- A thread's model panel sets its permissions, Fast mode and summaries.
-- Confirmations look like the iPhone's; Back cancels.
+- A thread's model panel sets its permissions and Fast mode.
+- Confirmations look like the iPhone's.
 - A thread's folder is in the ⋯ menu.
-- Lists keep their search on Back; one Back closes the model panel.
-- TalkBack reads sheet and dialog items one by one; sent messages glide in.
+- Lists keep their search on Back.
+- TalkBack reads sheets and dialogs item by item.
 
 ## 2.60.0
 ### zh-Hant

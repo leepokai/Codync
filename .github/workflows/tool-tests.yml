@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          # code-change's plan picks tests from git history.
+          # after-code-change's plan picks tests from git history.
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:

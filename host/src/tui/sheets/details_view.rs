@@ -126,7 +126,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &DetailsPage) {
             Part::Row(i, item) => {
                 let selected = *i == l.cursor;
                 let base = row(buf, inner, at, selected);
-                work_row(buf, inner, at, (selected, base), app, &l.bot, item);
+                work_row(buf, inner, at, (selected, base), app, item);
             }
         }
     }

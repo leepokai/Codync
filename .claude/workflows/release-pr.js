@@ -238,15 +238,15 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   }
   // The fixes are our own code change: reviewed and walked end to end before the next round commits and merges them.
   if (fixed.applied.length) {
-    const report = await workflow('code-change', { ship: false, change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
-    fixed.codeChange = report
+    const report = await workflow('after-code-change', { ship: false, change: `Gate fixes on release PR #${pr}: ${fixed.applied.join('; ')}. ${UNTRUSTED}`, base: gate.head, dir: worktree })
+    fixed.afterCodeChange = report
     const gap = !report ? 'did not finish'
       : report.blocked ? `is blocked: ${report.blocked}`
       : !report.e2e?.checks?.length ? 'ran no e2e check'
       : null
     // A problem its reviewer left for the maintainer is a question; anything else is a failure.
     const outcome = report?.review?.needsUser?.length ? 'ask' : 'stopped'
-    if (gap) return end({ outcome, pr, gate, fixes, why: `code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the code-change result to the user; once settled, ${rerun}.` })
+    if (gap) return end({ outcome, pr, gate, fixes, why: `after-code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the after-code-change result to the user; once settled, ${rerun}.` })
   }
   // Nothing fixed or rerun leaves the head and the gate as they are: a ready head whose findings were all refuted merges, a failing one stops.
   if (!fixed.applied.length && !fixed.rerun.length) { ready = gate.status === 'ready'; break }

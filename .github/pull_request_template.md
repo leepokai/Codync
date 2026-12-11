@@ -19,12 +19,12 @@ For a feature, reaching that score is part of the PR.
 - [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
-- [ ] Made with Claude Code: ran the `code-change` workflow (`.claude/workflows/code-change.js`) from the change's worktree and pasted its final report below
+- [ ] Made with Claude Code: ran the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) from the change's worktree and pasted its final report below
 - [ ] Targets `dev`, not `main`
 
 ### Notes
 
-<!-- Optional: the code-change report, or anything else the reviewer should know. -->
+<!-- Optional: the after-code-change report, or anything else the reviewer should know. -->
 
 ## What's New: iPhone
 

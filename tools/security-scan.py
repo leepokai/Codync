@@ -1,8 +1,8 @@
 """Security scanners over what a pull request adds (docs/guides/security-check.md#tools): gitleaks on its commits,
 actionlint and zizmor on the workflows it changes, Semgrep on the files it changes, osv-scanner and a source check on
 the lockfiles it changes. Only findings the change adds count: each tool also reads the base's copy of the same
-files, and what it already found there drops out. Nothing from the change runs: its files are exported with
-`git archive` into a scratch folder, never checked out, and every tool's config comes from the base.
+files, and what it already found there drops out. Nothing from the change runs: its files are written
+from their blobs into a scratch folder, never checked out, and every tool's config comes from the base.
 
     python3 tools/security-scan.py <pr-number> [--head SHA]     # an outside PR (fetched, not checked out)
     python3 tools/security-scan.py --base REV --head REV         # any range (CI)
@@ -69,13 +69,29 @@ def run(args, cwd=None, empty=None):
 
 
 def export(rev, paths, into):
-    """The files of `paths` that exist at `rev`, written under `into` (nothing checked out, no hooks or filters)."""
+    """The files of `paths` that exist at `rev`, written under `into` as plain files straight from their blobs: nothing
+    checked out, no hooks, filters or archive attributes (a change's `export-ignore` can't hide a file from the scan),
+    and a symlink is written as a file holding its target, so nothing in the scratch folder points outside it."""
     into.mkdir(parents=True, exist_ok=True)
-    present = [p for p in git("ls-tree", "-r", "-z", "--name-only", rev, "--", *paths).split("\0") if p] if paths else []
-    if present:
-        archive = subprocess.run(["git", "archive", rev, "--", *present], check=True, capture_output=True).stdout
-        subprocess.run(["tar", "-x", "-C", str(into)], input=archive, check=True)
-    return present
+    root = into.resolve()
+    entries = git("ls-tree", "-r", "-z", rev, "--", *paths).split("\0") if paths else []
+    # `<mode> <type> <oid>\t<path>`; a submodule (a commit) has no file to scan.
+    blobs = [(meta.split()[2], path) for meta, _, path in (e.partition("\t") for e in entries if e) if meta.split()[1] == "blob"]
+    if not blobs:
+        return []
+    out = subprocess.run(["git", "cat-file", "--batch"], input="".join(f"{oid}\n" for oid, _ in blobs).encode(),
+                         check=True, capture_output=True).stdout
+    at = 0
+    for _, path in blobs:
+        header_end = out.index(b"\n", at)
+        size = int(out[at:header_end].split()[2])
+        target = (into / path).resolve()
+        if root not in target.parents:
+            raise ValueError(f"{rev} has a path outside the tree: {path!r}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(out[header_end + 1:header_end + 1 + size])
+        at = header_end + 1 + size + 1
+    return [path for _, path in blobs]
 
 
 def config_args(flag, path, otherwise=None):
@@ -133,11 +149,26 @@ def zizmor(tree, files, config):
     return found
 
 
-def semgrep(tree):
+def semgrep(tree, problems):
+    """Semgrep's findings; the files or rules it could not finish (its `errors`, or a failed run) go to `problems` as
+    warnings, so a partial scan never reads as a clean one."""
     args = ["semgrep", "scan", "--config", "p/default", "--metrics", "off", "--json", "--quiet", "--disable-version-check"]
     for rule in SEMGREP_EXCLUDED:
         args += ["--exclude-rule", rule]
-    out = json.loads(run(args + ["."], cwd=tree) or "{}")
+    done = subprocess.run(args + ["."], cwd=tree, capture_output=True, text=True)
+    if not done.stdout.strip():
+        raise RuntimeError(f"semgrep exited {done.returncode}: {done.stderr.strip()[:300]}")
+    out = json.loads(done.stdout)
+    errors = out.get("errors") or []
+    # A partial parse (a shell snippet inside a workflow it can't read) still scanned the file: left out. The rest (a
+    # file it couldn't parse, a timeout, a rule that broke) once per file and kind.
+    unfinished = {(e.get("path") or "-", e["type"] if isinstance(e.get("type"), str) else "?"): e for e in errors
+                  if not (isinstance(e.get("type"), list) and e["type"][:1] == ["PartialParsing"])}
+    for (where, _), error in unfinished.items():
+        message = (error.get("message") or error.get("type") or "?").strip().splitlines()[0][:200]
+        problems.append(finding("semgrep", WARN, where, f"did not finish: {message}", "error"))
+    if done.returncode != 0 and not errors:
+        problems.append(finding("semgrep", WARN, "-", f"exited {done.returncode}: {done.stderr.strip()[:300]}", "error"))
     return [finding("semgrep", WARN, f"{x['path']}:{x['start']['line']}",
                     x["extra"]["message"].strip().splitlines()[0][:200],
                     x["check_id"].rsplit(".", 1)[-1])
@@ -227,8 +258,12 @@ def scan(base, head, honour_markers, config_ref):
         for side, rev in (("base", base), ("head", head)):
             trees[side] = scratch / side
             export(rev, changed, trees[side])
-            # The base's ignore file, whatever the change did to its own.
-            shutil.copy(config / ".semgrepignore", trees[side] / ".semgrepignore") if (config / ".semgrepignore").exists() else None
+            # The base's ignore file, whatever the change did to its own (export wrote plain files only, so this
+            # replaces a file in the scratch folder, never what a link points to).
+            ignore = trees[side] / ".semgrepignore"
+            ignore.unlink(missing_ok=True)
+            if (config / ".semgrepignore").exists():
+                shutil.copyfile(config / ".semgrepignore", ignore)
         on_disk = {side: [p for p in workflows if (trees[side] / p).exists()] for side in trees}
         locks_on = {side: [p for p in locks if (trees[side] / p).exists()] for side in trees}
 
@@ -241,7 +276,8 @@ def scan(base, head, honour_markers, config_ref):
         found += tool("zizmor", lambda: both(lambda s: zizmor(trees[s], on_disk[s], config / ".github/zizmor.yml"),
                                              lambda f: (f["rule"], f["where"].split(":")[0], f["message"])), timings, problems)
         if changed:
-            found += tool("semgrep", lambda: both(lambda s: semgrep(trees[s]),
+            # Only the head's unfinished files are warnings: the base's don't touch the change.
+            found += tool("semgrep", lambda: both(lambda s: semgrep(trees[s], problems if s == "head" else []),
                                                   lambda f: (f["rule"], f["where"].split(":")[0], f["message"])), timings, problems)
         found += tool("osv-scanner", lambda: both(lambda s: osv(trees[s], locks_on[s]),
                                                   lambda f: (f["where"], f["rule"])), timings, problems)

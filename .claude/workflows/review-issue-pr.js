@@ -134,7 +134,7 @@ const SECURITY = {
     checked: { type: 'string', description: 'what you read and ran' },
     facts: FACTS,
   },
-  required: ['verdict', 'findings', 'checked', 'facts'],
+  required: ['verdict', 'findings', 'scan', 'checked', 'facts'],
 }
 const REPRO = {
   type: 'object',
@@ -226,6 +226,8 @@ Also fill in its facts (\`gh ${it.kind} view ${it.number} --json ...\`).`,
   if (checks.some((c) => !c)) return { verdict: 'incomplete', why: 'a security lens did not finish', findings: [], facts: checks.find(Boolean)?.facts ?? null }
   const facts = checks[0].facts
   const findings = checks.flatMap((c) => c.findings)
+  // A PR lens without its scan results skipped the scanners' hold: never read as a clean scan.
+  if (it.kind === 'pr' && checks.some((c) => !Array.isArray(c.scan))) return { verdict: 'incomplete', why: 'a security lens left out its scan results', findings, facts }
   // Everything later runs the security-checked head, so every PR lens must have read that same commit.
   const heads = checks.map((c) => c.facts.head_sha)
   if (it.kind === 'pr' && !(/^[0-9a-f]{40}$/.test(heads[0] ?? '') && heads.every((h) => h === heads[0]))) {

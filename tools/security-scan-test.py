@@ -99,6 +99,52 @@ with tempfile.TemporaryDirectory() as repo:
     gitleaks_run = next(r for r in report["runs"] if r["tool"]["driver"]["name"] == "gitleaks")
     assert "locations" not in gitleaks_run["results"][0], gitleaks_run
 
+    # The export ignores the change's archive attributes and writes links as plain files: a change can neither hide a
+    # file with export-ignore nor make the trusted .semgrepignore land outside the scratch folder.
+    outside = repo / "outside.txt"
+    outside.write_text("keep\n")
+    write(".gitattributes", "web/hidden.ts export-ignore\n")
+    write("web/hidden.ts", "x\n")
+    write(".semgrepignore", "base\n")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "attributes")
+    git("rm", "-q", ".semgrepignore")
+    os.symlink(str(outside), repo / ".semgrepignore")
+    git("add", "-A", "--", ".semgrepignore")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link")
+    linked = git("rev-parse", "HEAD")
+    with tempfile.TemporaryDirectory() as into:
+        into = pathlib.Path(into)
+        os.chdir(repo)
+        try:
+            present = mod.export(linked, ["web/hidden.ts", ".semgrepignore"], into)
+            mod.shutil.which = lambda name: None
+            mod.scan(base, linked, honour_markers=True, config_ref="HEAD~1")
+        finally:
+            os.chdir(cwd)
+        assert sorted(present) == [".semgrepignore", "web/hidden.ts"], present
+        assert (into / "web/hidden.ts").read_text() == "x\n"
+        assert not (into / ".semgrepignore").is_symlink() and (into / ".semgrepignore").read_text() == str(outside)
+    assert outside.read_text() == "keep\n", outside.read_text()
+
+    # Semgrep's errors (a file it could not parse), once per file and kind, are warnings, never a clean scan; a partial
+    # parse (a shell snippet in a workflow) still scanned the file.
+    (repo / "semgrep.json").write_text(json.dumps({"results": [], "errors": [
+        {"type": "Syntax error", "path": "a.ts", "message": "could not parse"},
+        {"type": "Syntax error", "path": "a.ts", "message": "again"},
+        {"type": ["PartialParsing", []], "path": "b.yml", "message": "snippet"}]}))
+    fake = repo / "fake-semgrep"
+    fake.write_text(f"#!/bin/sh\ncat '{repo / 'semgrep.json'}'\nexit 2\n")
+    fake.chmod(0o755)
+    real_run = mod.subprocess.run
+    mod.subprocess.run = lambda args, **kw: real_run([str(fake), *args[1:]], **kw) if args[0] == "semgrep" else real_run(args, **kw)
+    try:
+        problems = []
+        assert mod.semgrep(repo, problems) == []
+        assert [(x["where"], x["rule"]) for x in problems] == [("a.ts", "error")], problems
+    finally:
+        mod.subprocess.run = real_run
+
     # A scan that breaks (a revision git doesn't have) exits 3, never the 1 that means "warnings only".
     broke = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("security-scan.py")),
                             "--base", "no-such-rev", "--head", head], cwd=repo, capture_output=True, text=True)

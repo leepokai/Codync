@@ -58,6 +58,12 @@ try {
     check(names().join() === 'hidden-unicode', `flags U+${hidden.codePointAt(0).toString(16)}: ${names()}`)
   }
   check(lint(repo)[0]?.[1][0] === 'web/x.ts:1:const s = "a\\u{e0041}b";', `writes the character out: ${lint(repo)[0]?.[1]}`)
+  // A staged file whose name git would quote (a space, non-ASCII) is still checked.
+  write('web/w\u00e9 b.ts', 'const s = "a\u202eb";\n')
+  git('add', 'web/w\u00e9 b.ts')
+  check(names({ staged: true }).join() === 'hidden-unicode', `flags a quoted name staged: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'web/w\u00e9 b.ts')
+  rmSync(join(repo, 'web/w\u00e9 b.ts'))
   write('web/x.ts', 'const family = "\u{1f468}\u200d\u{1f469}";\n')
   check(names().length === 0, `a joiner passes: ${names()}`)
   rmSync(join(repo, 'web/x.ts'))

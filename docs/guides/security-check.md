@@ -23,10 +23,10 @@ Each is pinned and tuned in the repository, every ignore with its reason next to
 
 `python3 tools/security-scan.py <pr> --head <sha>` runs them on what a pull request adds: only findings its base
 doesn't already have count, so the dependency advisories and audit hits already on `dev` don't drown a review. It
-runs nothing from the PR: it fetches the head without a checkout, exports the changed files with `git archive` into a
-scratch folder, and reads every config from the PR's base branch (`origin/dev`), so a PR can't tune the scan of
+runs nothing from the PR: it fetches the head without a checkout, writes the changed files from their blobs into a
+scratch folder as plain files (no archive attributes, so `export-ignore` can't hide one, and no symlinks), and reads every config from the PR's base branch (`origin/dev`), so a PR can't tune the scan of
 itself. Exit 0 is clean, 1 warnings only, 2 a high finding, 3 the scan itself broke (a crash, or a PR whose head moved
-off the `--head` given); a missing or failing tool is a warning that its check didn't run. It takes about 5
+off the `--head` given); a missing or failing tool, or a file Semgrep could not finish, is a warning that its check didn't run. It takes about 5
 seconds, up to 20 when lockfiles change (osv-scanner asks osv.dev). The `review-issue-pr` code lens runs it before
 anything else and judges each finding real or a false positive it can show from the code; a real high finding holds
 the item for the maintainer ([steps](issue-pr-review.md#steps)). CI's *Security scan* (`.github/workflows/security.yml`,

@@ -32,7 +32,7 @@ const check = (ok, what) => { if (!ok) { failures++; console.error('FAIL', what)
 
 const head = 'a'.repeat(40)
 const facts = { title: 't', author: 'someone', external: true, head_sha: head, head_ref: 'fix/x', base: 'dev', cross_repository: true, maintainer_can_modify: true }
-const clean = { verdict: 'clean', findings: [], checked: 'x', facts }
+const clean = { verdict: 'clean', findings: [], scan: [], checked: 'x', facts }
 const bug = { kind: 'bug_fix', approach: 'sound', deviations: [], excessive_reasons: [], status: 'open', contribution: 'real', reasons: '', author_owes: [], summary: 's', drafts: { merged: 'thanks', changes: 'please change', decide: 'closing or asking' } }
 const feature = { ...bug, kind: 'feature', excessive_reasons: ['feature'] }
 const real = { problem: 'real', evidence: 'e', test: 't', test_proves: false, greptile_ok: false, blocked: 'none', worktree: '/w', branch: 'pr-1' }
@@ -88,6 +88,9 @@ for (const [level, real] of [['high', false], ['warn', true]]) {
 x = await run({ items: 'pr 1', approved: [1] }, { ...pr, 'security:': scanned('high', true) })
 check(x.outcome === 'merged' && x.passed['code-change'].check.some((c) => c.startsWith('security scan: gitleaks')), `approved: the reviewer must settle it: ${x.passed['code-change']?.check}`)
 check(x.prompts['security:code:pr#1'].includes('tools/security-scan.py 1 --head'), 'the code lens runs the scanners first')
+const { scan: _, ...unscanned } = clean
+x = await run('pr 1', { ...short, 'security:': unscanned })
+check(!x.ran('confirm:') && !x.ran('shortcut:') && x.outcome !== 'merged', `a lens without its scan results stops: ${x.outcome}`)
 x = await run('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
 for (const answer of [{ status: 'head_moved', detail: 'new commit' }, null]) {

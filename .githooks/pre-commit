@@ -25,18 +25,26 @@ else
     missing gitleaks
 fi
 
-# Workflows, only when the commit changes one (well under a second).
+# Workflows, only when the commit changes one (well under a second). The scanners read the staged copies (and the
+# staged configs), exported to a scratch folder, so unstaged edits neither hide nor add a finding.
 workflows=$(git diff --cached --name-only --diff-filter=d -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
 if [ -n "$workflows" ]; then
+    staged=$(mktemp -d)
+    trap 'rm -rf "$staged"' EXIT
+    configs=$(git ls-files -- .github/actionlint.yaml .github/zizmor.yml)
+    # shellcheck disable=SC2086 # one argument per file name; workflow names have no spaces.
+    (cd "$repo" && git checkout-index --prefix="$staged/" -- $workflows $configs)
     if command -v actionlint >/dev/null 2>&1; then
-        # shellcheck disable=SC2086 # one argument per file name; workflow names have no spaces.
-        (cd "$repo" && actionlint $workflows)
+        # shellcheck disable=SC2086 # as above. It reads .github/actionlint.yaml from the scratch folder.
+        (cd "$staged" && actionlint $workflows)
     else
         missing actionlint
     fi
     if command -v zizmor >/dev/null 2>&1; then
+        config=--no-config
+        [ -f "$staged/.github/zizmor.yml" ] && config="--config=.github/zizmor.yml"
         # shellcheck disable=SC2086 # as above.
-        (cd "$repo" && zizmor --offline --quiet --no-progress --min-severity medium --config .github/zizmor.yml $workflows)
+        (cd "$staged" && zizmor --offline --quiet --no-progress --min-severity medium "$config" $workflows)
     else
         missing zizmor
     fi

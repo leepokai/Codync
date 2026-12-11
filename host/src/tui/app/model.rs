@@ -210,10 +210,13 @@ impl Entry {
     }
 
     /// A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which
-    /// Show routine runs off hides. A failure that waits on the user (`error` style) and "Created routine" (no `runId`)
-    /// aren't.
+    /// Show routine runs off hides. A failure that waits on the user (`error` style), "Created routine" (no `runId`)
+    /// and a workflow's lines (a `runId`, no `routineId`) aren't.
     pub fn is_routine_status(&self) -> bool {
-        self.kind == Kind::Notice && self.data["runId"].is_string() && self.data["style"] != "error"
+        self.kind == Kind::Notice
+            && self.data["routineId"].is_string()
+            && self.data["runId"].is_string()
+            && self.data["style"] != "error"
     }
 
     pub fn is_final(&self) -> bool {

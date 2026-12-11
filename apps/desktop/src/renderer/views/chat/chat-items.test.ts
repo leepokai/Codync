@@ -49,3 +49,10 @@ test('with routine runs hidden, only what the user needs from a routine stays: i
   assert.deepEqual(lines(showingRoutineRuns(entries, false)), ['—', 'Created routine: A', 'Routine could not finish: timed out', 'Cleaned 3 worktrees'])
   assert.equal(showingRoutineRuns(entries, true), entries)
 })
+
+test("with routine runs hidden, a workflow's lines stay: they carry a runId too, but no routine", () => {
+  const workflow = (text: string, kind: string) =>
+    ({ id: `w${++seq}`, seq, kind: 'notice', createdAt: seq * 1000, data: { text, workflowId: 'w', runId: 'wr', stepId: 's', notice: kind } }) as unknown as Entry
+  const entries = [workflow('Workflow · Release', 'workflow'), workflow('Shipped 2.61.1', 'workflow-output')]
+  assert.deepEqual(showingRoutineRuns(entries, false), entries)
+})

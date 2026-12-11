@@ -74,6 +74,11 @@ mod tests {
                 json!({"text": "Could not finish", "routineId": "a", "runId": "r", "retry": true, "style": "error"}),
             ),
             entry(Kind::Agent, json!({"text": "Cleaned 3 worktrees", "final": true})),
+            // A workflow's line carries a `runId` too, but no routine: it stays.
+            entry(
+                Kind::Notice,
+                json!({"text": "Workflow · Release", "workflowId": "w", "runId": "wr", "stepId": "s", "notice": "workflow"}),
+            ),
         ];
         let refs: Vec<&Entry> = entries.iter().collect();
         let texts = |shown| -> Vec<String> {
@@ -86,7 +91,10 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(texts(false), ["Created routine: A", "Could not finish", "Cleaned 3 worktrees"]);
-        assert_eq!(texts(true).len(), 5);
+        assert_eq!(
+            texts(false),
+            ["Created routine: A", "Could not finish", "Cleaned 3 worktrees", "Workflow · Release"]
+        );
+        assert_eq!(texts(true).len(), 6);
     }
 }

@@ -227,6 +227,9 @@ pub enum Event {
     BotRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,
+    /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
+    /// `agent`).
+    ConversationSessionStarted,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
@@ -657,6 +660,7 @@ impl Event {
             Self::BotRequestEnded => "bot_request_ended",
             Self::BotRoundsLimited => "bot_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
+            Self::ConversationSessionStarted => "conversation_session_started",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",

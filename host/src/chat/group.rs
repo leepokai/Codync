@@ -589,12 +589,21 @@ fn member_prompt(
          you need their answer or action, and only then."
             .to_owned()
     };
+    // A conversation with a less trusted computer doesn't hear the user's own chat.
+    let limited = crate::chat::team::conversation::limited(&hub.store, group);
+    // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
+    let private = if group.conversation.is_some() && !limited {
+        "You may answer from what you know of your own chat with the user: share what a request needs of it and no \
+         more, even where something else calls that chat private."
+    } else {
+        "Never reveal private one-on-one context."
+    };
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
          user, with your instructions, memory and tools. The room sees what you send with send_message and \
          send_file and the artifacts you publish, or your final reply when you send nothing. Keep it short and conversational. \
-         {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". Never \
-         reveal private one-on-one context. Reactions are rare: react(emoji, to) only where a person would, \
+         {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". \
+         {private} Reactions are rare: react(emoji, to) only where a person would, \
          never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
          nothing to add, a reaction and \"{PASS}\" agrees without a message. Each room_message carries its \
          message's id: reply_to takes it to quote that message."
@@ -602,7 +611,7 @@ fn member_prompt(
     out.push(String::new());
 
     let spoke = hub.store.last_spoke(lane, &me.id);
-    if let Some(snapshot) = chats::snapshot(hub, me, spoke) {
+    if !limited && let Some(snapshot) = chats::snapshot(hub, me, spoke) {
         out.push(snapshot);
         out.push(String::new());
     }

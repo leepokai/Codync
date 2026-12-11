@@ -70,6 +70,25 @@ impl Host {
         result["bot"]["id"].as_str().expect("id is a string").to_owned()
     }
 
+    /// A bot whose agent can fork a session.
+    async fn forking_bot(&self, name: &str) -> String {
+        self.fixture_bot(name, "--fork").await
+    }
+
+    /// A bot on the fixture agent started with `flags`.
+    async fn fixture_bot(&self, name: &str, flags: &str) -> String {
+        let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+        let command = format!("{} {flags}", common::python_agent(&agent));
+        let bot = json!({"name": name, "backend": "custom", "notify": false, "command": command});
+        self.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+    }
+
+    /// The session each of `bot`'s `session/fork` requests copied, oldest first.
+    fn forked(&self, bot: &str) -> Vec<String> {
+        let sessions = self.fixture_log(bot, "sessions.jsonl").into_iter().filter(|r| r["method"] == "session/fork");
+        sessions.map(|r| r["params"]["sessionId"].as_str().expect("a source").to_owned()).collect()
+    }
+
     // A chain runs in the bots' boxes, and each hop there starts a fresh agent process: a whole chain needs a minute
     // on a loaded Windows runner, not the 20 s the chat queue took.
     async fn wait_for(&self, bot: &str, predicate: impl Fn(&Value) -> bool) -> Value {
@@ -227,6 +246,62 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     let prompts = host.fixture_log("lead", "prompts.jsonl");
     assert_eq!(prompts.len(), 2);
     assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your message_bot request"));
+}
+
+#[tokio::test]
+async fn a_conversation_begins_as_a_fork_of_the_bots_own_chat_and_a_group_doesnt() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.forking_bot("reviewer").await;
+    host.call("send", json!({"botId": reviewer, "text": "what we talked about"})).await;
+    host.wait_for(&reviewer, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    host.wait_finished().await;
+    assert_eq!(host.forked("reviewer"), ["session"], "the chat's own session");
+    let prompts = host.fixture_log("reviewer", "prompts.jsonl");
+    let first = prompts.last().unwrap().as_str().unwrap();
+    assert!(first.contains("began as a copy of your own chat"), "{first}");
+
+    // The next request goes on in that session: nothing is forked or said again.
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    tokio::time::timeout(FLOW, async {
+        while host.fixture_log("reviewer", "prompts.jsonl").len() <= prompts.len() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the second request");
+    host.wait_finished().await;
+    assert_eq!(host.forked("reviewer").len(), 1);
+    let again = host.fixture_log("reviewer", "prompts.jsonl");
+    assert!(!again.last().unwrap().as_str().unwrap().contains("began as a copy"));
+
+    // A group's session starts new.
+    let group = json!({"name": "Room", "kind": "group", "members": [reviewer]});
+    let group = host.call("createBot", group).await["bot"]["id"].as_str().unwrap().to_owned();
+    host.call("send", json!({"botId": group, "text": "hello room"})).await;
+    host.wait_for(&group, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(host.forked("reviewer").len(), 1);
+}
+
+#[tokio::test]
+async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.fixture_bot("reviewer", "--fork --fork-fails").await;
+    host.call("send", json!({"botId": reviewer, "text": "what we talked about"})).await;
+    host.wait_for(&reviewer, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
+    host.wait_finished().await;
+    let opened = host.fixture_log("reviewer", "sessions.jsonl");
+    let opened: Vec<&str> = opened.iter().filter_map(|r| r["method"].as_str()).collect();
+    assert_eq!(opened, ["session/new", "session/fork", "session/new"]);
+    let prompts = host.fixture_log("reviewer", "prompts.jsonl");
+    assert!(!prompts.last().unwrap().as_str().unwrap().contains("began as a copy"));
 }
 
 #[tokio::test]

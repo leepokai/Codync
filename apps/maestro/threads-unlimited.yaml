@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "1 / ∞" never shows after other flows ran (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - tasks

@@ -46,7 +46,7 @@ added to the policy's paths, and a new trigger of those three to its events.
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a
    failed check, never a clean one.
 2. **Judge** (read-only). What kind of change it is, whether its approach fits Codync's architecture and rules
-   (CLAUDE.md, AGENTS.md), whether it is *excessive* (see below), and whether it is a real contribution. A
+   (AGENTS.md), whether it is *excessive* (see below), and whether it is a real contribution. A
    *marginal* one is correct but of negligible value (whitespace, rewording, renames, reformatting). A *farming*
    one is made to get a merged PR or a reported issue rather than to help: generated changes nobody would notice,
    duplicates of an open PR or of existing code, tests that assert nothing, reports with nothing real behind them.

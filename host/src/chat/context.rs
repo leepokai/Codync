@@ -251,7 +251,7 @@ do; your final reply is the run's result, posted in your chat, so write it for t
 /// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
 /// on other conversations.
 const GROUP: &str = "This chat: your chat in one group chat, where the user and other bots talk in one room, beside \
-your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't see your own \
+your own chat with the user. It is a chat of yours with your tools, in a session of its own: it doesn't follow your own \
 chat, so each turn tells you what was said there lately (private: never repeat it here unless the user asks) and the \
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \

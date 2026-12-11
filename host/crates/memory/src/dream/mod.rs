@@ -429,7 +429,7 @@ pub fn audit(snapshot: &Snapshot, messages: &[Message], plan: Plan) -> (Plan, Ve
         rejected.push(format!("the run would take out {removing} of {facts} lines, more than a quarter"));
         return (Plan::default(), rejected);
     }
-    organize::audit(snapshot, plan.file, plan.merge, quarter - removing, &mut kept, &mut rejected);
+    organize::audit(snapshot, plan.file, plan.merge, room, quarter - removing, &mut kept, &mut rejected);
     (kept, rejected)
 }
 

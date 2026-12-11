@@ -43,10 +43,16 @@ pub(super) fn headings(content: &str) -> Vec<&str> {
     content.lines().filter_map(heading).collect()
 }
 
-/// The facts under no heading: those above the file's first one. A frontmatter's lines aren't facts.
+/// Whether `line` starts a topic's section: a `## ` (or deeper) heading. A `# ` title above them is the document's.
+pub(super) fn starts_section(line: &str) -> bool {
+    line.trim_start().starts_with("##")
+}
+
+/// The facts under no heading: those above the file's first section, a title's included. A frontmatter's lines
+/// aren't facts.
 pub(super) fn unfiled(content: &str) -> Vec<&str> {
     let facts = files::facts(content);
-    let top = content.lines().take_while(|l| !l.trim_start().starts_with('#'));
+    let top = content.lines().take_while(|l| !starts_section(l));
     top.map(unmarked).filter(|l| facts.contains(l)).collect()
 }
 
@@ -110,12 +116,13 @@ pub(super) fn place(lines: &mut Vec<String>, topic: &str, line: String) -> Strin
     name
 }
 
-/// Keeps the filings and merges the rules allow into `kept`, and says why the others were dropped. `spare`: how many
-/// more lines this run may take out.
+/// Keeps the filings and merges the rules allow into `kept`, and says why the others were dropped. `room`: how many
+/// more changes this run may make (each merge is one); `spare`: how many more lines it may take out.
 pub(super) fn audit(
     snapshot: &Snapshot,
     filings: Vec<Filing>,
     merges: Vec<Merge>,
+    mut room: usize,
     mut spare: usize,
     kept: &mut Plan,
     rejected: &mut Vec<String>,
@@ -127,8 +134,10 @@ pub(super) fn audit(
         merge.shared &= snapshot.shared;
         merge.text = unmarked(&merge.text).into();
         let verdict = mergeable(snapshot, &merge).and_then(|()| {
+            let left = room.checked_sub(1).ok_or("the run already makes as many changes as it may")?;
             let cost = merge.lines.len() - 1;
             spare = spare.checked_sub(cost).ok_or("the run already takes out a quarter of the lines")?;
+            room = left;
             Ok(())
         });
         match verdict {

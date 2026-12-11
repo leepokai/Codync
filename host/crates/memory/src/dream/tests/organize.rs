@@ -234,3 +234,31 @@ fn reads_the_new_fields() {
     .unwrap();
     assert_eq!((plan.add[0].topic.as_str(), plan.file.len(), plan.merge[0].lines.len()), ("codync", 1, 2));
 }
+
+#[test]
+fn lines_under_a_title_are_still_filed() {
+    let conn = db();
+    seed(&conn, Author::Bot, "# Memory\n- Opens a PR\n\n## codync\n- Uses pnpm\n");
+    let plan = Plan { file: vec![filing("Opens a PR", "codync")], ..Plan::default() };
+    let (edits, rejected) = run(&conn, &[], plan);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    assert_eq!(main_after(&edits), "# Memory\n\n## codync\n- Uses pnpm\n- Opens a PR\n");
+}
+
+#[test]
+fn each_merge_counts_as_a_change_and_two_never_write_one_line() {
+    let filler = lines((0..40).map(|i| format!("Filler {i}")));
+    let pairs = (0..12).map(|i| [format!("Repeat {i} a"), format!("Repeat {i} b")]);
+    let conn = db();
+    seed(&conn, Author::Bot, &format!("{}{filler}", lines(pairs.clone().flatten())));
+    let merges = pairs.map(|[a, b]| merge(&[&a, &b], &format!("Repeat {a}"))).collect();
+    let (kept, rejected) =
+        audit(&snapshot(&conn, "a", false, "2026-10-17").unwrap(), &[], Plan { merge: merges, ..Plan::default() });
+    assert_eq!(kept.merge.len(), MAX_CHANGES);
+    assert!(rejected.iter().all(|r| r.contains("as many changes")), "{rejected:?}");
+
+    let same = [merge(&["Repeat 0 a", "Repeat 0 b"], "Repeats"), merge(&["Repeat 1 a", "Repeat 1 b"], "Repeats")];
+    let (edits, rejected) = run(&conn, &[], Plan { merge: same.into(), ..Plan::default() });
+    assert_eq!(main_after(&edits).matches("- Repeats\n").count(), 1, "{edits:?}");
+    assert!(rejected[0].contains("couldn't be made"), "{rejected:?}");
+}

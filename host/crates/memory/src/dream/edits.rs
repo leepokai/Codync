@@ -153,7 +153,7 @@ fn main_edit(
         if store::marked(conn, bot, &filed_mark(&filing.line))? {
             continue;
         }
-        let top = lines.iter().position(|l| l.trim_start().starts_with('#')).unwrap_or(lines.len());
+        let top = lines.iter().position(|l| organize::starts_section(l)).unwrap_or(lines.len());
         let Some(at) = find(&lines[..top], &filing.line) else { continue };
         let mut next = lines.clone();
         // As it is written, its own list marker too.
@@ -235,8 +235,12 @@ fn with(lines: &[String], text: &str) -> Vec<String> {
 }
 
 /// `lines` with the merge's lines replaced, where the first of them was, by its text; and the lines taken out.
-/// `None` when one of them is gone.
+/// `None` when one of them is gone, or its text is already there (another merge of the run wrote it).
 fn merged(lines: &[String], merge: &Merge) -> Option<(Vec<String>, Vec<String>)> {
+    let own = |l: &String| fingerprint(l) == fingerprint(&merge.text);
+    if find(lines, &merge.text).is_some() && !merge.lines.iter().any(own) {
+        return None;
+    }
     let mut at = merge.lines.iter().map(|l| find(lines, l)).collect::<Option<Vec<_>>>()?;
     at.sort_unstable();
     let first = *at.first()?;

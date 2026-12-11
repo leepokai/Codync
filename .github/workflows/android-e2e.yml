@@ -80,8 +80,8 @@ jobs:
         # Three tries, a minute apart: a plugin repository that doesn't answer fails the whole build.
         # A retry refreshes dependencies: Gradle caches the failed lookup, so a plain retry failed again in 3 s.
         run: |
-          tasks="--stacktrace :app:assembleDebug :app:assembleDebugAndroidTest"
-          ./gradlew $tasks || { sleep 60; ./gradlew --refresh-dependencies $tasks; } || { sleep 120; ./gradlew --refresh-dependencies $tasks; }
+          tasks=(--stacktrace :app:assembleDebug :app:assembleDebugAndroidTest)
+          ./gradlew "${tasks[@]}" || { sleep 60; ./gradlew --refresh-dependencies "${tasks[@]}"; } || { sleep 120; ./gradlew --refresh-dependencies "${tasks[@]}"; }
       - uses: actions/upload-artifact@v4
         with:
           name: android-e2e-apks

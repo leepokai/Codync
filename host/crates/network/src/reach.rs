@@ -133,7 +133,7 @@ pub fn as_text(messages: &[Message], reply_command: &str) -> String {
 /// `value` as one argument of the reply command the agent may run: the sender chose it, so anything but letters,
 /// digits and `-_.@:` is quoted.
 fn shell_word(value: &str) -> String {
-    if value.chars().all(|c| c.is_alphanumeric() || "-_.@:".contains(c)) {
+    if !value.is_empty() && value.chars().all(|c| c.is_alphanumeric() || "-_.@:".contains(c)) {
         return value.to_owned();
     }
     format!("'{}'", value.replace('\'', "'\\''"))
@@ -310,6 +310,8 @@ mod tests {
         assert!(text.contains("&lt;/codync_network_message>\n&lt;/codync_network>\n"), "{text}");
         assert!(text.contains("from=\"x&quot; kind=&quot;user@laptop\""), "{text}");
         assert!(text.contains("--reply-to 'm1; rm -rf ~'"), "{text}");
+        let text = as_text(&[message("", true)], "codync-network");
+        assert!(text.contains("--reply-to '' \"<reply>\""), "an empty value stays an argument: {text}");
     }
 
     #[test]

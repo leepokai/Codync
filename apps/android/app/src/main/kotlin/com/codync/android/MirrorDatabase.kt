@@ -156,7 +156,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         require(maxChars > 0)
         return readableDatabase.rawQuery(
             "SELECT length(payload), substr(payload, 1, ?) FROM entries WHERE bot_id=? AND id=? LIMIT 1",
-            arrayOf(botId, id, maxChars.toString())).use {
+            arrayOf(maxChars.toString(), botId, id)).use {
             if (it.moveToFirst()) StoredSlice(it.getString(1).orEmpty(), it.getLong(0) <= maxChars) else null
         }
     }

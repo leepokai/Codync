@@ -18,6 +18,7 @@ impl App {
         let mut bots: Vec<&Bot> = self
             .bots
             .values()
+            .filter(|b| !b.conversation)
             .filter(|b| want.is_none_or(|m| b.roster_mark() == m))
             .filter(|b| fuzzy(q, &[&b.name, &b.backend]) || contains(q, &[&b.cwd, &b.last_message]))
             .collect();
@@ -85,8 +86,16 @@ impl App {
             } else {
                 "Thinking details off"
             }),
+            Action::RoutineRuns => self.toggle_routine_runs(),
             Action::Keys => self.overlays.push(Overlay::Help(Editor::default())),
         }
+    }
+
+    /// Show routine runs: this terminal's chats draw routines' run lines, or leave them out.
+    fn toggle_routine_runs(&mut self) {
+        let on = super::super::routine_runs::toggle();
+        self.track(Reported::RoutineRunsShown { on });
+        self.flash(if on { "Routine runs show in the chats" } else { "Routine runs hidden from the chats" });
     }
 
     pub(super) fn overlay_key(&mut self, k: KeyEvent) {
@@ -166,7 +175,6 @@ impl App {
             Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
-            Overlay::BotChat(c) => Self::bot_chat_key(c, k),
             Overlay::Thread(s) => self.thread_key(s, k),
             Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),

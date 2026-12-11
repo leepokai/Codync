@@ -41,7 +41,7 @@ struct SettingsView: View {
 
             LanguageSettings()
 
-            ThinkingDetailsSettings()
+            ChatSettings()
 
             ShortcutLeadSettings()
 
@@ -99,7 +99,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
         }
-        .codyncDialog("Start over?", isPresented: $confirmStartOver,
+        .confirmation("Start over?", isPresented: $confirmStartOver,
                       message: "Signs out of every account and forgets every computer on this iPhone, then shows the welcome again. Your computers keep their bots and chats; pair again to use them.") {
             [DialogAction("Start over", destructive: true) { Task { await app.startOver() } }]
         }

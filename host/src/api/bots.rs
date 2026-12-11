@@ -247,7 +247,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let hub = hub.clone();
             let switched =
                 tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, &pick)).await??;
-            json!({"agentChanged": switched.agent, "loginChanged": switched.login, "onFallback": switched.on_fallback.as_str()})
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login, "onFallback": switched.on_fallback.as_str(),
+                "threadSettings": switched.thread_settings})
+        }
+        // The user changes one of their threads' permissions (`mode`), Fast mode (`fastMode`) or compaction
+        // (`compaction`) from its model panel: its own, or with Thread settings on the bot's threads'. `follow`: what
+        // it keeps of its own goes, and it follows its bot's threads again.
+        "setThreadOptions" => {
+            let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let options = work::ThreadOptions {
+                mode: b["mode"].as_str().map(str::to_owned),
+                fast_mode: b["fastMode"].as_bool(),
+                compaction: if b["compaction"].is_null() {
+                    None
+                } else {
+                    Some(serde_json::from_value(b["compaction"].clone())?)
+                },
+                follow: b["follow"] == true,
+            };
+            let hub = hub.clone();
+            let applied =
+                tokio::task::spawn_blocking(move || work::set_thread_options(&hub, &bot, &task, &options)).await??;
+            json!({"applied": applied.as_str()})
         }
         // The user renames one of their threads (`title`), from its ⋯ menu.
         "renameWork" => {
@@ -284,9 +305,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"entries": hub.store.history(bot, before, limit)?})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
-        "botConversation" => {
-            json!({"entries": hub.store.bot_conversation(str_arg(&b, "botId")?, str_arg(&b, "peerId")?, 200)?})
-        }
         "createBot" => {
             let mut b = b;
             // Only a bot's `create_bot` records who made one.

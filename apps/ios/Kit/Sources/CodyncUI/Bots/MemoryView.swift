@@ -63,7 +63,7 @@ struct MemoryCard: View {
         .codyncSheet(item: $sheet) { sheet in
             if let memory { MemorySheetContent(sheet: sheet, memory: memory, bot: bot) }
         }
-        .codyncDialog(bothOnTitle, isPresented: Binding(get: { bothOn != nil }, set: { if !$0 { bothOn = nil } }),
+        .confirmation(bothOnTitle, isPresented: Binding(get: { bothOn != nil }, set: { if !$0 { bothOn = nil } }),
                       message: bothOnMessage, onCancel: { Analytics.shared.capture(.memoryBothOnAnswered(confirmed: false)) }) {
             let which = bothOn
             return [DialogAction("Turn on") {
@@ -75,10 +75,12 @@ struct MemoryCard: View {
                 }
             }]
         }
-        .codyncDialog("Forget this?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+        .confirmation("Forget this?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
                       message: "No bot or dreaming will write it back.") {
-            [DialogAction("Forget", destructive: true) {
-                if let fact = forgetting { memory?.editInPlace(.line(old: fact.text, new: nil), shared: fact.shared) }
+            // Taken now: the system dialog clears `forgetting` before it runs the action.
+            let target = forgetting
+            return [DialogAction("Forget", destructive: true) {
+                if let fact = target { memory?.editInPlace(.line(old: fact.text, new: nil), shared: fact.shared) }
             }]
         }
     }

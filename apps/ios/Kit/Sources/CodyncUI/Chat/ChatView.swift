@@ -11,13 +11,15 @@ public struct ChatView: View {
     public init(botId: String) { self.botId = botId }
     @Environment(BotStore.self) var model
     @State var showTrace = false
+    @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
     /// The message whose text is open for selecting a part to reply to.
     @State var selectingText: Entry?
     /// The message a rewind waits to be confirmed for.
     @State var rewinding: RewindTarget?
-    @State var botChat: BotChatTarget?
+    /// The conversation between bots a row in this chat opened.
+    @State var pushedChat: PushedChat?
     @State var openArtifact: ArtifactTarget?
     @State var openCall: Entry?
     @State var editingGroup = false
@@ -30,6 +32,8 @@ public struct ChatView: View {
     /// The chat stays on the newest message until the reader scrolls away.
     @State var following = true
     @State var loadingEarlier = false
+    /// The earlier-messages row is on screen.
+    @State var earlierInSight = false
     /// Find in the conversation; nil while its bar is closed.
     @State var find: ConversationFind?
     /// Bumped to bring the shown match's message into view (a new text, a step).
@@ -164,7 +168,6 @@ public struct ChatView: View {
                     reply(to: e.replyQuote(part: part))
                 }
             }
-            .codyncSheet(item: $botChat) { BotConversationView(botId: botId, peerId: $0.id) }
             .codyncSheet(item: $openArtifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $openCall) { CallConversationView(line: $0) }
             .codyncSheet(item: $details) { request in
@@ -178,6 +181,7 @@ public struct ChatView: View {
             .codyncSheet(isPresented: $editingGroup) {
                 if let bot { GroupEditorView(group: bot) }
             }
+            .conversationDestination($pushedChat, model: model)
             // The stack's root carries no store: the pushed thread gets this chat's.
             .navigationDestination(item: $pushedThread) {
                 ThreadChatView(botId: $0.botId, task: $0.task)
@@ -227,6 +231,13 @@ public struct ChatView: View {
         }
     }
 
+    /// A bot-to-bot request's row: their conversation, pushed over this chat.
+    private func openConversation(_ id: String) {
+        let found = model.bots[id] != nil
+        Analytics.shared.capture(.conversationOpened(found: found))
+        if found { pushedChat = PushedChat(id: id) }
+    }
+
     /// The chat's row that shows the entry `id`.
     private func rowId(of id: String) -> String? {
         chatItems.first { if case .entry(let e, _) = $0.kind { e.id == id } else { false } }?.id
@@ -235,7 +246,7 @@ public struct ChatView: View {
     /// Open Live Mode from Shortcuts: closes whatever covers the chat, then starts the call.
     private func startShortcutCall() {
         showTrace = false
-        botChat = nil
+        pushedChat = nil
         openArtifact = nil
         editingGroup = false
         details = nil
@@ -250,8 +261,6 @@ public struct ChatView: View {
         switch item.kind {
         case .separator(let date):
             TimeSeparator(date: date)
-        case .exchanges(let group):
-            BotMessageRow(group: group) { botChat = BotChatTarget(id: group.peerId) }
         case .requests(let entries):
             RequestRun(entries: entries) { e in
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
@@ -274,14 +283,15 @@ public struct ChatView: View {
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
                         openPlanThread: { id in pushedThread = model.task(id, of: botId).map { PushedThread(botId: botId, task: $0) } },
-                        openGroupTask: { openGroupTask($0) })
+                        openGroupTask: { openGroupTask($0) },
+                        openConversation: { openConversation($0) })
                     .equatable()
             }
         }
     }
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-    private var rewinds: Bool { model.rewinds && bot?.isGroup == false && model.mismatch == nil }
+    private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }
@@ -381,14 +391,29 @@ public struct ChatView: View {
     }
 }
 
+/// A conversation pushed over the chat its row is in.
+struct PushedChat: Hashable, Identifiable {
+    var id: String
+}
+
+extension View {
+    /// The conversation a row opened, as the same page a group has; Back returns here.
+    func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore) -> some View {
+        navigationDestination(item: chat) {
+            // A pushed destination doesn't inherit this view's environment objects.
+            ChatView(botId: $0.id)
+                .environment(model)
+                .toolbar(.hidden, for: .tabBar)
+        }
+    }
+}
+
 // MARK: - Chat model
 
 struct ChatItem: Identifiable {
     enum Kind {
         case separator(Date)
         case entry(Entry, groupStart: Bool)
-        /// Main chat only: consecutive bot-to-bot exchanges with one peer.
-        case exchanges(BotExchangeGroup)
         /// Approvals in a row that ended alike, as one line.
         case requests([Entry])
         /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
@@ -403,19 +428,19 @@ struct ChatItem: Identifiable {
     private static let routineRunGap: TimeInterval = 65 * 60
 
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
-    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Runs of
-    /// bot exchanges with one peer fold into one item, approvals in a row that ended alike into one, and so do
-    /// one routine's runs in a row (up to `routineRunGap` apart, with no separator between them).
+    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Approvals in a
+    /// row that ended alike fold into one item, and so do one routine's runs in a row (up to `routineRunGap`
+    /// apart, with no separator between them).
     static func build(_ entries: [Entry]) -> [ChatItem] {
         var out: [ChatItem] = []
         var lastDate: Date?
         var lastAuthor: String?
-        for slot in BotExchangeGroup.collapse(entries) {
-            let date = slot.date
+        for e in entries where e.isChat {
+            let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
             // distinguish them; only real nonces identify optimistic echoes.
-            let id = if case .entry(let e) = slot, e.kind == "user", let nonce = e.data.clientNonce, !nonce.isEmpty { "user-\(nonce)" } else { slot.id }
-            if case .entry(let e) = slot, let routine = e.routineRun, let last = out.last {
+            let id = if e.kind == "user", let nonce = e.data.clientNonce, !nonce.isEmpty { "user-\(nonce)" } else { e.id }
+            if let routine = e.routineRun, let last = out.last {
                 let line: (latest: Entry, count: Int)? = switch last.kind {
                 case .entry(let prev, _): (prev, 1)
                 case .routineRuns(let prev, _, let count): (prev, count)
@@ -432,27 +457,21 @@ struct ChatItem: Identifiable {
                 lastAuthor = nil
             }
             lastDate = date
-            switch slot {
-            case .exchanges(let group):
-                out.append(ChatItem(id: id, kind: .exchanges(group)))
-                lastAuthor = nil
-            case .entry(let e):
-                if let ending = Request.ending(e), let last = out.last {
-                    switch last.kind {
-                    case .entry(let prev, _) where Request.ending(prev) == ending:
-                        out[out.count - 1] = ChatItem(id: last.id, kind: .requests([prev, e]))
-                        continue
-                    case .requests(let run) where run.first.flatMap(Request.ending) == ending:
-                        out[out.count - 1] = ChatItem(id: last.id, kind: .requests(run + [e]))
-                        continue
-                    default: break
-                    }
+            if let ending = Request.ending(e), let last = out.last {
+                switch last.kind {
+                case .entry(let prev, _) where Request.ending(prev) == ending:
+                    out[out.count - 1] = ChatItem(id: last.id, kind: .requests([prev, e]))
+                    continue
+                case .requests(let run) where run.first.flatMap(Request.ending) == ending:
+                    out[out.count - 1] = ChatItem(id: last.id, kind: .requests(run + [e]))
+                    continue
+                default: break
                 }
-                // In a group each bot is its own author.
-                let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? "")" : e.kind
-                out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
-                lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
             }
+            // In a group each bot is its own author.
+            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? "")" : e.kind
+            out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
+            lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
         }
         return out
     }
@@ -541,9 +560,10 @@ extension ChatView {
     /// scrolls up; the chat follows the newest message until they scroll away, and a reply is
     /// revealed steadily as it's written.
     /// What voice calls carried shows in each call's conversation, not in the chat.
-    /// Messages waiting behind the bot's work show above the composer instead.
+    /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
+    /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy))
+        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.
@@ -555,11 +575,13 @@ extension ChatView {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .accessibilityLabel("Loading earlier messages")
-                    // A chat shorter than the screen never scrolls, so showing the row is the trigger.
-                    .onAppear { showEarlier() }
+                    // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
+                    // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                    .onAppear { earlierInSight = true; showEarlier() }
+                    .onDisappear { earlierInSight = false }
             })
         }
-        if items.isEmpty, let bot {
+        if items.isEmpty, let bot, !bot.isConversation {
             rows.append(ConversationRow("intro") {
                 if bot.isGroup { GroupIntroCard(group: bot).padding(.top, 40) } else { IntroCard(bot: bot).padding(.top, 40) }
             })
@@ -597,8 +619,10 @@ extension ChatView {
         guard moreOnComputer, !loadingEarlier else { return }
         loadingEarlier = true
         Task {
-            await model.loadOlder(botId)
+            let brought = await model.loadOlder(botId)
             loadingEarlier = false
+            // Still in sight: the page didn't fill the screen. One that brought nothing (failed) waits for the row to show anew.
+            if brought, earlierInSight { showEarlier() }
         }
     }
 
@@ -632,6 +656,8 @@ extension ChatView {
     }
 
     private func openDetails() {
+        // A conversation between bots is nobody's group to edit.
+        if bot?.isConversation == true { return }
         if bot?.isGroup == true { editingGroup = true } else { details = DetailsRequest() }
     }
 

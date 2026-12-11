@@ -48,6 +48,14 @@ enum class WaitKind {
 data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null, val at: Long? = null)
 
 /**
+ * How a thread is approved: the [mode] it works in on the agent it runs on (its bot's threads', or that agent's stand-in
+ * for it; null: the agent's default), and whether it keeps any of its permissions, Fast mode or summarizing of its own
+ * ([own]: started with them, or picked in its model panel) rather than its bot's threads'.
+ */
+@Serializable
+data class ThreadPermissions(val mode: String? = null, val own: Boolean = false)
+
+/**
  * The fallback step a thread runs on (its row's `fallback`, only while on one): the step, its agent, login and model, the
  * login it fell back from ([head]) and how that rests ([headRest]); [headBack]: that login rests no more, so the thread's
  * next turn goes back to it.
@@ -113,6 +121,16 @@ data class Worktree(val branch: String, val path: String = "")
     fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
 }
 
+/** A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+ *  here) or the card's own words. */
+@Serializable data class TaskCard(val id: String, val agent: String? = null, val tool: String? = null, val title: String? = null) {
+    fun ask(tr: (String) -> String): String? = when {
+        agent != null -> fill(tr("Needs {agent} sign-in"), "agent" to agent)
+        tool != null -> tr(tool)
+        else -> title?.takeIf { it.isNotEmpty() }
+    }
+}
+
 /** One piece of work in a bot's box (`bot.work`). */
 @Serializable
 data class WorkTask(
@@ -173,6 +191,12 @@ data class WorkTask(
     val origin: ThreadOrigin? = null,
     /** Its thread runs on an agent, login or model the user picked for it, not its bot's: it can follow the bot again. */
     val pinned: Boolean = false,
+    /** How its thread is approved, changed in its model panel (`setThreadOptions`); null from an older host. */
+    val permissions: ThreadPermissions? = null,
+    /** Its thread asks its agent for Fast mode; false from an older host. */
+    val fastMode: Boolean = false,
+    /** When its thread's conversation is summarized; null where Codync doesn't, and from an older host. */
+    val compaction: Compaction? = null,
     /** The fallback step its thread runs on; null on its own (and from an older host). Its [runsOn], [model] and
      *  [loginProfile] are that step's then. */
     val fallback: ThreadFallback? = null,
@@ -197,6 +221,8 @@ data class WorkTask(
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
     val planOpen: Boolean = false,
+    /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
+    val card: TaskCard? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -283,14 +309,20 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
+            // Its footer's settings, each read on its own: one this app can't read is none.
+            val fastMode = (fields["fastMode"] as? JsonPrimitive)?.booleanOrNull == true
+            val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
+                ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
+            val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
-                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen)
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
+                    fastMode = fastMode, compaction = compaction, card = card)
         }
     }
 }

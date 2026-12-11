@@ -18,56 +18,25 @@ import java.io.File
 class ChatLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    private fun exchange(id: String, seq: Long, chat: String, source: String, target: String, text: String, reply: String? = null,
-        status: String = "completed", detail: String? = null) =
-        Entry(id, seq, chat, rev = seq, kind = "notice", createdAt = System.currentTimeMillis() - 60_000 + seq, data = buildJsonObject {
-            put("text", text); put("status", status)
-            put("botMessage", buildJsonObject {
-                put("sourceBotId", source); put("targetBotId", target); put("text", text)
-                reply?.let { put("reply", it) }; detail?.let { put("detail", it) }
-            })
-        })
-
-    @Test fun aBotToBotMessageIsOneLineThatOpensTheirConversation() {
+    @Test fun aRequestToAnotherBotIsOneLineThatLeadsToTheirConversation() {
         assumeTrue(Build.PRODUCT.startsWith("sdk"))
         val store = previewStore()
-        val dex = Bot("exchange-preview", "Dex"); val miles = Bot("miles-preview", "Miles")
-        val request = "Investigate the connection error."
-        val answer = "The caller cancelled while audio was connecting."
-        val state = AppState(previewComputer, loading = false, selectedBot = dex.id, bots = listOf(dex, miles),
+        val dex = Bot("link-preview", "Dex"); val miles = Bot("miles-preview", "Miles")
+        val both = Bot("conversation-preview", "Dex ⇄ Miles", kind = "group", members = listOf(dex.id, miles.id), conversation = BotConversation())
+        val link = Entry("link", 1, dex.id, rev = 1, kind = "notice", createdAt = System.currentTimeMillis(), data = buildJsonObject {
+            put("text", "Review the fix.")
+            put("conversation", buildJsonObject { put("id", both.id); put("name", miles.name); put("status", "sent") })
+        })
+        val state = AppState(previewComputer, loading = false, selectedBot = dex.id, bots = listOf(dex, miles, both),
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct),
-            historyEnd = mapOf(dex.id to HistoryEnd.Complete), entries = listOf(exchange("bot-message", 1, dex.id, miles.id, dex.id, request, answer)))
+            historyEnd = mapOf(dex.id to HistoryEnd.Complete), entries = listOf(link))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
-        // The chat keeps one line (iOS `BotMessageRow`), not the messages themselves.
-        compose.onNodeWithContentDescription("Message from Miles").assertIsDisplayed()
-        compose.onNodeWithText(request).assertDoesNotExist()
+        compose.onNodeWithText("Talking with Miles").assertIsDisplayed()
+        compose.onNodeWithText("· Working", substring = true).assertIsDisplayed()
         if (InstrumentationRegistry.getArguments().getString("layoutSnapshots") == "true") {
             val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
             File(compose.activity.cacheDir, "bot-message-preview.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        compose.onNodeWithContentDescription("Message from Miles").performClick()
-        // The conversation, oldest first: Miles's request, then Dex's reply.
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(answer).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle() // the sheet has finished sliding up
-        compose.onNodeWithContentDescription("Dex and Miles").assertIsDisplayed()
-        val asked = compose.onNodeWithText(request).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val replied = compose.onNodeWithText(answer).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue(asked.bottom <= replied.top)
-    }
-
-    @Test fun consecutiveExchangesWithOneBotAreOneLineThatSaysWhenOneFailed() {
-        assumeTrue(Build.PRODUCT.startsWith("sdk"))
-        val store = previewStore()
-        val dex = Bot("exchange-run-preview", "Dex"); val miles = Bot("miles-run-preview", "Miles")
-        val state = AppState(previewComputer, loading = false, selectedBot = dex.id, bots = listOf(dex, miles),
-            connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct),
-            historyEnd = mapOf(dex.id to HistoryEnd.Complete), entries = listOf(
-                exchange("asked", 1, dex.id, dex.id, miles.id, "Review the fix.", "Looks good."),
-                exchange("failed", 2, dex.id, dex.id, miles.id, "Ship it.", status = "failed", detail = "Recipient stopped.")))
-        compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
-        compose.onNodeWithContentDescription("2 messages with Miles, failed").assertIsDisplayed()
-        compose.onNodeWithText("Review the fix.").assertDoesNotExist()
-        compose.onNodeWithText("Recipient stopped.").assertDoesNotExist()
     }
 
     @Test fun aShortConversationStartsAtTheTopAndRetainsContextActions() {
@@ -124,7 +93,7 @@ class ChatLayoutTest {
         val second = "And run the linter before you finish."
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot),
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct),
-            historyEnd = mapOf(bot.id to HistoryEnd.Complete), hello = buildJsonObject { put("version", "2.39.0") }, entries = listOf(
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) }, entries = listOf(
                 user("asked", 1, "Add a weekly totals helper.", "sent"), user("queued-1", 2, first, "queued"), user("queued-2", 3, second, "queued")))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
         // Each waits once, on the composer, oldest first; the chat shows only what went out.
@@ -140,11 +109,6 @@ class ChatLayoutTest {
             val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
             File(compose.activity.cacheDir, "queued-messages-preview.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        // An older computer can't take them now or back: they only wait.
-        compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state.copy(hello = buildJsonObject { put("version", "2.38.0") }), store, {}) } } }
-        compose.onAllNodesWithText(first).assertCountEquals(1)
-        compose.onAllNodesWithContentDescription("Send now").assertCountEquals(0)
-        compose.onAllNodesWithContentDescription("Remove").assertCountEquals(0)
     }
 
     @Test fun theTitleOpensTheBotsDetailsOnDetails() {
@@ -152,7 +116,7 @@ class ChatLayoutTest {
         val store = previewStore()
         val bot = Bot("details-preview", "Scout")
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot), historyEnd = mapOf(bot.id to HistoryEnd.Complete),
-            hello = buildJsonObject { put("version", ARTIFACTS_HOST) })
+            hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) })
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
         compose.onNode(chatTitle).performClick()
         // Details first, with the routines; then Library, Memory and Settings, as on the iPhone.

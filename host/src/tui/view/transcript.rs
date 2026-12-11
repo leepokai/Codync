@@ -4,10 +4,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::super::app::{App, Bot, Click, Entry, Exchange, Item, Kind, Outcome, Status, group};
+use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
-use super::avatar::{Mood, large, person};
+use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
@@ -82,15 +82,10 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
     }
     // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace.
-    for item in group(&b.id, &entries) {
+    for item in group(&entries, super::super::routine_runs::shown()) {
         match item {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, &info, width);
-            }
-            Item::Group(g) => {
-                let from = out.lines.len();
-                let lead = format!("{} messages with ", g.count);
-                bot_message_line(&mut out, app, g.first, (&g.peer, g.peer_name.as_deref()), &lead, g.failed, from);
             }
             Item::Runs { last, count } => {
                 gap(&mut out);
@@ -118,6 +113,10 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
 
 /// An empty chat: who this is and how it works.
 fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
+    // A conversation of two bots starts with what one asked: nothing to introduce.
+    if b.conversation {
+        return;
+    }
     let t = theme();
     out.lines.push(Line::default());
     if !b.group {
@@ -229,7 +228,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             let from = out.lines.len();
             let (name, color) = match author {
                 Some(a) => (a.name.clone(), a.color.as_str()),
-                None => ("A deleted bot".to_owned(), "gray"),
+                // A conversation's other side elsewhere isn't a bot here.
+                None => (app.author_name(e.data["author"].as_str()), "gray"),
             };
             out.lines.push(Line::from(vec![
                 Span::styled(format!(" {name}"), name_style(color)),
@@ -315,10 +315,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         Kind::Notice => {
             let from = out.lines.len();
-            if let Some(x) = Exchange::of(&b.id, e) {
-                let lead = format!("{} ", x.verb());
-                let failed = matches!(x.outcome, Outcome::Failed(_));
-                bot_message_line(out, app, e, (x.peer(), x.peer_name.as_deref()), &lead, failed, from);
+            if let Some(link) = e.conversation_link() {
+                conversation_lines(out, app, e, link, width);
                 return;
             }
             let text = if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
@@ -481,37 +479,40 @@ pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
-/// A bot-to-bot exchange, or a run of them, as one compact line ("· Messaged ▌O▐ Owen",
-/// "· 3 messages with ▌O▐ Owen"); click opens the conversation with `peer`.
-/// Only a failure is marked: its text lives in the conversation sheet. A peer on another
-/// computer goes by the name its exchanges carry.
-fn bot_message_line(
-    out: &mut Built,
-    app: &App,
-    e: &Entry,
-    (peer, remote): (&str, Option<&str>),
-    lead: &str,
-    failed: bool,
-    from: usize,
-) {
+/// A request between two bots, in a chat it came from: who this bot is talking with, then what was asked and how it
+/// stands. A click or `↵` opens their conversation.
+fn conversation_lines(out: &mut Built, app: &App, e: &Entry, (id, name, status): (&str, &str, &str), width: usize) {
     let t = theme();
     gap(out);
-    let (name, color) =
-        app.bots.get(peer).map_or((remote.unwrap_or("A deleted bot"), "gray"), |p| (p.name.as_str(), p.color.as_str()));
-    let mark = if failed { Span::styled(" × ", t.red) } else { Span::styled(" · ", t.dim) };
-    let mut line = vec![
-        Span::styled(lead.to_owned(), t.secondary),
-        person(app, peer),
-        Span::raw(" "),
-        Span::styled(name.to_owned(), name_style(color)),
-    ];
-    if failed {
-        line.push(Span::styled(" · failed", t.red));
+    let from = out.lines.len();
+    let open = matches!(status, "queued" | "sent");
+    let waiting = open && app.bots.get(id).is_some_and(|b| b.waiting > 0);
+    let state = tr(match status {
+        _ if waiting => "Waiting for you",
+        _ if open => "Working",
+        "completed" => "Replied",
+        "cancelled" => "Cancelled",
+        _ => "Didn't complete",
+    });
+    let title = tr(if open { "Talking with {name}" } else { "Conversation with {name}" });
+    let title = truncate(&fill(&title, &[("name", name)]), width.saturating_sub(5));
+    let (mark, tone) = match status {
+        _ if waiting => (" ◆ ", t.amber),
+        "failed" => (" × ", t.red),
+        _ => (" · ", t.secondary),
+    };
+    // The state is never cut off: what was asked gives way to it.
+    let room = width.saturating_sub(w(&state) + 7);
+    let asked = truncate(e.text().lines().next().unwrap_or_default(), room);
+    let detail = if asked.is_empty() { state.into_owned() } else { format!("{asked} · {state}") };
+    for line in [
+        vec![Span::styled(mark, tone), Span::styled(format!("{title} ›"), t.text)],
+        vec![Span::raw("   "), Span::styled(detail, tone)],
+    ] {
+        let wide = u(line.iter().skip(1).map(|s| w(&s.content)).sum());
+        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
+        out.lines.push(Line::from(line));
     }
-    let width = u(line.iter().map(|s| w(&s.content)).sum());
-    out.buttons.push((out.lines.len(), 3, width, Click::BotChat(e.id.clone())));
-    line.insert(0, mark);
-    out.lines.push(Line::from(line));
     out.messages.push((e.id.clone(), from, out.lines.len()));
 }
 

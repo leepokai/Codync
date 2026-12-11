@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -23,6 +24,8 @@ session_params = {}
 # The mode the session is in, and how many times the host switched it.
 current_mode = None
 switches = 0
+# The session this process opened: a fork's has an id of its own.
+session_id = "session"
 
 
 def send(value):
@@ -31,7 +34,7 @@ def send(value):
 
 
 def update(value):
-    send({"method": "session/update", "params": {"sessionId": "session", "update": value}})
+    send({"method": "session/update", "params": {"sessionId": session_id, "update": value}})
 
 
 def mcp_call(server_name, tool, arguments):
@@ -76,8 +79,10 @@ def team_call(target, message):
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json; what the turn replies."""
-    response = team_call(json.loads(pathlib.Path("handoff.json").read_text())["target"], "CHAIN")
+    """Hands the chain on to the bot in handoff.json, after the pause it asks for (seconds); what the turn replies."""
+    handoff = json.loads(pathlib.Path("handoff.json").read_text())
+    time.sleep(handoff.get("pause", 0))
+    response = team_call(handoff["target"], "CHAIN")
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 
@@ -91,12 +96,28 @@ def readable(text):
         text = text[: request.span[0]] + said + "\n\n" + asked + text[request.span[1] :]
     return text
 
+# A request's turn in two bots' conversation: the request is the lead's last paragraph.
+REQUEST = re.compile(r"sent you this request \(id ([^)]+)\).*?A server meant to keep running can stay\.\n\n(.*)\n\nIt's your turn, [^\n]*\.", re.S)
+
 
 def prompt(request):
     # Commands and the prompts the tests check are read as their words, without the tag around a user message.
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    # The commands below read a request's own words, as sent.
+    found = REQUEST.search(text)
+    answering = found.group(1) if found else None
+    if found:
+        asker = re.search(r'message_bot \(botId "([^"]+)"', text)
+        text = found.group(2)
+        if text.startswith("ANSWER "):
+            # Answers with the tool, then says something only the conversation keeps.
+            response = mcp_call("team", "message_bot", {"botId": asker.group(1), "replyTo": answering, "message": text[7:]})
+            assert not response.get("isError"), response
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
+            send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+            return
     if "Question:\nTRY_TOOL" in text:
         # A side question whose agent tries a tool anyway: says what the session offered it and whether the call
         # got anywhere. `chat/side` must answer with no tool at all.
@@ -112,7 +133,7 @@ def prompt(request):
         if "--no-claude" in sys.argv:
             # An agent with tools of its own asks before one: the answer and the mode it was held in.
             send({"id": "permission", "method": "session/request_permission", "params": {
-                "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
+                "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
             permission.wait(10)
@@ -161,9 +182,7 @@ def prompt(request):
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     if text.split("\n\n")[-1] == "REPORT":
-        if "Your final reply goes back to" in text:
-            # A request is a task in the bot's box, and its thread has no send_message.
-            assert "send_message" not in chat_tools(), "a thread lists no send_message"
+        if answering:
             reply = "Answer for the requesting bot"
         else:
             response = mcp_call("chat", "send_message", {"text": "Report for the user"})
@@ -177,10 +196,6 @@ def prompt(request):
     # A note the host adds after the user's words for some agents (Claude Code's add_task hint) isn't the command.
     if strip_tags(text, "codync_note").split("\n\n")[-1] == "CHAIN":
         reply = chain()
-        if "Your final reply goes back to" in text:
-            # A request turn messages no one: it hands the chain back in its reply.
-            assert "answering another bot's request" in reply, reply
-            reply = "CHAIN back"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
@@ -200,7 +215,7 @@ def prompt(request):
             assert not sent.get("isError"), sent
         if command == "ASK_PERMISSION":
             send({"id": "permission", "method": "session/request_permission", "params": {
-                "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
+                "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
         fields = body.split("|")
@@ -254,7 +269,7 @@ def prompt(request):
         return
     if "PERMISSION" in text:
         send({"id": "permission", "method": "session/request_permission", "params": {
-            "sessionId": "session", "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
+            "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file"},
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
         }})
     while "BLOCK" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
@@ -304,8 +319,12 @@ def prompt(request):
         send({"id": request["id"], "result": {"stopReason": "refusal"}})
     else:
         if "EMPTY" not in text:
+            # Without the instructions Codync adds after the user's words when a session predates them: every
+            # session here is named "session", so a bot's own chat can find the ones its conversation saved.
+            added = first(text, "codync_note", kind="instructions")
+            words = text[: added.span[0]].rstrip("\n") if added else text
             update({"sessionUpdate": "agent_message_chunk", "content": {
-                "type": "text", "text": "reply: " + text.split("\n\n")[-1],
+                "type": "text", "text": "reply: " + words.split("\n\n")[-1],
             }})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
 
@@ -318,12 +337,19 @@ for line in sys.stdin:
         # `--no-claude`: an agent that isn't Claude Code, whose sessions keep their own tools.
         if "--no-claude" not in sys.argv:
             caps["_meta"] = {"claudeCode": {}}
+        # `--fork`: it can copy a session (`session/fork`).
+        if "--fork" in sys.argv:
+            caps["sessionCapabilities"] = {"fork": {}}
         send({"id": request["id"], "result": {"agentCapabilities": caps}})
-    elif method in ("session/new", "session/load"):
+    elif method in ("session/new", "session/load", "session/fork"):
         servers = request["params"]["mcpServers"]
         session_params = request["params"]
         with open("sessions.jsonl", "a") as log:
             log.write(json.dumps(request) + "\n")
+        # `--fork-fails`: it offers `session/fork` and refuses every one.
+        if method == "session/fork" and "--fork-fails" in sys.argv:
+            send({"id": request["id"], "error": {"code": -32000, "message": "fixture failure"}})
+            continue
         pathlib.Path("servers.json").write_text(json.dumps(request["params"]["mcpServers"]))
         # modes.json in the bot's folder: the session modes this agent lists (none without it).
         listed = pathlib.Path("modes.json")
@@ -340,7 +366,9 @@ for line in sys.stdin:
             else:
                 listed = pair[:1] if listing == "--modes=auto" else pair
                 modes = {"modes": {"currentModeId": current_mode, "availableModes": listed}}
-        send({"id": request["id"], "result": {"sessionId": "session", **modes}})
+        # A reopen names the session it takes up again.
+        session_id = "forked" if method == "session/fork" else request["params"].get("sessionId", "session")
+        send({"id": request["id"], "result": {"sessionId": session_id, **modes}})
     elif method == "session/prompt":
         cancel = threading.Event()
         permission = threading.Event()

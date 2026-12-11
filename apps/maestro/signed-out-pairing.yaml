@@ -4,6 +4,7 @@
 # `codync-host pair --json`, and, while it runs, `codync-host access approve <code>` with the code the phone shows.
 # Pairing finishes setup, so it runs on its own, apart from `smoke`:
 #   maestro --device "<simulator udid>" test --include-tags signed-out-pairing -e PAIRING_URL="<link>" apps/maestro
+# maestro-run: not in CI: tools/ci-e2e-pair.sh runs it with a fresh link.
 appId: com.pokai.Codync.ios.dev
 tags:
   - signed-out-pairing
@@ -25,7 +26,10 @@ tags:
 - tapOn: "Continue without an account"
 - tapOn: "Continue"
 - tapOn: "Pairing link or code"
-- inputText: ${PAIRING_URL}
+# In three parts: Maestro gives one `inputText` 120 s, which the whole link overran on a slow CI emulator.
+- inputText: ${PAIRING_URL.substring(0, 60)}
+- inputText: ${PAIRING_URL.substring(60, 120)}
+- inputText: ${PAIRING_URL.substring(120)}
 - tapOn: "Pair"
 - assertVisible: "If the computer asks, check it shows.*"
 # Up to the 90 seconds the computer has to answer.

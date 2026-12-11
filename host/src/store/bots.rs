@@ -1,6 +1,7 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
 use super::entries::NOT_REMOVED;
+use super::entries::WAITING_CARD;
 use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
@@ -49,8 +50,6 @@ impl Badge {
 const UNREAD_MESSAGE: &str =
     "(kind = 'agent' AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.call') IS NULL
     AND json_extract(data, '$.reactions') IS NULL)";
-/// A permission card still waiting on the user.
-const WAITING_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')";
 /// Newer than the bot's `read_rev` (`?2`).
 const UNSEEN: &str = "COALESCE(json_extract(data, '$.contentRev'), rev) > ?2";
 
@@ -173,16 +172,22 @@ impl Store {
         Ok(rev)
     }
 
-    /// The badge: final agent messages newer than what the user has read, plus every permission card still waiting
-    /// on them (opening the chat doesn't answer it, so it counts until answered). A reacted-to message doesn't count
+    /// The badge: final agent messages newer than what the user has read, plus every card still waiting on them
+    /// ([`WAITING_CARD`]; opening the chat doesn't answer it, so it counts until answered), its plan threads' own cards
+    /// included. A reacted-to message doesn't count
     /// again when it changes: the user reacted, so they have seen it. A bot's reaction isn't a change either
     /// (`contentRev`, see `Hub::bot_react`). Nor is a reply on a voice call: the user heard it.
     pub fn badge(&self, id: &str, read_rev: i64) -> Badge {
         let c = self.db.locked();
         let badge = c.query_row(
             &format!(
-                "SELECT COUNT(*), COALESCE(SUM({WAITING_CARD}), 0) FROM entries WHERE bot_id = ?1 AND
-                   (({UNREAD_MESSAGE} AND {UNSEEN}) OR {WAITING_CARD})"
+                "SELECT COUNT(*), COALESCE(SUM(waits), 0) FROM (
+                   SELECT {WAITING_CARD} AS waits FROM entries WHERE bot_id = ?1 AND
+                     (({UNREAD_MESSAGE} AND {UNSEEN}) OR {WAITING_CARD})
+                   UNION ALL
+                   SELECT 1 FROM entries WHERE bot_id IN (SELECT id FROM bots WHERE deleted = 0
+                       AND json_extract(config, '$.threadOf') = ?1 AND json_extract(config, '$.plan') = 1)
+                     AND {WAITING_CARD})"
             ),
             params![id, read_rev],
             |r| Ok(Badge { unread: r.get(0)?, waiting: r.get(1)? }),
@@ -201,7 +206,8 @@ impl Store {
         let mut totals = Badge::default();
         for b in rows.iter().filter(|b| !b.deleted && (!b.config.hidden || b.config.plain)) {
             let badge = self.badge(&b.config.id, b.read_rev);
-            if !b.config.hidden {
+            // Two bots' conversation isn't in the roster: what's said there isn't unread, a card there still waits.
+            if !b.config.hidden && b.config.conversation.is_none() {
                 totals.unread += badge.unread;
             }
             totals.waiting += badge.waiting;
@@ -272,6 +278,7 @@ mod tests {
             id: "b1".into(),
             kind: BotKind::Agent,
             members: vec![],
+            conversation: None,
             name: "Rev".into(),
             description: String::new(),
             avatar_color: "blue".into(),
@@ -287,6 +294,9 @@ mod tests {
             fallbacks: vec![],
             thread_agent: None,
             thread_fallbacks: Vec::new(),
+            thread_mode: None,
+            thread_fast_mode: None,
+            thread_compaction: None,
             self_fallbacks: true,
             pinned: false,
             lead: false,
@@ -377,6 +387,18 @@ mod tests {
         let rev = s.bot("b1").unwrap().unwrap().rev;
         s.expire_pending().unwrap();
         assert!(s.bot("b1").unwrap().unwrap().rev > rev, "resynced");
+        assert_eq!(s.badge("b1", r), Badge::default(), "expired");
+        // A plan thread's card waits on its bot, since the card is in the thread's own chat; a restart that expires
+        // it resyncs the bot. A work thread's cards are in the bot's chat already.
+        let plan = BotConfig { id: "p1".into(), thread_of: Some("b1".into()), plan: true, ..cfg.clone() };
+        s.save_bots(&[plan.clone(), BotConfig { id: "t1".into(), plan: false, ..plan }]).unwrap();
+        let choice = serde_json::json!({"decision": true, "status": "pending"});
+        s.insert_entry(&Lane::main("p1"), EntryKind::Notice, 1, &choice).unwrap();
+        s.insert_entry(&Lane::main("t1"), EntryKind::Notice, 1, &choice).unwrap();
+        assert_eq!(s.badge("b1", r).waiting, 1, "the plan thread's card, not the work thread's");
+        let rev = s.bot("b1").unwrap().unwrap().rev;
+        s.expire_pending().unwrap();
+        assert!(s.bot("b1").unwrap().unwrap().rev > rev, "the bot is resynced for its thread's card");
         assert_eq!(s.badge("b1", r), Badge::default(), "expired");
 
         let reply = serde_json::json!({"text": "done", "final": true});

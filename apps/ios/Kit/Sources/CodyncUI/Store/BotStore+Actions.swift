@@ -80,8 +80,8 @@ extension BotStore {
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
     public func newSession(_ botId: String, via: NewSessionVia = .menu) { perform { try await $0.newSession(botId, via: via) } }
 
-    /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
-    public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+    /// Whether a chat can be rewound (`rewind`, `rewindPoint`): on a supported host.
+    public var rewinds: Bool { hostSupported }
     /// Whether the computer's host takes memory edits (`memoryEditHost`); false before hello.
     public var editsMemory: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, memoryEditHost) } ?? false }
 
@@ -139,6 +139,12 @@ extension BotStore {
     /// `botId`'s task `taskId` runs on its bot's agent, login and model again; sync brings its row with it.
     public func followBot(_ botId: String, taskId: String) {
         perform(replay: true) { try await $0.followBot(botId: botId, taskId: taskId) }
+    }
+
+    /// `botId`'s task `taskId` drops the permissions, Fast mode and compaction it keeps of its own and takes its bot's
+    /// threads' again (`setThreadOptions` with `follow`); sync brings its row with it.
+    public func useBotSettings(_ botId: String, taskId: String) {
+        perform(replay: true) { try await $0.setThreadOptions(botId: botId, taskId: taskId, options: .followBot) }
     }
 
     // MARK: dev servers
@@ -482,9 +488,9 @@ extension BotStore {
         }
     }
 
-    /// Whether the user names this computer here, on a host that takes it: a cloud computer is named in Codync Cloud.
+    /// Whether the user names this computer here: a cloud computer is named in Codync Cloud.
     public var canRename: Bool {
-        connection == .online && supportsComputerName && hello.map { $0.device != "cloud" } == true
+        connection == .online && hostSupported && hello.map { $0.device != "cloud" } == true
     }
 
     /// The user's name for this computer, empty for its hostname.
@@ -547,7 +553,8 @@ extension BotStore {
         putHostBot(try await ready().updateGroup(draft))
     }
 
-    /// What a voice call carried, for its conversation. Never `upsert`ed, like `botConversation`.
+    /// What a voice call carried, for its conversation. Never `upsert`ed: old entries in the mirror would break
+    /// `loadOlder`, which pages from the oldest loaded `seq`.
     public func callEntries(_ botId: String, call: String) async throws -> [Entry] {
         try await ready().callEntries(botId: botId, call: call)
     }
@@ -580,6 +587,8 @@ extension BotStore {
     /// The card in the bot's chat that `task` waits on, read from the computer when this device doesn't hold it
     /// yet: up to five pages of earlier messages. Nil when it isn't there.
     public func card(for task: WorkTask, in botId: String) async -> Entry? {
+        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
+        guard task.card != nil else { return nil }
         for _ in 0..<5 {
             if let card = chat(botId).card(for: task) { return card }
             guard canLoadOlder(botId) else { return nil }
@@ -618,12 +627,6 @@ extension BotStore {
     /// started last).
     public func workCutIn(_ botId: String, task: String, insteadOf: String? = nil) {
         perform { try await $0.workCutIn(botId: botId, taskId: task, insteadOf: insteadOf) }
-    }
-
-    /// The bot-to-bot notices between a chat and a peer. Never `upsert`ed: old notices in the
-    /// mirror would break `loadOlder`, which pages from the oldest loaded `seq`.
-    public func botConversation(_ botId: String, peer: String) async throws -> [Entry] {
-        try await ready().botConversation(botId: botId, peerId: peer)
     }
 
     public func save(_ draft: BotDraft) async throws -> Bot {
@@ -735,12 +738,16 @@ extension BotStore {
         if read == mcpAppsRead { mcpApps = apps }
     }
 
-    public func loadOlder(_ botId: String) async {
+    /// The page of entries before the loaded ones; whether it brought any (false when there was none to ask for or it
+    /// failed).
+    @discardableResult
+    public func loadOlder(_ botId: String) async -> Bool {
         // Held while everything is fetched again, like `canLoadOlder`.
-        guard let client, refetched == nil, !historyComplete.contains(botId) else { return }
+        guard let client, refetched == nil, !historyComplete.contains(botId) else { return false }
         let first = chat(botId).first { $0.seq > 0 && $0.seq != Int64.max }?.seq ?? Int64.max
-        guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return }
+        guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
         for e in older { upsert(e) }
+        return !older.isEmpty
     }
 }

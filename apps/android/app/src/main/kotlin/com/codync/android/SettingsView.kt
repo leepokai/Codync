@@ -65,7 +65,7 @@ import com.codync.android.design.*
                 }
             }
         }
-        ThinkingDetailsSettings()
+        ChatSettings()
         ShortcutLeadSettings(state, computers, store)
         NotificationsSection()
         CardSection(footer = "Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.") {
@@ -102,7 +102,7 @@ import com.codync.android.design.*
         }
     }
     CodyncSheet(aboutAnalytics, { aboutAnalytics = false }) { AnalyticsSheet() }
-    CodyncDialog("Start over?", confirmStartOver, { confirmStartOver = false },
+    ConfirmationDialog("Start over?", confirmStartOver, { confirmStartOver = false },
         "Signs out of every account and forgets every computer on this phone, then shows the welcome again. Your computers keep their bots and chats; pair again to use them.") {
         listOf(DialogAction("Start over", destructive = true, action = store::startOver))
     }

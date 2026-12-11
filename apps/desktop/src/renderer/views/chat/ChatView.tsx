@@ -13,9 +13,9 @@ import { useTr } from '../../lib/use-language'
 import { analytics, useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
-import { buildChat, type ChatItem } from './chat-items'
+import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog, useDockHeight } from './ChatLog'
-import { BotConversationView, BotMessageRow } from './BotConversation'
+import { ConversationLinkRow } from './ConversationLinkRow'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
 import { devServerSummary } from '@shared/dev-servers'
@@ -32,8 +32,8 @@ import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
 import { CONVERSATION_MIN } from './side-panel-width'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
-import { threadTab } from '@shared/panel-layout'
+import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
+import { conversationTab, threadTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
 import { TraceView } from './TraceView'
 import { workingSteps } from './trace-turns'
@@ -45,7 +45,6 @@ import { FormSheet } from '../marketplace/pieces'
 import { CallView } from '../call/CallView'
 import { ArtifactView } from '../library/ArtifactView'
 import { useDoubleEsc } from './double-esc'
-import { canRewind } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
 import './chat.css'
 import './composer.css'
@@ -64,11 +63,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
   // A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-  const rewinds = !!bot && !isGroup(bot) && !store.mismatch && canRewind(store.hostVersion?.version)
+  const rewinds = !!bot && !isGroup(bot) && store.hostSupported
   const onRewind = useMemo(() => (rewinds ? (entry: Entry) => setRewinding({ entry, draftKey: botId }) : undefined), [rewinds, botId])
   // Esc twice stops the running turn, as the stop button does.
   useDoubleEsc(!!bot && isWorkingIn(bot, botId) && !store.isOffline, () => store.stop(botId, 'doubleEsc'))
-  const [botChat, setBotChat] = useState<string | null>(null)
   /** The voice call whose conversation is open (its line's entry id). */
   const [callLine, setCallLine] = useState<string | null>(null)
   const [editingGroup, setEditingGroup] = useState(false)
@@ -137,6 +135,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
     return found
   }, [store, botId, showDetails])
 
+  // A conversation between bots opens beside the chat; a group has no panel tabs, so there it takes the window.
+  const group = !!bot && isGroup(bot)
+  const openConversation = useCallback((id: string) => (group ? store.setSelection(id) : showDetails(conversationTab(id))), [group, store, showDetails])
+
   const presentRoutine = useCallback((id: string | null) => {
     setRoutineId(id)
     setRoutineRequest((r) => r + 1)
@@ -197,9 +199,11 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           </>, bar.title) : null}
         </div>
         {/* An update card takes the composer's place, so there's nothing to reply with. */}
-        <OpenPanelThread.Provider value={openPanelThread}>
-          <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openBotChat={setBotChat} openArtifact={openArtifact} openCall={setCallLine} />
-        </OpenPanelThread.Provider>
+        <OpenConversation.Provider value={openConversation}>
+          <OpenPanelThread.Provider value={openPanelThread}>
+            <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
+          </OpenPanelThread.Provider>
+        </OpenConversation.Provider>
         <div className="composer-dock" ref={dock}>
           <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? (
@@ -239,9 +243,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
         {details}
       </ChatSidePanel>
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
-      <Sheet open={botChat !== null} onClose={() => setBotChat(null)} width={620} height={560}>
-        {botChat ? <BotConversationView botId={botId} peerId={botChat} /> : null}
-      </Sheet>
       <Sheet open={callLine !== null} onClose={() => setCallLine(null)} width={620} height={560}>
         {callLine ? <CallConversationView botId={botId} lineId={callLine} /> : null}
       </Sheet>
@@ -294,32 +295,42 @@ function ConnectionSubtitle() {
 }
 
 /**
- * The bot's chat in a panel beside one of its threads: its messages and its message box, with its sheets (Full
- * conversation, a talk with another bot, a call's conversation). What opens elsewhere (a routine, an agent's settings)
- * waits for the chat itself.
+ * A chat in the panel: the bot's own beside one of its threads, or a conversation between two bots. Its messages and
+ * its message box, with its sheets (Full conversation, a call's conversation) and its artifacts. What opens elsewhere
+ * (a routine, an agent's settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact.
  */
-export function SideChat({ botId, openArtifact }: { botId: string; openArtifact: (artifactId: string) => void }) {
+export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?: (artifactId: string) => void }) {
   const store = useStore()
   const root = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   useDockHeight(root, dock)
   useScreenViewed('side_chat')
+  useReading(store, botId, true)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
   const [trace, setTrace] = useState(false)
-  const [peer, setPeer] = useState<string | null>(null)
   const [line, setLine] = useState<string | null>(null)
+  const [artifactId, setArtifactId] = useState<string | null>(null)
   const nothing = useCallback(() => {}, [])
   return (
     <div className="chat-view side-chat">
       <div className="conversation" ref={root}>
-        <Transcript botId={botId} reveal={null} openTrace={() => setTrace(true)} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openBotChat={setPeer} openArtifact={openArtifact} openCall={setLine} />
+        <Transcript botId={botId} reveal={null} openTrace={() => setTrace(true)} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
         <div className="composer-dock" ref={dock}>
           <div className="scroll-edge bottom composer-fade" />
-          {store.mismatch ? null : <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />}
+          {store.mismatch ? (
+            <div className="composer-update-needed">
+              <UpdateNeededCard />
+            </div>
+          ) : artifactId ? null : (
+            <>
+              <QueuedMessages botId={botId} restoreReply={setReplyTo} />
+              <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
+            </>
+          )}
         </div>
+        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
       </div>
       <Sheet open={trace} onClose={() => setTrace(false)} width={620} height={560}><TraceView botId={botId} /></Sheet>
-      <Sheet open={peer !== null} onClose={() => setPeer(null)} width={620} height={560}>{peer ? <BotConversationView botId={botId} peerId={peer} /> : null}</Sheet>
       <Sheet open={line !== null} onClose={() => setLine(null)} width={620} height={560}>{line ? <CallConversationView botId={botId} lineId={line} /> : null}</Sheet>
     </div>
   )
@@ -329,7 +340,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact:
 type Reveal = { taskId: string }
 
 /** The chat's messages: every loaded one (`ChatLog`), without what voice calls carried and what waits for the bot. */
-const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply, onRewind, openRoutine, openAgent, openBotChat, openArtifact, openCall }: { botId: string; reveal: Reveal | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openBotChat: (peerId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
+const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { botId: string; reveal: Reveal | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   const store = useStore()
   const bot = store.bots.get(botId) ?? null
   const live = !!bot && isWorkingIn(bot, botId) && !store.isOffline
@@ -337,7 +348,9 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const entries = store.allEntries(botId)
   // What voice calls carried shows in each call's conversation, not in the chat; what waits for the bot, in the queue.
   const working = !!bot && isWorking(bot)
-  const chatOf = useCallback((list: Entry[]) => buildChat(outsideQueue(hidingCalls(list), working)), [working])
+  // Routines' run lines unless Show routine runs is off.
+  const [routineRuns] = usePref(prefs.routineRuns)
+  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
   const steps = useMemo(() => workingSteps(entries), [entries])
   // `reveal`: a task's card loads older pages until the chat has it.
@@ -361,21 +374,21 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
       canLoadOlder={store.canLoadOlder(botId)}
       loadOlder={() => store.loadOlder(botId)}
       revealed={revealed}
-      intro={bot ? isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} /> : null}
-      row={(item) => <Row item={item} chat={bot} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openBotChat={openBotChat} openArtifact={openArtifact} openCall={openCall} />}
+      intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
+      row={(item) => <Row item={item} chat={bot} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
       working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
     />
   )
 })
 
-function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent, openBotChat, openArtifact, openCall }: { item: ChatItem; chat: Bot | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openBotChat: (peerId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
+function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { item: ChatItem; chat: Bot | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   if (item.kind === 'separator') {
     return <TimeSeparator date={item.date} />
   }
-  if (item.kind === 'exchanges') return <BotMessageRow exchanges={item.exchanges} open={openBotChat} />
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
+  if (e.kind === 'notice' && e.data.conversation) return <div className="chat-row notice"><ConversationLinkRow entry={e} /></div>
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />

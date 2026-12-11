@@ -318,22 +318,35 @@ public extension BotDraft {
     }
 
     /// Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a
-    /// custom command, which the threads' picker doesn't offer, on the first installed agent); off: none.
-    mutating func setThreadSettings(_ on: Bool, backends: [Backend]) {
+    /// custom command, which the threads' picker doesn't offer, on the first installed agent), and with `options` (a
+    /// host with `threadOptions`) on the chat's permissions, compaction and Fast mode (off on another agent); off: none.
+    mutating func setThreadSettings(_ on: Bool, backends: [Backend], options: Bool = true) {
         guard on else {
             threadAgent = nil
             threadFallbacks = []
+            (threadMode, threadFastMode, threadCompaction) = (nil, nil, nil)
             return
         }
-        guard backend == "custom" else {
+        if backend == "custom" {
+            guard let first = backends.first(where: \.available) ?? backends.first else { return }
+            threadAgent = BotFallback.on(first, taken: [])
+            threadFallbacks = []
+        } else {
             threadAgent = BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions)
             threadFallbacks = fallbacks ?? []
-            return
         }
-        guard let first = backends.first(where: \.available) ?? backends.first else { return }
-        threadAgent = BotFallback.on(first, taken: [])
-        threadFallbacks = []
+        guard options else { return }
+        threadMode = mode
+        threadFastMode = threadAgent?.backend == backend && fastMode == true
+        threadCompaction = compaction
     }
+
+    /// The threads' permissions as Thread settings show them: their own, else the chat's.
+    var threadsMode: String? { threadMode ?? mode }
+    /// The threads' Fast mode as Thread settings show it: their own, else the chat's on the chat's agent.
+    var threadsFastMode: Bool { threadFastMode ?? (threadAgent?.backend == backend && fastMode == true) }
+    /// When the threads' conversations are summarized: their own, else as the chat's.
+    var threadsCompaction: CompactionThreshold? { threadCompaction ?? compaction }
 
     /// Its threads on `login`, as `setAgent` puts the bot on one: a threads' fallback on that login goes (`behind`).
     mutating func setThreadAgent(_ login: AgentLogin) {

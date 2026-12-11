@@ -96,7 +96,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
                         (request.kind !in listOf("secret", "login") || value.isNotEmpty()), action = ::connect)
             } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (request.status == "ready") Symbol("checkmark", size = 14.dp, tint = Palette.secondary)
-                Text(tr(if (request.status != "ready") "Cancelled" else when (request.kind) { "agent" -> "Signed in"; "login" -> "Saved"; else -> "Connected" }),
+                Text(tr(if (request.status == "expired") "Expired" else if (request.status != "ready") "Cancelled" else when (request.kind) { "agent" -> "Signed in"; "login" -> "Saved"; else -> "Connected" }),
                     style = Type.subheadline, color = Palette.secondary)
             }
         }

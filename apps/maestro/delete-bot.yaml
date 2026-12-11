@@ -1,4 +1,4 @@
-# Delete in a bot's touch-and-hold menu on the phones: it asks first, Cancel keeps the bot, and confirming removes it from
+# Delete in a bot's touch-and-hold menu on the phones: it asks first, a tap outside keeps the bot, and confirming removes it from
 # the list and the host; a group asks with its own copy. The phone must already be signed in and paired with the host (a
 # worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes
 # that; the flow makes its own bot and group there:
@@ -35,7 +35,9 @@ onFlowComplete:
 - longPressOn: ${output.bot.name}
 - tapOn: "Delete"
 - assertVisible: "Delete ${output.bot.name}?"
-- tapOn: "Cancel"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
 - assertNotVisible: "Delete ${output.bot.name}?"
 - assertVisible: ${output.bot.name}
 # The group goes first: deleting its only member could take the group with it.

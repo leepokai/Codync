@@ -23,7 +23,6 @@ import { readAccessGroups } from '../lib/access-rules'
 import { rosterOrder } from '../lib/computer-roster'
 import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
 import { Observable } from '../lib/observable'
-import { hostHasSections } from '../lib/roster-sections'
 import { ComposerDrafts } from '@shared/composer-drafts'
 import { DraftFiles, indexedDbShelf } from './draft-files'
 import { analytics } from './analytics'
@@ -34,11 +33,6 @@ import { trNow } from '../lib/tr-now.ts'
 import { ThreadTranscripts } from './thread-transcripts'
 import { OlderThreads, type OlderThread } from './older-threads'
 import type { AgentModels } from '@shared/agent-models'
-
-/** The first host where the user picks the lead and may delete it. */
-const LEAD_CHOICE_HOST = '2.33.0'
-/** The first host the user names (`setComputerName`). */
-const COMPUTER_NAME_HOST = '2.50.0'
 
 export type Connection =
   | { kind: 'unpaired' }
@@ -330,20 +324,28 @@ export class BotMirror extends Observable {
     return null
   }
 
-  /** The host keeps roster sections (an older one leaves them out): the menus offer them only then. */
-  get hasRosterSections() {
-    return this.hostVersion !== null && hostHasSections(this.hostVersion.version)
+  /**
+   * The host answered and this app works with it (no version mismatch): controls that call the host appear only then,
+   * so nothing shows before `hello` or on a host below `MIN_HOST` that would fail.
+   */
+  get hostSupported() {
+    return this.hostVersion !== null && this.mismatch === null
   }
 
-  /** The user picks the lead (`setLead`) and may delete it: an older host refuses both. */
+  /** Roster sections: the menus offer them once the host answered. */
+  get hasRosterSections() {
+    return this.hostSupported
+  }
+
+  /** The user picks the lead (`setLead`) and may delete it, once the host answered. */
   get hasLeadChoice() {
-    return this.hostVersion !== null && !isBelow(this.hostVersion.version, LEAD_CHOICE_HOST)
+    return this.hostSupported
   }
 
   /** The user names this computer here, on a host that takes it: a cloud computer is named in Codync Cloud. */
   get canRename() {
     return this.connection.kind === 'online' && this.hello?.device !== 'cloud'
-      && this.hostVersion !== null && !isBelow(this.hostVersion.version, COMPUTER_NAME_HOST)
+      && this.hostSupported
   }
 
   /** What the update notice offers while this computer is behind this app. */
@@ -372,7 +374,12 @@ export class BotMirror extends Observable {
 
   /** Roster order: the lead, then pinned bots, then where the user dragged them, then most recent activity. */
   get roster(): Bot[] {
-    return [...this.bots.values()].filter((b) => !b.hidden).sort(rosterOrder)
+    return [...this.bots.values()].filter((b) => !b.hidden && !b.conversation).sort(rosterOrder)
+  }
+
+  /** Conversations between two bots: in no list, but what waits for the user in one still counts. */
+  get conversations(): Bot[] {
+    return [...this.bots.values()].filter((b) => b.conversation)
   }
 
   /** The visible bots run more than one agent, so the roster marks each with its agent's logo. Not before
@@ -383,7 +390,7 @@ export class BotMirror extends Observable {
 
   /** The bots hidden from the list, never the plain box; unsorted: `hiddenSection` orders them. */
   get hiddenBots(): Bot[] {
-    return [...this.bots.values()].filter((b) => b.hidden && !b.plain)
+    return [...this.bots.values()].filter((b) => b.hidden && !b.plain && !b.conversation)
   }
 
   /** The computer's box for threads without a bot, once the first one started. */
@@ -417,7 +424,9 @@ export class BotMirror extends Observable {
 
   /** A bot's name; `fallback` for one that isn't this computer's (a bot on another computer). */
   authorName(id: string | null | undefined, fallback?: string) {
-    return (id && this.bots.get(id)?.name) || fallback || trNow('A deleted bot')
+    if (!id) return fallback || trNow('A deleted bot')
+    // A conversation's other side may be on another computer: the conversation carries its name.
+    return this.bots.get(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || trNow('A deleted bot')
   }
 
   get connectionLabel() {

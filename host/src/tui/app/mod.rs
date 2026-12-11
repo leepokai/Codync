@@ -4,12 +4,12 @@ mod analytics;
 mod auto_order;
 mod auto_resend;
 mod bot;
+mod chat_items;
 mod computer_name;
 mod credentials;
 mod double_esc;
 mod editor;
 mod events;
-mod exchange;
 mod fallbacks;
 mod find;
 mod forms;
@@ -31,19 +31,21 @@ mod projects;
 mod queue;
 mod rewind;
 mod roster;
+mod runs;
 mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
 mod thread_keep;
+mod thread_options;
 mod ui;
 mod usage_chooser;
 mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use chat_items::{Item, group};
 pub use editor::Editor;
-pub use exchange::{ConversationRow, Exchange, Item, Outcome, conversation, group, rows};
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
@@ -60,13 +62,13 @@ pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
-    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, SHAPES,
-    Toast, Toggle, TraceMode, Width,
+    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
+    SHAPES, Scope, Toast, Toggle, TraceMode, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PlanDoc, Sections, Source, Threads, WorkStatus,
-    WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
+    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, Permissions, PlanDoc, Sections, Source, Threads,
+    WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -183,6 +185,8 @@ pub struct App {
     pub esc_at: Option<Instant>,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
+    /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
+    pub came_from: Option<String>,
     /// Find in the open conversation (`/` or ^f).
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
@@ -248,6 +252,9 @@ pub struct App {
     pub rename_threads: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
     pub plan_threads: bool,
+    /// `hello.threadOptions`: a thread's permissions, Fast mode and compaction change (`setThreadOptions`), and
+    /// Thread settings have their own.
+    pub thread_options: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
@@ -311,6 +318,7 @@ impl App {
             chat_top: false,
             reply: None,
             pick: None,
+            came_from: None,
             find: None,
             unfolded: HashSet::new(),
             folded: HashSet::new(),
@@ -344,6 +352,7 @@ impl App {
             unlimited_threads: false,
             rename_threads: false,
             plan_threads: false,
+            thread_options: false,
             keeps_work: false,
             seen: analytics::Seen::default(),
         }
@@ -372,7 +381,8 @@ impl App {
 
     pub fn counts(&self) -> [usize; 4] {
         let mut c = [0; 4];
-        for b in self.bots.values().filter(|b| !b.hidden) {
+        // A conversation of two bots isn't listed: only a card waiting in it counts.
+        for b in self.bots.values().filter(|b| !b.hidden && (!b.conversation || b.roster_mark() == Mark::Need)) {
             match b.roster_mark() {
                 Mark::Need => c[0] += 1,
                 Mark::Work => c[1] += 1,
@@ -415,17 +425,10 @@ impl App {
         card_to_answer(self.lane(id).into_iter().filter(|e| e.pending() && wanted(e)), self.pick.as_ref())
     }
 
-    /// The card `task` waits on in `bot`'s chat (an approval, a choice, a sign-in): the newest one, or, when that is a
-    /// sign-in and another (the agent the turn left signed out, while its fallback was too) holds the task's message,
-    /// that one, whose sign-in sends it again.
+    /// The card `task` waits on in `bot`'s chat (`work[].card`), once loaded.
     pub fn card_of(&self, bot: &str, task: &WorkTask) -> Option<&Entry> {
-        let waits = |e: &&Entry| (e.pending() || e.waits_for_sign_in()) && e.data["task"] == task.id.as_str();
-        let cards: Vec<&Entry> = self.lane(bot).into_iter().filter(waits).collect();
-        let newest = *cards.last()?;
-        if !newest.waits_for_sign_in() {
-            return Some(newest);
-        }
-        Some(cards.into_iter().rfind(|e| e.holds_messages()).unwrap_or(newest))
+        let id = &task.card.as_ref()?.id;
+        self.lane(bot).into_iter().find(|e| &e.id == id)
     }
 
     /// The message the composer replies to, in the selected chat.
@@ -449,7 +452,11 @@ impl App {
 
     /// Name of an entry's author (a group reply's bot), as the apps show it.
     pub fn author_name(&self, id: Option<&str>) -> String {
-        id.and_then(|id| self.bots.get(id)).map_or_else(|| "A deleted bot".into(), |b| b.name.clone())
+        id.and_then(|id| {
+            let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
+            self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
+        })
+        .unwrap_or_else(|| "A deleted bot".into())
     }
 
     /// The chat's turns, oldest first: the trace steps through these.
@@ -498,10 +505,12 @@ impl App {
 
     /// Next bot (after the selected one, wrapping) whose mark matches.
     fn jump(&mut self, want: Mark) {
-        // A bot busy in a group needs you there, and the group is marked too: skip the bot.
+        // A bot busy in a group needs you there, and the group is marked too: skip the bot. A conversation isn't in
+        // the roster but may hold the card: only `!` goes there.
         let ids: Vec<(String, bool)> = self
             .roster()
-            .iter()
+            .into_iter()
+            .chain(self.bots.values().filter(|b| b.conversation && want == Mark::Need))
             .map(|b| (b.id.clone(), b.roster_mark() == want && (want != Mark::Need || b.away().is_none())))
             .collect();
         let start = self.selected.as_ref().and_then(|s| ids.iter().position(|(x, _)| x == s)).map_or(0, |i| i + 1);

@@ -4,7 +4,7 @@ import UIKit
 
 // MARK: - Dialogs
 
-/// A button in a Codync dialog.
+/// A button in a dialog: a system confirmation or notice, or a text prompt.
 public struct DialogAction: Identifiable {
     public let id = UUID()
     public var title: String
@@ -35,63 +35,14 @@ public struct DialogField {
 }
 
 public extension View {
-    /// A centered card over a dimmed screen with the actions and Cancel:
-    /// the replacement for `confirmationDialog` and `alert`. A `field` sits above the actions;
-    /// Return in it runs the first action.
-    /// Set `inPlace` only at the navigation root to keep underlying glass unchanged. `onCancel` runs when it closes
-    /// without an action (Cancel, or a tap on the dim).
-    func codyncDialog(_ title: String, isPresented: Binding<Bool>, message: String? = nil, field: DialogField? = nil,
-                      cancel: String? = "Cancel", inPlace: Bool = false, onCancel: (() -> Void)? = nil,
-                      actions: @escaping () -> [DialogAction]) -> some View {
-        modifier(CodyncDialog(title: title, message: message, field: field, cancel: cancel, inPlace: inPlace,
-                              onCancel: onCancel, isPresented: isPresented, actions: actions))
-    }
-}
-
-private struct CodyncDialog: ViewModifier {
-    let title: String
-    let message: String?
-    let field: DialogField?
-    let cancel: String?
-    /// Use only above the navigation container so the scrim also covers its toolbar.
-    let inPlace: Bool
-    let onCancel: (() -> Void)?
-    @Binding var isPresented: Bool
-    let actions: () -> [DialogAction]
-    /// Counts the dismissals: each opening of the in-place card is a fresh card, so one that closed
-    /// and reopened before a redraw can't keep its `closed` flag.
-    @State private var opening = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if inPlace {
-            content
-                .allowsHitTesting(!isPresented)
-                .accessibilityHidden(isPresented)
-                .overlay {
-                    if isPresented {
-                        DialogCard(title: title, message: message, field: field, cancel: cancel, actions: actions(),
-                                   onCancel: onCancel) {
-                            isPresented = false
-                            opening += 1
-                        }
-                        .id(opening)
-                        .ignoresSafeArea(.container)
-                        .transition(.opacity)
-                        .onAppear {
-                            // A field takes the focus on the next update: don't race it with a keyboard drop.
-                            guard field == nil else { return }
-                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                                             to: nil, from: nil, for: nil)
-                        }
-                    }
-                }
-                .animation(Motion.reduced(Motion.fade, reduceMotion), value: isPresented)
-        } else {
-            content.codyncOverlay(isPresented: $isPresented) { close in
-                DialogCard(title: title, message: message, field: field, cancel: cancel, actions: actions(),
-                           onCancel: onCancel, dismiss: close)
-            }
+    /// Something to type (a name, a size): a centered card over a dimmed screen with the field, the actions and Cancel.
+    /// Confirmations and notices are the system ones (`.confirmation`, `.notice` in SystemDialogs.swift); this card
+    /// exists only for the text field. Return in it runs the first action; `onCancel` runs when it closes without
+    /// an action (Cancel, or a tap on the dim).
+    func textPrompt(_ title: String, isPresented: Binding<Bool>, message: String? = nil, field: DialogField,
+                    onCancel: (() -> Void)? = nil, actions: @escaping () -> [DialogAction]) -> some View {
+        codyncOverlay(isPresented: isPresented) { close in
+            DialogCard(title: title, message: message, field: field, actions: actions(), onCancel: onCancel, dismiss: close)
         }
     }
 }
@@ -99,8 +50,7 @@ private struct CodyncDialog: ViewModifier {
 private struct DialogCard: View {
     let title: String
     let message: String?
-    let field: DialogField?
-    let cancel: String?
+    let field: DialogField
     let actions: [DialogAction]
     let onCancel: (() -> Void)?
     let dismiss: () -> Void
@@ -111,7 +61,7 @@ private struct DialogCard: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea()
-                .onTapGesture { if cancel != nil { cancelled() } }
+                .onTapGesture(perform: cancelled)
             VStack(spacing: 14) {
                 VStack(spacing: 6) {
                     Text(L10n.tr(title)).font(.headline).foregroundStyle(Palette.text)
@@ -120,26 +70,22 @@ private struct DialogCard: View {
                     }
                 }
                 .multilineTextAlignment(.center)
-                if let field {
-                    TextField(L10n.tr(field.placeholder), text: field.text)
-                        .keyboardType(field.keyboard)
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                        .foregroundStyle(Palette.text)
-                        .submitLabel(.done)
-                        .focused($typing)
-                        .onSubmit { if let first = actions.first { run(first) } }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(Palette.background, in: Capsule())
-                        .task { typing = true }
-                }
-                DialogButtons(cancelFirst: cancel != nil) {
-                    if let cancel {
-                        Button(action: cancelled) { Text(L10n.tr(cancel)).frame(maxWidth: .infinity) }
-                            .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
-                            .keyboardShortcut(.cancelAction)
-                    }
+                TextField(L10n.tr(field.placeholder), text: field.text)
+                    .keyboardType(field.keyboard)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .foregroundStyle(Palette.text)
+                    .submitLabel(.done)
+                    .focused($typing)
+                    .onSubmit { if let first = actions.first { run(first) } }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Palette.background, in: Capsule())
+                    .task { typing = true }
+                DialogButtons(cancelFirst: true) {
+                    Button(action: cancelled) { Text(L10n.tr("Cancel")).frame(maxWidth: .infinity) }
+                        .buttonStyle(DialogButtonStyle(destructive: false, prominent: false))
+                        .keyboardShortcut(.cancelAction)
                     ForEach(actions) { action in
                         Button {
                             run(action)

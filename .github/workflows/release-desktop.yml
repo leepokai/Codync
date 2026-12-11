@@ -27,6 +27,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       package: ${{ steps.scope.outputs.package }}
     defaults:
@@ -78,6 +79,8 @@ jobs:
     # before the tag (docs/guides/test-stack.md#macos-only-on-release-pull-requests). A fork's gets no secrets.
     if: needs.check.outputs.package == 'true' && !inputs.windows_only && (github.event_name != 'pull_request' || (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: macos-26
+    # About 55 minutes at the longest; the rest is for a slow notarization.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -183,6 +186,7 @@ jobs:
           - { os: windows-latest, arch: x64, target: x86_64-pc-windows-msvc }
           - { os: windows-11-arm, arch: arm64, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -253,6 +257,8 @@ jobs:
   windows-sign:
     needs: windows
     runs-on: ubuntu-latest
+    # Past the two hours it may wait on SignPath's approval.
+    timeout-minutes: 150
     permissions:
       contents: write
       # SignPath downloads the unsigned artifact with this run's GITHUB_TOKEN.
@@ -371,6 +377,7 @@ jobs:
           - { os: ubuntu-24.04, arch: x64, name: linux-x86_64 }
           - { os: ubuntu-24.04-arm, arch: arm64, name: linux-arm64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

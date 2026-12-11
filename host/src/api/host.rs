@@ -157,6 +157,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hello["autoResend"] = hub.auto_resend().into();
             hello["chatModel"] = true.into();
             hello["threadFollow"] = true.into();
+            // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
+            // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
+            hello["threadOptions"] = true.into();
             hello
         }
         "refreshBackends" => {

@@ -1,11 +1,9 @@
-import type { Entry } from '@shared/models'
-import { groupExchanges, type BotExchange, type ChatSlot } from './bot-exchange.ts'
+import { isChat, type Entry } from '../../../shared/models.ts'
 import { settledAs } from './requests.ts'
 
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
   | { id: string; kind: 'entry'; entry: Entry; groupStart: boolean }
-  | { id: string; kind: 'exchanges'; entry: Entry; exchanges: BotExchange[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
@@ -19,6 +17,16 @@ const routineRun = (e: Entry) =>
   e.kind === 'notice' && e.data.runId && e.data.retry === undefined && e.data.style !== 'error' ? e.data.routineId : undefined
 
 /**
+ * A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which Show routine
+ * runs off hides. A failure that waits on the user (`error` style), "Created routine" (no `runId`) and a workflow's
+ * lines (a `runId`, no `routineId`) aren't.
+ */
+export const isRoutineStatus = (e: Entry) => e.kind === 'notice' && !!e.data.routineId && !!e.data.runId && e.data.style !== 'error'
+
+/** The chat without routines' run lines unless `shown` (Settings → Chat → Show routine runs); a run's reply shows either way. */
+export const showingRoutineRuns = (entries: Entry[], shown: boolean) => (shown ? entries : entries.filter((e) => !isRoutineStatus(e)))
+
+/**
  * The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
  * which start a moment more or less than an hour apart, stay together.
  */
@@ -26,16 +34,14 @@ const ROUTINE_RUN_GAP = 65 * 60_000
 
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
- * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Runs of bot
- * exchanges with one peer fold into one item, approvals in a row that ended alike into one, and so do
- * one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
+ * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Approvals in a row
+ * that ended alike fold into one item, and so do one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []
   let lastDate: number | null = null
   let lastAuthor: string | null = null
-  const slots: ChatSlot[] = groupExchanges(entries)
-  for (const { entry: e, exchanges } of slots) {
+  for (const e of entries.filter(isChat)) {
     const id = e.kind === 'user' && e.data.clientNonce ? `user-${e.data.clientNonce}` : e.id
     const routine = routineRun(e)
     const previous = out.at(-1)
@@ -47,12 +53,6 @@ export function buildChat(entries: Entry[]): ChatItem[] {
     if (lastDate === null || e.createdAt - lastDate > 3_600_000) {
       out.push({ id: `sep-${id}`, kind: 'separator', date: e.createdAt })
       lastAuthor = null
-    }
-    if (exchanges) {
-      out.push({ id, kind: 'exchanges', entry: e, exchanges })
-      lastAuthor = null
-      lastDate = e.createdAt
-      continue
     }
     const ending = settledAs(e)
     const last = out.at(-1)

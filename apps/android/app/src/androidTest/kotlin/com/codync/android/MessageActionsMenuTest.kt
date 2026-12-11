@@ -103,7 +103,7 @@ class MessageActionsMenuTest {
         val text = "Step one is done. **Step two** is risky."
         val reply = Entry("reply", 1, bot.id, rev = 1, kind = "agent", data = buildJsonObject { put("text", text); put("final", true) })
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot), connection = LinkState.Ready(HostRoute.Direct),
-            historyEnd = mapOf(bot.id to HistoryEnd.Complete), hello = buildJsonObject { put("version", "2.48.1") }, entries = listOf(reply))
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) }, entries = listOf(reply))
         compose.setContent { Hosted { ChatScreen(state, store, {}) } }
         compose.onNode(hasText("Step one", substring = true) and hasClickAction()).performTouchInput { longClick() }
         compose.onNodeWithText("Select Text").performClick()

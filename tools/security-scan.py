@@ -26,7 +26,7 @@ from pathlib import Path
 
 HIGH, WARN = "high", "warn"
 # Tool configs, always read from the base: a change can't tune the scan of itself.
-CONFIGS = [".gitleaks.toml", ".github/zizmor.yml", ".github/actionlint.yaml", ".semgrepignore"]
+CONFIGS = [".gitleaks.toml", ".github/zizmor.yml", ".github/actionlint.yaml", ".semgrepignore", "osv-scanner.toml"]
 WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
 LOCKFILE = re.compile(r"(^|/)(package-lock\.json|Cargo\.lock|bun\.lock|pnpm-lock\.yaml|yarn\.lock|Package\.resolved|gradle\.lockfile|go\.sum|uv\.lock|poetry\.lock|requirements[^/]*\.txt)$")
 # Semgrep's p/default rules we leave out, each for its reason.
@@ -175,10 +175,15 @@ def semgrep(tree, problems):
             for x in out.get("results", [])]
 
 
-def osv(tree, files):
+def osv(tree, files, config):
     if not files:
         return []
-    args = ["osv-scanner", "scan", "source", "--format", "json", "--verbosity", "error"]
+    # Always the base's osv-scanner.toml (its ignores each have a reason and an expiry), an empty one when the base has
+    # none: without --config osv-scanner reads one beside each lockfile, so the change could ignore its own advisories.
+    if not config.exists():
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.touch()
+    args = ["osv-scanner", "scan", "source", "--format", "json", "--verbosity", "error", "--config", str(config)]
     for f in files:
         args += ["--lockfile", f]
     # A lockfile with no packages (a new project's first one) is nothing to scan, not a failure.
@@ -279,7 +284,7 @@ def scan(base, head, honour_markers, config_ref):
             # Only the head's unfinished files are warnings: the base's don't touch the change.
             found += tool("semgrep", lambda: both(lambda s: semgrep(trees[s], problems if s == "head" else []),
                                                   lambda f: (f["rule"], f["where"].split(":")[0], f["message"])), timings, problems)
-        found += tool("osv-scanner", lambda: both(lambda s: osv(trees[s], locks_on[s]),
+        found += tool("osv-scanner", lambda: both(lambda s: osv(trees[s], locks_on[s], config / "osv-scanner.toml"),
                                                   lambda f: (f["where"], f["rule"])), timings, problems)
         found += new_only(lock_sources(trees["head"], locks_on["head"]), lock_sources(trees["base"], locks_on["base"]),
                           lambda f: (f["where"], f["message"]))

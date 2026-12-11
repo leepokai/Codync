@@ -145,6 +145,26 @@ with tempfile.TemporaryDirectory() as repo:
     finally:
         mod.subprocess.run = real_run
 
+    # osv-scanner always gets --config: the base's osv-scanner.toml, else an empty one, never the one the change puts
+    # beside its lockfile (osv-scanner's own lookup), so a change can't ignore its own advisories.
+    seen = []
+    mod.subprocess.run = lambda args, **kw: (seen.append(args), real_run(["echo", "{}"], **kw))[1] \
+        if args[0] == "osv-scanner" else real_run(args, **kw)
+    try:
+        base_config = repo / "osv-config" / "osv-scanner.toml"
+        base_config.parent.mkdir()
+        base_config.write_text("[[IgnoredVulns]]\nid = \"X\"\nreason = \"r\"\n")
+        assert mod.osv(repo, ["package-lock.json"], base_config) == []
+        missing = repo / "no-config" / "osv-scanner.toml"
+        assert mod.osv(repo, ["package-lock.json"], missing) == []
+        assert missing.read_text() == ""
+        assert len(seen) == 2, seen
+        for args, config in zip(seen, [base_config, missing]):
+            assert args[args.index("--config") + 1] == str(config), args
+    finally:
+        mod.subprocess.run = real_run
+    assert "osv-scanner.toml" in mod.CONFIGS
+
     # A scan that breaks (a revision git doesn't have) exits 3, never the 1 that means "warnings only".
     broke = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("security-scan.py")),
                             "--base", "no-such-rev", "--head", head], cwd=repo, capture_output=True, text=True)

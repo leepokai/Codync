@@ -17,7 +17,7 @@ Each is pinned and tuned in the repository, every ignore with its reason next to
 | actionlint | Workflow mistakes, untrusted expressions in scripts, ShellCheck on `run:` | `.github/actionlint.yaml` | Blocks, when a workflow is staged | High |
 | zizmor | Workflow security: dangerous triggers, permissions, unpinned actions, template injection, persisted credentials, cache poisoning | `.github/zizmor.yml` | Blocks medium and up | Medium and up high, low a warning |
 | Semgrep (`p/default`) | Code patterns: command and shell injection, disabled TLS checks, insecure sockets, unsafe HTML | `.semgrepignore`, `SEMGREP_EXCLUDED` in the script | No | Warning |
-| osv-scanner | Known vulnerabilities in the lockfiles a PR changes | none | No | CVSS 7 and up high, the rest a warning |
+| osv-scanner | Known vulnerabilities in the lockfiles a PR changes | `osv-scanner.toml` (each ignore with a reason and an expiry; always passed as `--config`, so a PR's own copy beside a lockfile is never read) | No | CVSS 7 and up high, the rest a warning |
 | Lockfile sources | A dependency fetched from git or a registry other than crates.io or npm | `TRUSTED_SOURCES` in the script | No | High |
 | Allow markers | An outside PR's `gitleaks:allow` / `secret-scan: allow` lines, which silence the secret checks | the script | No | Warning |
 

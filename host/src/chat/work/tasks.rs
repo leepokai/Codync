@@ -325,6 +325,11 @@ impl Setup {
     pub fn has_own(&self) -> bool {
         self.approval.is_some() || self.fast_mode.is_some() || self.compaction.is_some()
     }
+
+    /// Keeps `own` as its own approvals, Fast mode and compaction, in place of what it kept.
+    pub(super) fn keep_own(&mut self, own: Own) {
+        (self.approval, self.fast_mode, self.compaction) = (own.approval, own.fast_mode, own.compaction);
+    }
 }
 
 /// What thread `thread` keeps of its own ([`Own`]).

@@ -27,8 +27,9 @@ private class Sent<T>(val value: T)
     var sent by remember(key) { mutableStateOf<Sent<T>?>(null) }
     val row by rememberUpdatedState(saved)
     LaunchedEffect(saved) {
-        if (sent?.value == saved) sent = null
-        if (sent == null) draft = saved
+        // The row shows the pick sent: a newer pick made since stays to be sent. Nothing out: a change from elsewhere.
+        val out = sent
+        if (out == null) draft = saved else if (out.value == saved) sent = null
     }
     LaunchedEffect(draft, saved, busy, online) {
         val base = sent.let { if (it != null) it.value else saved }

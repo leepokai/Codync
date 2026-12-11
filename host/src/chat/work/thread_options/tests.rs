@@ -189,3 +189,46 @@ async fn with_thread_settings_fast_mode_picked_in_a_thread_on_another_agent_is_t
     assert!(thread(&hub).fast_mode, "the thread the user turned it on in asks for it");
     assert_eq!(owner(&hub).thread_fast_mode, None, "the threads on the threads' agent stay");
 }
+
+#[tokio::test]
+async fn with_thread_settings_fast_mode_picked_in_a_thread_fallen_back_to_another_agent_is_that_threads_own() {
+    let hub = setup();
+    let on = BotConfig {
+        thread_agent: Some(Fallback { backend: "claude".into(), model: Some("sonnet".into()), ..Fallback::default() }),
+        ..owner(&hub)
+    };
+    hub.store.save_bot(&on).expect("saved");
+    // Headed by the threads' agent, it answers on a fallback on another one.
+    let fallen = BotConfig {
+        backend: "claude".into(),
+        fallbacks: vec![Fallback { backend: "codex".into(), ..Fallback::default() }],
+        ..thread(&hub)
+    };
+    hub.store.save_bot(&fallen).expect("saved");
+    hub.store.kv_set("fallback.on.thread-1", &crate::agent::fallback::key(&fallen, 1)).expect("saved");
+
+    set_options(&hub, "b1", "i2", &Options { fast_mode: Some(true), ..Options::default() }).expect("set");
+
+    assert_eq!(owner(&hub).thread_fast_mode, None, "the threads on the threads' agent stay");
+    assert!(thread(&hub).fast_mode, "the thread the user turned it on in asks for it");
+}
+
+#[test]
+fn an_archived_task_brought_back_keeps_what_the_thread_keeps_now() {
+    let hub = setup();
+    set_options(&hub, "b1", "i2", &mode("bypassPermissions")).expect("its own");
+    // i1 leaves the box with the thread's own mode; the user then gives the thread its bot's again.
+    tasks::change(&hub, "b1", |tasks| {
+        let old: Vec<Task> = tasks.iter().filter(|t| t.id == "i1").cloned().collect();
+        tasks.retain(|t| t.id != "i1");
+        archive::put(&hub, "b1", &old, tasks)
+    })
+    .expect("archived");
+    set_options(&hub, "b1", "i2", &Options { follow: true, ..Options::default() }).expect("follows");
+
+    archive::bring_back(&hub, "b1", "i1").expect("back");
+
+    let saved = tasks::load(&hub.store, "b1");
+    assert_eq!(tasks::own_of(&saved, "thread-1"), tasks::Own::default(), "what the user cleared stays cleared");
+    assert_eq!(thread(&hub).mode.as_deref(), Some("default"));
+}

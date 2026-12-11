@@ -98,10 +98,15 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
             return Ok(());
         }
         let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
-        let task: Task = serde_json::from_str(&data)?;
+        let mut task: Task = serde_json::from_str(&data)?;
         let thread = task.thread.clone();
         if let Some(thread) = &thread {
             hub.store.unpark_thread(thread)?;
+            // What the thread keeps of its own as it last had it, not as this task left it: the user may have changed
+            // it since (`setThreadOptions` changes the tasks in the box only).
+            if let Some(own) = latest_own(&hub.store, bot, tasks, thread) {
+                task.setup.keep_own(own);
+            }
         }
         hub.store.unarchive_task(bot, id)?;
         tasks.push(task);
@@ -111,6 +116,14 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// What `thread` last kept of its own: as its tasks in the box keep it, else as its newest archived task did.
+fn latest_own(store: &Store, bot: &str, tasks: &[Task], thread: &str) -> Option<tasks::Own> {
+    if tasks.iter().any(|t| t.thread.as_deref() == Some(thread)) {
+        return Some(tasks::own_of(tasks, thread));
+    }
+    last_of(store, bot, thread).map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
 }
 
 /// [`bring_back`], once `check` lets an archived task `id` out: a refused one stays in the archive, its thread parked.

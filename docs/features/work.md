@@ -406,7 +406,8 @@ a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?
 - **Thread settings off**: the thread keeps it as its own (`Setup::approval`, `fast_mode`, `compaction` on each of its
   tasks, as a thread the user started with approvals of its own keeps them), so the bot's other threads stay as they
   are and a later change of the bot's passes it by. Its row says `permissions.own`, and the panel offers **Use the
-  bot's settings** (`follow: true`), which drops what it keeps of its own.
+  bot's settings** (`follow: true`), which drops what it keeps of its own. A task of the thread brought back from the
+  archive takes what the thread keeps now, not what it kept when it left (`archive::bring_back`).
 - **Thread settings on**: it is the bot's threads' (`threadMode`, `threadFastMode`, `threadCompaction`, saved through
   `updateBot`), so this thread, every thread that keeps none of its own and every new one take it (`applied:
   "threadSettings"`); the thread drops its own of that setting. Fast mode picked in a thread that runs on another

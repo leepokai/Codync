@@ -128,11 +128,14 @@ struct Whose {
     fast_mine: bool,
 }
 
-/// Whether `task`'s thread runs (or, waiting, will run) on the agent `owner`'s threads run on.
+/// Whether `task`'s thread runs now (on the fallback step it is on, `thread_model::running`) or, waiting, will run on
+/// the agent `owner`'s threads run on.
 fn on_threads_agent(hub: &Hub, owner: &crate::store::BotConfig, task: &Task) -> Result<bool> {
     let threads = crate::agent::fallback::threads(owner);
     let thread = match &task.thread {
-        Some(thread) => hub.store.bot(thread)?.filter(|row| !row.deleted).map(|row| row.config),
+        Some(thread) => {
+            hub.store.bot(thread)?.filter(|row| !row.deleted).map(|row| super::thread_model::running(hub, &row.config))
+        }
         None => None,
     };
     Ok(thread.unwrap_or_else(|| task.setup.over(&threads)).backend == threads.backend)

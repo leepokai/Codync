@@ -94,6 +94,10 @@ impl App {
         merge_toggles(&mut f.skills, &self.market.1);
         f.opened = f.body();
         self.want_models(&b.backend, b.login_profile.as_deref());
+        // The threads' agent's list too: their Permissions are chosen from it.
+        if let Some(agent) = &f.thread_agent {
+            self.want_models(&agent.backend, agent.login_profile.as_deref());
+        }
         self.overlays.push(Overlay::Form(Box::new(f)));
         self.call("connectors", json!({}), After::Connectors);
         self.call("skills", json!({}), After::Skills);
@@ -845,5 +849,23 @@ mod tests {
         assert!(request.contains(r#""loginProfile":"pro-7""#), "{request}");
         assert!(matches!(app.models_for("claude", Some("pro-7")), Some(None)), "its list is loading");
         assert!(app.models_for("claude", None).is_none(), "the default login's list is another one");
+    }
+
+    #[tokio::test]
+    async fn a_bot_whose_threads_run_on_another_agent_asks_for_that_agents_models() {
+        let (base, mut requests) = super::super::recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        let bot = json!({"id": "b", "backend": "claude", "threadAgent": {"backend": "codex"}});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        loop {
+            let request = super::super::next_request(&mut requests).await;
+            if request.starts_with("POST /api/agentModels") && request.contains(r#""backend":"codex""#) {
+                break;
+            }
+        }
+        assert!(app.models_for("codex", None).is_some(), "the threads' Permissions list loads");
     }
 }

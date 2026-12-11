@@ -127,7 +127,7 @@ fn set_on(hub: &Hub, bot: &str, id: &str, pick: &Pick, agents: &[Value]) -> Resu
 }
 
 /// Thread `thread` as it runs now: the fallback step it is on, else its own agent.
-fn running(hub: &Hub, thread: &BotConfig) -> BotConfig {
+pub(super) fn running(hub: &Hub, thread: &BotConfig) -> BotConfig {
     crate::agent::fallback::effective(thread, crate::agent::bot::kept_step(&hub.store, thread))
 }
 

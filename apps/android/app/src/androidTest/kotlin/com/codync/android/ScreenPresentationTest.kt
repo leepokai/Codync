@@ -3,10 +3,15 @@ package com.codync.android
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.KeyEvent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -90,6 +95,18 @@ class ScreenPresentationTest {
         compose.rosterActions(group.name)
         compose.onNodeWithText("Edit group").assertIsDisplayed()
         compose.onNodeWithText("New session").assertDoesNotExist()
+    }
+
+    @Test fun aTapInsideASheetKeepsItOpenAndItsWordsStayTheirOwnElementUntilATapOnTheDimClosesIt() {
+        var closed = 0
+        compose.setContent {
+            Hosted { CodyncSheet(true, { closed++ }, fitted = true) { Text("Just words", Modifier.padding(40.dp)) } }
+        }
+        // Words in a sheet are read on their own: the sheet is no button that takes them in.
+        compose.onNode(hasText("Just words") and !hasClickAction()).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(0, closed) }
+        compose.onRoot().performTouchInput { click(topCenter + Offset(0f, 40f)) }
+        compose.runOnIdle { assertEquals(1, closed) }
     }
 
     @Test fun largeTextKeepsSettingsActionsAndCompactOptionsWithinTheSheet() {

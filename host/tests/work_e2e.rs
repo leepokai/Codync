@@ -2066,10 +2066,15 @@ async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_ag
     let texts: Vec<&str> = moved.iter().filter_map(|e| e["data"]["text"].as_str()).collect();
     assert!(texts.contains(&"Kimi Code is signed out. Codex carried on."), "{texts:?}");
     assert!(texts.contains(&"Asked in the chat to sign in to Kimi Code."), "{texts:?}");
-    // The next agent is told the thread's own work, nothing of the chat.
+    // The next agent is told the thread's own work, nothing of the chat. The thread's prompt is the one with its brief:
+    // the chat's own turn for the report may reach the same agent too, and its handoff rightly holds the chat.
     let log = host.log(&bot, "standin.jsonl");
-    let prompt = log.iter().rfind(|r| r["method"] == "session/prompt").unwrap()["params"]["prompt"][0]["text"].clone();
-    let prompt = prompt.as_str().unwrap();
+    let prompts: Vec<&str> = log
+        .iter()
+        .filter(|r| r["method"] == "session/prompt")
+        .filter_map(|r| r["params"]["prompt"][0]["text"].as_str())
+        .collect();
+    let prompt = prompts.iter().find(|t| t.contains("<task_brief ")).unwrap_or_else(|| panic!("{prompts:?}"));
     assert!(!prompt.contains("blue theme"), "{prompt}");
 }
 

@@ -324,47 +324,27 @@ public final class BotStore {
     /// Every section on this computer by name, hidden and pinned bots' too (a row's "Move to section").
     public var sections: [String] { RosterSection.sorted(Set(bots.values.compactMap(\.section))) }
 
-    /// Roster sections came with host 2.32.0: an older one drops a bot's `section` and has no
-    /// `renameSection`, so its bots offer no "Move to section". Unknown until the host answers.
-    public var supportsSections: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.sectionsHost) } ?? false
-    }
+    /// The host has answered and works with this app (`mismatch` nil): the controls that call it (sections, the lead,
+    /// a queued message's actions, Select Text, rewind, the Library, renaming the computer) wait for this, so a host
+    /// below `minHost` offers nothing that would fail.
+    public var hostSupported: Bool { hostVersion != nil && mismatch == nil }
 
-    /// From host 2.33.0 the user picks the lead (`setLead`) and may delete it; an older host refuses both.
-    public var supportsLeadChoice: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.leadChoiceHost) } ?? false
-    }
+    /// Section controls (a bot's `section`, `renameSection`, "Move to section") show on a supported host.
+    public var supportsSections: Bool { hostSupported }
 
-    static let leadChoiceHost = "2.33.0"
+    /// "Make lead agent" (`setLead`) and the lead's Delete wait for a supported host.
+    public var supportsLeadChoice: Bool { hostSupported }
 
-    /// From host 2.39.0 a queued message can be sent now (`steer`) or taken back (`unqueue`); an older host has neither.
-    public var supportsQueueActions: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.queueActionsHost) } ?? false
-    }
-
-    static let queueActionsHost = "2.39.0"
+    /// A queued message is sent now (`steer`) or taken back (`unqueue`) on a supported host; before that it only shows.
+    public var supportsQueueActions: Bool { hostSupported }
 
     /// From host 2.59.1 a queued message comes back to the message box to edit (`recallQueued`); an older host shows no Edit.
     public var supportsRecall: Bool {
         hostVersion.map { !AppVersion.isBelow($0.version, recallHost) } ?? false
     }
 
-    /// From host 2.48.1 a reply can quote a part of a message (`send`'s `replyPart`); an older host drops the part
-    /// and quotes the whole message, so its messages offer no Select Text.
-    public var supportsReplyPart: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.replyPartHost) } ?? false
-    }
-
-    static let replyPartHost = "2.48.1"
-
-    /// From host 2.50.0 the user names their own computer (`setComputerName`); an older host has no such method.
-    public var supportsComputerName: Bool {
-        hostVersion.map { !AppVersion.isBelow($0.version, Self.computerNameHost) } ?? false
-    }
-
-    static let computerNameHost = "2.50.0"
-
-    static let sectionsHost = "2.32.0"
+    /// Select Text replies to a part of a message (`send`'s `replyPart`) on a supported host.
+    public var supportsReplyPart: Bool { hostSupported }
 
     /// Display name for a harness id, as the host reports it (falls back to the built-in list).
     public func backendName(_ id: String) -> String {

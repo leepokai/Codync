@@ -1,7 +1,7 @@
-// Self-check for the code-change workflow's outside-code path, with canned agent results: node tools/code-change/workflow-test.mjs
+// Self-check for the after-code-change workflow's outside-code path, with canned agent results: node tools/after-code-change/workflow-test.mjs
 import { readFileSync } from 'node:fs'
 
-const src = readFileSync(new URL('../../.claude/workflows/code-change.js', import.meta.url), 'utf8')
+const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
@@ -32,7 +32,7 @@ const outside = { change: 'a fix', untrusted: true, ship: false, dir: '/w' }
 let x = await run(outside, answers({ maestro: ['chat'] }))
 check(typeof x.result.macApproval === 'string' && x.result.macApproval.includes('iPhone'), `an iPhone flow waits for the maintainer: ${x.result.macApproval}`)
 check(!x.ran('review'), 'no review before the approval')
-check(x.prompts.plan.includes('<main checkout>/tools/code-change/plan.mjs'), 'the plan runs from the main checkout, never the branch\'s copy')
+check(x.prompts.plan.includes('<main checkout>/tools/after-code-change/plan.mjs'), 'the plan runs from the main checkout, never the branch\'s copy')
 const walk = x.prompts['e2e:1']
 check(walk.includes('untrusted-vm.py desktop-e2e <worktree> chat.spec.ts') && walk.includes('waits for the maintainer'), 'the walk runs the desktop specs in the VM')
 check(!walk.includes('npm run phone-account') && !walk.includes('CODYNC_HOST_BIN'), 'the walk never starts a sandbox on this Mac')
@@ -55,7 +55,7 @@ check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>
 
 // Our own change keeps the local flow.
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
-check(!x.result.macApproval && x.ran('review') && x.prompts.plan.includes('node tools/code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
+check(!x.result.macApproval && x.ran('review') && x.prompts.plan.includes('node tools/after-code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
 
 if (failures) process.exit(1)
 console.log('ok')

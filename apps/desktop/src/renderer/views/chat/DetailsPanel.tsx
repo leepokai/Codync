@@ -1,5 +1,4 @@
-import { hasLibrary } from '@shared/artifacts'
-import { closeView, conversationTab, hasTerminal, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type ConversationTab, type PanelView, type ThreadTab } from '@shared/panel-layout'
+import { closeView, conversationTab, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type ConversationTab, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
 import { createContext, useState, type ReactNode } from 'react'
@@ -98,9 +97,8 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const bot = store.bots.get(botId) ?? null
   const group = !!bot && isGroup(bot)
   useScreenViewed('bot_details')
-  // A view this computer's Codync has no page for (the Library or the Terminal, on an older host) is not offered.
-  const host = store.hostVersion?.version
-  const own = PANEL_VIEWS.filter((v) => (v.id !== 'library' || hasLibrary(host)) && (v.id !== 'terminal' || hasTerminal(host)))
+  // The Library and the Terminal call the host, so they wait for its answer (and a host this app works with).
+  const own = PANEL_VIEWS.filter((v) => (v.id !== 'library' && v.id !== 'terminal') || store.hostSupported)
   // The bot's threads open as tabs too, named by their task; a thread's tab goes with its task.
   const threads = panelThreads(bot, thread?.id)
   // A plan thread's plan opens as a tab too, named by its task with the plan's symbol.

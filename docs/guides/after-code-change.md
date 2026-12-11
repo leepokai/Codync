@@ -1,6 +1,6 @@
-# Code change
+# After code change
 
-Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) steps 1 to 4 are skipped and it goes straight to its pull request. Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them.
+Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) steps 1 to 4 are skipped and it goes straight to its pull request. Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them. The name says when it starts: after the change is written and its tests pass (the workflow doesn't write code).
 
 1. **Write it and make it work.** Walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A flow `dev` already fails is noted and left alone.
 2. **One review.** One reviewer reads the diff once, and fixes the bugs, gaps and refactors it can prove. A big problem it leaves for you.
@@ -10,7 +10,7 @@ Every code change of our own goes through this, from the moment it is written. I
 
 ## Running it
 
-In Claude Code the `code-change` workflow (`.claude/workflows/code-change.js`) runs all five once the change is written and its tests pass. Start it from the change's worktree:
+In Claude Code the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) runs all five once the change is written and its tests pass. Start it from the change's worktree:
 
 ```json
 {"change": "<what changed, what it is for, and which flows to walk>"}
@@ -18,7 +18,7 @@ In Claude Code the `code-change` workflow (`.claude/workflows/code-change.js`) r
 
 `"ship": false` stops after step 4 (`release-pr` has a pull request of its own), `"pr": {"number", "headRef", "head"}` makes step 5 work on someone else's pull request (our commits are pushed to their branch, on top of the security-checked `head` only, and it is squash-merged; no pull request of ours, and their branch is never deleted), `"check": [...]` lists findings the reviewer must settle, `"walk": true` walks the change's flows even when the plan picks no app test, `"untrusted": true` runs an outside contributor's code only in the `codync-untrusted` VM, with the branch's git hooks off, and stops after the walk with `macApproval` when it needs this Mac ([running outside code](security-check.md#running-outside-code)) (`review-issue-pr` sets all of these; on someone else's pull request the gate-fix agent posts no replies to Greptile threads and returns them as drafts), `"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, the pull request, `blocked` (why it didn't merge, or null), `macApproval` (outside code whose walk needs this Mac) and `next` (what is left to do). The worktree's `npm run dev` keeps running through it.
 
-In Codex, use the repository's [code-change skill](../../.agents/skills/code-change/SKILL.md) (`$code-change change="…"`). Keep the two in step.
+In Codex, use the repository's [after-code-change skill](../../.agents/skills/after-code-change/SKILL.md) (`$after-code-change change="…"`). Keep the two in step.
 
 The e2e, docs and gate-fix agents run on Opus; only the reviewer runs on Fable, and Opus redoes the review from the same commit when Fable fails (out of tokens or rate-limited).
 
@@ -44,14 +44,14 @@ On another person's pull request the reviewer first settles the `check` list: wh
 
 ## Tiers
 
-`tools/code-change/plan.mjs` picks the tier and the e2e tests from the diff by fixed rules, so no agent argues itself into more or fewer.
+`tools/after-code-change/plan.mjs` picks the tier and the e2e tests from the diff by fixed rules, so no agent argues itself into more or fewer.
 
 ```sh
-node tools/code-change/plan.mjs                       # this worktree against origin/dev
-node tools/code-change/plan.mjs --base <ref> --tier standard   # force a tier
-node tools/code-change/plan.mjs --at-least standard   # raise a lower tier, never lower one
-node tools/code-change/plan.mjs --dir <worktree>      # another worktree
-node tools/code-change/plan.mjs --commit <sha>        # replay a past commit: its own diff and the history before it
+node tools/after-code-change/plan.mjs                       # this worktree against origin/dev
+node tools/after-code-change/plan.mjs --base <ref> --tier standard   # force a tier
+node tools/after-code-change/plan.mjs --at-least standard   # raise a lower tier, never lower one
+node tools/after-code-change/plan.mjs --dir <worktree>      # another worktree
+node tools/after-code-change/plan.mjs --commit <sha>        # replay a past commit: its own diff and the history before it
 ```
 
 The diff is the worktree's change since its fork point (`git merge-base <base> HEAD`, committed and uncommitted, plus untracked files), so commits others push to `dev` meanwhile never count.
@@ -77,7 +77,7 @@ The script reads the diff, sorts each path by the first rule it matches (`RULES`
 
 A picked list always has the smoke spec. A changed spec runs itself; a changed Maestro flow runs its tags. A changed e2e helper (`sandbox.ts`, `phone.ts`, `overlay.tsx`, the Playwright config), a shared renderer path (`components/`, `store/`, `lib/`, styles), `apps/desktop/tools/` (the sandbox), and the host paths every chat goes through (`Cargo.toml`/`Cargo.lock`, `main.rs`, `hub.rs` and `hub/`, `store/`, `agent/mod.rs` and `agent/bot/`, `crates/agent/`) reach every view. Only the full tier runs the whole Playwright suite here: below it a change runs the specs that name it plus the smoke spec (a path neither way maps is listed under `unmapped`, for the agent to walk by hand), and the suite is CI's (*Desktop e2e*: on pull requests that change the desktop app or the host, and nightly on `dev`). Phone-only paths run no Playwright spec, desktop-only paths no Maestro flow, and unit tests and `host/src/tui/` no app test (their own tests are the check, unless the caller passes `"walk": true`).
 
-**Keeping it right.** A new spec or flow named after its feature is picked by name with no edit here. When a test should cover files whose names don't share its words, commit it together with them once and history picks it up. Change `RULES` when a new directory appears whose changes need a different tier, and give a rule `tags` when its paths' words can't name their Maestro flow (the remote screen's files say only `screen`, a stop word); `tools/code-change/plan-test.mjs` (run by CI on every PR) checks the rules (each one must match a tracked path, every Maestro flow must have a tag), the diff reading against a scratch repository, and the workflow's routing on each tier. Replay a past commit with `node tools/code-change/plan.mjs --commit <sha>` to see what it would have run.
+**Keeping it right.** A new spec or flow named after its feature is picked by name with no edit here. When a test should cover files whose names don't share its words, commit it together with them once and history picks it up. Change `RULES` when a new directory appears whose changes need a different tier, and give a rule `tags` when its paths' words can't name their Maestro flow (the remote screen's files say only `screen`, a stop word); `tools/after-code-change/plan-test.mjs` (run by CI on every PR) checks the rules (each one must match a tracked path, every Maestro flow must have a tag), the diff reading against a scratch repository, and the workflow's routing on each tier. Replay a past commit with `node tools/after-code-change/plan.mjs --commit <sha>` to see what it would have run.
 
 ## Skipped and known failing tests
 

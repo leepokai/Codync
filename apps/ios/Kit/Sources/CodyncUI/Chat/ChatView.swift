@@ -291,7 +291,7 @@ public struct ChatView: View {
     }
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-    private var rewinds: Bool { model.rewinds && bot?.isGroup == false && model.mismatch == nil }
+    private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }

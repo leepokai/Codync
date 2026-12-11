@@ -45,7 +45,6 @@ import { FormSheet } from '../marketplace/pieces'
 import { CallView } from '../call/CallView'
 import { ArtifactView } from '../library/ArtifactView'
 import { useDoubleEsc } from './double-esc'
-import { canRewind } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
 import './chat.css'
 import './composer.css'
@@ -64,7 +63,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
   // A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-  const rewinds = !!bot && !isGroup(bot) && !store.mismatch && canRewind(store.hostVersion?.version)
+  const rewinds = !!bot && !isGroup(bot) && store.hostSupported
   const onRewind = useMemo(() => (rewinds ? (entry: Entry) => setRewinding({ entry, draftKey: botId }) : undefined), [rewinds, botId])
   // Esc twice stops the running turn, as the stop button does.
   useDoubleEsc(!!bot && isWorkingIn(bot, botId) && !store.isOffline, () => store.stop(botId, 'doubleEsc'))

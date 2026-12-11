@@ -247,7 +247,7 @@ What stays different for cloud assistants:
 
 ## 9. Rollout
 
-Each PR into `dev` on its own, through `code-change`, a minor bump each (and a `codync-network` bump in B):
+Each PR into `dev` on its own, through `after-code-change`, a minor bump each (and a `codync-network` bump in B):
 
 1. **A: identity.** Cloudflare Worker client and D1, `client` on calls and in the state pull, a reply list per client on the
    host (`Asker` per client instead of the shared `assistant`, "Message from ChatGPT" in bots' chats), `whoami`,
@@ -281,7 +281,7 @@ Each PR into `dev` on its own, through `code-change`, a minor bump each (and a `
 ## 10. D: cleanup (not started)
 
 A–C kept the old names working so that apps and hosts from before them go on working. D removes them in two parts,
-each its own PR into `dev` through `code-change`, each started only once its gate holds. Until then nothing here is
+each its own PR into `dev` through `after-code-change`, each started only once its gate holds. Until then nothing here is
 done, and nothing else depends on it.
 
 ### D1: remove `read_replies`

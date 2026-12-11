@@ -975,7 +975,7 @@ mod tests {
             hub.analytics.set_enabled(&hub.store, false).unwrap();
             track(hub, &body).unwrap();
         });
-        assert!(events.is_empty());
+        assert_eq!(events, Vec::<Value>::new());
     }
 
     #[test]

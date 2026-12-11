@@ -372,7 +372,7 @@ mod tests {
             )
             .unwrap();
         let prompt = crate::chat::prompt::of_entry(&hub, &cfg, &e);
-        let read = format!("the user picked the \"tidy\" skill for this message. Read {} first", file.display());
+        let read = format!("The user picked the \"tidy\" skill for this message. Read {} first", file.display());
         assert!(prompt.contains(&read), "{prompt}");
         std::fs::remove_file(&file).unwrap();
         let gone = listed_skills(&hub, &cfg, "fix /tidy now");

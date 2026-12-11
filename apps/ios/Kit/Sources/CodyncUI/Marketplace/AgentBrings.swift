@@ -2,10 +2,15 @@ import CodyncKit
 import SwiftUI
 
 /// Skills, connectors, rules and plugins the agent already has in the user's home, which every login of it brings: under
-/// the agent's login profiles, or on its sheet for an agent without them.
+/// the agent's login profiles, or on its sheet for an agent without them. An agent whose MCP servers the host lists per
+/// login (`AgentMcpCard`) gets that card in place of the Connectors row.
 struct AgentBrings: View {
-    let backendId: String
+    let backend: Backend
     var title = "What the agent brings"
+    /// The login the MCP card opens on (a bot's own); nil: the default login.
+    var loginProfile: String?
+    /// True on Login profiles, where a supported agent shows `AgentMcpCard` in place of the Connectors row.
+    var showsMcp = false
     @Environment(BotStore.self) private var model
     @State private var gear: AgentGear?
     @State private var failed = false
@@ -16,26 +21,29 @@ struct AgentBrings: View {
 
     var body: some View {
         // A stack, not a Group: `.task` on a Group with nothing in it never runs, so nothing would load.
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             if failed {
                 CardSection {
                     Text(L10n.tr("Couldn't load what this agent brings."))
                         .font(.footnote)
                         .foregroundStyle(Palette.danger)
                 }
-            } else if let gear, gear.shows {
+            } else if let gear, gear.shows(connectors: listsConnectors) {
                 CardSection(title) {
                     VStack(alignment: .leading, spacing: 14) {
                         row("Skills", gear.skills, $skills)
-                        row("Connectors", gear.connectors, $connectors)
+                        if listsConnectors { row("Connectors", gear.connectors, $connectors) }
                         row("Rules", gear.rules, $rules)
                         row("Plugins", gear.plugins, $plugins)
                     }
                 }
             }
+            if hasMcp {
+                AgentMcpCard(backend: backend, initialLoginProfile: loginProfile)
+            }
         }
         // Loaded again when the computer comes back online, so a failed load doesn't stay.
-        .task(id: [backendId, model.connection == .online ? "online" : "waiting"]) { await load() }
+        .task(id: [backend.id, model.connection == .online ? "online" : "waiting"]) { await load() }
     }
 
     @ViewBuilder private func row(_ title: String, _ items: [AgentGearItem], _ open: Binding<Bool>) -> some View {
@@ -82,6 +90,11 @@ struct AgentBrings: View {
         }
     }
 
+    private var hasMcp: Bool { showsMcp && backend.supportsAgentMcp }
+
+    /// The Connectors row stays unless the host lists the agent's MCP servers per login here.
+    private var listsConnectors: Bool { !hasMcp }
+
     private func icon(_ title: String) -> String {
         switch title {
         case "Skills": "book.pages"
@@ -96,7 +109,7 @@ struct AgentBrings: View {
         failed = false
         gear = nil
         do {
-            gear = try await model.agentBrings(backendId)
+            gear = try await model.agentBrings(backend.id)
         } catch is CancellationError {
         } catch {
             failed = true
@@ -105,5 +118,5 @@ struct AgentBrings: View {
 }
 
 extension AgentGear {
-    fileprivate var shows: Bool { !skills.isEmpty || !connectors.isEmpty || !rules.isEmpty || !plugins.isEmpty }
+    fileprivate func shows(connectors listed: Bool) -> Bool { !skills.isEmpty || (listed && !connectors.isEmpty) || !rules.isEmpty || !plugins.isEmpty }
 }

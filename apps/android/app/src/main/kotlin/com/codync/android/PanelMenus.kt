@@ -23,7 +23,7 @@ import com.codync.android.core.AgentModels
  * ([CompactionPicker]) and the permissions at the right end ([ModeMenu], where [setMode] is given; a plan thread's
  * Read only, which is no choice: [readOnly]). Only the permissions' label gives way on a narrow screen. While a fallback
  * runs they are the bot's own settings, shown as they are ([locked]: where they change, under them; the mode named as
- * [ownModes], its own agent's list, has it).
+ * [ownModes] has it: the bot's own agent's list).
  */
 @Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
     readOnly: Boolean = false, locked: String? = null, ownModes: AgentModels? = null) {

@@ -147,8 +147,7 @@ impl App {
                 SlashCommand {
                     name: "side".into(),
                     title: "Side question".into(),
-                    detail: "Ask one question about the chat so far, without tools or a new turn (Claude Code bots)"
-                        .into(),
+                    detail: "Ask one question about the chat so far, without tools or a new turn".into(),
                     action: SlashAction::Side,
                 }
             });

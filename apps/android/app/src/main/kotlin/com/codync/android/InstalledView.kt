@@ -75,7 +75,7 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
         }
     }
     val target = removing
-    CodyncDialog(tr("Remove {name}?").replace("{name}", target?.name.orEmpty()), target != null, { removing = null },
+    ConfirmationDialog(tr("Remove {name}?").replace("{name}", target?.name.orEmpty()), target != null, { removing = null },
         if (target?.skill == true) "Bots stop using this skill." else "Bots lose this connector, and the keys saved for it are deleted.") {
         listOf(DialogAction("Remove", destructive = true) { target?.let { r -> run { store.removePlugin(if (r.skill) "removeSkill" else "removeConnector", r.id) } } })
     }

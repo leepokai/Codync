@@ -87,6 +87,16 @@ extension BotStore {
         try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model, login: login) }
     }
 
+    /// Whether a thread's permissions, Fast mode and compaction change in its model panel, and Thread settings carry
+    /// their own (`setThreadOptions`); false before hello or on older hosts.
+    public var changesThreadOptions: Bool { hello?.threadOptions == true }
+
+    /// Changes `botId`'s task `taskId`'s footer as `options` name it; sync brings its row (and with Thread settings on,
+    /// its bot) with it. Not replayed: the next change sends its own.
+    public func setThreadOptions(botId: String, taskId: String, _ options: ThreadOptions) async throws {
+        try await withLink { try await $0.setThreadOptions(botId: botId, taskId: taskId, options: options) }
+    }
+
     /// Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts.
     public var renamesThreads: Bool { hello?.renameThreads == true }
 

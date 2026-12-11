@@ -171,7 +171,7 @@ test('a skill sent in a thread is its capsule in the thread\'s bubble, and the t
 
     // And the thread's agent was told to read the skill first, as in the chat.
     const prompts = () => readFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'prompts.jsonl'), 'utf8')
-    await expect.poll(prompts, { timeout: 20_000 }).toContain(`the user picked the \\"${skill.name}\\" skill`)
+    await expect.poll(prompts, { timeout: 20_000 }).toContain(`The user picked the \\"${skill.name}\\" skill`)
   } finally {
     if (botId) {
       await api(page, 'stopWork', { botId }).catch(() => {})

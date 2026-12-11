@@ -555,7 +555,7 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
 
 /// The config the client gave this adapter in `CODEX_CONFIG` (a JSON object), as `config` overrides.
 fn codex_config() -> Map<String, Value> {
-    let config = std::env::var("CODEX_CONFIG").ok().and_then(|c| serde_json::from_str::<Value>(&c).ok());
+    let config = std::env::var(crate::readonly::CODEX_CONFIG).ok().and_then(|c| serde_json::from_str::<Value>(&c).ok());
     match config {
         Some(Value::Object(config)) => config,
         _ => Map::new(),

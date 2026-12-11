@@ -98,10 +98,15 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
             return Ok(());
         }
         let Some(data) = hub.store.archived_task(bot, id)? else { return Ok(()) };
-        let task: Task = serde_json::from_str(&data)?;
+        let mut task: Task = serde_json::from_str(&data)?;
         let thread = task.thread.clone();
         if let Some(thread) = &thread {
             hub.store.unpark_thread(thread)?;
+            // What the thread keeps of its own as it last had it, not as this task left it: the user may have changed
+            // it since (`setThreadOptions` changes the tasks in the box only).
+            if let Some(own) = latest_own(&hub.store, bot, tasks, thread) {
+                task.setup.keep_own(own);
+            }
         }
         hub.store.unarchive_task(bot, id)?;
         tasks.push(task);
@@ -111,6 +116,14 @@ pub fn bring_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// What `thread` last kept of its own: as its tasks in the box keep it, else as its newest archived task did.
+fn latest_own(store: &Store, bot: &str, tasks: &[Task], thread: &str) -> Option<tasks::Own> {
+    if tasks.iter().any(|t| t.thread.as_deref() == Some(thread)) {
+        return Some(tasks::own_of(tasks, thread));
+    }
+    last_of(store, bot, thread).map(|last| tasks::own_of(std::slice::from_ref(&last), thread))
 }
 
 /// [`bring_back`], once `check` lets an archived task `id` out: a refused one stays in the archive, its thread parked.
@@ -293,6 +306,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
     } else {
         found.truncate(PAGE);
     }
+    let own = tasks::own_approvals(found.iter().map(|(_, task)| task));
     let threads: Vec<Value> = found
         .into_iter()
         .map(|(bot, task)| {
@@ -300,6 +314,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
+            let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
             let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
@@ -309,7 +324,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             // No plan ring: an older thread's row is paged once and kept, so a reading couldn't move it; it shows one again
             // once it works again, back in its bot's `work`.
             if let Some(on) = on {
-                on.put(&mut row);
+                on.put(&mut row, own_approval);
             }
             if let Some(context) = context {
                 row["context"] = context;

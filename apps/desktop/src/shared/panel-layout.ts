@@ -55,6 +55,11 @@ export type PlanTab = `plan:${string}`
 export const planTab = (taskId: string): PlanTab => `plan:${taskId}`
 export const isPlanTab = (tab: string) => tab.startsWith('plan:')
 
+/** The tab of a conversation between the panel's bot and another, opened from its row in the chat. */
+export type ConversationTab = `conversation:${string}`
+export const conversationTab = (id: string): ConversationTab => `conversation:${id}`
+export const isConversationTab = (tab: string) => tab.startsWith('conversation:')
+
 /** A new panel: one pane on its chooser, where every view opens from. */
 export const DEFAULT_PANEL: PanelLayout = [{ tabs: [], shown: null }]
 
@@ -98,7 +103,7 @@ export function panelLayout(raw: unknown, keeps: (tab: string) => boolean): Pane
   const seen = new Set<string>()
   const panes = (Array.isArray(raw) ? raw : []).slice(0, 2).map((pane: Partial<PanelPane> | null): PanelPane => {
     const tabs = (Array.isArray(pane?.tabs) ? pane.tabs : []).filter((t) => typeof t === 'string' && !isMultiView(t) && keeps(multiView(t) ?? t) && !seen.has(t) && !!seen.add(t))
-    const gone = typeof pane?.shown === 'string' && (isThreadTab(pane.shown) || isPlanTab(pane.shown))
+    const gone = typeof pane?.shown === 'string' && (isThreadTab(pane.shown) || isPlanTab(pane.shown) || isConversationTab(pane.shown))
     return { tabs, shown: tabs.find((t) => t === pane?.shown) ?? (gone ? (tabs[0] ?? null) : null) }
   })
   return panes.length ? panes : panelLayout(DEFAULT_PANEL, keeps)

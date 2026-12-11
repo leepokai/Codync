@@ -428,17 +428,10 @@ impl App {
         card_to_answer(self.lane(id).into_iter().filter(|e| e.pending() && wanted(e)), self.pick.as_ref())
     }
 
-    /// The card `task` waits on in `bot`'s chat (an approval, a choice, a sign-in): the newest one, or, when that is a
-    /// sign-in and another (the agent the turn left signed out, while its fallback was too) holds the task's message,
-    /// that one, whose sign-in sends it again.
+    /// The card `task` waits on in `bot`'s chat (`work[].card`), once loaded.
     pub fn card_of(&self, bot: &str, task: &WorkTask) -> Option<&Entry> {
-        let waits = |e: &&Entry| (e.pending() || e.waits_for_sign_in()) && e.data["task"] == task.id.as_str();
-        let cards: Vec<&Entry> = self.lane(bot).into_iter().filter(waits).collect();
-        let newest = *cards.last()?;
-        if !newest.waits_for_sign_in() {
-            return Some(newest);
-        }
-        Some(cards.into_iter().rfind(|e| e.holds_messages()).unwrap_or(newest))
+        let id = &task.card.as_ref()?.id;
+        self.lane(bot).into_iter().find(|e| &e.id == id)
     }
 
     /// The message the composer replies to, in the selected chat.

@@ -26,7 +26,7 @@ test('any other bot can be made the lead, and the lead deleted', () => {
   assert.ok(offersDelete(lead, store) && offersDelete(bot, store))
 })
 
-test('a host older than 2.33.0 keeps its lead', () => {
+test('a computer that has not answered keeps its lead', () => {
   const { store } = computer(false)
   assert.deepEqual(makeLeadItems(bot, store), [])
   assert.ok(!offersDelete(lead, store) && offersDelete(bot, store))

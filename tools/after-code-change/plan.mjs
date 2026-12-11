@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Picks the code-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
-// Rules: docs/guides/code-change.md. Usage:
-//   node tools/code-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
+// Picks the after-code-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
+// Rules: docs/guides/after-code-change.md. Usage:
+//   node tools/after-code-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
 //   --commit <sha> replays a past commit: its own diff, and the history before it.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'

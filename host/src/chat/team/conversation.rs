@@ -272,7 +272,9 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         let Side::Bot(bot) = side else { continue };
         let data = json!({
             "text": truncate(request.text, LINK_BYTES), "style": "info",
-            "conversation": {"id": conversation, "name": other.name(), "status": RequestStatus::Queued},
+            "conversation": {
+                "id": conversation, "name": other.name(), "status": RequestStatus::Queued, "incoming": new_turn == 1,
+            },
         });
         // The recipient's opens its next turn.
         let turn = hub.store.max_turn(&bot.id) + new_turn;

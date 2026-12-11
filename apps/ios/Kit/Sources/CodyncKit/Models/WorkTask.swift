@@ -367,6 +367,31 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// host's `runsOnLogin`), else `loginProfile`.
     public var runningLogin: String? { runsOnLogin ?? loginProfile }
 
+    /// A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence
+    /// (translated here) or the card's own words.
+    public struct Card: Codable, Hashable, Sendable {
+        public var id: String
+        public var agent: String?
+        public var tool: String?
+        public var title: String?
+
+        public init(id: String, agent: String? = nil, tool: String? = nil, title: String? = nil) {
+            self.id = id
+            self.agent = agent
+            self.tool = tool
+            self.title = title
+        }
+
+        public var ask: String? {
+            if let agent { return L10n.fill(L10n.tr("Needs {agent} sign-in"), ["agent": agent]) }
+            if let tool { return L10n.tr(tool) }
+            return title
+        }
+    }
+
+    /// The card in its bot's chat it waits on, as its host says; nil when none does, and from an older host.
+    public var card: Card?
+
     /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
     public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
 
@@ -377,7 +402,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
                 planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
-                startCard: Bool = false, planOpen: Bool = false) {
+                startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -421,6 +446,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.hold = hold
         self.startCard = startCard
         self.planOpen = planOpen
+        self.card = card
     }
 
     /// Lenient, but for what says which task it is and where it stands: one without an id, or with a status this
@@ -464,6 +490,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         permissions = (try? c.decodeIfPresent(Permissions.self, forKey: .permissions)) ?? nil
         fastMode = (try? c.decodeIfPresent(Bool.self, forKey: .fastMode)).flatMap { $0 } ?? false
         compaction = (try? c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)).flatMap { $0 }
+        card = (try? c.decodeIfPresent(Card.self, forKey: .card)) ?? nil
         fallback = (try? c.decodeIfPresent(Fallback.self, forKey: .fallback)) ?? nil
         // One this app doesn't know (a newer host's) reads as none: the row says what it did before.
         phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? nil
@@ -869,26 +896,6 @@ public struct TaskRef: Codable, Hashable, Sendable {
     }
 }
 
-public extension Entry {
-    /// What a card asks: an approval's tool sentence or title, a choice's question, the agent a sign-in waits on.
-    var ask: String? {
-        if let request = data.connectionRequest {
-            return L10n.fill(L10n.tr("Needs {agent} sign-in"), ["agent": request.title])
-        }
-        if let tool = data.tool, !tool.title.isEmpty { return L10n.tr(tool.title) }
-        return data.title ?? data.question
-    }
-
-    /// A sign-in card that holds messages: signing in there is what sends them again.
-    fileprivate var holdsMessages: Bool { data.connectionRequest?.entryIds?.isEmpty == false }
-
-    /// A card waiting in the chat for the user: an approval, a choice, or a sign-in an agent needs.
-    fileprivate var isPendingCard: Bool {
-        if let request = data.connectionRequest { return request.kind == "agent" && request.status == "pending" }
-        return (kind == "permission" || data.decision == true) && data.status == "pending"
-    }
-}
-
 public extension Array where Element == Entry {
     /// A thread's transcript with more of its entries, oldest first: each entry once, the higher `rev` kept. The
     /// computer's copy of a message sent from here (the same `clientNonce`) replaces the one shown at once.
@@ -902,15 +909,10 @@ public extension Array where Element == Entry {
         return byId.values.sorted { ($0.seq, $0.id) < ($1.seq, $1.id) }
     }
 
-    /// The card in a bot's chat that a task waits on (an approval, a choice its thread asks, a sign-in its agent
-    /// needs): the newest pending one that names it, or, when that is a sign-in and another (the agent the turn left
-    /// signed out, while its fallback was too) holds the task's message, that one, whose sign-in sends it again.
+    /// The card in a bot's chat that a task waits on (`WorkTask.card`), once this chat holds it.
     func card(for task: WorkTask) -> Entry? {
-        let cards = filter { e in
-            e.isPendingCard && (e.data.task?.id == task.id || (task.thread != nil && e.data.thread?.id == task.thread))
-        }
-        guard let newest = cards.last else { return nil }
-        return newest.data.connectionRequest == nil ? newest : cards.last(where: \.holdsMessages) ?? newest
+        guard let id = task.card?.id else { return nil }
+        return first { $0.id == id }
     }
 }
 

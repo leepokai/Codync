@@ -205,7 +205,7 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
     assert!(text.contains("Find why the redirect drops the path"));
     let words = "<user_words when=\"asked\">\nADD Fix the login|Find why the redirect drops the path\n</user_words>";
     assert!(text.contains(words), "{text}");
-    assert!(text.contains("<bot-profile>") && text.contains("You are doing one task"), "its own instructions: {text}");
+    assert!(text.contains("<bot_profile>") && text.contains("You are doing one task"), "its own instructions: {text}");
     assert!(!text.contains("Title: Mika") && !text.contains("add_task"), "nothing of the chat's: {text}");
     assert_eq!(
         servers_of(&host, &bot, thread_prompt),
@@ -561,7 +561,7 @@ async fn a_thread_hears_nothing_of_the_chat_it_was_handed_out_in() {
     host.reply(&bot, "ADD Update the docs|Rewrite the install steps").await;
     assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Update the docs: briefed; no chat");
     let text = task_prompts(&host, &bot, "Update the docs")[0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("<bot-profile>"), "a new session gets its instructions");
+    assert!(text.contains("<bot_profile>"), "a new session gets its instructions");
     assert!(!text.contains("blue theme"), "but not what the chat said: {text}");
 }
 

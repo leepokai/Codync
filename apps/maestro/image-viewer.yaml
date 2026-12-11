@@ -8,7 +8,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags attachments \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FILE_AGENT="$PWD/host/tests/fixtures/file_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "Copied" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - attachments
@@ -63,11 +62,16 @@ onFlowComplete:
     timeout: 10000
 - doubleTapOn:
     point: "50%,55%"
-# "Copied" shows for 1.5 s: don't wait for the screen to settle first.
 - tapOn:
     text: "Copy image"
     waitToSettleTimeoutMs: 300
-- assertVisible: "Copied"
+# "Copied" shows for 1.5 s (so the tap doesn't wait for the screen to settle), less than a tap takes on the CI
+# emulator: Android checks it in ImageViewerTest (on a controlled clock), and composer-paste-image pastes the copy.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Copied"
 - longPressOn:
     point: "50%,55%"
 - assertVisible: "Copy image"

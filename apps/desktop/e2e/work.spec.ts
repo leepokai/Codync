@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -776,6 +776,8 @@ test('a working row stops once asked, and a stopped task tries again', async () 
 
 test("the Threads page groups every bot's work as chosen, shows a thread beside the list and starts one", async () => {
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   const name = `Work all e2e ${Date.now()}`
   let botId: string | undefined
   try {
@@ -855,6 +857,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await expect(page.locator('.model-picker-status').getByRole('button', { name: "Use the bot's settings" })).toBeVisible()
     await page.keyboard.press('Escape')
   } finally {
+    await restorePrefs()
     await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)
     await browser.close()
@@ -864,6 +867,8 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
 test("grouped by bot, the threads without a bot are one No bot group, whose + starts one with no bot", async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
     await openPage(page, 'Threads')
     await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
@@ -892,6 +897,7 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
     await group.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(bots).toContainText('No bot')
   } finally {
+    await restorePrefs()
     await openPage(page, 'Bots').catch(() => {})
     await browser.close()
   }
@@ -961,6 +967,8 @@ test('a new thread starts with a picture: it opens with the file, read from the 
 
 test("a thread's menu, from its … on hover or a right-click, offers what applies to it and does it", async () => {
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   const name = `Work menu e2e ${Date.now()}`
   let botId: string | undefined
   try {
@@ -1009,6 +1017,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     await menu.getByRole('menuitem', { name: 'Open chat' }).click()
     await expect(page.locator('.roster-row.selected', { hasText: name })).toBeVisible()
   } finally {
+    await restorePrefs()
     // Open chat may already have gone to Bots, whose entry pressed again would fold the list away.
     if (!(await page.locator('.nav-rail [data-page="bots"][aria-current="page"]').count())) await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)

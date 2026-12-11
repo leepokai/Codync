@@ -84,17 +84,14 @@ pub(super) fn pull_style(pr: &Pull) -> Style {
     }
 }
 
-/// What the card of `task` waiting in `bot`'s chat (`App::card_of`) asks: an approval's title, a choice's question, the
-/// agent a sign-in waits on.
-fn asks(app: &App, bot: &str, task: &WorkTask) -> Option<String> {
-    let card = app.card_of(bot, task)?;
-    if let Some(agent) = card.data["connectionRequest"]["title"].as_str() {
+/// What the card `task` waits on asks: the agent a sign-in waits on, an approval's tool sentence or title, a choice's
+/// question.
+fn asks(task: &WorkTask) -> Option<String> {
+    let card = task.card.as_ref()?;
+    if let Some(agent) = &card.agent {
         return Some(fill(&tr("Needs {agent} sign-in"), &[("agent", agent)]));
     }
-    if let Some(tool) = card.data["tool"]["title"].as_str() {
-        return Some(tr(tool).into_owned());
-    }
-    card.data["title"].as_str().or_else(|| card.data["question"].as_str()).map(str::to_owned)
+    card.tool.as_deref().map(|tool| tr(tool).into_owned()).or_else(|| card.title.clone())
 }
 
 /// Where a task came from, before its title: the routine mark for a routine's run; nothing for the bot's own work.
@@ -103,12 +100,12 @@ fn source_mark(task: &WorkTask) -> Option<&'static str> {
 }
 
 /// A task's mark, and what its row says after the title: a thread that needs the user says what its card asks.
-fn mark_and_line(app: &App, bot: &str, row: &DetailRow<'_>, task: &WorkTask) -> (String, Style, String, Style) {
+fn mark_and_line(app: &App, row: &DetailRow<'_>, task: &WorkTask) -> (String, Style, String, Style) {
     let t = theme();
     match (row, task.status) {
         (DetailRow::Waiting(place, _), _) => (place.to_string(), t.secondary, task.line(), t.secondary),
         (_, WorkStatus::NeedsYou) => {
-            let ask = asks(app, bot, task).filter(|ask| !ask.is_empty());
+            let ask = asks(task).filter(|ask| !ask.is_empty());
             ("◆".into(), t.amber, ask.unwrap_or_else(|| task.line()), t.amber)
         }
         // The mark doubles as the dot of a thread the user started: solid while unseen, then quiet. A thread a bot
@@ -169,7 +166,6 @@ pub(in crate::tui) fn work_row(
     y: u16,
     (selected, base): (bool, Style),
     app: &App,
-    bot: &str,
     row: &DetailRow<'_>,
 ) {
     let (DetailRow::Plan(task) | DetailRow::Thread(task) | DetailRow::Waiting(_, task) | DetailRow::Recent(task)) = row
@@ -177,7 +173,7 @@ pub(in crate::tui) fn work_row(
         return;
     };
     let t = theme();
-    let (glyph, glyph_style, line, line_style) = mark_and_line(app, bot, row, task);
+    let (glyph, glyph_style, line, line_style) = mark_and_line(app, row, task);
     // A place in line past the ninth is two cells wide.
     let mut x = put(buf, inner.x, y, 3, &glyph, glyph_style.patch(base)) + 1;
     if let Some(source) = source_mark(task) {
@@ -246,7 +242,7 @@ pub(super) fn cut_in(buf: &mut Buffer, area: Rect, app: &App, c: &CutIn) {
             restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
         }
         let base = if selected { t.sel } else { t.panel };
-        work_row(buf, inner, y, (selected, base), app, &c.bot, &DetailRow::Thread(task));
+        work_row(buf, inner, y, (selected, base), app, &DetailRow::Thread(task));
         y += 1;
     }
     let keys = format!(" ↵ {} · esc {}", tr("Cut in"), tr("Cancel"));
@@ -314,7 +310,8 @@ mod tests {
         bot(
             &mut app,
             &json!([
-                {"id": "n", "title": "Fix login", "status": "needsYou", "thread": "thread-n"},
+                {"id": "n", "title": "Fix login", "status": "needsYou", "thread": "thread-n",
+                    "card": {"id": "card", "title": "Run tests"}},
                 {"id": "w", "title": "Write docs", "status": "working", "activity": "Reading files",
                     "fallback": {"step": 1, "agent": "codex", "head": {"agent": "claude"}}},
                 {"id": "q", "title": "Refactor", "status": "waiting", "wait": {"kind": "behind", "ahead": 1}},
@@ -324,14 +321,6 @@ mod tests {
                     "pr": {"number": 42, "url": "https://github.com/o/r/pull/42", "state": "merged"}},
             ]),
         );
-        // A sign-in card that holds the task's message, older than the approval its running turn now waits on.
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "sign-in", "botId": "a", "seq": 1,
-            "kind": "notice", "turn": 1, "data": {"text": "Needs you to sign in.", "task": "n",
-            "connectionRequest": {"kind": "agent", "status": "pending", "title": "Kimi Code", "botId": "a",
-            "entryIds": ["m1"]}}}})));
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "card", "botId": "a", "seq": 2,
-            "kind": "permission", "turn": 1, "data": {"status": "pending", "title": "Run tests", "options": [],
-            "thread": {"id": "thread-n", "title": "Fix login"}, "task": "n"}}})));
         let work = app.bots["a"].work.clone();
         let area = Rect::new(0, 0, 60, 6);
         let rows = [
@@ -345,7 +334,7 @@ mod tests {
         let mut number = None;
         let lines = screen(area, |buf| {
             for (y, row) in rows.iter().enumerate() {
-                work_row(buf, area, u(y), (false, Style::new()), &app, "a", row);
+                work_row(buf, area, u(y), (false, Style::new()), &app, row);
             }
             number = (0..area.width).find(|&x| buf[(x, 5)].symbol() == "#").map(|x| buf[(x, 5)].fg);
         });
@@ -373,7 +362,7 @@ mod tests {
         );
         let work = app.bots["a"].work.clone();
         let mark = |i: usize| {
-            let (glyph, style, _, _) = mark_and_line(&app, "a", &DetailRow::Recent(&work[i]), &work[i]);
+            let (glyph, style, _, _) = mark_and_line(&app, &DetailRow::Recent(&work[i]), &work[i]);
             (glyph, style)
         };
         let t = theme();
@@ -390,23 +379,12 @@ mod tests {
             &mut app,
             &json!([
                 {"id": "r", "title": "Morning summary", "status": "working", "source": {"kind": "routine", "id": "r1"}},
-                {"id": "m", "title": "Review the PR", "status": "needsYou"},
+                {"id": "m", "title": "Review the PR", "status": "needsYou",
+                    "card": {"id": "card", "title": "Squash or merge?"}},
                 {"id": "o", "title": "Own", "status": "working", "source": {"kind": "later"}},
-                {"id": "s", "title": "Login", "status": "needsYou"},
+                {"id": "s", "title": "Login", "status": "needsYou", "card": {"id": "sign-in", "agent": "Kimi Code"}},
             ]),
         );
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "sign-in", "botId": "a", "seq": 2,
-            "kind": "notice", "turn": 1, "data": {"text": "Needs you to sign in.", "task": "s",
-            "connectionRequest": {"kind": "agent", "status": "pending", "title": "Kimi Code", "botId": "a",
-            "entryIds": ["m1"]}}}})));
-        // Its fallback was signed out too: a newer card, but Kimi Code's holds the task's message.
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "sign-in-2", "botId": "a", "seq": 3,
-            "kind": "notice", "turn": 1, "data": {"text": "Needs you to sign in.", "task": "s",
-            "connectionRequest": {"kind": "agent", "status": "pending", "title": "Codex", "botId": "a",
-            "entryIds": []}}}})));
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "card", "botId": "a", "seq": 1,
-            "kind": "notice", "turn": 1, "data": {"decision": true, "status": "pending", "question": "Squash or merge?",
-            "choices": ["Squash", "Merge"], "thread": {"id": "thread-m", "title": "Review the PR"}, "task": "m"}}})));
         let work = app.bots["a"].work.clone();
         let rows = [
             DetailRow::Thread(&work[0]),
@@ -417,7 +395,7 @@ mod tests {
         let area = Rect::new(0, 0, 60, 6);
         let lines = screen(area, |buf| {
             for (y, row) in rows.iter().enumerate() {
-                work_row(buf, area, u(y), (false, Style::new()), &app, "a", row);
+                work_row(buf, area, u(y), (false, Style::new()), &app, row);
             }
         });
         let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();

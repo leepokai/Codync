@@ -37,8 +37,10 @@ onFlowComplete:
     visible: "Work · .*"
     timeout: 20000
 - tapOn: "Work · .*"
+# On Android the waiting row is one element whose number, title and reason are lines of its text: `.` stops at a
+# line break.
 - extendedWaitUntil:
-    visible: ".*Waiting: Claude Code usage near limit.*"
+    visible: "[\\s\\S]*Waiting: Claude Code usage near limit[\\s\\S]*"
     timeout: 10000
 - takeScreenshot: usage-guard-waiting
 # Start anyway: it runs beside the first.
@@ -52,7 +54,7 @@ onFlowComplete:
     env:
       ADD: "Fix the build|HOLD:build"
 - extendedWaitUntil:
-    visible: ".*Waiting: Claude Code usage near limit.*"
+    visible: "[\\s\\S]*Waiting: Claude Code usage near limit[\\s\\S]*"
     timeout: 10000
 - longPressOn: ".*Fix the build.*"
 - tapOn: "Slow down near usage limit"

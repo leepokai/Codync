@@ -121,6 +121,16 @@ data class Worktree(val branch: String, val path: String = "")
     fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
 }
 
+/** A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+ *  here) or the card's own words. */
+@Serializable data class TaskCard(val id: String, val agent: String? = null, val tool: String? = null, val title: String? = null) {
+    fun ask(tr: (String) -> String): String? = when {
+        agent != null -> fill(tr("Needs {agent} sign-in"), "agent" to agent)
+        tool != null -> tr(tool)
+        else -> title?.takeIf { it.isNotEmpty() }
+    }
+}
+
 /** One piece of work in a bot's box (`bot.work`). */
 @Serializable
 data class WorkTask(
@@ -211,6 +221,8 @@ data class WorkTask(
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
     val planOpen: Boolean = false,
+    /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
+    val card: TaskCard? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -298,15 +310,16 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val fastMode = (fields["fastMode"] as? JsonPrimitive)?.booleanOrNull == true
             val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
                 ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
+            val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
                     fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
-                    fastMode = fastMode, compaction = compaction)
+                    fastMode = fastMode, compaction = compaction, card = card)
         }
     }
 }

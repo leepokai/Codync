@@ -266,6 +266,8 @@ public struct ChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, 12)
+        case .conversation(let entries):
+            ConversationLinkRow(entries: entries) { openConversation($0) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -283,15 +285,14 @@ public struct ChatView: View {
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
                         openPlanThread: { id in pushedThread = model.task(id, of: botId).map { PushedThread(botId: botId, task: $0) } },
-                        openGroupTask: { openGroupTask($0) },
-                        openConversation: { openConversation($0) })
+                        openGroupTask: { openGroupTask($0) })
                     .equatable()
             }
         }
     }
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-    private var rewinds: Bool { model.rewinds && bot?.isGroup == false && model.mismatch == nil }
+    private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }
@@ -416,6 +417,8 @@ struct ChatItem: Identifiable {
         case entry(Entry, groupStart: Bool)
         /// Approvals in a row that ended alike, as one line.
         case requests([Entry])
+        /// Requests in a row in one conversation between bots, as one line.
+        case conversation([Entry])
         /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
         case routineRuns(latest: Entry, routine: String, count: Int)
     }
@@ -428,9 +431,9 @@ struct ChatItem: Identifiable {
     private static let routineRunGap: TimeInterval = 65 * 60
 
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
-    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Approvals in a
-    /// row that ended alike fold into one item, and so do one routine's runs in a row (up to `routineRunGap`
-    /// apart, with no separator between them).
+    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
+    /// in one conversation between bots fold into one item, so do approvals in a row that ended alike, and one
+    /// routine's runs in a row (up to `routineRunGap` apart, with no separator between them).
     static func build(_ entries: [Entry]) -> [ChatItem] {
         var out: [ChatItem] = []
         var lastDate: Date?
@@ -452,11 +455,23 @@ struct ChatItem: Identifiable {
                     continue
                 }
             }
+            let conversation = e.kind == "notice" ? e.data.conversation?.id : nil
+            if let conversation, let last = out.last, case .conversation(let run) = last.kind,
+               run.first?.data.conversation?.id == conversation {
+                out[out.count - 1] = ChatItem(id: last.id, kind: .conversation(run + [e]))
+                lastDate = date
+                continue
+            }
             if lastDate.map({ date.timeIntervalSince($0) > 3600 }) ?? true {
                 out.append(ChatItem(id: "sep-\(id)", kind: .separator(date)))
                 lastAuthor = nil
             }
             lastDate = date
+            if conversation != nil {
+                out.append(ChatItem(id: id, kind: .conversation([e])))
+                lastAuthor = nil
+                continue
+            }
             if let ending = Request.ending(e), let last = out.last {
                 switch last.kind {
                 case .entry(let prev, _) where Request.ending(prev) == ending:

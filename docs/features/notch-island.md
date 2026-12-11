@@ -37,8 +37,10 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and ‚å
 
 The island shows each completion once across hiding and showing a bot. If the next queued turn
 in the bot's own chat fails before the island updates, it shows the failure instead. Live errors
-from room turns link to their rooms. If several for the same bot arrive in one update, the
-newest shows first; press OK to see the earlier errors.
+from room turns link to their rooms. If a newer notice takes over before you acknowledge a room
+error, the error returns once the newer cards clear, as long as the room and bot are still
+visible. Room errors and completion notices arriving together from the same computer are shown
+newest first, even across different bots. Press OK to advance to the next queued notice.
 
 Opened by hover, the island folds 0.8 s after the pointer leaves; opened by a click or a tab,
 10 s after (a 2 pt line counts down). The message field stays until it sends, Esc or a click in

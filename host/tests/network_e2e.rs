@@ -475,6 +475,44 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert!(text.contains("a computer the user trusts less"), "{text}");
 }
 
+/// The `session/fork` and `session/new` requests the agent of `bot` on `host` got, oldest first.
+fn opened(host: &Host, bot: &str) -> Vec<String> {
+    let log = std::fs::read_to_string(common::folder(&host.home, bot).join("sessions.jsonl")).unwrap_or_default();
+    let requests = log.lines().map(|line| serde_json::from_str::<Value>(line).expect("valid JSON"));
+    requests.filter_map(|r| r["method"].as_str().map(str::to_owned)).filter(|m| m != "session/load").collect()
+}
+
+#[tokio::test]
+async fn a_computer_trusted_less_never_reaches_a_copy_of_the_bots_chat() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+    let command = format!("{} --fork", common::python_agent(&agent));
+    desk.call("updateBot", json!({"id": reviewer, "command": command})).await;
+    let relayed = |text: &'static str| move |e: &Value| is_final(e) && e["data"]["text"] == text;
+    desk.call("send", json!({"botId": reviewer, "text": "the user's own business"})).await;
+    desk.wait_for(&reviewer, is_final).await;
+
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk first"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: first")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork"]);
+
+    // Trusted less from now on: the fork is left, and the conversation goes on in a session without the chat.
+    let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "ask"}]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk second"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: second")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork", "session/new"]);
+    let prompts = std::fs::read_to_string(common::folder(&desk.home, "Reviewer").join("prompts.jsonl")).unwrap();
+    let told = prompts.lines().last().unwrap();
+    assert!(!told.contains("the user's own business"), "{told}");
+
+    // That session never held the chat, so it goes on.
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk third"})).await;
+    laptop.wait_for(&lead, relayed("Relayed: reply: third")).await;
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork", "session/new"]);
+}
+
 #[tokio::test]
 async fn a_computer_no_rule_matches_works_under_auto() {
     let (desk, laptop, reviewer, lead) = two_computers().await;

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
@@ -137,6 +137,50 @@ test('a long list groups by agent and kind, opens the group with a problem, and 
     await agent.click()
     await expect(agent).toHaveAttribute('aria-expanded', 'true')
     await expect(skillsGroup).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    rmSync(project, { recursive: true, force: true })
+    await browser.close()
+  }
+})
+
+test("a project with only AGENTS.md also reaches Claude Code under the bot's own CLAUDE.md", async () => {
+  test.setTimeout(60_000)
+  const { browser, page } = await attach()
+  const name = `Project AGENTS.md e2e ${Date.now()}`
+  const project = mkdtempSync(join(tmpdir(), 'codync-agents-md-'))
+  writeFileSync(join(project, 'AGENTS.md'), '# Project rules\n')
+  let botId: string | undefined
+  type Settings = { files: { path: string; status: string }[] }
+  try {
+    const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(echoAgent), projects: [project], connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    const linkTo = (path: string) => {
+      const at = join(bot.cwd, path)
+      return existsSync(at) && lstatSync(at).isSymbolicLink() ? realpathSync(at) : null
+    }
+    const agents = realpathSync(join(project, 'AGENTS.md'))
+
+    // Without a CLAUDE.md of the bot's own, Claude Code reads the linked AGENTS.md itself: no second link.
+    const on = await api<{ bot: { projectSettings: Settings } }>(page, 'setProjectSettings', { botId, on: true })
+    expect(on.bot.projectSettings.files).toEqual([expect.objectContaining({ path: 'AGENTS.md', status: 'linked' })])
+    await expect.poll(() => linkTo('AGENTS.md')).toBe(agents)
+    expect(existsSync(join(bot.cwd, '.claude/CLAUDE.md'))).toBe(false)
+
+    // The bot's own CLAUDE.md would hide it: the project's AGENTS.md also goes at .claude/CLAUDE.md, under it.
+    writeFileSync(join(bot.cwd, 'CLAUDE.md'), "# The bot's own\n")
+    await api(page, 'setProjectSettings', { botId, on: true })
+    await expect.poll(() => linkTo('.claude/CLAUDE.md')).toBe(agents)
+    expect(linkTo('AGENTS.md')).toBe(agents)
+    expect(readFileSync(join(bot.cwd, 'CLAUDE.md'), 'utf8')).toBe("# The bot's own\n")
+
+    // Off: both links go, the bot's own file and the project's stay.
+    await api(page, 'setProjectSettings', { botId, on: false })
+    await expect.poll(() => existsSync(join(bot.cwd, '.claude/CLAUDE.md')) || existsSync(join(bot.cwd, 'AGENTS.md'))).toBe(false)
+    expect(existsSync(join(bot.cwd, 'CLAUDE.md'))).toBe(true)
+    expect(existsSync(join(project, 'AGENTS.md'))).toBe(true)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     rmSync(project, { recursive: true, force: true })

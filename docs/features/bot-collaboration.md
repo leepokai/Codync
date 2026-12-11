@@ -41,7 +41,7 @@ open is closed at start.
 
 ## How a message runs
 
-- A request wakes only its recipient, in its chat for the conversation (the same session a group member has: [groups](groups-and-replies.md)), so the recipient's own chat stays free and takes no thread of its box. It runs with the recipient's own folder, tools, memory and permission policy; permission cards appear in the conversation. The sender's transcript is not copied. Requests are not treated as user facts by the memory keeper.
+- A request wakes only its recipient, in its chat for the conversation (the same session a group member has: [groups](groups-and-replies.md)), so the recipient's own chat stays free and takes no thread of its box. It runs with the recipient's own folder, tools, memory and permission policy; permission cards appear in the conversation. Its session there [begins as a fork of the recipient's own chat](#how-a-conversations-session-begins). The sender's transcript is not copied. Requests are not treated as user facts by the memory keeper.
 - `message_bot` returns `{requestId, status: "queued"}` as soon as the request is admitted. Nothing waits on another bot, so there are no wait cycles to guard against and no wait limit. Different bots work concurrently; requests to the same recipient in one conversation are answered one at a time.
 - **Answering**: `message_bot(botId, message, replyTo)` answers an open request and returns `{requestId, status: "completed"}`. Inside the conversation, anything the recipient sends its peer with `message_bot` is the answer, a question back included. If it ends its turn without answering, and nothing it started for the request is still running (a [task](work.md#other-sources) it added from there, a request of its own, a card waiting for you), the host sends its last words instead, so the sender always hears. A task added from the conversation reports and asks its questions back there.
 - Longer work goes to `add_task` from the conversation: the request stays open until the thread's report comes back.
@@ -53,6 +53,27 @@ open is closed at start.
 - A request or reply from a computer whose network rule is `auto` or `ask` holds its turn to a [ceiling](codync-network.md#ceilings-auto-and-ask); such a turn calls no `message_bot`, so its last words are the reply.
 
 The team tools add no task scheduler or isolated worktrees. Give bots explicit file ownership when they share a working directory.
+
+## How a conversation's session begins
+
+Each bot's session in a two-bot conversation opens as a fork of its own chat's (`session/fork`,
+`host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. That is every time such a session
+opens: the first request, the other bot's first turn there, and again after the rollover at 60 turns or a session that
+was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
+group, and not under a ceiling) the bot may answer from its chat with you, sharing what a request needs of it. The chat goes on
+untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
+more usage than a session that starts empty.
+
+It starts new instead (with the chat's latest lines, as a [group](groups-and-replies.md) does) when:
+
+| Why (`conversation_session_started.start`) | |
+| --- | --- |
+| `limited_access` | The other side is held to a [ceiling](codync-network.md#ceilings-auto-and-ask), or is elsewhere and nothing has come in from it yet: it gets neither a copy of the chat nor its latest lines. When the ceiling comes after a fork, the next turn starts a new session and drops every other one the chat had (those parked for a fallback agent, and any recap of them) |
+| `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
+| `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
+| `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |
+
+A group that isn't a two-bot conversation always starts new.
 
 ## Stops, failures and restart
 

@@ -83,7 +83,8 @@ internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
 internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(historyKey(botId)) {
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
     try {
-        pageUntil(found, more = { state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
+        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
+        pageUntil(found, more = { task.card != null && state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
     } finally {
         if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
     }
@@ -97,7 +98,7 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
 internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
     residents.touch(botId)
     refresh()
-    if (task == null) return@action
+    if (task?.card == null) return@action
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
     pageUntil(found, more = { botId !in state.value.historyEnd }) { pageHistory(botId) }
 }

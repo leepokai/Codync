@@ -286,6 +286,9 @@ impl Hub {
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
         }
+        for _ in 0..expired.plan_starts {
+            crate::chat::work::plan::start::expired_by_restart(self);
+        }
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
         projects::migrate(self);
@@ -303,6 +306,7 @@ impl Hub {
         crate::chat::work::restore(self);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
+        crate::market::requests::watch_age(self);
         crate::chat::team::restart::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
@@ -567,6 +571,9 @@ impl Hub {
     pub fn add_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Option<Entry> {
         let e = self.insert_entry(lane, kind, turn, data)?;
         self.order_on_message(&e);
+        if e.waits_on_user() {
+            self.cards_changed(&e.bot_id);
+        }
         Some(e)
     }
 
@@ -626,15 +633,13 @@ impl Hub {
         let old = self.store.entry(id);
         // A reply counts as a message once it's finished, which is an update; nothing else here is a new message.
         let finishes = data["final"] == true && old.as_ref().is_some_and(|old| old.data["final"] != true);
-        // A card answered or expired leaves its chat's badge (`Store::badge`).
-        let settles = data["status"] != "pending"
-            && old.is_some_and(|old| old.kind == EntryKind::Permission.as_str() && old.data["status"] == "pending");
+        let waited = old.is_some_and(|old| old.waits_on_user());
         let e = self.update_entry(id, turn, data)?;
         if finishes {
             self.order_on_message(&e);
         }
-        if settles {
-            self.emit_bot(&e.bot_id);
+        if waited || e.waits_on_user() {
+            self.cards_changed(&e.bot_id);
         }
         Some(e)
     }
@@ -651,6 +656,13 @@ impl Hub {
             }
             Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
         }
+    }
+
+    /// A card in `chat` began or stopped waiting on the user: its bot's dot, count, task rows and Live Activity follow.
+    fn cards_changed(&self, chat: &str) {
+        self.emit_bot(chat);
+        let owner = self.store.bot(chat).ok().flatten().and_then(|row| row.config.thread_of);
+        self.outside_changed(owner.as_deref().unwrap_or(chat));
     }
 
     fn update_entry(&self, id: &str, turn: Option<i64>, data: &Value) -> Option<Entry> {
@@ -672,11 +684,16 @@ impl Hub {
     /// Takes back `bot`'s chat from entry `from_seq` on (`Store::rewind_entries`) and broadcasts each entry, so every
     /// client drops them through the usual upsert. The entries taken back.
     pub fn rewind_entries(&self, bot: &str, from_seq: i64) -> Result<Vec<Entry>> {
-        let _g = self.emit_lock.locked();
-        let rewound = self.store.rewind_entries(bot, from_seq)?;
-        for e in &rewound {
-            let _ = self.events.send(entry_event(e));
-        }
+        let rewound = {
+            let _g = self.emit_lock.locked();
+            let rewound = self.store.rewind_entries(bot, from_seq)?;
+            for e in &rewound {
+                let _ = self.events.send(entry_event(e));
+            }
+            rewound
+        };
+        // A card it took no longer waits.
+        self.cards_changed(bot);
         Ok(rewound)
     }
 
@@ -684,13 +701,20 @@ impl Hub {
     /// meanwhile elsewhere (a reaction from another device) isn't written over. `edit` returns `false` to leave the
     /// entry as it is.
     pub fn edit_entry(&self, id: &str, edit: impl FnOnce(&mut Entry) -> Result<bool>) -> Result<Entry> {
-        let _g = self.emit_lock.locked();
-        let mut e = self.store.entry(id).ok_or_else(|| anyhow!("unknown message"))?;
-        if !edit(&mut e)? {
-            return Ok(e);
+        let (e, waited) = {
+            let _g = self.emit_lock.locked();
+            let mut e = self.store.entry(id).ok_or_else(|| anyhow!("unknown message"))?;
+            let waited = e.waits_on_user();
+            if !edit(&mut e)? {
+                return Ok(e);
+            }
+            let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
+            let _ = self.events.send(entry_event(&e));
+            (e, waited)
+        };
+        if waited != e.waits_on_user() {
+            self.cards_changed(&e.bot_id);
         }
-        let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
-        let _ = self.events.send(entry_event(&e));
         Ok(e)
     }
 

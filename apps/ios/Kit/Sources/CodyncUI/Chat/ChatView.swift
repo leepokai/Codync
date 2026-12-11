@@ -11,6 +11,7 @@ public struct ChatView: View {
     public init(botId: String) { self.botId = botId }
     @Environment(BotStore.self) var model
     @State var showTrace = false
+    @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
     /// The message whose text is open for selecting a part to reply to.
@@ -31,6 +32,8 @@ public struct ChatView: View {
     /// The chat stays on the newest message until the reader scrolls away.
     @State var following = true
     @State var loadingEarlier = false
+    /// The earlier-messages row is on screen.
+    @State var earlierInSight = false
     /// Find in the conversation; nil while its bar is closed.
     @State var find: ConversationFind?
     /// Bumped to bring the shown match's message into view (a new text, a step).
@@ -288,7 +291,7 @@ public struct ChatView: View {
     }
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-    private var rewinds: Bool { model.rewinds && bot?.isGroup == false && model.mismatch == nil }
+    private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }
@@ -557,9 +560,10 @@ extension ChatView {
     /// scrolls up; the chat follows the newest message until they scroll away, and a reply is
     /// revealed steadily as it's written.
     /// What voice calls carried shows in each call's conversation, not in the chat.
-    /// Messages waiting behind the bot's work show above the composer instead.
+    /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
+    /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy))
+        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.
@@ -571,8 +575,10 @@ extension ChatView {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .accessibilityLabel("Loading earlier messages")
-                    // A chat shorter than the screen never scrolls, so showing the row is the trigger.
-                    .onAppear { showEarlier() }
+                    // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
+                    // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                    .onAppear { earlierInSight = true; showEarlier() }
+                    .onDisappear { earlierInSight = false }
             })
         }
         if items.isEmpty, let bot, !bot.isConversation {
@@ -613,8 +619,10 @@ extension ChatView {
         guard moreOnComputer, !loadingEarlier else { return }
         loadingEarlier = true
         Task {
-            await model.loadOlder(botId)
+            let brought = await model.loadOlder(botId)
             loadingEarlier = false
+            // Still in sight: the page didn't fill the screen. One that brought nothing (failed) waits for the row to show anew.
+            if brought, earlierInSight { showEarlier() }
         }
     }
 

@@ -2,8 +2,7 @@
 # paired to the isolated dev host, in English. Maestro can't read the orbs' dots: the screenshots, two per screen, show
 # the halftone discs and whether they move; run it again with Reduce Motion (iPhone) or Remove animations (Android) on
 # to see them hold their still pose.
-# Env: HOST_PORT, HOST_TOKEN, FAKE_AGENT (host/tests/fake_agent.py), STEER_AGENT (host/tests/fixtures/steer_agent.py).
-# maestro-run: not in CI: fails on the CI emulator, "Needs approval" never shows (2026-12-11, not yet fixed).
+# Env: HOST_PORT, HOST_TOKEN, -e FAKE_AGENT="$PWD/host/tests/fake_agent.py" -e STEER_AGENT="$PWD/host/tests/fixtures/steer_agent.py".
 appId: com.pokai.Codync.ios.dev
 tags:
   - thinking-orb

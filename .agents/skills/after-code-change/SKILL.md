@@ -1,15 +1,15 @@
 ---
-name: code-change
+name: after-code-change
 description: "Codync's flow for any code change of our own (walk it end to end, one review that fixes what it can prove, walk it again if it did, docs, then a pull request into dev). Use from the moment a task changes code; not for docs-only changes, nor other people's issues and PRs (docs/guides/issue-pr-review.md)."
 ---
 
-# Code change
+# After code change
 
-Run Codync's [code change](../../../docs/guides/code-change.md) flow with Codex's available agent and computer-use tools. This is an instruction-driven skill; it does not execute the Claude workflow JavaScript or require Claude Code.
+Run Codync's [after-code-change](../../../docs/guides/after-code-change.md) flow with Codex's available agent and computer-use tools. This is an instruction-driven skill; it does not execute the Claude workflow JavaScript or require Claude Code.
 
 ## Scope and inputs
 
-Resolve the repository root from the current working directory. Read its `AGENTS.md` and the [code change guide](../../../docs/guides/code-change.md), plus instructions for the affected directories. Resolve all repository paths against that root, including when invoked from `host/` or another subdirectory.
+Resolve the repository root from the current working directory. Read its `AGENTS.md` and the [after-code-change guide](../../../docs/guides/after-code-change.md), plus instructions for the affected directories. Resolve all repository paths against that root, including when invoked from `host/` or another subdirectory.
 
 Accept ordinary language or an object with:
 
@@ -21,7 +21,7 @@ Work only in the change's worktree, on this task's own files and hunks. Do not r
 
 ## Plan
 
-Run `timeout 120 node tools/code-change/plan.mjs --base <base>` (plus `--tier <tier>` or `--at-least <tier>` when given) and follow the JSON it prints: the tier, `subagents` (the most the reviewer may start) and the e2e plan (`walk`, `platforms`, `wholeSuite`, `specs`, `maestro`). If the script fails, use the full tier. When `code` is false (docs alone, or no change), stop here and open the pull request: no E2E, review or docs step. When `walk` is false, report E2E as `not_run` with the plan's reason and launch no app.
+Run `timeout 120 node tools/after-code-change/plan.mjs --base <base>` (plus `--tier <tier>` or `--at-least <tier>` when given) and follow the JSON it prints: the tier, `subagents` (the most the reviewer may start) and the e2e plan (`walk`, `platforms`, `wholeSuite`, `specs`, `maestro`). If the script fails, use the full tier. When `code` is false (docs alone, or no change), stop here and open the pull request: no E2E, review or docs step. When `walk` is false, report E2E as `not_run` with the plan's reason and launch no app.
 
 Every step has a time limit (each e2e walk with its fixes 30 / 60 / 120 minutes by tier, the review 15 / 30 / 45, docs 15) and so does every shell command: a foreground command with a timeout, `timeout <seconds>` around anything longer. Stop processes only by port or PID (`node tools/stop-port.mjs <port>`, `--sandbox` for the worktree's `npm run dev`, or `kill <pid>`), never `pkill -f`.
 
@@ -55,7 +55,7 @@ Only if the review changed code: the same flows once more, fixing what fails (th
 
 ## 4. Docs
 
-Last, on the final code, one docs editor (or yourself) reads the diff and brings in step what it made stale: `docs/` (grep it and `web/content/docs/` for what the diff touches; a plan part the change builds is marked Built and loses "next"/"proposed"), the user manual page for anything users see or do differently ([user docs](../../../docs/guides/user-docs.md); then `npm run check:docs` in `web/`), that version's sections in `apps/ios/WhatsNew.md` and `apps/android/WhatsNew.md` (zh-Hant and en-US) when a phone app changed in a way its users notice, and a CLAUDE.md/AGENTS.md pointer or rule the change made wrong. Every sentence is checked against the code, not the change description; no code or test is edited. Commit only those files as one `docs: …` commit (`git commit -m … -- <paths>`, the pre-commit hook runs, never `--no-verify`), or report that no doc was affected and which docs were checked. Skip it when an E2E failure is left. Time limit 15 minutes.
+Last, on the final code, one docs editor (or yourself) reads the diff and brings in step what it made stale: `docs/` (grep it and `web/content/docs/` for what the diff touches; a plan part the change builds is marked Built and loses "next"/"proposed"), the user manual page for anything users see or do differently ([user docs](../../../docs/guides/user-docs.md); then `npm run check:docs` in `web/`), that version's sections in `apps/ios/WhatsNew.md` and `apps/android/WhatsNew.md` (zh-Hant and en-US) when a phone app changed in a way its users notice, and an AGENTS.md pointer or rule the change made wrong (never a CLAUDE.md: the repo has none). Every sentence is checked against the code, not the change description; no code or test is edited. Commit only those files as one `docs: …` commit (`git commit -m … -- <paths>`, the pre-commit hook runs, never `--no-verify`), or report that no doc was affected and which docs were checked. Skip it when an E2E failure is left. Time limit 15 minutes.
 
 ## Report and handoff
 

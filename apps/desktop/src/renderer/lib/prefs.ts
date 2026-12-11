@@ -146,6 +146,8 @@ export const prefs = {
   appLanguage: pref<AppLanguage>('appLanguage', 'system'),
   /** The working pill unfolds the turn's thinking and steps; off keeps the chat to its messages. */
   thinkingDetails: pref('showThinkingDetails', false),
+  /** The chats show routines' run lines (`isRoutineStatus`); off leaves them out. */
+  routineRuns: pref('showRoutineRuns', true),
   /** The voice input shortcut's tap after its double tap: sends, or stops and keeps the words in the box. */
   voiceShortcutTap: pref<VoiceTap>('voiceShortcutTap', 'send'),
   /** The version this device last opened on, for What's new; `null` before it ever recorded one. */

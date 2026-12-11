@@ -13,7 +13,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics, useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
-import { buildChat, type ChatItem } from './chat-items'
+import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { ConversationLinkRow } from './ConversationLinkRow'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
@@ -45,7 +45,6 @@ import { FormSheet } from '../marketplace/pieces'
 import { CallView } from '../call/CallView'
 import { ArtifactView } from '../library/ArtifactView'
 import { useDoubleEsc } from './double-esc'
-import { canRewind } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
 import './chat.css'
 import './composer.css'
@@ -64,7 +63,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
   // A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
-  const rewinds = !!bot && !isGroup(bot) && !store.mismatch && canRewind(store.hostVersion?.version)
+  const rewinds = !!bot && !isGroup(bot) && store.hostSupported
   const onRewind = useMemo(() => (rewinds ? (entry: Entry) => setRewinding({ entry, draftKey: botId }) : undefined), [rewinds, botId])
   // Esc twice stops the running turn, as the stop button does.
   useDoubleEsc(!!bot && isWorkingIn(bot, botId) && !store.isOffline, () => store.stop(botId, 'doubleEsc'))
@@ -349,7 +348,9 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const entries = store.allEntries(botId)
   // What voice calls carried shows in each call's conversation, not in the chat; what waits for the bot, in the queue.
   const working = !!bot && isWorking(bot)
-  const chatOf = useCallback((list: Entry[]) => buildChat(outsideQueue(hidingCalls(list), working)), [working])
+  // Routines' run lines unless Show routine runs is off.
+  const [routineRuns] = usePref(prefs.routineRuns)
+  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
   const steps = useMemo(() => workingSteps(entries), [entries])
   // `reveal`: a task's card loads older pages until the chat has it.

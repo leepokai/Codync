@@ -1,0 +1,4 @@
+interface:
+  display_name: "After Code Change"
+  short_description: "Verify, review, and land Codync changes"
+  default_prompt: "Use $after-code-change to verify, review, and land the current Codync change."

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Picks the code-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
-// Rules: docs/guides/code-change.md. Usage:
-//   node tools/code-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
+// Picks the after-code-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
+// Rules: docs/guides/after-code-change.md. Usage:
+//   node tools/after-code-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
 //   --commit <sha> replays a past commit: its own diff, and the history before it.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
@@ -185,12 +185,18 @@ const pickTags = (runtime, tier, flows, history) => {
   return [...tags].filter((t) => known.has(t)).sort()
 }
 
+/** The phone a computer on `os` (a `process.platform`) walks: the iPhone simulator only on a Mac. */
+export const localPhone = (os) => (os === 'darwin' ? 'ios' : 'android')
+
+/** The desktop app a computer on `os` walks: its own. */
+export const localDesktop = (os) => ({ darwin: 'macos', win32: 'windows' })[os] ?? 'linux'
+
 /**
  * The plan for a set of changed files. `files`: [{path, lines, versionOnly}]; `specs`: Playwright spec names
  * (`foo.spec.ts`); `flows`: Maestro flows [{name, tags}]; `history`: the file lists of earlier small commits.
  * Pure, so tests feed it canned input.
  */
-export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
+export const plan = ({ files, specs, flows, history = [], force, atLeast, os = process.platform }) => {
   const changed = files.filter((f) => !f.versionOnly)
   const kinds = changed.map((f) => ({ ...f, ...classify(f.path) }))
   const runtime = kinds.filter((k) => !k.inert)
@@ -211,6 +217,11 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
       walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),
       platforms,
+      // The phone and desktop this computer walks (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): a Mac the
+      // iPhone simulator and the macOS app, Linux and Windows the Android emulator and their own app. CI covers the
+      // other phone: Android on every pull request, the iPhone on the release pull request into main.
+      phone: localPhone(os),
+      desktop: localDesktop(os),
       wholeSuite: desktop.whole,
       specs: desktop.specs,
       maestro: pickTags(runtime, tier, flows, history),

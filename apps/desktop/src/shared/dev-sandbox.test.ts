@@ -46,3 +46,10 @@ test('only sandbox test accounts no sandbox folder here owns are orphans', () =>
   ]
   assert.deepEqual(orphanTestAccounts(users, ['feat-x', 'Fix-Y']).map((u) => u.id), ['orphan'])
 })
+
+test('a CI run keeps its test account until it is surely over', () => {
+  const account = (id: string, createdAt: number) => ({ id, emails: [`sandbox-${id}+clerk_test@example.com`], createdAt })
+  const now = 10 * 60 * 60 * 1000
+  const users = [account('ci-1-1', now - 60_000), account('ci-2-1', now - 3 * 60 * 60 * 1000), account('feat-x', now - 60_000)]
+  assert.deepEqual(orphanTestAccounts(users, [], now).map((u) => u.id), ['ci-2-1', 'feat-x'])
+})

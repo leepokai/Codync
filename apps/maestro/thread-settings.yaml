@@ -6,6 +6,7 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-settings \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 # The iPhone reads a switch row as one element (its title, then its detail), hence the `.*`.
+# maestro-run: not in CI: fails on the CI emulator, "Claude Code · …" never shows (no real agent) (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-settings

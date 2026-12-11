@@ -31,11 +31,11 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 
 | ACP | Claude Code | Codex |
 |---|---|---|
-| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
+| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
 | `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`, Auto review unless the config sets a sandbox) |
 | `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
 | `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
-| `session/fork`, `session/delete` | — | `thread/fork`; `thread/archive` |
+| `session/fork`, `session/delete` | a process with `--resume <source> --fork-session --session-id <uuid>`; — | `thread/fork`; `thread/archive` |
 | `session/prompt` | one user message on stdin under a uuid (`--replay-user-messages` echoes it once read), answered at the first `result` after every message sent for it was read, or, once cancelled, at the first `result` (`stopReason` from `stop_reason` / `subtype`; `usage` from the result's tokens; a failure's category as `data.errorKind`, `authentication_failed` as `-32000`) | `turn/start` (or `thread/compact/start` for `/compact`), answered at `turn/completed` (`usage`: what the thread's token totals grew by; `codexErrorInfo` in snake case as `errorKind`, `unauthorized` as `-32000`) |
 | `_session/steering` | another user message while the turn runs | `turn/steer` |
 | `session/cancel` | control request `interrupt` with `cancel_queued` (steering queued behind the running message is cancelled with it), written after the prompt's message; when its answer lists the prompt's message under `cancelled` (Claude Code still had it queued, so no turn and no `result` will come), the prompt answers `cancelled` at once; one that arrives up to a second before its prompt (each request runs on its own task) answers that prompt `cancelled` | `turn/interrupt`, sent once Codex says the turn started (`turn/started`: before it Codex answers "no active turn", though `turn/start` already gave the id); the same crossing rule. Once the stopped turn ends, the commands it started and left running are ended, not those of earlier turns ([codex.md](../upstream-agents/codex.md)) |
@@ -50,7 +50,10 @@ turns (with no prompt waiting, to answer what background work reported) go out a
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
 for sure; [work](../features/work.md#background-work-its-agent-reports)); a background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction
-summary (the `isCompactSummary` user line) as the compaction's `summary`. Codex's command output streams as
+summary (the `isCompactSummary` user line) as the compaction's `summary`. The assistant message Claude Code writes
+for an API error or a usage limit just before `result` (one with an `error` category) isn't streamed as the agent's
+text: its category, and its text when `result` has none, become the turn's error; only a turn that still succeeds
+sends that text as the agent's. Codex's command output streams as
 `tool_call_update` content, at most every 250 ms. Tested with Claude Code 2.1.337 and Codex 0.174.0; older CLIs
 may lack `--replay-user-messages` or protocol v2 requests.
 

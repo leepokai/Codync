@@ -149,7 +149,7 @@ private class MemoryActions(val edit: (MemoryEdit) -> Unit, val ask: (MemoryAsk)
     }
     val message = tr("The bot may remember things twice, the two memories can disagree, and both take up room in its context.") + " " +
         tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.").replace("{name}", harness)
-    CodyncDialog(title, ask is MemoryAsk.BothOn, dismiss, message,
+    ConfirmationDialog(title, ask is MemoryAsk.BothOn, dismiss, message,
         onCancel = { Analytics.capture(AnalyticsEvent.MemoryBothOnAnswered(confirmed = false)) }) {
         listOf(DialogAction("Turn on") {
             Analytics.capture(AnalyticsEvent.MemoryBothOnAnswered(confirmed = true))
@@ -166,10 +166,10 @@ private class MemoryActions(val edit: (MemoryEdit) -> Unit, val ask: (MemoryAsk)
 @Composable private fun MemoryDialogs(ask: MemoryAsk?, dismiss: () -> Unit, memory: MemoryModel) {
     val scope = rememberCoroutineScope()
     val shown = lastOf(ask)
-    CodyncDialog("Forget this?", ask is MemoryAsk.Forget, dismiss, "No bot or dreaming will write it back.") {
+    ConfirmationDialog("Forget this?", ask is MemoryAsk.Forget, dismiss, "No bot or dreaming will write it back.") {
         listOf(DialogAction("Forget", destructive = true) { (shown as? MemoryAsk.Forget)?.let { scope.launch { memory.line(it.shared, it.fact, null) } } })
     }
-    CodyncDialog("Delete this note?", ask is MemoryAsk.Delete, dismiss, "No bot or dreaming will write it back.") {
+    ConfirmationDialog("Delete this note?", ask is MemoryAsk.Delete, dismiss, "No bot or dreaming will write it back.") {
         listOf(DialogAction("Delete", destructive = true) {
             (shown as? MemoryAsk.Delete)?.let { scope.launch { memory.delete(it.shared, it.file.name, it.file.hash) } }
         })

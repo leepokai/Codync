@@ -83,14 +83,17 @@ mcp = proc("node /opt/mcp/server.js", cwd=gone, ppid=agent["pid"])
 alive = proc(f"{there}/apps/desktop/build/native/codync-host serve")
 kept = proc("/repo/.claude/worktrees/kept/x")
 app = proc("/Applications/Codync Dev.app/Contents/Resources/codync-host serve")
-everything = [host, helper, vite, claude_wt, npm, dev, electron, trashed, emulator, shell, agent, mcp, alive, kept, app]
+# A sandbox of a worktree that is still there, run from the gone one's build (`CODYNC_HOST_BIN`).
+borrower = proc(f"{gone}/apps/desktop/build/native/codync-host serve --port 19327", cwd=f"{there}/apps/desktop")
+everything = [host, helper, vite, claude_wt, npm, dev, electron, trashed, emulator, shell, agent, mcp, alive, kept, app, borrower]
 mod.HOST_HOMES = (P("/h/.codync"), P("/h/.codync-dev"))
 found = mod.stray_processes(everything, roots, exists)
 assert found == [host, helper, vite, claude_wt, npm, dev, electron, trashed], [p["command"] for p in found]
 assert mod.gone_worktree(gone, roots, exists) and not mod.gone_worktree(there, roots, exists), "its top folder too"
 assert mod.program(dev["command"], dev["cwd"]) == f"{gone}/apps/desktop/tools/dev.mjs"
 assert mod.runs_from(host, gone) and not mod.runs_from(emulator, gone) and mod.works_in(emulator, gone)
-assert mod.leftovers_in(everything, P(gone)) == [host, helper, vite, npm, dev, electron]
+assert mod.leftovers_in(everything, P(gone), roots, exists) == [host, helper, vite, npm, dev, electron]
+assert mod.leftovers_in(everything, P(there), roots, exists) == [alive, borrower], "it goes with the worktree it works in"
 
 # Half removed: `.git` gone, or pointing to a record git no longer has; a running task's folder stays.
 with tempfile.TemporaryDirectory() as scratch:
@@ -122,6 +125,17 @@ with tempfile.TemporaryDirectory() as scratch:
     done = []
     mod.with_lock("x.lock", lambda: done.append((P(scratch) / "x.lock/owner").read_text()))
     assert done == [str(mod.HERE)] and not (P(scratch) / "x.lock").exists(), "taken while stopping, then given back"
+    (P(scratch) / "x.lock").mkdir()
+    (P(scratch) / "x.lock/owner").write_text(scratch)
+    try:
+        mod.with_lock("x.lock", lambda: done.append("stole"))
+        raise AssertionError("took a fresh lock")
+    except RuntimeError:
+        pass
+    assert done == [str(mod.HERE)] and (P(scratch) / "x.lock/owner").read_text() == scratch, "a fresh lock taken since stays"
+    (P(scratch) / "x.lock/owner").write_text(f"{scratch}/gone")
+    mod.with_lock("x.lock", lambda: done.append("stale"))
+    assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
 
 # Devices: only the shared worktree AVD; a booted sandbox simulator only once its sandbox isn't running.
 assert mod.shared_emulators({"emulator-5554": "codync_api36", "emulator-5556": "codync_worktree"}) == ["emulator-5556"]
@@ -166,7 +180,7 @@ with tempfile.TemporaryDirectory() as scratch:
 
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
-    # The script's own git: without git's hook variables (the pre-commit hook runs this), which would point it here.
+    # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
     git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")

@@ -65,13 +65,13 @@ export async function deleteTestAccount(sandbox) {
   return true
 }
 
-/** Every user of the Clerk development instance as `{ id, emails }`, page by page; orphanTestAccounts picks the sandbox ones. */
+/** Every user of the Clerk development instance as `{ id, emails, createdAt }`, page by page; orphanTestAccounts picks the sandbox ones. */
 export async function listUsers() {
   const key = requireKey()
   const users = []
   for (let offset = 0; ; offset += 100) {
     const page = await clerk(key, 'GET', `/users?limit=100&offset=${offset}&order_by=created_at`)
-    users.push(...page.map((u) => ({ id: u.id, emails: u.email_addresses.map((e) => e.email_address) })))
+    users.push(...page.map((u) => ({ id: u.id, emails: u.email_addresses.map((e) => e.email_address), createdAt: u.created_at })))
     if (page.length < 100) return users
   }
 }

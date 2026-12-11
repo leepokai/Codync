@@ -43,7 +43,7 @@ import com.codync.android.design.*
         }
     }
     val target = revoking
-    CodyncDialog(fill(tr("Revoke {name}?"), mapOf("name" to (target?.label ?: ""))), target != null, { revoking = null },
+    ConfirmationDialog(fill(tr("Revoke {name}?"), mapOf("name" to (target?.label ?: ""))), target != null, { revoking = null },
         "Its token stops working right away.") {
         listOfNotNull(target?.let { app -> DialogAction("Revoke", destructive = true) { store.revokeMcpApp(app.id) } })
     }

@@ -359,7 +359,7 @@ const mode = {
 };
 
 /** `/compact`: Claude Code summarizes the conversation (`compact_boundary`), the chat says so, and the session goes
- * on, loaded again with the new system prompt (a row of claude-code.md). */
+ * on in the same process, its system prompt unchanged (a row of claude-code.md). */
 const compaction = {
   name: "compaction",
   agents: ["claude"],

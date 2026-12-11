@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { failedFlows, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -82,4 +82,12 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
   const used = new Set([text, ...scripts.map((s) => readFileSync(join(dir, s), 'utf8'))].flatMap((t) => t.match(/\b[A-Z][A-Z0-9]*_AGENT\b/g) ?? []))
   for (const name of used) assert.ok(f.env[name], `${file}: its scripts start ${name}; name it in the header as -e ${name}="$PWD/host/tests/…"`)
 }
+
+// Each flow's outcome per attempt for the job summary: from the JUnit report; with none, a failed attempt failed them all.
+const junit = '<testsuite><testcase id="a" name="a"></testcase><testcase id="b" name="b"><failure>x</failure></testcase></testsuite>'
+assert.deepEqual(outcomes(['/f/a.yaml', '/f/b.yaml'], junit, false), [{ flow: 'a.yaml', ok: true }, { flow: 'b.yaml', ok: false }])
+assert.deepEqual(outcomes(['/f/a.yaml'], null, true), [{ flow: 'a.yaml', ok: true }])
+assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+
 console.log('maestro-run: ok')

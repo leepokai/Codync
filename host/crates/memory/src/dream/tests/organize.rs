@@ -174,8 +174,8 @@ fn a_line_a_run_left_under_no_heading_is_still_filed_later() {
     let after = main_after(&edits);
     assert!(after.starts_with("- Opens PRs into dev\n"), "{after}");
     // As the host records a run's new lines.
-    mark_filed(&conn, Some("a"), &after, &edits.added[0].text).unwrap();
-    seed(&conn, Author::Dream, &after);
+    mark_filed(&conn, Some("a"), after, &edits.added[0].text).unwrap();
+    seed(&conn, Author::Dream, after);
     let plan = Plan { file: vec![filing("Opens PRs into dev", "codync")], ..Plan::default() };
     let (edits, _) = run(&conn, &[], plan);
     assert!(main_after(&edits).ends_with("## codync\n- Opens PRs into dev\n"), "{edits:?}");

@@ -159,7 +159,7 @@ async fn same_nonce_recovers_plan_feedback_after_actor_channel_closes() {
         "a saved entry was never handed to the replacement actor"
     );
     assert_eq!(hub.store.entry(&later).unwrap().data["status"], "pending");
-    assert!(plan_task(&hub.store, "b1", "p1").unwrap().started.is_empty());
+    assert_eq!(plan_task(&hub.store, "b1", "p1").unwrap().started, Vec::<String>::new());
 }
 
 #[tokio::test]

@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
+import com.codync.android.core.TaskCard
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import java.io.File
@@ -81,7 +82,7 @@ class AppStoreHistoryPagingTest {
         assertNotNull("the reopened first window holds the card before the page", again)
         assertEquals("the reserve reads its whole row, so it is still pending here", "pending", again!!.status)
         assertFalse("a card that fits the reserve is read whole, so it can be answered", again.isStoredStub)
-        val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1")
+        val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1", card = TaskCard("ask"))
         opened.holdChat("bot", task)
         opened.actions[historyKey("bot")]?.join()
         assertFalse("the paging action finished", historyKey("bot") in opened.state.value.busy)
@@ -112,7 +113,7 @@ class AppStoreHistoryPagingTest {
                 release.await()
             }
         }
-        val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1")
+        val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1", card = TaskCard("ask"))
         opened.holdChat("bot", task)
         atCommit.await()
 
@@ -161,7 +162,7 @@ class AppStoreHistoryPagingTest {
         opened.mutableState.update { it.copy(loading = false, selectedBot = "bot") }
         opened.refresh()
 
-        val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1")
+        val task = WorkTask("task", title = "Needs an answer", status = WorkStatus.NeedsYou, thread = "thread-1", card = TaskCard("ask"))
         opened.openCard("bot", task)
         val atCommit = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

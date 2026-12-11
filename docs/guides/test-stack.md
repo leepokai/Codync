@@ -28,7 +28,7 @@ A test that gives its host a stub CLI (a fake `ps`, `gh` or agent) puts the stub
 
 Run them one at a time: never start a test binary several times in parallel, or several copies of the suite, not even to hunt a flake. Repeat it one run after another, a few times at most. On 2026-11-04 parallel repeats left about 200 `claude -p /usage` processes behind, using 55 GB on a 32 GB Mac, and froze it.
 
-`tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs at night in CI ([phones in CI](#phones-in-ci)) or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
+`tests/iphone_reconnect_e2e.rs` drives the iPhone's own store and channel (`HostRestartCatchUpTests.swift` in `apps/ios/Kit`, run with `tools/xcodebuild.sh` on a simulator) through `private-relay/` against a host it restarts, with 30 chats and five days of history, and checks the phone stays on the relay, its catch-up after each restart holds only what is new, and no relayed device link overflows. It needs macOS, Xcode and Node, so it runs in CI on the release pull request into `main` and every night ([phones in CI](#phones-in-ci)), or when asked, after `npm ci` in `private-relay`: `CODYNC_IOS_SIMULATOR=<udid> cargo test --test iphone_reconnect_e2e -- --ignored`.
 
 ## Real agents
 
@@ -120,14 +120,24 @@ The runner's screen (about 1024 × 768) is smaller than the app's default window
 
 #### Phones in CI
 
-`.github/workflows/mobile-e2e.yml` runs the Maestro flows, each job with a debug host of its own (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads). `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`), then runs the flows that need that computer; a flow that fails runs once more.
+Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.yml` on Linux for Android, `.github/workflows/ios-e2e.yml` on macOS for the iPhone.
 
-| When | Android emulator (Linux, for KVM) | macOS |
+**Android** (`android-e2e.yml`, on every pull request and push to `dev` that touches the phones, `apps/maestro`, `host/` or the runner, and every night). One job builds the debug app and its instrumented tests and another the Linux debug host, once per run (each emulator job used to build its own, and a plugin repository that didn't answer failed one in three); the emulator jobs download both (artifacts `android-e2e-apks`, `android-e2e-host`, kept 7 days so "Re-run failed jobs" reuses them):
+
+- `android-instrumented`: the instrumented suite (`apps/android/app/src/androidTest`) through `am instrument` (`tools/ci-android-instrumented.sh`) on an emulator with a hardware keyboard, about 10 minutes; the `Live*` suites skip themselves without a fixture host, and the tests `tools/ci-android-instrumented-skip.txt` lists are left out, each with why it can't run there (none at the moment: the 17 the suite's first CI run left out on 2026-12-11 were brought up to date or fixed).
+- `android` (6 shards): every Maestro flow CI can run, `--all --shard i/6`. Each shard starts the downloaded host the way a sandbox does (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads); `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`), then runs the flows that need that computer; a flow that fails runs once more. A runner has its own emulator, so there is no Maestro or emulator lock to take there: `maestro-run.mjs` takes the lock all the same, on a machine where nothing else holds it.
+
+Every emulator is API 36 Google APIs (Pixel 7, 4 cores, 3 GB, `swangle`, no window, camera or audio), made fresh by `reactivecircus/android-emulator-runner`: booting it takes about 1.5 minutes, so no AVD snapshot is cached (the repository's Actions cache is near its 10 GB cap). A failed job uploads what shows why (`android-e2e-shard-<shard>`, `android-e2e-instrumented`): Maestro's report per flow with the screen at the failure (`~/.maestro/tests`), the screenshots the flows took, the emulator's logcat and the host log, or the instrumentation output. Like every check, a red one holds the merge ([`tools/pr-gate.py`](../../tools/pr-gate.py) waits for every check on the head commit).
+
+**iPhone** (`ios-e2e.yml` and `kit.yml`, macOS runners): only on release pull requests (`dev` into `main`), whatever they change, and every night on `dev`. `ios-e2e.yml`'s `ios` job builds the iOS Dev app and runs every flow CI can run on one simulator through the same `tools/ci-e2e-flows.sh --all` (a few hours); `iphone-reconnect` runs the [reconnect test](#host-tests); `kit.yml` runs the Kit's Swift tests. A pull request into `dev` runs none of them: a change developed on a Mac walks its iPhone flows on the worktree's simulator ([minimal e2e](#minimal-e2e-by-the-computers-os)), and the account's five macOS runners stay free. `tools/pr-gate.py` follows the same split: into `dev` it never waits for them (they don't start), into `main` it isn't settled until `iOS Kit / test`, `iOS e2e / ios` and `iOS e2e / iphone-reconnect` have passed on the head commit (`RELEASE_CHECKS`), and `release-pr` waits up to five hours for them.
+
+| When | Android emulator (Linux, for KVM) | iPhone (macOS) |
 | --- | --- | --- |
-| PR touching the phone apps, `apps/maestro`, `host/` or the runner | `smoke` plus the tags `tools/code-change/plan.mjs` picks, on 6 emulators | `dev` → `main` only: `smoke` and three `tasks` flows on an iPhone simulator |
-| Every night, on `dev` (once the workflow is on `main`) | every flow CI can run, on 6 emulators | the same iPhone job, and the [reconnect test](#host-tests) (`iphone_reconnect_e2e`) |
+| PR into `dev` or push to `dev` touching the phone apps, `apps/maestro`, `host/` or the runner | the instrumented suite, and every flow CI can run on 6 emulators | nothing: walked locally on a Mac |
+| Release PR (`dev` → `main`) | the same, when it touches those | every flow CI can run on a simulator, the reconnect test and the Kit tests, always |
+| Every night, on `dev` (once the workflows are on `main`) | the same | the same |
 
-A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`): it needs a real cloud computer, a provider key, an account with a computer or a person restarting the host, or it failed on the CI emulator when the suite first ran there (2026-12-11, 30 flows, still to be fixed: `grep -l "fails on the CI emulator" apps/maestro/*.yaml`). Fixing one means deleting its line. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR.
+A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`), and `--ci` leaves it out: it needs a real cloud computer, a provider key, an account with a computer, a second paired computer (`computer-heading`), a person restarting the host, or it fails on the CI emulator for a reason still to be found (2026-12-11: 27 flows, each failing the same way twice in a row on the first runs of the whole suite: `grep -l "fails on the CI emulator" apps/maestro/*.yaml`; three marked so at first, `thinking-orb`, `threads-unlimited` and `voice-note`, pass now). Fixing one means deleting its line, and the next pull request runs it. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR. Every stand-in agent a flow's scripts start is named in that flow's own header (`-e TASK_AGENT="$PWD/…"`, checked by `tools/maestro-run-test.mjs`): a shard runs flows apart from the ones they were written beside, and a flow that relied on another's header started `python3 'undefined'`.
 
 ### Stand-in agents
 
@@ -161,16 +171,16 @@ Run it only when the maintainer asks for a real login test. It needs Claude Code
 
 ## Phones: Maestro
 
-One flow in `apps/maestro/` serves both phones: it launches the iPhone or Android Dev app by platform (`runFlow` with `when: platform`) and asserts the same copy, since the apps match screen for screen. Run the tags [the check needs](#what-each-e2e-check-runs) with the runner, every phone in one Maestro process:
+One flow in `apps/maestro/` serves both phones: it launches the iPhone or Android Dev app by platform (`runFlow` with `when: platform`) and asserts the same copy, since the apps match screen for screen. Run the tags [the check needs](#what-each-e2e-check-runs) with the runner, on the phone this computer covers ([minimal e2e](#minimal-e2e-by-the-computers-os)):
 
 ```sh
 node tools/maestro-run.mjs --tags smoke,<area>   # --dry-run prints the runs without starting them
 node tools/maestro-run.mjs --flows new-session.yaml   # those flows only, to rerun a failure
 ```
 
-It finds the worktree's sandbox (port, token), its booted simulator and the emulator, takes the Maestro lock, and passes each flow the stand-in agents its header names (`-e TASK_AGENT="$PWD/…"`). One `-e` holds one value for a whole Maestro run, so flows naming one variable for different scripts go in runs of their own, and flows that clear the app's state (`clearState: true`: `welcome`, `continue-without-account`, `sign-in-cancel`, …) run last in a run of their own: mixed into one `--include-tags` run they signed the phones out under the others (85 failures in one run, Dec 2026). Both phones share the sandbox's one host, so a flow that reads state of the host's that the other phone's flows change (Claude Code's usage: `usage-guard`, `thread-header`, `usage-logins`; the apps with MCP access, which the other phone's run adds to: `mcp-access`) says `# maestro-run: alone` in its header, and the runner gives it each phone in turn with nothing beside it: run beside the other phone, the iPhone's cleanup set Claude back to 5% while Android's `usage-guard` still needed 91%, and `usage-chooser` hid Claude under `thread-header`. Don't run a plain `maestro test --include-tags` over several tags.
+It finds the worktree's sandbox (port, token) and this computer's phone (on a Mac the worktree's booted simulator, elsewhere the running emulator; `--devices "<udid>,<serial>"` names others, such as both phones on a Mac when a change needs it), takes the Maestro lock, and passes each flow the stand-in agents its header names (`-e TASK_AGENT="$PWD/…"`). One `-e` holds one value for a whole Maestro run, so flows naming one variable for different scripts go in runs of their own, and flows that clear the app's state (`clearState: true`: `welcome`, `continue-without-account`, `sign-in-cancel`, …) run last in a run of their own: mixed into one `--include-tags` run they signed the phones out under the others (85 failures in one run, Dec 2026). When two phones share the sandbox's one host, a flow that reads state of the host's that the other phone's flows change (Claude Code's usage: `usage-guard`, `thread-header`, `usage-logins`; the apps with MCP access, which the other phone's run adds to: `mcp-access`) says `# maestro-run: alone` in its header, and the runner gives it each phone in turn with nothing beside it: run beside the other phone, the iPhone's cleanup set Claude back to 5% while Android's `usage-guard` still needed 91%, and `usage-chooser` hid Claude under `thread-header`. Don't run a plain `maestro test --include-tags` over several tags.
 
-The devices are the worktree's own simulator `Codync <sandbox name>` and the shared `codync_worktree` emulator, under its lock ([worktree sandboxes](dev-app.md#worktree-sandboxes)). Install the worktree's builds first: `tools/xcodebuild.sh … -scheme "iOS Dev" -configuration DevDebug -derivedDataPath build/dd` for the simulator, `./gradlew :app:assembleDebug` for the emulator.
+The devices are the worktree's own simulator `Codync <sandbox name>` (a Mac) and the shared `codync_worktree` emulator, under its lock (Linux, Windows, or a Mac asked to run Android) ([worktree sandboxes](dev-app.md#worktree-sandboxes)). Install the worktree's builds first: `tools/xcodebuild.sh … -scheme "iOS Dev" -configuration DevDebug -derivedDataPath build/dd` for the simulator, `./gradlew :app:assembleDebug` for the emulator.
 
 A flow past the welcome screen (`agent-logos.yaml`) needs the phone signed in with `npm run phone-account` and keeps the app's state. `welcome.yaml` (`smoke`) clears it. That signs the Android app out, but the iPhone's sign-in stays in the simulator's Keychain, so run `xcrun simctl keychain <device> reset` before `smoke` on a signed-in simulator. `sign-in-cancel.yaml` (`sign-in`) clears it the same way and needs the phone online, since it opens Google's page and leaves it. `signed-out-pairing.yaml` needs a sandbox in no account and the phone signed out, and takes the pairing link as `PAIRING_URL`. Run a flow past the welcome screen in a Maestro run of its own, after the sign-in. Signed in isn't past first-run setup: `agent-logos.yaml` skips the choice page when it's there. The `computer-choice` flows need setup unfinished (fresh app data) and each finishes or changes it, so each gets its own run with its own start: `computer-choice` and `computer-choice-skip` with a computer in the account (`npm run dev -- --cloud`, or the sandbox's own local cloud on a branch that changes `cloud/`), `computer-choice-empty` without one.
 
@@ -193,13 +203,25 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 **Covered by none of them**, so check on a physical device and say so in the report: microphone and voice-call audio, and real APNs delivery (a simulator only simulates it with `xcrun simctl push`).
 
+## Minimal e2e by the computer's OS
+
+A change is walked locally on the phone and desktop app of the computer it's developed on; CI covers the other phone, so every change is checked on both before it reaches `main`:
+
+| Developed on | Phone walked locally | Desktop walked locally | The other phone, in CI |
+| --- | --- | --- | --- |
+| macOS | iPhone (iOS Simulator) | macOS app | Android: every pull request and push to `dev` ([phones in CI](#phones-in-ci)) |
+| Linux | Android emulator | Linux app | iPhone: the release pull request into `main` |
+| Windows | Android emulator | Windows app | iPhone: the release pull request into `main` |
+
+`tools/code-change/plan.mjs` says which (`e2e.phone`, `e2e.desktop`, from `process.platform`), `code-change` walks only those (when the plan gives no answer, the walker is told to pick the phone by its own OS), and `tools/maestro-run.mjs` picks that phone by itself. A change developed on Linux or Windows that touches the iPhone app still can't build it there: its iPhone side is first checked by the release pull request's `ios-e2e.yml`, so a Mac walk is worth asking for when it changes iOS-only code.
+
 ## What each e2e check runs
 
 | Tool | In every `code-change` e2e | Why |
 | --- | --- | --- |
 | Playwright | The specs [the plan](code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app or the host, and nightly on `dev`. |
 | Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `node tools/maestro-run.mjs --tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the Maestro lock lets one run at a time on the Mac, so a long run holds up every other worktree. |
-| Maestro, whole suite | CI, every night on `dev`, on Android | Every flow CI can run ([phones in CI](#phones-in-ci)). |
+| Maestro, whole suite | CI: Android on every pull request and push to `dev` that touches the phones, their flows or the host; the iPhone on the release pull request into `main`; both every night | Every flow CI can run, with Android's instrumented suite and the iPhone's Kit tests ([phones in CI](#phones-in-ci)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
 
 Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/code-change/plan.mjs` picks the area tags from the diff ([how](code-change.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
@@ -215,9 +237,11 @@ Every Maestro flow carries `tags` in its header: one tag per area, named after t
 ## Decisions
 
 - **2026-12-11: the full Maestro suite runs at night, in CI** (replaces 2026-11-03's "no full suite for now"). It costs no one's machine there, and a phone regression outside a change's tags shows up within a day. `code-change` still runs only `smoke` and the changed areas locally.
+- **2026-12-11: minimal e2e follows the computer's OS; the iPhone's macOS CI runs on release pull requests only** (replaces walking both phones locally on every change, and the iPhone Kit tests on every PR that touched `apps/ios`). A Mac walks the iPhone and the macOS app, Linux and Windows the Android emulator and their own app ([minimal e2e](#minimal-e2e-by-the-computers-os)); Android runs whole in CI on every PR, and the iPhone's suite, reconnect and Kit tests on the release PR into `main`, which `pr-gate.py` holds until they pass. It frees the one shared Android emulator on the Mac, which every worktree queued for, and the account's five macOS runners; the cost is that an iPhone regression from a change developed off a Mac shows only on the release PR.
+- **2026-12-11: every Android e2e test runs on each pull request, in CI** (extends the entry above): the whole Maestro suite and the instrumented suite on every PR and push to `dev` that touches the phones, their flows or the host, so a phone regression holds its own PR instead of showing the next night. Linux runners cost nothing on a public repository, and with the app and host built once a run takes about 45 minutes from push to green (first green run, 2026-12-11: build 4 min, host 3, instrumented suite 14, Maestro shards 13 to 24).
 
 ## Why these tools
 
 - Playwright's Electron launch (`_electron`) is documented as experimental, and launching the app directly bypasses the sandbox. Attaching over the DevTools protocol uses the sandbox as `npm run dev` starts it, and matches where Playwright's Electron support is heading.
-- Maestro runs one YAML flow on both phones, which fits the rule that every iPhone change lands on Android and is checked on both. XCUITest stays available for iOS-only checks Maestro can't express.
+- Maestro runs one YAML flow on both phones, which fits the rule that every iPhone change lands on Android and is checked on both (one locally, the other in CI). XCUITest stays available for iOS-only checks Maestro can't express.
 - Computer Use is slower and holds the one screen and cursor, so it covers only what no in-app driver can reach.

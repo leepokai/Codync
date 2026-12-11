@@ -5,7 +5,8 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 home="$HOME/.codync-dev-$(basename "$root")"
 port=19300
-(cd "$root/host" && cargo build --locked)
+# The workflow's host job may have built it already (Linux); else it is built here (the iPhone job).
+[ -x "$root/host/target/debug/codync-host" ] || (cd "$root/host" && cargo build --locked)
 mkdir -p "$home"
 # As `npm run dev -- --cdp` starts a sandbox's host (apps/desktop/tools/dev.mjs): the credential key in the data folder
 # (a Linux runner has no keyring), stand-in agent CLIs, always online, no usage read from real logins. And no cloud, so

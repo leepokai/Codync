@@ -58,6 +58,7 @@ export interface IslandBot {
   error: string | null
   /** The newest error notice entry id in this bot's own chat, or null if none. */
   errorId?: string | null
+  errorRev?: number
 }
 
 export interface IslandOption {
@@ -197,9 +198,9 @@ export function islandReply(
 }
 
 /** The newest error notice in a bot's own chat. */
-export function islandLastError(entries: readonly Entry[]): { id: string; text: string } | null {
+export function islandLastError(entries: readonly Entry[]): { id: string; rev: number; text: string } | null {
   const entry = entries.findLast((e) => e.kind === 'notice' && e.data.style === 'error' && !e.data.removed)
-  return entry ? { id: entry.id, text: entry.data.text ?? '' } : null
+  return entry ? { id: entry.id, rev: entry.rev, text: entry.data.text ?? '' } : null
 }
 
 /** Tool calls from the bot's active turn and conversation, never stale calls from an earlier chat turn. */
@@ -262,7 +263,7 @@ function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNoti
     rev, notice: { kind: 'failed', ref: bot.ref, roomRef, text },
   }))
   if (bot.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
-    notices.push({ notice: { kind: 'failed', ref: bot.ref, text: freshError ? bot.error : null } })
+    notices.push({ rev: freshError ? bot.errorRev : undefined, notice: { kind: 'failed', ref: bot.ref, text: freshError ? bot.error : null } })
     return notices
   }
   if (bot.completions === undefined && ownTurn && bot.chat === 'idle' && bot.legacyStreamRev === prev.legacyStreamRev
@@ -272,7 +273,7 @@ function noticesForBot(prev: BotTurnState | undefined, bot: IslandBot): TurnNoti
 }
 
 function noticesByRevision(notices: TurnNotice[]): IslandNotice[] {
-  // Direct failures have no revision; sort only the notices that carry one.
+  // Keep revisionless notices in their original slots.
   const ordered = notices.flatMap(({ rev, notice }) => rev === undefined ? [] : [{ rev, notice }])
     .sort((a, b) => a.rev - b.rev)
   let index = 0

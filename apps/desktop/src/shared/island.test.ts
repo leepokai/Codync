@@ -222,7 +222,7 @@ test('islandReply and islandLastError ignore non-final, call, and removed entrie
     entry('n1', 'notice', { text: 'Oops', style: 'error' }, 60),
   ]
   assert.deepEqual(islandReply(entries), { id: 'a1', rev: 1, text: 'Old reply' })
-  assert.deepEqual(islandLastError(entries), { id: 'n1', text: 'Oops' })
+  assert.deepEqual(islandLastError(entries), { id: 'n1', rev: 1, text: 'Oops' })
   const fileReply = [...entries, entry('a5', 'agent', { final: true, files: [{ id: 'f1', name: 'report.pdf', size: 1, sha256: 'abc', playsInChat: false }] }, 70)]
   assert.deepEqual(islandReply(fileReply), { id: 'a5', rev: 1, text: 'report.pdf' })
 })

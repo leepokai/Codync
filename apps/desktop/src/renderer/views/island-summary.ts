@@ -92,6 +92,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     steps: islandTurnSteps(bot, entries, workingEntries, STEPS, (data) => toolTitle(data, trNow) ?? (data.title || trNow('Use a tool'))),
     error: bot.status === 'failed' ? (lastErr?.text || null) : null,
     errorId: lastErr?.id ?? null,
+    errorRev: lastErr?.rev,
     roomFailures,
   }
 }

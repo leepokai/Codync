@@ -2803,7 +2803,7 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
 
 type IslandTestStream = ReturnType<typeof storeWithStream>
 
-function failInIslandRoom({ send }: IslandTestStream, author: string, botId: string, id: string, rev: number, reason = 'error') {
+function sendIslandError({ send }: IslandTestStream, author: string, botId: string, id: string, rev: number, reason = 'error') {
   send({ type: 'entry', entry: { id, seq: rev, rev, botId, kind: 'notice', turn: 1, createdAt: rev, updatedAt: rev,
     data: { author, style: 'error', stopReason: reason, text: id } } })
 }
@@ -2824,7 +2824,7 @@ test('two live failures in different rooms reach the same member’s Island upda
   }
   publish()
   const fail = (botId: string, id: string, rev: number, reason = 'error') =>
-    failInIslandRoom(stream, 'member', botId, id, rev, reason)
+    sendIslandError(stream, 'member', botId, id, rev, reason)
   fail('first-room', 'first failure', 101)
   fail('second-room', 'second failure', 102, 'start_failed')
   publish()
@@ -2874,7 +2874,7 @@ for (const roomState of ['visible', 'hidden', 'deleted'] as const) {
     send({ type: 'bot', bot: { ...room, rev: 100 } })
     publish()
 
-    failInIslandRoom(stream, 'member', 'room', 'Room failed', 101)
+    sendIslandError(stream, 'member', 'room', 'Room failed', 101)
     publish()
     const active = notice()
     assert.ok(active)
@@ -2891,7 +2891,7 @@ for (const roomState of ['visible', 'hidden', 'deleted'] as const) {
     if (roomState !== 'visible') {
       send({ type: 'bot', bot: { ...room, rev: 104, [roomState]: true } })
     } else {
-      failInIslandRoom(stream, 'member', 'room', 'Room failed', 104)
+      sendIslandError(stream, 'member', 'room', 'Room failed', 104)
     }
     publish()
     if (roomState !== 'visible') send({ type: 'bot', bot: { ...room, rev: 105 } })
@@ -2927,7 +2927,7 @@ for (const order of [['alpha', 'beta'], ['beta', 'alpha']]) {
     send({ type: 'bot', bot: { id: 'room', kind: 'group', members: ['alpha'], rev: 100 } })
     publish()
 
-    failInIslandRoom(stream, 'alpha', 'room', 'First: alpha room error', 101)
+    sendIslandError(stream, 'alpha', 'room', 'First: alpha room error', 101)
     completeForIsland(stream, 'beta', 'Second: beta reply', 102, order.indexOf('beta'))
     completeForIsland(stream, 'alpha', 'Third: alpha reply', 104, order.indexOf('alpha'))
     assert.deepEqual(app.roster.filter(({ bot }) => bot.kind !== 'group').map(({ bot }) => bot.id), order)
@@ -2941,6 +2941,47 @@ for (const order of [['alpha', 'beta'], ['beta', 'alpha']]) {
     assert.equal(notice()?.roomRef, `${order[0]}/room`)
     island.dismissNotice()
     publish()
+    assert.equal(notice(), null)
+  })
+}
+
+for (const [errorRev, behavior] of [
+  [105, 'uses its entry revision to outrank an older reply'],
+  [102, 'uses its entry revision rather than the newer bot revision'],
+  [null, 'without an entry keeps its roster slot'],
+] as const) {
+  test(`a coalesced Island direct failure ${behavior}`, async (t) => {
+    const stream = storeWithStream(t)
+    const { store, connect, send } = stream
+    const { island, notice, publish } = await islandWithStores(t, store)
+    await connect(100, 3)
+    send({ type: 'bot', bot: { id: 'alpha', rev: 98, status: 'working', position: 0 } })
+    send({ type: 'bot', bot: { id: 'beta', rev: 99, status: 'working', position: 1 } })
+    send({ type: 'bot', bot: { id: 'room', rev: 100, kind: 'group', members: ['alpha'] } })
+    publish()
+
+    sendIslandError(stream, 'alpha', 'room', 'Alpha room error', 101)
+    const betaReplyRev = 103
+    const failureFirst = errorRev !== null && errorRev > betaReplyRev
+    const failDirect = (rev: number) => sendIslandError(stream, 'alpha', 'alpha', 'Alpha direct error', rev)
+    if (errorRev !== null && !failureFirst) failDirect(errorRev)
+    completeForIsland(stream, 'beta', 'Beta reply', betaReplyRev, 1)
+    if (failureFirst) failDirect(errorRev)
+    send({ type: 'bot', bot: { id: 'alpha', rev: 106, status: 'failed', position: 0 } })
+    publish()
+
+    const shown = () => {
+      const current = notice()
+      return current && [current.kind, current.ref, current.text]
+    }
+    const failure = ['failed', 'stream/alpha', errorRev === null ? null : 'Alpha direct error']
+    const completion = ['finished', 'stream/beta', 'Beta reply']
+    assert.deepEqual(shown(), failureFirst ? failure : completion)
+    island.dismissNotice()
+    assert.deepEqual(shown(), failureFirst ? completion : failure)
+    island.dismissNotice()
+    assert.equal(notice()?.roomRef, 'stream/room')
+    island.dismissNotice()
     assert.equal(notice(), null)
   })
 }

@@ -124,7 +124,7 @@ fn schedule_send(hub: &Hub, b: &Value) -> Result<Value> {
         && let Some(e) = hub.store.find_by_nonce(bot, nonce)
     {
         return Ok(
-            json!({"entry": crate::chat::messages::reconcile_nonce_schedule(hub, e, &data, not_before, b["expectedRev"].as_i64())?}),
+            json!({"entry": crate::chat::messages::reconcile_nonce_schedule(hub, &row.config, e, &data, not_before, b["expectedRev"].as_i64())?}),
         );
     }
     Ok(
@@ -161,6 +161,16 @@ async fn update_scheduled(hub: &Hub, b: &Value) -> Result<Value> {
         .entry(entry_id)
         .filter(|e| e.bot_id == bot && e.kind == EntryKind::User.as_str())
         .ok_or_else(|| anyhow!("that message isn't waiting any more"))?;
+    // Holding a message for later must not make a session command into a scheduled one: it would fire as the
+    // agent's ordinary next turn, which is not what `/new` does. The words being scheduled are the edit's when it
+    // carries one, otherwise what the row already says, so a queued `/new` held for later is refused too. A queued
+    // row edited to `/new` without a time is left to the actor, which hands it on exactly as the typed command would.
+    let becomes_scheduled = not_before.is_some() || e.data["status"].as_str() == Some("scheduled");
+    if becomes_scheduled {
+        let cfg = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
+        let scheduling = text.or_else(|| e.data["text"].as_str());
+        crate::chat::messages::ensure_schedulable_text(&cfg, scheduling.unwrap_or_default())?;
+    }
     // The sheet sends the rev it opened at. A newer edit in another window is refused rather than overwritten. A
     // caller that omits expectedRev keeps the old behavior.
     let expected_rev = b["expectedRev"].as_i64();
@@ -275,6 +285,12 @@ fn send_scheduled_now(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
             bail!("the message is empty");
         }
         crate::chat::messages::set_text(&mut e.data, text);
+    }
+    // Sending it now is an ordinary immediate send, so a bare `/new` is refused here as well: as text it would reach
+    // the agent as its next turn instead of starting a session (see `chat::messages::ensure_schedulable_text`).
+    {
+        let cfg = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
+        crate::chat::messages::ensure_schedulable_text(&cfg, e.data["text"].as_str().unwrap_or_default())?;
     }
     crate::chat::messages::merge_pasted(&mut e.data, &pasted_blocks(b));
     Ok(json!({"entry": crate::chat::messages::fire_scheduled(hub, &e)?

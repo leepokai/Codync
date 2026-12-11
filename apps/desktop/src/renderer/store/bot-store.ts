@@ -602,6 +602,12 @@ export class BotStore extends BotSync {
     return pasted
   }
 
+  /** What was pasted into recalled messages now in draft `key`, left where they are: a schedule sheet offers them
+   *  too, and cancelling it must not spend them. */
+  peekRecalledPasted(key: string): string[] {
+    return [...(this.recalledPasted.get(key) ?? [])]
+  }
+
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
   unqueue(entry: Entry, thread?: ThreadRef) {
     const show = (e: Entry) => {

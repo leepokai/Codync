@@ -16,6 +16,7 @@ type History = {
       status?: string
       notBefore?: number
       removed?: boolean
+      pasted?: string[]
       attachments?: { id: string }[]
     }
   }[]
@@ -481,6 +482,59 @@ test('Edit brings a queued message back to the box with its file, before the dra
     await page.keyboard.press('ArrowUp')
     await expect(queued).toHaveCount(0)
     await expect(input).toHaveText('run the tests\n\nupdate the README\n\nalso this')
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a queued message recalled with a pasted block keeps the block when it is scheduled', async () => {
+  const { browser, page } = await attach()
+  const name = `Recall schedule e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { version } = await api<{ version: string }>(page, 'hello', {})
+    test.skip(!canRecall(version), `the sandbox host (${version}) can't recall yet`)
+    const bot = await steerBot(page, name, 60)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const queued = page.locator('.queued-row')
+    await api(page, 'send', { botId, text: 'first' })
+    await expect.poll(() => started(page, bot.id, 'first')).toBe(true)
+    // The queued row carries a pasted mark, the way a paste in the box does.
+    await api(page, 'send', { botId, text: 'recall me', pasted: ['recall me'] })
+    const row = queued.filter({ hasText: 'recall me' })
+    await expect(row).toHaveCount(1)
+
+    // Edit recalls it: its words and its pasted block come back to the box together.
+    await row.getByRole('button', { name: 'Edit' }).click()
+    await expect(row).toHaveCount(0)
+    const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
+    await expect(box).toHaveText('recall me')
+
+    // Cancel keeps the recalled block: a later schedule still carries it.
+    const clock = page.locator('.composer-schedule')
+    const sheet = page.locator('.schedule-sheet')
+    await clock.click()
+    await expect(page.getByRole('dialog', { name: 'Schedule send…', exact: true })).toBeVisible()
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(sheet).toBeHidden()
+
+    await clock.click()
+    await expect(page.getByRole('dialog', { name: 'Schedule send…', exact: true })).toBeVisible()
+    await sheet.locator('.schedule-time').fill('2027-06-15T09:30')
+    await sheet.getByRole('button', { name: 'Schedule send', exact: true }).click()
+    await expect(sheet).toBeHidden()
+
+    // The held row keeps the pasted mark the recalled message brought.
+    await expect.poll(async () => {
+      const { entries } = await api<History>(page, 'history', { botId })
+      const held = entries.find((e) => e.data.text === 'recall me' && e.data.status === 'scheduled' && !e.data.removed)
+      return held?.data.pasted ?? []
+    }).toContain('recall me')
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

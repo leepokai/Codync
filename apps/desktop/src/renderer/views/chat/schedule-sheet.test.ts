@@ -6,7 +6,9 @@ import {
   savedTime,
   scheduleClick,
   scheduleCloseFocus,
+  scheduleCommandError,
   scheduleFinalFocus,
+  schedulePasted,
   scheduleRowConflict,
   scheduleTimeError,
   sheetAfter,
@@ -198,4 +200,25 @@ test('an empty draft or an attachment neither opens the sheet nor stops dictatio
   scheduleClick(true, false, finish, after, open)
   scheduleClick(false, false, finish, after, open)
   assert.deepEqual(order, [])
+})
+
+test('a bare /new cannot be scheduled', () => {
+  // /new starts a fresh session when it is sent now; a time would only deliver the words to the agent.
+  const command = (kind: string) => ({ name: 'x', title: 'x', icon: 'x', detail: '', action: { kind } })
+  assert.match(scheduleCommandError(command('new')) ?? '', /\/new/)
+  assert.equal(scheduleCommandError(command('side')), null, '/side still schedules')
+  assert.equal(scheduleCommandError(command('plan')), null, '/plan still schedules')
+  assert.equal(scheduleCommandError(command('skill')), null, 'a skill is ordinary text')
+  assert.equal(scheduleCommandError(null), null, 'ordinary text schedules')
+})
+
+test('a schedule carries the pasted blocks a recalled message brought, and Cancel does not spend them', () => {
+  // The order is what the host receives: the recalled message's blocks first, then what was pasted in the box.
+  assert.deepEqual(schedulePasted(['RECALLED'], []), ['RECALLED'])
+  assert.deepEqual(schedulePasted([], ['TYPED']), ['TYPED'])
+  assert.deepEqual(schedulePasted(['RECALLED'], ['TYPED']), ['RECALLED', 'TYPED'])
+  // A peek, not a take: the same call leaves the recalled list as it was for a later send.
+  const recalled = ['RECALLED']
+  schedulePasted(recalled, [])
+  assert.deepEqual(recalled, ['RECALLED'])
 })

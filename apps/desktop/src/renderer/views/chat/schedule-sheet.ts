@@ -30,6 +30,23 @@ export function sheetInputsLocked(answer: SheetAnswer): boolean {
 }
 
 /**
+ * Why this draft cannot be scheduled, or null. A bare `/new` starts a fresh session when it is sent now; a time
+ * would only deliver its words to the agent as an ordinary turn, so the host refuses the row and the sheet says
+ * so instead of offering the time.
+ */
+export function scheduleCommandError(command: { action: { kind: string } } | null): string | null {
+  return command?.action.kind === 'new' ? 'Send /new now; it can\u2019t be scheduled' : null
+}
+
+/**
+ * The pasted blocks a schedule carries: what a recalled message brought back to the box, then what was pasted in
+ * it. Recalled blocks are only peeked here, so cancelling the sheet leaves them for a later send.
+ */
+export function schedulePasted(recalled: string[], typed: string[]): string[] {
+  return [...recalled, ...typed]
+}
+
+/**
  * A `datetime-local` value as epoch milliseconds in this machine's zone.
  * Null while the picker value is incomplete or not a real time.
  */

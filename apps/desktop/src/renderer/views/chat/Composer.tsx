@@ -14,7 +14,7 @@ import { useStore } from '../../store/context'
 import { pluginsFor } from '../marketplace/plugins'
 import { analytics } from '../../store/analytics'
 import { canSchedule } from './queued-messages'
-import { scheduleClick, sheetStaysMounted } from './schedule-sheet'
+import { scheduleClick, schedulePasted, sheetStaysMounted } from './schedule-sheet'
 import { ComposerField } from './ComposerField'
 import { replaceOffsets } from './capsule-editor'
 import { ScheduleSheet } from './ScheduleSheet'
@@ -114,6 +114,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const [scheduling, setScheduling] = useState(false)
   const canScheduleHere =
     !!bot && !thread && !isGroup(bot) && canSchedule(store.hello) && store.connection.kind === 'online'
+  // A bare `/new` starts a fresh session when it is sent now; a time would only deliver its words to the agent.
+  // The sheet says so as well, and the host refuses such a row.
+  const newSessionDraft = !files.length && !thread && builtInCommand(bot, draft, store.hasPlanThreads)?.action.kind === 'new'
   // Mounted whenever this chat can schedule, so the first open is a close-to-open transition.
   // After it has opened, a connection drop during Cancel must not unmount the exit transition.
   const scheduleSheetHeld = useRef(false)
@@ -294,12 +297,12 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               <button
                 ref={scheduleOpener}
                 className="press composer-schedule"
-                disabled={!draft.trim() || files.length > 0}
+                disabled={!draft.trim() || files.length > 0 || newSessionDraft}
                 aria-label={tr('Schedule send…')}
                 title={tr('Schedule send…')}
                 onClick={() => scheduleClick(
                   dictation.busy,
-                  draft.trim().length > 0 && files.length === 0,
+                  draft.trim().length > 0 && files.length === 0 && !newSessionDraft,
                   (done) => dictation.finish(done),
                   openScheduleLater,
                   () => setScheduling(true),
@@ -340,13 +343,17 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
           botId={botId}
           draft={draft}
           replyTo={reply ?? (about && artifactQuote(about))}
-          pasted={pasted.current}
+          // A queued message recalled to this box brought its pasted blocks here, not into `pasted`; the sheet
+          // schedules them too, without taking them (Cancel must leave them for a later send).
+          pasted={schedulePasted(store.peekRecalledPasted(draftKey), pasted.current)}
           returnFocus={field}
           openerRef={scheduleOpener}
           onClose={() => setScheduling(false)}
           onScheduled={() => {
             setDraft('')
             pasted.current = []
+            // The schedule landed, so the recalled blocks it carried are spent now.
+            store.takeRecalledPasted(draftKey)
             cancelReply?.()
           }}
         />

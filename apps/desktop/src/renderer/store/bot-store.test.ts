@@ -100,6 +100,18 @@ test('retrying a failed send still sends it now', async () => {
   store.retire()
 })
 
+test('recalled pasted blocks can be peeked for a schedule without being spent', () => {
+  const store = storeOffline()
+  // A queued message recalled to the box put its pasted blocks here, waiting for the next send.
+  store.recalledPasted.set('b', ['PASTE'])
+  assert.deepEqual(store.peekRecalledPasted('b'), ['PASTE'], 'a peek offers them without taking them')
+  assert.deepEqual(store.peekRecalledPasted('b'), ['PASTE'], 'a cancelled schedule leaves them for a later send')
+  assert.deepEqual(store.peekRecalledPasted('other'), [], 'another box has none')
+  assert.deepEqual(store.takeRecalledPasted('b'), ['PASTE'], 'the send or the landed schedule spends them')
+  assert.deepEqual(store.peekRecalledPasted('b'), [], 'taken once')
+  store.retire()
+})
+
 test('scheduleSend sends pasted blocks with the held message', async () => {
   const calls: { method: string; body: unknown }[] = []
   const transport: HostTransport = {

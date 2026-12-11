@@ -254,6 +254,115 @@ mod tests {
         assert_eq!(hub.store.queued_messages("b").unwrap().len(), 0, "a scheduled message is not queued yet");
     }
 
+    /// A bare `/new` starts a fresh session when it is sent now; scheduled, its words would reach the agent as an
+    /// ordinary turn, so the save refuses it. `/new` followed by words is not the command, and `/side` and `/plan`
+    /// keep scheduling: the fire routes those itself.
+    #[test]
+    fn a_new_session_command_cannot_be_scheduled() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": ".",
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        let at = crate::store::now_ms() + 60_000;
+        let refused = crate::chat::messages::save_scheduled(&hub, &cfg, json!({"text": " /new "}), at, None)
+            .expect_err("a scheduled /new would only reach the agent as text");
+        assert!(refused.to_string().contains("/new"), "{refused}");
+        assert_eq!(
+            hub.store.scheduled_due("b", at + 1_000_000).unwrap().len(),
+            0,
+            "the refused command left nothing waiting"
+        );
+        crate::chat::messages::save_scheduled(&hub, &cfg, json!({"text": "/new please"}), at, None)
+            .expect("/new with words is ordinary text");
+        crate::chat::messages::save_scheduled(&hub, &cfg, json!({"text": "/side what changed?"}), at, None)
+            .expect("/side still schedules");
+        crate::chat::messages::save_scheduled(&hub, &cfg, json!({"text": "/plan the login"}), at, None)
+            .expect("/plan still schedules");
+    }
+
+    /// An edit cannot turn a waiting message into a scheduled `/new` either: it would fire as text.
+    #[tokio::test]
+    async fn a_scheduled_message_cannot_be_edited_into_a_new_session_command() {
+        let f = Fixture::new();
+        let held = f.schedule("/side keep this", 120_000);
+        let refused = f
+            .call("updateScheduled", json!({"botId": "b", "entryId": held.id, "text": "/new"}))
+            .await
+            .expect_err("a scheduled /new is refused");
+        assert!(refused.to_string().contains("/new"), "{refused}");
+        let row = f.hub.store.entry(&held.id).unwrap();
+        assert_eq!(row.data["status"], "scheduled");
+        assert_eq!(row.data["text"], "/side keep this", "the row kept the words it had");
+        f.close().await;
+    }
+
+    /// A queued row that already says `/new` (an API caller can create one) cannot be held for later without an edit:
+    /// the words being scheduled are the row's own, so the hold is refused and the row stays queued.
+    #[tokio::test]
+    async fn holding_an_existing_new_session_command_for_later_is_refused() {
+        let f = Fixture::new();
+        let queued = f
+            .hub
+            .store
+            .insert_entry(&Lane::main("b"), EntryKind::User, 1, &json!({"text": "/new", "status": "queued"}))
+            .unwrap();
+        let refused = f
+            .call(
+                "updateScheduled",
+                json!({"botId": "b", "entryId": queued.id, "notBefore": crate::store::now_ms() + 120_000}),
+            )
+            .await
+            .expect_err("a queued /new cannot be held for later");
+        assert!(refused.to_string().contains("/new"), "{refused}");
+        let row = f.hub.store.entry(&queued.id).unwrap();
+        assert_eq!(row.data["status"], "queued", "it did not become a scheduled row");
+        assert_eq!(row.data.get("notBefore"), None, "no time was written");
+        f.close().await;
+    }
+
+    /// A retry whose draft was corrected after the answer was lost can rewrite the held row; that correction cannot
+    /// turn it into a scheduled `/new` either.
+    #[tokio::test]
+    async fn a_retry_corrected_into_a_new_session_command_is_refused() {
+        let f = Fixture::new();
+        let at = crate::store::now_ms() + 120_000;
+        let saved = f
+            .call("scheduleSend", json!({"botId": "b", "text": "keep this", "notBefore": at, "clientNonce": "n-fix"}))
+            .await
+            .unwrap();
+        let id = saved["entry"]["id"].as_str().unwrap().to_owned();
+        let rev = saved["entry"]["rev"].as_i64().unwrap();
+        let refused = f
+            .call(
+                "scheduleSend",
+                json!({"botId": "b", "text": "/new", "notBefore": at, "clientNonce": "n-fix", "expectedRev": rev}),
+            )
+            .await
+            .expect_err("the correction is refused");
+        assert!(refused.to_string().contains("/new"), "{refused}");
+        assert_eq!(f.hub.store.entry(&id).unwrap().data["text"], "keep this", "the row kept its words");
+        f.close().await;
+    }
+
+    /// "Clear the time" carries the sheet's edit and sends it now; an edit into `/new` is refused instead of handing
+    /// the command to the agent as ordinary text. The row keeps waiting as it was.
+    #[tokio::test]
+    async fn send_scheduled_now_refuses_an_edit_into_a_new_session_command() {
+        let f = Fixture::new();
+        let held = f.schedule("later words", 120_000);
+        let refused = f
+            .call("sendScheduledNow", json!({"botId": "b", "entryId": held.id, "text": "/new"}))
+            .await
+            .expect_err("sending /new now is refused");
+        assert!(refused.to_string().contains("/new"), "{refused}");
+        let row = f.hub.store.entry(&held.id).unwrap();
+        assert_eq!(row.data["status"], "scheduled", "nothing was sent or cancelled");
+        assert_eq!(row.data["text"], "later words", "the row kept its words");
+        f.close().await;
+    }
+
     /// Two asks to hold the same words (a doubled press, a retry whose answer was dropped) carry one
     /// `clientNonce`. The lookup and the save are one transaction, so only one message is saved and the sweep
     /// can never deliver it twice.

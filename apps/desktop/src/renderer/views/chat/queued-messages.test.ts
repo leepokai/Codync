@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canSchedule, heldOutside, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
+import { canSchedule, heldOutside, lastQueued, outsideQueue, scheduleSheetMount, waitingMessages } from './queued-messages.ts'
 import { withoutRemoved, type Entry, type EntryData } from '../../../shared/models.ts'
 
 const user = (id: string, status: string, data: EntryData = {}): Entry => ({
@@ -78,6 +78,15 @@ test('a held id the chat list has already dropped never comes back to the tray',
   assert.deepEqual(heldOutside(entries, 'b', snapshot).map((e) => e.id), ['gone', 'kept'], 'the raw snapshot re-adds it')
   const waiting = waitingMessages([...entries, ...heldOutside(entries, 'b', snapshot, takenBack)], false)
   assert.deepEqual(waiting.map((e) => e.id), ['kept'], 'the tray paints only the held rows the chat still shows')
+})
+
+test('the row ↑ brings back to edit is the last queued one, never a scheduled row shown after it', () => {
+  // The tray lists the live queue and then the scheduled rows; a scheduled row is not the host's to take back,
+  // so it must not become ArrowUp's recall target while a queued message waits.
+  const entries = [user('q1', 'queued'), user('q2', 'queued'), user('held', 'scheduled', { notBefore: 1_000 })]
+  assert.equal(waitingMessages(entries, true).at(-1)?.id, 'held', 'the tray shows the scheduled row last')
+  assert.equal(lastQueued(entries)?.id, 'q2', 'recall takes the last message still queued')
+  assert.equal(lastQueued([user('held', 'scheduled', { notBefore: 1_000 })]), undefined, 'a schedule alone is no recall')
 })
 
 test('only a host that schedules gets the schedule affordances', () => {

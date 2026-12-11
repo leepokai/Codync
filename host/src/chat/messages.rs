@@ -33,6 +33,24 @@ pub(crate) fn is_plan(cfg: &BotConfig, data: &Value) -> bool {
         && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some()
 }
 
+/// A draft that is only `/new`, the command that starts a new session when it is sent now. With words after it
+/// (`/new fix the tests`) it is ordinary text; a thread and a group have no session to start.
+pub(crate) fn is_new_session_text(text: &str) -> bool {
+    text.trim() == "/new"
+}
+
+/// A bare `/new` starts a fresh session when it is sent now. A row held for later would only reach the agent as an
+/// ordinary turn, so every path that writes or rewrites a scheduled row refuses it with this line.
+pub(crate) const NEW_SESSION_SCHEDULE_REFUSAL: &str = "a /new command starts a new session now; it can't be scheduled";
+
+/// Refuses `text` for a scheduled row of `cfg`'s chat: a bare `/new` is a session command, not a message to hold.
+pub(crate) fn ensure_schedulable_text(cfg: &BotConfig, text: &str) -> Result<()> {
+    if !cfg.is_thread() && !cfg.is_group() && is_new_session_text(text) {
+        return Err(anyhow!(NEW_SESSION_SCHEDULE_REFUSAL));
+    }
+    Ok(())
+}
+
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
@@ -190,12 +208,16 @@ pub fn merge_pasted(data: &mut Value, incoming: &[&str]) {
 /// fired is not rewritten.
 pub fn reconcile_nonce_schedule(
     hub: &Hub,
+    cfg: &BotConfig,
     existing: Entry,
     data: &Value,
     not_before_ms: i64,
     expected_rev: Option<i64>,
 ) -> Result<Entry> {
     let text = data["text"].as_str().unwrap_or_default();
+    // A retry whose draft was corrected after the answer was lost can rewrite the row's text: the correction must
+    // pass the same session-command rule as the first save.
+    ensure_schedulable_text(cfg, text)?;
     let mut requested = data.clone();
     requested["text"] = text.into();
     let same = existing.data["text"].as_str() == Some(text)
@@ -249,6 +271,9 @@ pub fn save_scheduled(
     if cfg.is_group() {
         return Err(anyhow!("a group's messages send immediately; there is nothing to schedule"));
     }
+    // A bare `/new` starts a fresh session when it is sent now. A time would only deliver its words to the agent
+    // as an ordinary turn, so no client may create such a row.
+    ensure_schedulable_text(cfg, data["text"].as_str().unwrap_or_default())?;
     if not_before_ms <= crate::store::now_ms() + SOONEST {
         return Err(anyhow!("the scheduled time must be at least {} seconds out", SOONEST / 1_000));
     }
@@ -273,7 +298,7 @@ pub fn save_scheduled(
     // A retry finds the message the first call saved: it is not a second one, so nothing is marked read again.
     // A draft the user corrected after the answer was lost is written onto that same row.
     if !saved {
-        return reconcile_nonce_schedule(hub, e, &data, not_before_ms, expected_rev);
+        return reconcile_nonce_schedule(hub, cfg, e, &data, not_before_ms, expected_rev);
     }
     if let Err(error) = hub.mark_read(&cfg.id) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't mark bot read after scheduling a send");

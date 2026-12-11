@@ -8,6 +8,7 @@ import {
   localMinute,
   nextSheetGeneration,
   savedTime,
+  scheduleCommandError,
   scheduleFinalFocus,
   scheduleRowConflict,
   scheduleTimeError,
@@ -18,6 +19,7 @@ import {
   sheetNonce,
   type SheetAnswer,
 } from './schedule-sheet'
+import { builtInCommand } from './slash-commands'
 import type { Entry, ReplyQuote } from '@shared/models'
 
 /**
@@ -135,7 +137,11 @@ function ScheduleForm({
   busyRef.current = busy
   const invalid = scheduleTimeError(at, original, checkedAt)
   const hasTime = picked !== null || original !== undefined
-  const ready = text.trim().length > 0 && hasTime && !invalid && !store.answering.has(entry?.id ?? '')
+  // A bare `/new` is a session command: sent now it starts a fresh session, and a time would only deliver the
+  // words to the agent. The sheet says so and keeps its Save resting; the host refuses the row as well.
+  const commandError = scheduleCommandError(builtInCommand(store.bots.get(botId) ?? null, text, store.hasPlanThreads))
+  const ready =
+    text.trim().length > 0 && hasTime && !invalid && !commandError && !store.answering.has(entry?.id ?? '')
   /** Hands `action` to the host: the sheet closes only once the host took it, and stays - words intact - when
    *  it refused (a stale revision, the link down). */
   const settle = (action: Promise<boolean>) => {
@@ -178,6 +184,7 @@ function ScheduleForm({
           }}
         />
         {invalid ? <Text size="caption" tone="danger">{tr(invalid)}</Text> : null}
+        {commandError ? <Text size="caption" tone="danger">{tr(commandError)}</Text> : null}
         {conflict ? <Text size="caption" tone="danger">{tr('Already scheduled with different words')}</Text> : null}
         <div className="schedule-actions">
           {held ? (

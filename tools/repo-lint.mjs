@@ -40,7 +40,7 @@ export const CHECKS = [
   {
     name: 'prompt-format',
     run: (src) => promptFormat(src),
-    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md). A file in PROMPT_PENDING may keep only its counted old lines until it moves over; lower its count when you take some out.",
+    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
   },
   {
     name: 'build-number',
@@ -64,39 +64,17 @@ const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs',
 /** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
 const PROMPT_TAGS = 'host/src/prompt/tag.rs'
 const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
-/**
- * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
- * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
- * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
- */
-const PROMPT_PENDING = {
-  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
-}
-
-/** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
+/** Old-format prompt lines and hand-written tags; comment lines aside. */
 const promptFormat = (src) => {
   if (!src.exists(PROMPT_TAGS)) return []
   const tags = promptTags(src)
   if (!tags.length) return [`${PROMPT_TAGS}: no tag names read from its tags! list`]
   const pattern = `${PROMPT_LEGACY}|</?(${tags.join('|')})([ >/]|$)`
   const paths = [...PROMPT_PATHS, ...PROMPT_OWN.map((own) => `:(exclude,glob)${own}`)]
-  const byFile = new Map()
-  for (const line of src.grep(pattern, paths)) {
-    const [, file, text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
-    if (!file || /^\s*(\/\/|#|\*)/.test(text)) continue
-    byFile.set(file, [...(byFile.get(file) ?? []), line])
-  }
-  const findings = []
-  for (const [file, lines] of byFile) {
-    const allowed = PROMPT_PENDING[file]?.lines ?? 0
-    if (lines.length > allowed) findings.push(...(allowed ? [`${file}: ${lines.length} lines, PROMPT_PENDING allows ${allowed}`] : []), ...lines)
-  }
-  // Whole-tree runs also hold each count to what is left, so a migrated line can't come back.
-  for (const [file, { lines }] of Object.entries(PROMPT_PENDING)) {
-    const found = byFile.get(file)?.length ?? 0
-    if (src.files([file]).length && src.exists(file) && found < lines) findings.push(`${file}: ${found} old-format lines left, PROMPT_PENDING says ${lines}: lower it${found ? '' : ' (take the entry out)'}`)
-  }
-  return findings
+  return src.grep(pattern, paths).filter((line) => {
+    const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
+    return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
+  })
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */

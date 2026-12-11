@@ -50,7 +50,7 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     host.reply(&claude, "thanks").await;
     let prompts = host.prompts(&claude);
     let next = prompts.last().unwrap();
-    assert!(next.contains("Memory updated: your MEMORY.md") && !next.contains("<bot-profile>"), "{next}");
+    assert!(next.contains("Memory updated: your MEMORY.md") && !next.contains("<bot_profile>"), "{next}");
     assert_eq!(host.requests(&claude, "session/load"), [] as [Value; 0]);
 
     let codex = early_bot(&host, "Codex-like", "codex").await;

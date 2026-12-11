@@ -32,7 +32,7 @@ its own context and compacts it itself.
     `_meta.systemPrompt.append` on `session/new` and `session/load`. It survives compaction.
   - **An agent advertising ACP `sessionCapabilities.systemPrompt`** receives it as `systemPrompt`
     (`append`) on `session/new` and `session/load`, and keeps it across compaction.
-  - **Every other harness** receives it in the first message of each session (`<bot-profile>…</bot-profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
+  - **Every other harness** receives it in the first message of each session (`<bot_profile>…</bot_profile>`; repeated with each message until one carrying it succeeds, the snapshot's `unprompted`, kept across a host restart),
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md) starts in a new session of its own, never a fork of the bot's main one, with a fresh
   snapshot rendered for where its task came from (`render_thread`): a task the bot handed out is told the task

@@ -495,8 +495,8 @@ mod tests {
         let delivered = &f.prompts()[1];
         assert!(delivered.contains("edited draft"), "the edit reaches the agent: {delivered}");
         assert!(!delivered.contains("original draft"), "the old words are gone: {delivered}");
-        assert!(delivered.contains("this replies to"), "the quote survives: {delivered}");
-        assert!(delivered.contains("the user picked the \"PDF\" skill"), "the skill expansion survives: {delivered}");
+        assert!(delivered.contains("This replies to the user's earlier message:"), "the quote survives: {delivered}");
+        assert!(delivered.contains("The user picked the \"PDF\" skill"), "the skill expansion survives: {delivered}");
         assert!(delivered.contains("read them from these paths"), "the attachment instruction survives: {delivered}");
         assert!(delivered.contains("context.txt"), "the attachment path survives: {delivered}");
         f.close().await;

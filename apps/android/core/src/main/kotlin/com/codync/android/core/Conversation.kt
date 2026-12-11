@@ -64,6 +64,11 @@ data class Entry(
      *  and "Created routine" (no `runId`) name a routine too. */
     val routineRun: String? get() = data.text("routineId")
         .takeIf { kind == "notice" && "runId" in data && "retry" !in data && data.text("style") != "error" }
+    /** A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which Show
+     *  routine runs off hides. A failure that waits on the user (`error` style), "Created routine" (no `runId`) and a
+     *  workflow's lines (a `runId`, no `routineId`) aren't. */
+    val isRoutineStatus: Boolean get() =
+        kind == "notice" && data.text("routineId") != null && "runId" in data && data.text("style") != "error"
     /** A step the working indicator unfolds: thinking, narration, a tool call or a plan; never the bot's bookkeeping,
      *  nor a call the host didn't flag (one older than 2.25.0 flags none). */
     val isWorkingStep: Boolean get() = when (kind) {

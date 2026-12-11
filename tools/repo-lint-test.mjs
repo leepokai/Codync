@@ -1,6 +1,6 @@
 // Self-check for the repository lint: node tools/repo-lint-test.mjs. Runs it on a scratch repository.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { lint } from './repo-lint.mjs'
@@ -24,12 +24,17 @@ const write = (path, text) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true })
   writeFileSync(join(repo, path), text)
 }
+const link = (path, target) => {
+  rmSync(join(repo, path), { force: true })
+  mkdirSync(dirname(join(repo, path)), { recursive: true })
+  symlinkSync(target, join(repo, path))
+}
 const names = (options) => lint(repo, options).map(([check]) => check.name).sort()
 
 try {
   git('init', '-q')
-  write('CLAUDE.md', 'rule\n'.repeat(100))
-  write('AGENTS.md', 'rule\n')
+  write('AGENTS.md', 'rule\n'.repeat(100))
+  write('web/AGENTS.md', 'rule\n')
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
@@ -73,7 +78,17 @@ try {
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
-  write('CLAUDE.md', 'rule\n'.repeat(111))
+  // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
+  for (const [what, make] of [
+    ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],
+    ['a link to AGENTS.md', () => link('CLAUDE.md', 'AGENTS.md')],
+    ['a nested file', () => write('web/CLAUDE.md', 'rule\n')],
+  ]) {
+    make()
+    check(names().join() === 'no-claude-md,suppress-reason,tracing-error-format', `flags ${what}: ${names()}`)
+    for (const path of ['CLAUDE.md', 'web/CLAUDE.md']) rmSync(join(repo, path), { force: true })
+  }
+  write('AGENTS.md', 'rule\n'.repeat(111))
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
   check(names({ staged: true }).length === 0, `staged reads the index, not the working tree: ${names({ staged: true })}`)
 
@@ -88,9 +103,14 @@ try {
   git('add', 'docs.md')
   check(names({ staged: true }).length === 0, `staged checks only the commit's files: ${names({ staged: true })}`)
   check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the whole tree still fails: ${names()}`)
-  write('AGENTS.md', 'rule\n'.repeat(111))
+  write('AGENTS.md', 'rule\n'.repeat(112))
   git('add', 'AGENTS.md')
   check(names({ staged: true }).join() === 'agent-file-length', `a staged agent file is measured: ${names({ staged: true })}`)
+  write('web/CLAUDE.md', 'rule\n')
+  git('add', 'web/CLAUDE.md')
+  check(names({ staged: true }).join() === 'agent-file-length,no-claude-md', `a staged CLAUDE.md is flagged: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'web/CLAUDE.md')
+  rmSync(join(repo, 'web/CLAUDE.md'))
 
   // A merge brings in files checked when they landed: only one that differs from both sides counts.
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'long')

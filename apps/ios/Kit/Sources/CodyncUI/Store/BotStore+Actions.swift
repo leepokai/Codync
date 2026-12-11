@@ -744,12 +744,16 @@ extension BotStore {
         if read == mcpAppsRead { mcpApps = apps }
     }
 
-    public func loadOlder(_ botId: String) async {
+    /// The page of entries before the loaded ones; whether it brought any (false when there was none to ask for or it
+    /// failed).
+    @discardableResult
+    public func loadOlder(_ botId: String) async -> Bool {
         // Held while everything is fetched again, like `canLoadOlder`.
-        guard let client, refetched == nil, !historyComplete.contains(botId) else { return }
+        guard let client, refetched == nil, !historyComplete.contains(botId) else { return false }
         let first = chat(botId).first { $0.seq > 0 && $0.seq != Int64.max }?.seq ?? Int64.max
-        guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return }
+        guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
         for e in older { upsert(e) }
+        return !older.isEmpty
     }
 }

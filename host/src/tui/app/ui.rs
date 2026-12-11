@@ -72,12 +72,13 @@ pub enum Action {
     ResetCredentials,
     Language,
     ThinkingDetails,
+    RoutineRuns,
     Keys,
     McpAccess,
     Appearance(super::super::appearance::Appearance),
 }
 
-pub const ACTIONS: [(&str, &str, Action); 30] = [
+pub const ACTIONS: [(&str, &str, Action); 31] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
@@ -108,6 +109,7 @@ pub const ACTIONS: [(&str, &str, Action); 30] = [
     ("Appearance: Dark", "", Action::Appearance(super::super::appearance::Appearance::Dark)),
     ("App language…", "", Action::Language),
     ("Show thinking details", "", Action::ThinkingDetails),
+    ("Show routine runs", "", Action::RoutineRuns),
     ("Keys", "?", Action::Keys),
 ];
 

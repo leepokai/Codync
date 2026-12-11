@@ -252,7 +252,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           items={all}
           fresh={chatOf}
           canLoadOlder={false}
-          loadOlder={async () => {}}
+          loadOlder={async () => false}
           intro={failed ? null : fetched ? <Text as="div" size="footnote" tone="tertiary" className="work-thread-note">{tr('Nothing yet.')}</Text> : <div className="work-thread-note" aria-label={tr('Loading')}><Spinner /></div>}
           row={row}
           working={<>

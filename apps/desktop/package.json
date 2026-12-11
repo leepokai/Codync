@@ -57,5 +57,10 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.9"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "tar": "^8.1.7"
+    }
   }
 }

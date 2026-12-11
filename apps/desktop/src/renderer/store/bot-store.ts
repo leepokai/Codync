@@ -1041,17 +1041,21 @@ export class BotStore extends BotSync {
     }
   }
 
-  async loadOlder(botId: string) {
+  /** The page of entries before the loaded ones; whether it brought any (false when there was none to ask for or it
+   * failed). */
+  async loadOlder(botId: string): Promise<boolean> {
     // Held while everything is fetched again, like `canLoadOlder`.
-    if (!this.client || this.refetched || this.historyComplete.has(botId)) return
+    if (!this.client || this.refetched || this.historyComplete.has(botId)) return false
     const first = this.allEntries(botId).find((e) => e.seq > 0 && e.seq !== Number.MAX_SAFE_INTEGER)?.seq ?? Number.MAX_SAFE_INTEGER
     try {
       const older = await this.client.history(botId, first, 100)
       if (older.length < 100) this.historyComplete.add(botId)
       for (const e of older) this.upsert(e)
       this.changed()
+      return older.length > 0
     } catch (error) {
       console.warn('history failed', error)
+      return false
     }
   }
 

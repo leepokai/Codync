@@ -247,8 +247,13 @@ fn merged(lines: &[String], merge: &Merge) -> Option<(Vec<String>, Vec<String>)>
     Some((next, gone))
 }
 
-/// A line went under a heading (filed, or added there): later runs leave it where it is.
-pub fn mark_filed(conn: &Connection, bot: Option<&str>, line: &str) -> store::Result<()> {
+/// A line went under a heading (filed, or added there) of the `MEMORY.md` a run wrote (`content`): later runs leave
+/// it where it is. One the run left under no heading (a merge of loose lines, a rewrite in place) is still to file.
+pub fn mark_filed(conn: &Connection, bot: Option<&str>, content: &str, line: &str) -> store::Result<()> {
+    let wanted = fingerprint(line);
+    if organize::unfiled(content).into_iter().any(|loose| fingerprint(loose) == wanted) {
+        return Ok(());
+    }
     store::mark(conn, bot, std::iter::once(filed_mark(line)))
 }
 

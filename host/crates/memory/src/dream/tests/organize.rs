@@ -91,7 +91,7 @@ fn loose_lines_are_filed_once_without_new_words() {
 
     // The user takes a line back out of its heading: it stays where they put it.
     for line in &edits.filed {
-        mark_filed(&conn, Some("a"), &line.text).unwrap();
+        mark_filed(&conn, Some("a"), filed, &line.text).unwrap();
     }
     seed(&conn, Author::App, "- Opens a PR\n- Likes tea\n");
     assert!(run(&conn, &[], plan()).0.files.is_empty(), "filed once");
@@ -162,6 +162,23 @@ fn a_merge_never_writes_a_line_memory_already_has() {
     let (edits, rejected) = run(&conn, &[], Plan { merge: vec![overtaken], ..Plan::default() });
     assert!(rejected.is_empty(), "{rejected:?}");
     assert!(main_after(&edits).starts_with("- Installs with pnpm\n- Filler 0\n"), "{edits:?}");
+}
+
+#[test]
+fn a_line_a_run_left_under_no_heading_is_still_filed_later() {
+    let filler = lines((0..6).map(|i| format!("Filler {i}")));
+    let conn = db();
+    seed(&conn, Author::Bot, &format!("- Opens a PR into dev\n- PRs go into dev\n{filler}"));
+    let merged = merge(&["Opens a PR into dev", "PRs go into dev"], "Opens PRs into dev");
+    let (edits, _) = run(&conn, &[], Plan { merge: vec![merged], ..Plan::default() });
+    let after = main_after(&edits);
+    assert!(after.starts_with("- Opens PRs into dev\n"), "{after}");
+    // As the host records a run's new lines.
+    mark_filed(&conn, Some("a"), &after, &edits.added[0].text).unwrap();
+    seed(&conn, Author::Dream, &after);
+    let plan = Plan { file: vec![filing("Opens PRs into dev", "codync")], ..Plan::default() };
+    let (edits, _) = run(&conn, &[], plan);
+    assert!(main_after(&edits).ends_with("## codync\n- Opens PRs into dev\n"), "{edits:?}");
 }
 
 #[test]

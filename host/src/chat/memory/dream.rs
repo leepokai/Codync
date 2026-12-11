@@ -492,12 +492,12 @@ fn write(hub: &Hub, cfg: &BotConfig, edits: &Edits) -> Result<bool> {
                 };
                 let fact = Fact { text: line.text.clone(), author, author_bot, message: line.message.clone(), at: now };
                 mf::set_origin(c, layer, &fact)?;
-                dream::mark_filed(c, layer, &line.text)?;
+                dream::mark_filed(c, layer, &edit.after, &line.text)?;
             }
             // A filed line keeps its words and its writer: the log says where it went.
             for line in edits.filed.iter().filter(|l| l.bot == edit.bot) {
                 dream::record_line(c, dream, true, &format!("[{}] {}", line.topic, line.text))?;
-                dream::mark_filed(c, layer, &line.text)?;
+                dream::mark_filed(c, layer, &edit.after, &line.text)?;
             }
             Ok(())
         })?;

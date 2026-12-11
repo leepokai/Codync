@@ -27,9 +27,12 @@ const deploy = async (f, args = 'cloud') => {
   // A later commit that leaves cloud/ alone is not a deploy either; one that changes it is.
   f.commit('docs.md', 'x\n')
   check((await deploy(f)).out.status === 'not_changed', 'a commit outside cloud/ is not a deploy')
+  const older = head
   f.commit('cloud/src/more.ts', 'x\n')
   const next = await deploy(f)
   check(next.out.status === 'deployed' && f.read().live === 'v2' && !next.out.migrations_pending.length, 'a commit in cloud/ deploys: ' + JSON.stringify(next.out))
+  const back = await deploy(f, 'cloud --sha ' + older)
+  check(back.out.status === 'not_changed' && f.read().live === 'v2' && /newer/.test(back.out.detail), 'rerunning an older commit never puts older code over a newer deploy: ' + JSON.stringify(back.out))
 }
 {
   // A deploy that failed is retried by the next run even when that run changed nothing in cloud/ (the live Worker is older).

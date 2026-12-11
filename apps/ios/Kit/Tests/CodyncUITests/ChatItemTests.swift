@@ -237,3 +237,15 @@ import Testing
         == ["Created routine: A", "Routine could not finish: timed out", "Workflow · Release"])
     #expect(entries.showingRoutineRuns(true) == entries)
 }
+
+@Test func requestsInARowInOneConversationBetweenBotsAreOneLine() {
+    func asked(_ seq: Int64, _ conversation: String) -> Entry {
+        var data = EntryData(text: "Review it")
+        data.conversation = ConversationLink(id: conversation, name: "Dex", status: "completed")
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: seq, updatedAt: 0)
+    }
+    let runs = ChatItem.build([asked(1, "dex"), asked(2, "dex"), asked(3, "owen"), asked(4, "dex")]).compactMap { item -> [String]? in
+        if case .conversation(let run) = item.kind { run.map(\.id) } else { nil }
+    }
+    #expect(runs == [["e1", "e2"], ["e3"], ["e4"]])
+}

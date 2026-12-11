@@ -212,3 +212,28 @@ import Testing
     // An hourly routine's runs start a moment over an hour apart.
     #expect(lines([run("a", "A"), run("a", "A", after: 3_600_500)]) == ["—", "Routine · A (2)"])
 }
+
+/// Show routine runs off hides a run's line and its automatic retry; a failure that waits on the user, "Created
+/// routine" and a workflow's lines (a `runId`, no routine) stay.
+@Test func hidingRoutineRunsKeepsWhatTheUserNeeds() {
+    func notice(_ seq: Int64, _ text: String, routine: String? = "a", runId: String? = nil, retry: Bool? = nil,
+                style: String? = nil) -> Entry {
+        var data = EntryData(text: text)
+        data.routineId = routine
+        data.runId = runId
+        data.retry = retry
+        data.style = style
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data,
+                     createdAt: seq * 1000, updatedAt: 0)
+    }
+    let entries = [
+        notice(1, "Created routine: A"),
+        notice(2, "Routine · A", runId: "r", style: "info"),
+        notice(3, "Routine could not finish: limit. Trying again in 5 minutes.", runId: "r", retry: false, style: "info"),
+        notice(4, "Routine could not finish: timed out", runId: "r", retry: true, style: "error"),
+        notice(5, "Workflow · Release", routine: nil, runId: "wr"),
+    ]
+    #expect(entries.showingRoutineRuns(false).map(\.data.text)
+        == ["Created routine: A", "Routine could not finish: timed out", "Workflow · Release"])
+    #expect(entries.showingRoutineRuns(true) == entries)
+}

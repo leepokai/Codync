@@ -4,7 +4,7 @@
 // them (a merge: only those that differ from both sides), and adds the checks that read the staged diff; the
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -28,9 +28,9 @@ export const CHECKS = [
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
   },
   {
-    name: 'claude-md-link',
-    run: (src) => claudeNotLink(src),
-    message: 'A CLAUDE.md is a symlink to the AGENTS.md beside it (`ln -sf AGENTS.md CLAUDE.md`), so Codex and Claude Code read one copy: write the rule in AGENTS.md. Not an `@AGENTS.md` import: Claude Code skips an import whose file resolves outside the project, as it does in a Codync bot folder that links the project\'s files (AGENTS.md, keeping this file short).',
+    name: 'no-claude-md',
+    run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
+    message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
   },
   {
     name: 'agent-brands',
@@ -162,21 +162,6 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
 })
 
-/** CLAUDE.md files (any folder) that aren't a symlink to the AGENTS.md beside it, or whose AGENTS.md is missing. */
-const claudeNotLink = (src) => {
-  // A commit that only removes or renames an AGENTS.md leaves the CLAUDE.md beside it dangling: check those too.
-  const beside = src.touched(['AGENTS.md', '**/AGENTS.md']).map((agents) => agents.replace(/AGENTS\.md$/, 'CLAUDE.md'))
-  const files = new Set([...src.list(['CLAUDE.md', '**/CLAUDE.md']), ...beside.filter((file) => src.exists(file))])
-  return [...files].flatMap(claudeLinkFindings(src))
-}
-
-const claudeLinkFindings = (src) => (file) => {
-  const target = src.link(file)
-  if (target !== 'AGENTS.md') return [`${file}: ${target === null ? 'a regular file' : `a link to ${target}`}, not a link to AGENTS.md`]
-  const agents = file.replace(/CLAUDE\.md$/, 'AGENTS.md')
-  return src.exists(agents) ? [] : [`${file}: links to ${agents}, which is missing`]
-}
-
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
   const git = (args, { emptyOnNoMatch = false } = {}) => {
@@ -198,7 +183,6 @@ const source = (cwd, staged) => {
       return false
     }
   }
-  const noSymlinks = () => git(['config', '--bool', 'core.symlinks'], { emptyOnNoMatch: true }).trim() === 'false'
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -214,14 +198,6 @@ const source = (cwd, staged) => {
     list: (paths) => {
       const specs = paths.map((path) => `:(glob)${path}`)
       return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
-    },
-    /** With `staged`, every file of the glob `paths` the commit changes, removes or renames; else none (the whole tree is checked). */
-    touched: (paths) => (staged ? lines(git(['diff', '--cached', '--name-only', '--', ...paths.map((path) => `:(glob)${path}`)])) : []),
-    /** Where a symlink points, or null for a regular file; from the index when staged, or in a checkout without
-     * symlinks (Windows: `core.symlinks` false), which keeps a link's target as the file's text. */
-    link: (file) => {
-      if (staged || noSymlinks()) return git(['ls-files', '-s', '--', file]).startsWith('120000 ') ? git(['show', `:${file}`]) : null
-      return lstatSync(join(cwd, file)).isSymbolicLink() ? readlinkSync(join(cwd, file)) : null
     },
     /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
     grep(pattern, paths, extra = []) {

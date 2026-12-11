@@ -91,6 +91,7 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
                         Action::ComputerName => app.host.as_str(),
                         Action::Language => language.as_ref(),
                         Action::ThinkingDetails => on_off(Some(super::super::details::enabled())),
+                        Action::RoutineRuns => on_off(Some(super::super::routine_runs::shown())),
                         _ => key,
                     };
                     rput(buf, inner.right(), y, hint, t.dim.patch(base));

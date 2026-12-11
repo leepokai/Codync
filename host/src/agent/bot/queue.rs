@@ -85,10 +85,11 @@ impl Actor {
             Cmd::BotRequest(request) if request.hop_notice() => {
                 self.enqueue(Queued::BotRequest(request), done_tx).await;
             }
-            // Ordinary requests between bots arrive in the conversation instead (`chat::team::conversation`):
-            // a stray one here has nothing to act on, and dropping it ends it.
+            // The arm above takes every request this command carries: `lead_notice` is its only producer
+            // (`chat::team`), and every request it builds is a hop notice. Ordinary requests between bots arrive in
+            // the conversation instead (`chat::team::conversation`), so nothing sends a non-notice one here.
             Cmd::BotRequest(request) => {
-                tracing::warn!(bot = %self.cfg.id, "a bot request reached a bot outside a conversation");
+                tracing::warn!(bot = %self.cfg.id, "a bot request that isn't a lead's notice reached a bot");
                 drop(request);
             }
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,

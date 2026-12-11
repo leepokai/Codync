@@ -83,6 +83,7 @@ struct MemoryNoteEditor: View {
                 .lineLimit(10...40)
                 .font(.footnote.monospaced())
                 .autocorrectionDisabled()
+                .disabled(!loaded)
                 .accessibilityIdentifier("memory-editor-text")
         }
     }
@@ -112,13 +113,20 @@ struct MemoryNoteEditor: View {
 
     /// The file as it is now into the draft.
     private func read() async {
-        defer { loaded = true }
-        guard mode != .new else { return }
-        guard let detail = await memory.file(file, shared: shared) else { return }
+        guard mode != .new else {
+            loaded = true
+            return
+        }
+        // Unread, it stays closed to typing and saving: an empty draft would look like the file was wiped.
+        guard let detail = await memory.file(file, shared: shared) else {
+            error = memory.error
+            return
+        }
         withAnimation(Motion.layout) {
             conflict = nil
             base = detail.hash
             text = detail.content ?? ""
+            loaded = true
         }
     }
 

@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import type { HostAlert } from '@shared/alerts'
+import type { AnalyticsEvent } from '@shared/analytics'
 import type { ArtifactChunk } from '@shared/artifacts'
 import type { IslandSummary } from '@shared/island'
 import type { HostEvent, HostTransport } from '../client/host-client'
@@ -2828,6 +2829,7 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
   app.computers = stores.map((store) => store.computer)
   for (const store of stores) app.stores.set(store.computer.id, store)
   const opened: string[] = []
+  const tracked: AnalyticsEvent[] = []
   let receiveSummary: (summary: IslandSummary) => void
   let latest: IslandSummary = { bots: [], permissions: [], usage: [] }
   const oldWindow = globalThis.window
@@ -2837,6 +2839,7 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
     island: {
       onScreen: () => {}, onHover: () => {}, onKey: () => {}, onVoiceKey: () => {}, setShape: () => {},
       openBot: (ref: string) => opened.push(ref),
+      track: (event: AnalyticsEvent) => tracked.push(event),
       onSummary: (cb: typeof receiveSummary) => { receiveSummary = cb },
       state: async () => ({ screen: { notch: null }, summary: latest }),
       setSummary: (summary: IslandSummary) => { latest = summary; receiveSummary(summary) },
@@ -2848,10 +2851,102 @@ async function islandWithStores(t: TestContext, ...stores: InstanceType<typeof B
   })
   const island = new IslandModel()
   island.start()
-  return { app, island, notice: () => island.notice, opened, publish: () => publishIslandSummary(app) }
+  return { app, island, notice: () => island.notice, opened, tracked, publish: () => publishIslandSummary(app) }
 }
 
 type IslandTestStream = ReturnType<typeof storeWithStream>
+
+async function islandWithTurn(t: TestContext, { preview, working, call }: {
+  preview?: Partial<Bot>; working?: Partial<Bot>; call?: HostTransport['call']
+} = {}) {
+  const stream = storeWithStream(t, call)
+  const view = await islandWithStores(t, stream.store)
+  const update = (rev: number, row: Partial<Bot>) => stream.send({ type: 'bot', bot: {
+    id: 'a', rev, completionReplyId: null, lastMessage: 'Earlier own-chat reply', lastAt: 80, ...preview, ...row,
+  } })
+  await stream.connect(100, 1)
+  update(100, { status: 'idle' })
+  view.publish()
+  update(101, { status: 'working', workingChat: 'room', startedAt: 90, ...working })
+  const finish = (rev = 102, row: Partial<Bot> = {}) => update(rev, { status: 'idle', ...row })
+  return { ...stream, ...view, finish }
+}
+
+test('the Island reports an old own-chat preview blocked at a live away finish, once and without content', async (t) => {
+  const { islandMode } = await import('@shared/island')
+  const { island, notice, publish, tracked, finish } = await islandWithTurn(t)
+  publish()
+  assert.equal(island.summary.bots[0]?.chat, 'working')
+  assert.equal(island.summary.bots[0]?.away, true)
+
+  finish()
+  publish()
+  const bot = island.summary.bots[0]!
+  assert.equal(bot.chat, 'idle', 'the old status-only path would make a finished notice')
+  assert.equal(bot.detail, 'Earlier own-chat reply', 'the old finished card drew this roster detail')
+  assert.equal(islandMode(island.summary, { open: false, peek: false, tab: 'auto', deferred: new Set(),
+    notice: { kind: 'finished', ref: bot.ref } }), 'finished')
+  assert.equal(notice(), null)
+  assert.deepEqual(tracked, [{ event: 'island_stale_away_reply_blocked' }])
+
+  publish()
+  finish(103)
+  publish()
+  assert.equal(tracked.length, 1, 'republishing and later idle updates do not report again')
+})
+
+for (const control of ['catch-up', 'reconnect', 'missing Island baseline', 'missing turn start', 'expiry', 'hide and show',
+  'local hide and show', 'Bots tab', 'user preview', 'missing preview', 'new preview', 'work summary'] as const) {
+  test(`the Island stale away preview diagnostic ignores ${control}`, async (t) => {
+    const { FINISHED_MS } = await import('@shared/island')
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const preview = control === 'user preview' ? { lastMessage: 'You: Earlier message' }
+      : control === 'missing preview' ? { lastMessage: null } : {}
+    const working = control === 'missing turn start' ? { startedAt: null } : {}
+    const { connect, finish, island, publish, tracked, send, store } = await islandWithTurn(t, { preview, working })
+    if (control !== 'missing Island baseline') publish()
+    if (control === 'catch-up') await connect(102, 1)
+    if (control === 'reconnect') await connect(101, 0)
+    if (control === 'Bots tab') island.setTab('bots')
+    if (control === 'hide and show') finish(102, { hidden: true })
+    if (control === 'local hide and show') {
+      store.setHidden(store.bots.get('a')!, true)
+      store.setHidden(store.bots.get('a')!, false)
+    }
+    if (control === 'work summary') {
+      send({ type: 'bot', bot: { id: 'a', rev: 102, status: 'idle', completionReplyId: null, lastAt: 80,
+        lastMessage: 'Earlier own-chat reply', work: [{ id: 'task', status: 'working' }] } })
+    } else {
+      finish(control === 'hide and show' ? 103 : 102, control === 'new preview' ? { lastAt: 95, lastMessage: 'New message' } : {})
+    }
+    if (control === 'expiry') t.mock.timers.tick(FINISHED_MS)
+    publish()
+    if (control === 'work summary') assert.notEqual(island.summary.bots[0]?.detail, 'Earlier own-chat reply')
+    assert.deepEqual(tracked, [])
+  })
+}
+
+test('the Island shows a normal direct reply without reporting a stale away preview', async (t) => {
+  const view = await islandWithTurn(t, { working: { workingChat: 'a' } })
+  view.publish()
+  completeForIsland(view, 'a', 'Fresh direct reply', 102)
+  view.publish()
+  assert.equal(view.notice()?.text, 'Fresh direct reply')
+  assert.deepEqual(view.tracked, [])
+  view.island.dismissNotice()
+})
+
+test('the Island stale away preview diagnostic ignores a preview the old roster order would not show', async (t) => {
+  const { store, send, finish, publish, tracked } = await islandWithTurn(t, { call: async (method) => method === 'updateBot'
+    ? { bot: { id: 'b', rev: 104, status: 'idle', position: 1, completionReplyId: null } } : hostHello })
+  send({ type: 'bot', bot: { id: 'b', rev: 102, status: 'working', position: 1, completionReplyId: null } })
+  publish()
+  finish(103)
+  const saved = await store.save(draftOf(store.bots.get('b')!))
+  assert.equal(saved.status, 'idle', 'the old status-only path would pick this later bot')
+  publish()
+  assert.deepEqual(tracked, [])
+})
 
 function sendIslandError({ send }: IslandTestStream, author: string, botId: string, id: string, rev: number, reason = 'error') {
   send({ type: 'entry', entry: { id, seq: rev, rev, botId, kind: 'notice', turn: 1, createdAt: rev, updatedAt: rev,
@@ -2896,7 +2991,7 @@ async function islandWithPendingReply(t: TestContext) {
 
 for (const result of ['interrupted', 'late'] as const) {
   test(`a live Island completion behind the cursor retries after catch-up if the lookup is ${result}`, { timeout: 5000 }, async (t) => {
-    const { store, island, notice, publish, connect, update, reply, reads, lookup, reconnect, ids } = await islandWithPendingReply(t)
+    const { store, island, notice, publish, connect, update, reply, reads, lookup, reconnect, ids, tracked } = await islandWithPendingReply(t)
     if (result === 'interrupted') reads[0]!.reject(new HostError(0, 'History request disconnected'))
     await reconnect()
     if (result === 'late') reads[0]!.reply({ entries: [{ ...reply, data: { ...reply.data, text: 'Stale text' } }] })
@@ -2922,6 +3017,7 @@ for (const result of ['interrupted', 'late'] as const) {
     publish()
     assert.equal(notice(), null, 'metadata after another reconnect does not reopen the banner')
     assert.equal(reads.length, 2)
+    assert.deepEqual(tracked, [], 'a routine delayed completion and its exact history lookup are not a stale preview')
   })
 }
 
@@ -3740,17 +3836,22 @@ test('paging back to a missed reply cannot show a late completion notice', { tim
     if (method !== 'history') return hostHello
     return { entries: (params as { beforeSeq?: number }).beforeSeq ? [reply] : [] }
   })
+  const { publish, notice, tracked } = await islandWithStores(t, store)
   t.after(() => storage.clear())
   await connect(203, 2)
   send({ type: 'entry', entry: { ...reply, id: 'later-step', seq: 201, rev: 202, kind: 'tool', data: {} } })
   update('a', 203, 'working', null)
+  publish()
   update('a', 204, 'idle', reply.id)
   assert.equal(islandReply(store.allEntries('a'), undefined, reply.id), null)
 
   t.mock.timers.tick(FINISHED_MS)
   await store.loadOlder('a')
+  publish()
   assert.equal(islandReply(store.allEntries('a'), undefined, reply.id)?.text, 'The report')
   assert.equal(lastCompletion(store, store.bots.get('a')!), null)
+  assert.equal(notice(), null)
+  assert.deepEqual(tracked, [])
 })
 
 test("a model list the computer read again replaces that login's, and only that login's", () => {

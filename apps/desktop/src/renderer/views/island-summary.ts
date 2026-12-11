@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { islandReply, islandTurnSteps, type IslandBot, type IslandPermission, type IslandSummary } from '@shared/island'
 import { folderName, isGroup, isWorking, type Bot } from '@shared/models'
-import { outsideStatus, summaryLine } from '@shared/work'
+import { outsideStatus, rosterLine, summaryLine } from '@shared/work'
 import { parseRef, refKey } from '../lib/bot-ref'
 import { messagePreview } from '../lib/message-preview'
 import { useModels } from '../lib/observable'
@@ -65,7 +65,7 @@ function islandSummary(app: AppModel): IslandSummary {
 function islandBot(store: BotStore, bot: Bot, ref: string, name: string): IslandBot {
   const entries = store.allEntries(bot.id)
   const workingEntries = isWorking(bot) && bot.workingChat && bot.workingChat !== bot.id ? store.allEntries(bot.workingChat) : entries
-  const { chat, away, failure } = store.islandTurn(bot.id)
+  const { chat, away, awayRev, failure, staleAwayPreview } = store.islandTurn(bot.id)
   const roomFailures = store.roomFailuresFor(bot.id).map(({ id, rev, botId, data }) =>
     ({ id, rev, text: data.text ?? '', roomRef: refKey({ computerId: store.computer.id, botId }) }))
   const completions = store.completionIdsFor(bot)?.flatMap((id) => {
@@ -82,7 +82,10 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     color: bot.avatarColor,
     status: outsideStatus(bot),
     chat,
+    rosterChat: bot.status !== chat ? bot.status : undefined,
     away,
+    awayRev,
+    staleAwayPreview: staleAwayPreview && !rosterLine(bot, trNow) ? staleAwayPreview : undefined,
     completions,
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
     legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,

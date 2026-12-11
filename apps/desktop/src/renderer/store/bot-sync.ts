@@ -1,7 +1,7 @@
 import { isChat, isGroup, isWorking, isWorkingIn, unseen, type AccessRequest, type Bot, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
-import { FINISHED_MS } from '@shared/island'
+import { FINISHED_MS, type IslandBot } from '@shared/island'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
 import { fetchWorkflow, fetchWorkflowRun, fetchWorkflowStep, listWorkflows, workflowRuns } from '../views/workflows/api'
 import { undoOnFailure } from '../lib/undo-on-failure'
@@ -65,6 +65,12 @@ interface PendingCompletion {
   entry?: Entry
 }
 
+interface StreamedIslandBot {
+  bot: Bot
+  previewHidden?: boolean
+  staleAwayPreview?: IslandBot['staleAwayPreview']
+}
+
 /**
  * The link half of `BotStore`: the events stream (catch-up since `rev`, then live), connection
  * graces, waiting for the link before an action, and read acknowledgements.
@@ -99,7 +105,7 @@ export class BotSync extends BotMirror {
   private readonly liveLegacyBots = new Set<string>()
   private readonly pendingRoomFailures = new Map<string, Map<string, Entry>>()
   /** RPC snapshots can be ahead of the last turn state observed on the event stream. */
-  private readonly streamedIslandBots = new Map<string, Bot>()
+  private readonly streamedIslandBots = new Map<string, StreamedIslandBot>()
   private readonly directFailures = new Map<string, Entry>()
   /** A live completion stays available through a queued start for one notice window. */
   private readonly pendingCompletionReplies = new Map<string, Map<string, PendingCompletion>>()
@@ -147,6 +153,8 @@ export class BotSync extends BotMirror {
   protected discardCompletion(botId: string) {
     this.liveLegacyBots.delete(botId)
     this.pendingCompletionReplies.delete(botId)
+    const streamed = this.streamedIslandBots.get(botId)
+    if (streamed) streamed.previewHidden = true
   }
 
   private clearCompletions() {
@@ -163,13 +171,20 @@ export class BotSync extends BotMirror {
   }
 
   islandTurn(botId: string) {
-    const bot = this.streamedIslandBots.get(botId)
-    if (!bot || bot.hidden) return { chat: null, away: false }
+    const streamed = this.streamedIslandBots.get(botId)
+    if (!streamed || streamed.bot.hidden) return { chat: null, away: false }
+    const { bot, staleAwayPreview } = streamed
     const entry = this.directFailures.get(botId)
+    const away = isWorking(bot) && !isWorkingIn(bot, botId)
+    const row = this.bots.get(botId)
+    const current = !streamed.previewHidden && this.eventStream?.caughtUp && bot.rev > this.eventStream.rev && row?.rev === bot.rev
+      && row.status === bot.status && row.lastAt === bot.lastAt && row.lastMessage === bot.lastMessage
     return {
       chat: bot.status,
-      away: isWorking(bot) && !isWorkingIn(bot, botId),
+      away,
+      awayRev: current && away ? bot.rev : undefined,
       failure: bot.status === 'failed' && entry && entry.rev < bot.rev ? entry : undefined,
+      staleAwayPreview: current ? staleAwayPreview : undefined,
     }
   }
 
@@ -177,20 +192,33 @@ export class BotSync extends BotMirror {
     this.directFailures.delete(botId)
   }
 
-  private noteStreamedIslandBot(bot: Bot) {
+  private noteStreamedIslandBot(bot: Bot, live: boolean) {
     if (isGroup(bot)) return
-    const previous = this.streamedIslandBots.get(bot.id)
+    const streamed = this.streamedIslandBots.get(bot.id)
+    const previous = streamed?.bot
     if (previous && bot.rev <= previous.rev) return
-    this.streamedIslandBots.set(bot.id, bot)
+    const staleAwayPreview = live && previous && !streamed?.previewHidden ? this.staleAwayPreview(previous, bot) : undefined
+    this.streamedIslandBots.set(bot.id, { bot, staleAwayPreview })
     const sameActiveTurn = previous && isWorkingIn(previous, bot.id) && isWorkingIn(bot, bot.id) && bot.startedAt === previous.startedAt
     if (bot.hidden || (bot.status !== 'failed' && !sameActiveTurn)) this.discardDirectFailure(bot.id)
+  }
+
+  private staleAwayPreview(previous: Bot, bot: Bot): IslandBot['staleAwayPreview'] {
+    const stream = this.eventStream
+    if (!stream?.caughtUp || previous.rev <= stream.rev || previous.rev !== this.bots.get(bot.id)?.rev) return
+    if (previous.hidden || !isWorking(previous) || isWorkingIn(previous, bot.id) || previous.startedAt == null
+      || previous.completionReplyId !== null || bot.hidden || bot.status !== 'idle' || bot.completionReplyId !== null) return
+    // The host prefixes user previews with “You: ”; the other nonempty chat previews are final replies.
+    if (!bot.lastMessage?.trim() || bot.lastMessage.startsWith('You: ') || bot.lastMessage !== previous.lastMessage
+      || bot.lastAt <= 0 || bot.lastAt !== previous.lastAt || bot.lastAt >= previous.startedAt) return
+    return { fromRev: previous.rev, expiresAt: Date.now() + FINISHED_MS }
   }
 
   private noteDirectFailure(entry: Entry, live: boolean) {
     const { author, call, removed, side, stopReason, style } = entry.data
     if (entry.kind !== 'notice' || style !== 'error' || side || call || removed
       || (stopReason !== 'error' && stopReason !== 'start_failed') || (author != null && author !== entry.botId)) return
-    const bot = this.streamedIslandBots.get(entry.botId)
+    const bot = this.streamedIslandBots.get(entry.botId)?.bot
     const pending = this.directFailures.get(entry.botId)
     if (!bot || bot.hidden || this.bots.get(bot.id)?.hidden !== false || !isWorkingIn(bot, bot.id) || entry.rev <= bot.rev
       || (bot.startedAt != null && entry.createdAt < bot.startedAt)
@@ -617,8 +645,8 @@ export class BotSync extends BotMirror {
         const previousRev = previous?.rev ?? deletionRev
         this.bump(bot.rev)
         if (deletionRev !== undefined && bot.rev <= deletionRev) break
-        this.noteStreamedIslandBot(bot)
         const live = catchUpLeft === null ? bot.rev > this.replayRev : !replaying
+        this.noteStreamedIslandBot(bot, live)
         this.noteCompletion(bot, live, previous?.hidden === true)
         if ((catchUpLeft === 0 || recoveringReplay || deletionRev !== undefined) &&
           previousRev !== undefined && bot.rev <= previousRev) break
@@ -634,7 +662,7 @@ export class BotSync extends BotMirror {
         const { id, rev } = event
         const previousRev = this.bots.get(id)?.rev ?? this.deletedBotRevisions.get(id)
         this.bump(rev)
-        const turn = this.streamedIslandBots.get(id)
+        const turn = this.streamedIslandBots.get(id)?.bot
         if (turn && rev <= turn.rev) break
         this.streamedIslandBots.delete(id)
         this.discardDirectFailure(id)

@@ -38,8 +38,12 @@ export interface IslandBot {
   status: BotStatus | string
   /** Its chat's status from the event stream, null until observed. */
   chat: BotStatus | string | null
+  /** The status the old notice path used, when it differs from the stream. */
+  rosterChat?: string
   /** True while the bot's running turn talks in another conversation (e.g. a group room). */
   away?: boolean
+  awayRev?: number
+  staleAwayPreview?: { fromRev: number; expiresAt: number }
   /** Live replies since the last summary. Older hosts use the transcript fallback. */
   completions?: IslandReply[]
   roomFailures?: IslandRoomFailure[]
@@ -128,7 +132,9 @@ export interface IslandNotice {
 /** Per-bot turn baseline tracked across summaries so only fresh own-chat turns trigger a notice. */
 export interface BotTurnState {
   chat: IslandBot['chat']
+  rosterChat?: string
   away: boolean
+  awayRev?: number
   completionIds?: ReadonlySet<string>
   roomFailureIds?: ReadonlySet<string>
   legacyStreamRev?: number
@@ -225,7 +231,9 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
     const active = inTurn(b.chat)
     next.set(b.ref, {
       chat: b.chat,
+      rosterChat: b.rosterChat,
       away: active && Boolean(b.away),
+      awayRev: b.awayRev,
       completionIds: b.completions?.length ? new Set(b.completions.map((reply) => reply.id)) : prev?.completionIds,
       roomFailureIds: b.roomFailures?.length ? new Set(b.roomFailures.map((failure) => failure.id)) : prev?.roomFailureIds,
       legacyStreamRev: b.legacyStreamRev,

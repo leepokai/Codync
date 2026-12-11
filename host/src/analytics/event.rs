@@ -485,6 +485,7 @@ pub enum Event {
     WhatsNewShown,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
+    IslandStaleAwayReplyBlocked,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
@@ -784,6 +785,7 @@ impl Event {
             Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
             Self::IslandCompositionReset => "island_composition_reset",
+            Self::IslandStaleAwayReplyBlocked => "island_stale_away_reply_blocked",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",

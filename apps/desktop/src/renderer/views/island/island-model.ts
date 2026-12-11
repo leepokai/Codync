@@ -270,7 +270,23 @@ export class IslandModel extends Observable {
       if (incoming.length && active?.roomRef) pending.unshift(active)
       this.pendingNotices = [...incoming, ...pending]
       if (incoming.length || !active) this.showNotice(this.pendingNotices.shift() ?? null)
+      if (before && !reset.size && !this.notice) this.reportStaleAwayPreview(before)
     })
+  }
+
+  private reportStaleAwayPreview(before: ReadonlyMap<string, BotTurnState>) {
+    // The old Island showed the last status-only completion in this summary, using its roster detail.
+    const bot = this.summary.bots.findLast(({ ref, rosterChat, chat }) => {
+      const previous = before.get(ref)
+      const status = rosterChat ?? chat
+      return (status === 'idle' || status === 'failed') && inTurn(previous?.rosterChat ?? previous?.chat ?? null)
+    })
+    const stale = bot?.staleAwayPreview
+    if (!bot || !stale || stale.fromRev !== before.get(bot.ref)?.awayRev || Date.now() >= stale.expiresAt) return
+    const notice = { kind: 'finished', ref: bot.ref } as const
+    if (islandMode(this.summary, { open: this.open, peek: this.peek, tab: this.tab, deferred: this.deferred, notice }) === 'finished') {
+      window.codync.island.track({ event: 'island_stale_away_reply_blocked' })
+    }
   }
 
   /** Done fades after a moment; failed stays until dismissed. */

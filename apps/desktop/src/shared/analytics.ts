@@ -141,6 +141,7 @@ export type AnalyticsEvent =
   | { event: 'whats_new_shown' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
+  | { event: 'island_stale_away_reply_blocked' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   | { event: 'panel_split'; on: boolean }

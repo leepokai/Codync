@@ -163,12 +163,19 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
 })
 
 /** CLAUDE.md files (any folder) that aren't a symlink to the AGENTS.md beside it, or whose AGENTS.md is missing. */
-const claudeNotLink = (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']).flatMap((file) => {
+const claudeNotLink = (src) => {
+  // A commit that only removes or renames an AGENTS.md leaves the CLAUDE.md beside it dangling: check those too.
+  const beside = src.touched(['AGENTS.md', '**/AGENTS.md']).map((agents) => agents.replace(/AGENTS\.md$/, 'CLAUDE.md'))
+  const files = new Set([...src.list(['CLAUDE.md', '**/CLAUDE.md']), ...beside.filter((file) => src.exists(file))])
+  return [...files].flatMap(claudeLinkFindings(src))
+}
+
+const claudeLinkFindings = (src) => (file) => {
   const target = src.link(file)
   if (target !== 'AGENTS.md') return [`${file}: ${target === null ? 'a regular file' : `a link to ${target}`}, not a link to AGENTS.md`]
   const agents = file.replace(/CLAUDE\.md$/, 'AGENTS.md')
   return src.exists(agents) ? [] : [`${file}: links to ${agents}, which is missing`]
-})
+}
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
@@ -208,6 +215,8 @@ const source = (cwd, staged) => {
       const specs = paths.map((path) => `:(glob)${path}`)
       return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
     },
+    /** With `staged`, every file of the glob `paths` the commit changes, removes or renames; else none (the whole tree is checked). */
+    touched: (paths) => (staged ? lines(git(['diff', '--cached', '--name-only', '--', ...paths.map((path) => `:(glob)${path}`)])) : []),
     /** Where a symlink points, or null for a regular file; from the index when staged, or in a checkout without
      * symlinks (Windows: `core.symlinks` false), which keeps a link's target as the file's text. */
     link: (file) => {

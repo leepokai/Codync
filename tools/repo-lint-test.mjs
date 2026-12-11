@@ -58,6 +58,11 @@ try {
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes: ${names()}`)
+  // A commit that only removes an AGENTS.md leaves the unchanged CLAUDE.md beside it dangling.
+  git('rm', '-q', 'web/AGENTS.md')
+  check(names({ staged: true }).join() === 'claude-md-link', `a staged AGENTS.md removal checks its CLAUDE.md: ${names({ staged: true })}`)
+  git('reset', '-q', 'HEAD', '--', 'web/AGENTS.md')
+  git('checkout', '-q', '--', 'web/AGENTS.md')
 
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {

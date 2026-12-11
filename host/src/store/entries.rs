@@ -408,14 +408,14 @@ impl Store {
     }
 
     /// Password, login and connector requests still waiting since before `cutoff`. An agent's sign-in card isn't one:
-    /// it waits until the agent is signed in (`market::agent_sign_in`).
+    /// it waits until the agent is signed in (`market::agent_sign_in`). Nor is one a rewind took back.
     // ponytail: a full scan, run every ten minutes; add a partial index if it shows in profiles.
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice' AND created_at < ?1
                AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent'"
+               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent' AND {NOT_REMOVED}"
         ))?;
         Ok(st.query_map([cutoff], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }

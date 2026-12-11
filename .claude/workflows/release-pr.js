@@ -78,6 +78,7 @@ const FIXED = {
     refuted: { type: 'array', items: { type: 'object', properties: { item: { type: 'string' }, why: { type: 'string' } }, required: ['item', 'why'] } },
     needs_maintainer: { type: 'array', items: { type: 'string' }, description: 'findings whose fix is a product decision, not a defect fix' },
     tests: { type: 'string' },
+    resolved: { type: 'array', items: { type: 'string' }, description: 'the Greptile threads you replied to and resolved' },
   },
   required: ['applied', 'rerun', 'refuted', 'needs_maintainer', 'tests'],
 }
@@ -215,7 +216,7 @@ const gateRound = (round, pushed) => agent(`Run the merge gate of release PR #${
 const fixRound = (round, gate) => agent(`Make release PR #${pr} pass its gate, in the worktree ${worktree} (branch ${branch}); work only there, and don't commit or push (the next gate round does). ${PATHS} ${UNTRUSTED}
 The gate: ${gate.gate ?? ''}
 To check: ${JSON.stringify(gate.findings ?? [])}
-For each, read the failing log or the code and decide whether it is real. A failure the change didn't cause (a known flaky test such as the iOS Kit connection-timing tests) is rerun once (\`gh run rerun <run> --failed\`) and listed in rerun. A conflict with main: \`git merge --no-edit origin/main\` there, resolving only what you fully understand. Fix what's real at its root cause (grep every caller) and run the tests of what you touched until they pass. A finding that doesn't hold goes in refuted with why; one whose fix is a product or design decision rather than a defect goes in needs_maintainer, unfixed. Each review thread you fixed or refuted gets a reply saying how (or why it doesn't hold) and is resolved (\`gh api graphql\` resolveReviewThread), so the next round sees only what is still open; a needs_maintainer thread stays open.`,
+For each, read the failing log or the code and decide whether it is real. A failure the change didn't cause (a known flaky test such as the iOS Kit connection-timing tests) is rerun once (\`gh run rerun <run> --failed\`) and listed in rerun. A conflict with main: \`git merge --no-edit origin/main\` there, resolving only what you fully understand. Fix what's real at its root cause (grep every caller) and run the tests of what you touched until they pass. A finding that doesn't hold goes in refuted with why; one whose fix is a product or design decision rather than a defect goes in needs_maintainer, unfixed. Each review thread you fixed or refuted gets a reply saying how (or why it doesn't hold) and is resolved (\`gh api graphql\` resolveReviewThread), so the next round sees only what is still open; list each one in resolved; a needs_maintainer thread stays open.`,
   { label: `fix:${round}`, phase: 'Gate', schema: FIXED, model: 'opus' })
 
 let gate = null
@@ -248,8 +249,10 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
     const outcome = report?.review?.needsUser?.length ? 'ask' : 'stopped'
     if (gap) return end({ outcome, pr, gate, fixes, why: `after-code-change on the gate fixes ${gap}`, next: `The fixes are in the release worktree, not pushed. Report the after-code-change result to the user; once settled, ${rerun}.` })
   }
-  // Nothing fixed or rerun leaves the head and the gate as they are: a ready head whose findings were all refuted merges, a failing one stops.
-  if (!fixed.applied.length && !fixed.rerun.length) { ready = gate.status === 'ready'; break }
+  // Nothing fixed, rerun or resolved leaves the head and the gate as they are: a ready head whose findings were all
+  // refuted merges, a failing one stops. A thread answered and resolved changes the gate without a push (pr-gate.py's
+  // `unhandled`): the next round reads it again.
+  if (!fixed.applied.length && !fixed.rerun.length && !(fixed.resolved ?? []).length) { ready = gate.status === 'ready'; break }
 }
 if (!ready) return end({ outcome: 'stopped', pr, gate, fixes, why: gate?.detail ?? 'the gate did not finish', next: `The release branch and its worktree are kept. Report the gate to the user; once fixed, ${rerun}.` })
 log(`#${pr}: gate passed on ${gate.head}`)

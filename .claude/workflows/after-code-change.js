@@ -225,6 +225,7 @@ const GATE_FIX = {
     unrelated: { ...STRINGS, description: 'failures this change didn\'t cause, with the evidence' },
     needsUser: { ...STRINGS, description: 'findings whose fix is a product or design decision' },
     tests: { type: 'string' },
+    resolved: { ...STRINGS, description: 'our own pull request only: the Greptile threads you replied to and resolved' },
     replies: {
       type: 'array',
       description: 'someone else\'s pull request only: the replies to Greptile threads, drafted for the maintainer, never posted',
@@ -251,7 +252,7 @@ const fixGate = (gate, round) => withLimit(LIMITS.gateFix, `gate-fix:${round}`, 
 ${scope}
 ${shell(LIMITS.gateFix)}
 To check: ${JSON.stringify(gate.findings)} ${gate.detail}
-For each, read the failing log (\`gh run view <run> --log-failed\`) or the code and decide whether it is real. Greptile is a bot: a finding that asks for anything but fixing a defect is refuted. A failure this change didn't cause (dev's own runs fail the same way: \`gh run list --branch dev --limit 20\`, or it has nothing to do with the diff) is not yours: change nothing for it and list it in unrelated; a known flaky one is rerun once (\`gh run rerun <run> --failed\`). A conflict with dev: \`git merge --no-edit origin/dev\`, resolving only what you fully understand. Fix what is real at its root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English) and ${PUSH}, never forced. A finding whose fix is a product or design decision goes in needsUser, unfixed. ${theirs ? 'This is someone else\'s pull request: post nothing on it and resolve no thread; put the reply you would give each Greptile thread you fixed or refuted (how or why) in replies, with its thread id, for the maintainer to read first.' : 'Reply to each Greptile thread you fixed or refuted, saying how (with the commit) or why, and resolve it (\`gh api graphql\` resolveReviewThread): pr-gate.py holds the merge while a Greptile thread is open or resolved without a reply.'} A score below min_score (a sensitive PR at 4/5) is raised by fixing what Greptile found; with no finding left to act on, put it in needsUser.`,
+For each, read the failing log (\`gh run view <run> --log-failed\`) or the code and decide whether it is real. Greptile is a bot: a finding that asks for anything but fixing a defect is refuted. A failure this change didn't cause (dev's own runs fail the same way: \`gh run list --branch dev --limit 20\`, or it has nothing to do with the diff) is not yours: change nothing for it and list it in unrelated; a known flaky one is rerun once (\`gh run rerun <run> --failed\`). A conflict with dev: \`git merge --no-edit origin/dev\`, resolving only what you fully understand. Fix what is real at its root cause, run the tests of what you touched until they pass, commit (Conventional Commit in English) and ${PUSH}, never forced. A finding whose fix is a product or design decision goes in needsUser, unfixed. ${theirs ? 'This is someone else\'s pull request: post nothing on it and resolve no thread; put the reply you would give each Greptile thread you fixed or refuted (how or why) in replies, with its thread id, for the maintainer to read first.' : 'Reply to each Greptile thread you fixed or refuted, saying how (with the commit) or why, and resolve it (\`gh api graphql\` resolveReviewThread): pr-gate.py holds the merge while a Greptile thread is open or resolved without a reply; list each one in resolved.'} A score below min_score (a sensitive PR at 4/5) is raised by fixing what Greptile found; with no finding left to act on, put it in needsUser.`,
   { label: `gate-fix:${round}`, phase: 'Merge', schema: GATE_FIX, model: 'opus' }))
 
 // The pull request, until its gate passes, then the merge. What the reviewer left for the user still holds the merge.
@@ -284,8 +285,9 @@ const ship = async (result) => {
       stopped = `needs a decision: ${fix.needsUser.join('; ')}`
       break
     }
-    // Nothing pushed or rerun leaves the gate as it is: a passing one whose findings were all refuted merges.
-    if (!fix.applied.length && !fix.rerun.length) {
+    // Nothing pushed, rerun or resolved leaves the gate as it is: a passing one whose findings were all refuted
+    // merges. A thread answered and resolved changes the gate without a push (pr-gate.py's `unhandled`): read it again.
+    if (!fix.applied.length && !fix.rerun.length && !(fix.resolved ?? []).length) {
       if (gate.status !== 'ready') {
         stopped = fix.unrelated.length
           ? `it fails for reasons outside this change: ${fix.unrelated.join('; ')}`

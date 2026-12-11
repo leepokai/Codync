@@ -62,6 +62,9 @@ impl App {
             Msg::Disconnected { since } => {
                 self.online = false;
                 self.reset_send_checks(since);
+                for page in self.pending_history.values_mut() {
+                    page.updates.clear();
+                }
                 self.replay_chats = None;
                 if let Some(receipts) = self.replay_sends.as_mut() {
                     receipts.clear();
@@ -509,6 +512,13 @@ impl App {
         }
         let Some(mut page) = self.pending_history.remove(id) else { return };
         let Ok(value) = result else { return };
+        if let Some(connection) = self.rpc_mirror_connection().filter(|&current| page.connection != Some(current)) {
+            // A restore can reuse revisions, so the old connection's page must be read again.
+            page.connection = Some(connection);
+            page.request = uuid::Uuid::new_v4();
+            self.request_history(id.to_owned(), page);
+            return;
+        }
         let entries = value["entries"].as_array().map(Vec::as_slice).unwrap_or_default();
         let rows: Vec<_> = entries
             .iter()
@@ -516,20 +526,11 @@ impl App {
             .filter(|(bot, row)| bot == id && row.seq > 0 && row.seq < page.before_seq)
             .collect();
         let rev = rows.iter().filter_map(|(_, row)| row.rev).max().unwrap_or_default();
-        let connection = self.rpc_mirror_connection();
-        if let Some(connection) = connection
-            && page.connection != Some(connection)
-            && rev > self.replay_rev
-        {
-            // A page ahead of the new hello may belong to the previous host timeline.
-            page.connection = Some(connection);
-            page.request = uuid::Uuid::new_v4();
-            self.request_history(id.to_owned(), page);
-            return;
-        }
-        if !connection.is_some_and(|connection| self.send_receipts.accept_rpc_revision(connection, rev))
-            && !self.client.stream_covers(rev)
-        {
+        let confirmed = page.connection.map_or_else(
+            || self.client.stream_covers(rev),
+            |connection| self.send_receipts.accept_rpc_revision(connection, rev),
+        );
+        if !confirmed {
             page.reply = Some(value);
             self.pending_history.insert(id.to_owned(), page);
             return;
@@ -1978,18 +1979,7 @@ mod tests {
         }
 
         async fn read_manual_page(&mut self) {
-            tokio::time::timeout(Duration::from_secs(2), async {
-                loop {
-                    let msg = self.messages.recv().await.unwrap();
-                    let history = matches!(msg, Msg::Reply(After::History(_, _), _));
-                    self.app.on_msg(msg);
-                    if history {
-                        break;
-                    }
-                }
-            })
-            .await
-            .expect("the manual history page arrives");
+            read_history_reply(&mut self.app, &mut self.messages).await;
         }
     }
 
@@ -2069,6 +2059,8 @@ mod tests {
             if let Some(page) = page {
                 page.send(history_page(&[draft["entry"].clone()], 11, 200)).unwrap();
                 turn.read_manual_page().await;
+                turn.page(11, 200).await.send(history_page(&[reacted["entry"].clone()], 11, 200)).unwrap();
+                turn.read_manual_page().await;
                 assert_eq!(turn.app.entries["a"][&10].rev, Some(215));
                 assert_eq!(turn.app.entries["a"][&10].data["reactions"], json!(["👍"]));
             }
@@ -2077,7 +2069,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_older_manual_page_can_prove_completion_after_the_newer_final_is_replayed() {
+    async fn current_final_evidence_can_prove_completion_after_the_newer_final_is_replayed() {
         for early in [true, false] {
             let (mut turn, mut requests) = before_paging_reconnect().await;
             let (_, promoted) = draft_and_promotion();
@@ -2091,11 +2083,15 @@ mod tests {
                 turn.app.tick();
                 Some(turn.page(11, 200).await)
             };
-            let reacted = react_to_reply(promoted, 215);
+            let reacted = react_to_reply(promoted.clone(), 215);
             let mut turn = reconnect_paging(turn, &mut requests, 215, vec![reacted.clone()]).await;
             if let Some(page) = page {
                 page.send(history_page(&rows, 11, 200)).unwrap();
                 turn.read_manual_page().await;
+                turn.page(11, 200).await.send(history_page(&[reacted["entry"].clone()], 11, 200)).unwrap();
+                turn.read_manual_page().await;
+                turn.events.send(promoted).unwrap();
+                read_events(&mut turn.app, &mut turn.messages, 1).await;
             }
             assert_eq!(turn.app.entries["a"][&10].rev, Some(215));
             assert_eq!(turn.app.entries["a"][&10].data["reactions"], json!(["👍"]));
@@ -3234,6 +3230,21 @@ mod tests {
         .expect("the app accepts the history page");
     }
 
+    async fn read_history_reply(app: &mut App, messages: &mut UnboundedReceiver<Msg>) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let message = messages.recv().await.unwrap();
+                let page = matches!(message, Msg::Reply(After::History(_, _), _));
+                app.on_msg(message);
+                if page {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the history reply arrives");
+    }
+
     fn delayed_bot_read() -> (axum::Router, UnboundedReceiver<HistoryRequest>) {
         use axum::{Json, routing::post};
         let (opened, reads) = unbounded_channel::<HistoryRequest>();
@@ -3358,14 +3369,7 @@ mod tests {
         let reconnect = expect_stream(&mut requests, 20).await;
         let stale = entry_at_rev(entry_event(7), 30);
         first_page.send(history_page(&[stale["entry"].clone()], 11, 200)).unwrap();
-        loop {
-            let message = tokio::time::timeout(Duration::from_secs(2), messages.recv()).await.unwrap().unwrap();
-            let page = matches!(message, Msg::Reply(After::History(_, _), _));
-            app.on_msg(message);
-            if page {
-                break;
-            }
-        }
+        read_history_reply(&mut app, &mut messages).await;
         assert!(!app.entries["a"].contains_key(&7));
 
         reconnect.send(restore_hello(25, 0)).unwrap();
@@ -3377,6 +3381,47 @@ mod tests {
         read_page(&mut app, &mut messages).await;
         assert_eq!(app.entries["a"][&7].rev, Some(12));
         assert_eq!(app.mirror_epoch, 0, "a rejected stale page doesn't reset the mirror");
+    }
+
+    #[tokio::test]
+    async fn a_delayed_history_page_is_read_again_even_after_unrelated_writes_pass_its_revision() {
+        let (RestoredStream { mut app, mut requests, mut messages, events }, mut pages) =
+            starting_at_revision(axum::Router::new()).await;
+        drop(events);
+        let events = expect_stream(&mut requests, 20).await;
+        events.send(restore_hello(20, 0)).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        app.selected = Some("a".into());
+        app.load_history();
+        let (before, first_page) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        assert_eq!(before, json!({"botId": "a", "beforeSeq": 11, "limit": 200}));
+        let first_request = app.pending_history["a"].request;
+        let mut restored = entry_at_rev(entry_event(7), 12);
+        restored["entry"]["data"]["text"] = "Original message".into();
+        let mut buffered = entry_at_rev(restored.clone(), 29);
+        buffered["entry"]["data"]["text"] = "Discarded streamed edit".into();
+        events.send(buffered).unwrap();
+        read_events(&mut app, &mut messages, 1).await;
+        assert_eq!(app.pending_history["a"].updates[&7].rev, Some(29));
+        drop(events);
+
+        let reconnect = expect_stream(&mut requests, 29).await;
+        reconnect.send(restore_hello(31, 1)).unwrap();
+        reconnect.send(restored_bot("b", "Unrelated write", 31)).unwrap();
+        read_events(&mut app, &mut messages, 2).await;
+
+        let mut stale = entry_at_rev(restored.clone(), 30);
+        stale["entry"]["data"]["text"] = "Discarded edit".into();
+        first_page.send(history_page(&[stale["entry"].clone()], 11, 200)).unwrap();
+        read_history_reply(&mut app, &mut messages).await;
+        assert!(!app.entries["a"].contains_key(&7), "the discarded edit must not reach the mirror");
+
+        let (retried, fresh_page) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        assert_eq!(retried, before);
+        assert_ne!(app.pending_history["a"].request, first_request);
+        fresh_page.send(history_page(&[restored["entry"].clone()], 11, 200)).unwrap();
+        read_page(&mut app, &mut messages).await;
+        assert_eq!(app.entries["a"][&7].text(), "Original message");
     }
 
     async fn confirmed_restore_with(
@@ -4198,7 +4243,11 @@ mod tests {
 
     #[tokio::test]
     async fn confirmed_replay_keeps_the_view_and_new_send_until_a_live_cursor() {
-        let RestoredStream { mut app, mut requests, mut messages, events } = confirmed_restore().await;
+        let (RestoredStream { mut app, mut requests, mut messages, events }, mut pages) = confirmed_restore_with(
+            26,
+            vec![restored_bot("a", "Alpha", 20), restored_bot("b", "Beta", 21), entry_at_rev(entry_event(2), 22)],
+        )
+        .await;
         let send = pending_file_send(&mut app);
         let history = prepare_history(&mut app, "a");
         let epoch = app.mirror_epoch;
@@ -4208,6 +4257,9 @@ mod tests {
         empty.send(restore_hello(27, 0)).unwrap();
         finish_recovery(&mut app, &mut messages).await;
         assert_eq!(app.mirror_epoch, epoch, "the confirmed view survives a zero-cursor reconnect");
+        let row = entry_event(1)["entry"].clone();
+        app.on_msg(Msg::Reply(history, Ok(json!({"entries": [row]}))));
+        let (first, pending) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
         drop(empty);
 
         let resumed = expect_stream(&mut requests, 0).await;
@@ -4218,7 +4270,13 @@ mod tests {
         assert!(!send.is_finished());
         assert_eq!(app.drafts["a"].text, "With attachment");
         assert_eq!(app.files["a"], app.sends["a"].files);
-        app.on_msg(Msg::Reply(history, Ok(json!({"entries": [entry_event(1)["entry"]]}))));
+        pending.send(history_page(std::slice::from_ref(&row), 2, 200)).unwrap();
+        read_history_reply(&mut app, &mut messages).await;
+        assert_eq!(seqs(&app), [2], "the retry belonged to the previous connection");
+        let (retried, fresh) = tokio::time::timeout(Duration::from_secs(2), pages.recv()).await.unwrap().unwrap();
+        assert_eq!(retried, first);
+        fresh.send(history_page(&[row], 2, 200)).unwrap();
+        read_page(&mut app, &mut messages).await;
         assert_eq!(seqs(&app), [1, 2]);
 
         resumed.send(restored_bot("a", "Live Alpha", 23)).unwrap();

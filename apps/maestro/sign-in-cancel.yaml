@@ -30,6 +30,12 @@ tags:
     when:
       platform: Android
     commands:
+      # A fresh emulator's Chrome (CI's) first offers to sign in to it: declined, the page opens.
+      - runFlow:
+          when:
+            visible: "Use without an account"
+          commands:
+            - tapOn: "Use without an account"
       # The page opens in a browser tab over the app (Back would only hide its keyboard).
       - tapOn: "Close tab"
 - extendedWaitUntil:

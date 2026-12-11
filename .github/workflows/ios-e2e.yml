@@ -1,0 +1,136 @@
+name: iOS e2e
+
+# The iPhone app's end-to-end tests on macOS runners (docs/guides/test-stack.md#phones-in-ci): every Maestro flow CI
+# can run on a simulator, and the reconnect test. Only on release pull requests (dev into main) and every night on dev:
+# a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os),
+# so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires both jobs on a
+# pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this file: a schedule only runs from the
+# default branch (`main`), which doesn't have this file until the next release.
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: "The branch to test; empty is the one that started the run"
+        type: string
+        default: ""
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # The version the flows are written against, and its release archive's checksum.
+  MAESTRO_VERSION: 2.1.0
+  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
+
+jobs:
+  ios:
+    # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
+    runs-on: xcode-27
+    permissions:
+      contents: read
+      pull-requests: read
+    # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator.
+    timeout-minutes: 240
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Boot a simulator
+        # tools/maestro-run.mjs looks for the booted `Codync <checkout folder>`.
+        run: |
+          DEVICE=$(xcrun simctl create "Codync $(basename "$PWD")" "iPhone 17")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$DEVICE" -b
+      - name: Build and install the app
+        run: |
+          xcodegen generate --spec apps/project.yml
+          xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
+            -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+          app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          xcrun simctl install "$DEVICE" "$app"
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: host
+          shared-key: mobile-e2e-macos
+          # Saved at night, on the default branch, where a release pull request can read it.
+          save-if: ${{ github.event_name == 'schedule' }}
+      # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
+      # (no install scripts: Electron's download isn't needed).
+      - name: Install the stand-ins' tools
+        run: |
+          command -v ffmpeg > /dev/null || brew install ffmpeg
+          npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
+      - name: Start a host
+        env:
+          # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci-e2e-host.sh
+      - name: Install Maestro
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Every flow CI can run, on the simulator
+        run: tools/ci-e2e-flows.sh --all
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-e2e
+          path: |
+            ~/.maestro/tests
+            ~/.codync-dev-*/host.log
+          include-hidden-files: true
+          retention-days: 14
+
+  iphone-reconnect:
+    # The iPhone catching up through a relay after the host restarts (host/tests/iphone_reconnect_e2e.rs).
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the relay
+        working-directory: private-relay
+        run: npm ci
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: host
+          shared-key: mobile-e2e-macos
+          save-if: false
+      - name: Restart the host under a connected iPhone
+        working-directory: host
+        run: |
+          CODYNC_IOS_SIMULATOR=$(xcrun simctl create "Codync reconnect" "iPhone 17")
+          export CODYNC_IOS_SIMULATOR
+          xcrun simctl bootstatus "$CODYNC_IOS_SIMULATOR" -b
+          cargo test --locked --test iphone_reconnect_e2e -- --ignored

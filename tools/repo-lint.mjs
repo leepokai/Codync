@@ -4,7 +4,7 @@
 // them (a merge: only those that differ from both sides), and adds the checks that read the staged diff; the
 // pre-commit hook runs it that way, CI over the whole tree.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -15,7 +15,7 @@ export const CHECKS = [
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
-    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (CLAUDE.md, host conventions; docs/guides/logging.md).',
+    message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
   },
   {
     name: 'suppress-reason',
@@ -24,8 +24,13 @@ export const CHECKS = [
   },
   {
     name: 'agent-file-length',
-    run: (src) => tooLong(src, ['CLAUDE.md', 'AGENTS.md'], 110),
-    message: 'CLAUDE.md and AGENTS.md hold only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (CLAUDE.md, keeping this file short).',
+    run: (src) => tooLong(src, ['AGENTS.md'], 110),
+    message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
+  },
+  {
+    name: 'no-claude-md',
+    run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
+    message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
   },
   {
     name: 'agent-brands',
@@ -35,14 +40,14 @@ export const CHECKS = [
   {
     name: 'prompt-format',
     run: (src) => promptFormat(src),
-    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md). A file in PROMPT_PENDING may keep only its counted old lines until it moves over; lower its count when you take some out.",
+    message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
   },
   {
     name: 'build-number',
     staged: true,
     run: (src) => src.stagedDiff(['apps/project.yml', '*.pbxproj'])
       .filter((line) => /^[+-](?![+-]{2} ).*CURRENT_PROJECT_VERSION/.test(line)),
-    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (CLAUDE.md, versioning).',
+    message: 'Leave CURRENT_PROJECT_VERSION alone: Xcode Cloud sets the iOS build number. Bump the version with tools/bump-version.py (AGENTS.md, versioning).',
   },
 ]
 
@@ -59,39 +64,17 @@ const PROMPT_OWN = ['host/src/prompt/*', 'host/crates/memory/src/compaction.rs',
 /** The tag names, read from the `Variant => "name",` lines of `tag.rs`'s `tags!` list. */
 const PROMPT_TAGS = 'host/src/prompt/tag.rs'
 const promptTags = (src) => [...src.read(PROMPT_TAGS).matchAll(/^\s*[A-Z]\w* => "([a-z_]+)",$/gm)].map((m) => m[1])
-/**
- * Files that still hold old-format prompt lines (or tags written by hand), with how many: each waits for the rest of
- * the XML migration (docs/architecture/prompt-format.md#migration), which takes its count to zero and its entry out.
- * A count may only go down, so no file adds another. What is left is PR 3's: the system prompt and the crates.
- */
-const PROMPT_PENDING = {
-  'host/crates/network/src/reach.rs': { lines: 2, until: 'PR 3' },
-}
-
-/** Old-format prompt lines and hand-written tags, past each file's PROMPT_PENDING count; comment lines aside. */
+/** Old-format prompt lines and hand-written tags; comment lines aside. */
 const promptFormat = (src) => {
   if (!src.exists(PROMPT_TAGS)) return []
   const tags = promptTags(src)
   if (!tags.length) return [`${PROMPT_TAGS}: no tag names read from its tags! list`]
   const pattern = `${PROMPT_LEGACY}|</?(${tags.join('|')})([ >/]|$)`
   const paths = [...PROMPT_PATHS, ...PROMPT_OWN.map((own) => `:(exclude,glob)${own}`)]
-  const byFile = new Map()
-  for (const line of src.grep(pattern, paths)) {
-    const [, file, text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
-    if (!file || /^\s*(\/\/|#|\*)/.test(text)) continue
-    byFile.set(file, [...(byFile.get(file) ?? []), line])
-  }
-  const findings = []
-  for (const [file, lines] of byFile) {
-    const allowed = PROMPT_PENDING[file]?.lines ?? 0
-    if (lines.length > allowed) findings.push(...(allowed ? [`${file}: ${lines.length} lines, PROMPT_PENDING allows ${allowed}`] : []), ...lines)
-  }
-  // Whole-tree runs also hold each count to what is left, so a migrated line can't come back.
-  for (const [file, { lines }] of Object.entries(PROMPT_PENDING)) {
-    const found = byFile.get(file)?.length ?? 0
-    if (src.files([file]).length && src.exists(file) && found < lines) findings.push(`${file}: ${found} old-format lines left, PROMPT_PENDING says ${lines}: lower it${found ? '' : ' (take the entry out)'}`)
-  }
-  return findings
+  return src.grep(pattern, paths).filter((line) => {
+    const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
+    return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
+  })
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
@@ -169,6 +152,15 @@ const source = (cwd, staged) => {
     }
   }
   const lines = (text) => text.split('\n').filter(Boolean)
+  /** Whether `file` is in the working tree, a dangling symlink included. */
+  const present = (file) => {
+    try {
+      lstatSync(join(cwd, file))
+      return true
+    } catch {
+      return false
+    }
+  }
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -180,6 +172,11 @@ const source = (cwd, staged) => {
   return {
     /** The files of `paths` to check (paths without glob characters): all, or the changed ones when staged. */
     files: (paths) => (staged ? changed(paths) : paths),
+    /** Tracked and new files matching the glob `paths`, or the staged changed ones. */
+    list: (paths) => {
+      const specs = paths.map((path) => `:(glob)${path}`)
+      return staged ? changed(specs) : lines(git(['ls-files', '--cached', '--others', '--exclude-standard', '--', ...specs])).filter(present)
+    },
     /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
     grep(pattern, paths, extra = []) {
       if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, '-E', pattern, '--', ...paths], { emptyOnNoMatch: true }))

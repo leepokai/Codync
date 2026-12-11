@@ -89,8 +89,9 @@ tags:
 - tapOn: "Search agents, connectors and skills"
 - inputText: "github-mcp-server"
 - pressKey: Enter
-- extendedWaitUntil:
-    visible: "Connect AI assistants to GitHub.*"
+# The registry's order changes: GitHub's own server isn't always first.
+- scrollUntilVisible:
+    element: "Connect AI assistants to GitHub.*"
     timeout: 20000
 - tapOn: "Connect AI assistants to GitHub.*"
 - extendedWaitUntil:

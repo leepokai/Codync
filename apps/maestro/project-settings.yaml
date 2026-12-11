@@ -48,6 +48,8 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "Project agent settings"
     centerElement: true
+    # Below the limits card: about nine swipes, slow on the CI emulator.
+    timeout: 60000
 - assertVisible: "Filter files"
 - scrollUntilVisible:
     element: ".*1 not trusted"
@@ -83,7 +85,9 @@ onFlowComplete:
     centerElement: true
 - tapOn: "Filter files"
 - inputText: "anim"
-- assertVisible: "animate-expo"
+# The keyboard covers the sheet's lower half, where Android leaves the rows out of its tree.
+- scrollUntilVisible:
+    element: "animate-expo"
 - assertNotVisible: "write-swift"
 - assertNotVisible: "CLAUDE.md"
 - takeScreenshot: project-settings-filtered

@@ -114,6 +114,11 @@ data class Bot(
     val threadAgent: Fallback? = null,
     /** With Thread settings on, the threads' fallbacks; null from an older host (no Thread settings there). */
     val threadFallbacks: List<Fallback>? = null,
+    /** With Thread settings on, the threads' permissions (a mode id), Fast mode and summarizing; each null: the chat's
+     *  (Fast mode only on the chat's agent). */
+    val threadMode: String? = null,
+    val threadFastMode: Boolean? = null,
+    val threadCompaction: Compaction? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */

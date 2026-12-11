@@ -31,11 +31,13 @@ mod projects;
 mod queue;
 mod rewind;
 mod roster;
+mod runs;
 mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
 mod thread_keep;
+mod thread_options;
 mod ui;
 mod usage_chooser;
 mod whats_new;
@@ -60,13 +62,13 @@ pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
-    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, SHAPES,
-    Toast, Toggle, TraceMode, Width,
+    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
+    SHAPES, Scope, Toast, Toggle, TraceMode, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
-    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PlanDoc, Sections, Source, Threads, WorkStatus,
-    WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
+    Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, Permissions, PlanDoc, Sections, Source, Threads,
+    WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
 };
 
 use crate::tui::l10n::tr;
@@ -250,6 +252,9 @@ pub struct App {
     pub rename_threads: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
     pub plan_threads: bool,
+    /// `hello.threadOptions`: a thread's permissions, Fast mode and compaction change (`setThreadOptions`), and
+    /// Thread settings have their own.
+    pub thread_options: bool,
     /// `hello.keepsWork`: bots' agents outlive the host, so an update doesn't interrupt them.
     pub keeps_work: bool,
     /// What usage analytics has reported this run (`app_opened`, `screen_viewed`).
@@ -347,6 +352,7 @@ impl App {
             unlimited_threads: false,
             rename_threads: false,
             plan_threads: false,
+            thread_options: false,
             keeps_work: false,
             seen: analytics::Seen::default(),
         }
@@ -419,17 +425,10 @@ impl App {
         card_to_answer(self.lane(id).into_iter().filter(|e| e.pending() && wanted(e)), self.pick.as_ref())
     }
 
-    /// The card `task` waits on in `bot`'s chat (an approval, a choice, a sign-in): the newest one, or, when that is a
-    /// sign-in and another (the agent the turn left signed out, while its fallback was too) holds the task's message,
-    /// that one, whose sign-in sends it again.
+    /// The card `task` waits on in `bot`'s chat (`work[].card`), once loaded.
     pub fn card_of(&self, bot: &str, task: &WorkTask) -> Option<&Entry> {
-        let waits = |e: &&Entry| (e.pending() || e.waits_for_sign_in()) && e.data["task"] == task.id.as_str();
-        let cards: Vec<&Entry> = self.lane(bot).into_iter().filter(waits).collect();
-        let newest = *cards.last()?;
-        if !newest.waits_for_sign_in() {
-            return Some(newest);
-        }
-        Some(cards.into_iter().rfind(|e| e.holds_messages()).unwrap_or(newest))
+        let id = &task.card.as_ref()?.id;
+        self.lane(bot).into_iter().find(|e| &e.id == id)
     }
 
     /// The message the composer replies to, in the selected chat.

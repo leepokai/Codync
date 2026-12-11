@@ -4,6 +4,9 @@
 //
 //   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
+//   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
+//   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
+//   --shard 2/6 (every sixth flow, from the second) and --retries 1 (run the flows that failed once more).
 //
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
@@ -12,24 +15,29 @@
 //   phone out and unpair it, which every other flow needs: they run last, in a run of their own.
 // - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,
 //   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs.
+// - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
+//   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
+//   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
 // - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`, `PAIRING_URL`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
 // - One Maestro process per Mac: the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
 //
 // Exits non-zero when a run fails; prints each run's command first.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, userInfo } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { avdName, emulators, serialOf } from './android-emulator.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const flowsDir = join(root, 'apps/maestro')
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
- * the app's state and whether it runs alone (`# maestro-run: alone`).
+ * the app's state, whether it runs alone (`# maestro-run: alone`), whether CI can't run it
+ * (`# maestro-run: not in CI: <why>`) and the setup script it needs started first (`# maestro-run: setup <script>`).
  */
 export function readFlow(text) {
   const [header] = text.split(/^---$/m)
@@ -48,36 +56,78 @@ export function readFlow(text) {
   }
   const clearsState = text.split('\n').some((line) => /^\s*clearState:\s*true\b/.test(line))
   const alone = /^# maestro-run: alone\b/m.test(header)
-  return { tags, env, clearsState, alone }
+  const notInCI = /^# maestro-run: not in CI\b/m.test(header)
+  const setup = header.match(/^# maestro-run: setup (\S+)/m)?.[1] ?? null
+  return { tags, env, clearsState, alone, notInCI, setup }
+}
+
+/** `flows` narrowed as `--ci`, `--state` and `--shard i/n` ask. */
+export function narrow(flows, { ci, state, shard }) {
+  if (state && state !== 'clearing' && state !== 'keeping') throw new Error(`--state is clearing or keeping, not ${state}.`)
+  const kept = flows.filter((f) => !(ci && f.notInCI) && (!state || f.clearsState === (state === 'clearing')))
+  if (!shard) return kept
+  const [index, count] = shard.split('/').map(Number)
+  if (!(Number.isInteger(index) && Number.isInteger(count) && index >= 1 && index <= count)) throw new Error(`--shard is <i>/<n> with i from 1 to n, not ${shard}.`)
+  return kept.filter((_, at) => at % count === index - 1)
+}
+
+/** The names of the flows a Maestro JUnit report marks as failed. */
+export function failedFlows(report) {
+  return report.split('<testcase ').slice(1).filter((testcase) => testcase.split('</testcase>')[0].includes('<failure'))
+    .map((testcase) => testcase.match(/\bname="([^"]*)"/)?.[1]).filter(Boolean)
+}
+
+/**
+ * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
+ * all of them). Returns whether everything passed in the end.
+ */
+/** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
+export function retryCount(value = '0') {
+  if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
+  return Number(value)
+}
+
+function maestro(args, files, retries) {
+  const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
+  for (let left = retries; ; left -= 1) {
+    rmSync(report, { force: true })
+    const reporting = retries ? ['--format', 'junit', '--output', report] : []
+    if (spawnSync('maestro', [...args, ...reporting, ...files], { stdio: 'inherit' }).status === 0) return true
+    if (!left) return false
+    const failed = existsSync(report) ? failedFlows(readFileSync(report, 'utf8')) : []
+    const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
+    if (again.length) files = again
+    console.log(`\n== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+  }
 }
 
 /**
  * The runs `flows` need, in order: flows that keep the app's state, split so no two in one run name a variable for
- * different values; then each flow that runs alone (`alone`: one phone at a time); then those that clear the state.
+ * different values; then each flow with a setup script; then each flow that runs alone (`alone`: one phone at a time);
+ * then those that clear the state.
  */
 export function planRuns(flows) {
   const runs = []
-  const shared = () => ({ flows: [], env: {}, clearsState: false, alone: false })
-  for (const flow of flows.filter((f) => !f.clearsState && !f.alone)) {
+  const shared = () => ({ flows: [], env: {}, clearsState: false, alone: false, setup: null })
+  const own = (flow) => Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
+  for (const flow of flows.filter((f) => !f.clearsState && !f.alone && !f.setup)) {
     const fits = (run) => Object.entries(flow.env).every(([k, v]) => v === null || run.env[k] === undefined || run.env[k] === v)
     let run = runs.find(fits)
     if (!run) runs.push((run = shared()))
     run.flows.push(flow)
     for (const [k, v] of Object.entries(flow.env)) if (v !== null) run.env[k] = v
   }
-  for (const flow of flows.filter((f) => f.alone && !f.clearsState)) {
-    const env = Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
-    runs.push({ flows: [flow], env, clearsState: false, alone: true })
-  }
+  for (const flow of flows.filter((f) => f.setup && !f.clearsState)) runs.push({ flows: [flow], env: own(flow), clearsState: false, alone: false, setup: flow.setup })
+  for (const flow of flows.filter((f) => f.alone && !f.clearsState && !f.setup)) runs.push({ flows: [flow], env: own(flow), clearsState: false, alone: true, setup: null })
   const clearing = flows.filter((f) => f.clearsState)
-  if (clearing.length) runs.push({ flows: clearing, env: {}, clearsState: true, alone: false })
+  if (clearing.length) runs.push({ flows: clearing, env: {}, clearsState: true, alone: false, setup: null })
   return runs
 }
 
-/** The flows of `apps/maestro` carrying any of `tags`, or named in `files`. */
-function flowsWith(tags, files) {
+/** The flows of `apps/maestro` carrying any of `tags`, or named in `files`; with `all`, every one. */
+function flowsWith(tags, files, all) {
   return readdirSync(flowsDir).filter((f) => f.endsWith('.yaml')).sort().map((file) => ({ file, ...readFlow(readFileSync(join(flowsDir, file), 'utf8')) }))
-    .filter((flow) => files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
+    .filter((flow) => all || files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
 }
 
 /** This worktree's sandbox: its port and token (`npm run dev` in apps/desktop made it). */
@@ -87,15 +137,32 @@ function sandbox() {
   const file = join(home, 'sandbox.json')
   if (!existsSync(file)) throw new Error(`No sandbox at ${home}: start it with \`npm run dev -- --cdp\` in apps/desktop.`)
   const { port } = JSON.parse(readFileSync(file, 'utf8'))
-  return { name, port, token: readFileSync(join(home, 'token'), 'utf8').trim() }
+  return { name, port, home, token: readFileSync(join(home, 'token'), 'utf8').trim() }
 }
 
-/** The worktree's booted simulator `Codync <name>` and the running emulator, as Maestro's `--device`. */
+/**
+ * The phone this computer walks, as Maestro's `--device` (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): on a
+ * Mac the worktree's booted simulator `Codync <name>`, elsewhere its running emulator `codync-<name>`. CI covers the other phone;
+ * `--devices` names any others.
+ */
 function devices(name) {
-  const sims = JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], { encoding: 'utf8' })).devices
-  const sim = Object.values(sims).flat().find((d) => d.name === `Codync ${name}`)
-  const emulator = execFileSync('adb', ['devices'], { encoding: 'utf8' }).split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
-  return [sim?.udid, emulator?.[0]].filter(Boolean)
+  if (process.platform === 'darwin') {
+    const booted = output('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'])
+    const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
+    return [sim?.udid].filter(Boolean)
+  }
+  // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
+  return [serialOf(avdName(name)) ?? (process.env.CI ? emulators()[0] : null)].filter(Boolean)
+}
+
+/** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
+function output(command, args) {
+  try {
+    return execFileSync(command, args, { encoding: 'utf8' })
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
 }
 
 /** Whether process `pid` still runs. */
@@ -108,13 +175,53 @@ function running(pid) {
   }
 }
 
+/** The `-e KEY=value` pairs in a setup script's output, as KEY → value. */
+export function setupEnv(output) {
+  return Object.fromEntries([...output.matchAll(/-e ([A-Z][A-Z0-9_]*)=(\S+)/g)].map(([, key, value]) => [key, value]))
+}
+
+/** Whether a setup script's output has a whole `ready` or `-e` line (a line still arriving could cut a value short). */
+export function setupReady(output) {
+  return /^(ready|-e .*)\r?\n/m.test(output)
+}
+
+/**
+ * Starts a flow's setup script (apps/maestro/<script> <port> <token> <sandbox data folder>) and waits up to 3 minutes for its `ready` or
+ * `-e` line.
+ * Resolves to the variables it printed and its stop, which ends it with SIGTERM and waits for its cleanup.
+ */
+function startSetup(script, box) {
+  const child = spawn(process.execPath, [join(flowsDir, script), String(box.port), box.token, box.home], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const exited = new Promise((done) => child.once('exit', done))
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+    await Promise.race([exited, new Promise((done) => setTimeout(done, 30_000))])
+  }
+  return new Promise((resolve, reject) => {
+    let output = ''
+    const timer = setTimeout(() => stop().then(() => reject(new Error(`${script} printed no ready or -e line in 3 minutes.`))), 180_000)
+    child.stdout.on('data', (chunk) => {
+      process.stdout.write(chunk)
+      output += chunk
+      if (!setupReady(output)) return
+      clearTimeout(timer)
+      resolve({ env: setupEnv(output), stop })
+    })
+    exited.then((code) => {
+      clearTimeout(timer)
+      reject(new Error(`${script} ended (${code}) before it was ready.`))
+    })
+  })
+}
+
 /**
  * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one is taken over: its worktree gone,
  * or the runner its `pid` names gone (a run killed by `timeout` never reaches its `finally`), or, with no `pid`, over an
  * hour old. Returns its release, which removes the lock only while it is still this run's.
  */
 function lock() {
-  const dir = `/private/tmp/claude-${userInfo().uid}/maestro.lock`
+  const tmp = process.platform === 'darwin' ? '/private/tmp' : '/tmp'
+  const dir = `${tmp}/claude-${userInfo().uid}/maestro.lock`
   mkdirSync(resolve(dir, '..'), { recursive: true })
   if (existsSync(dir)) {
     const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''
@@ -133,37 +240,53 @@ function lock() {
   }
 }
 
-function main() {
-  const { values } = parseArgs({ options: { tags: { type: 'string' }, flows: { type: 'string' }, devices: { type: 'string' }, 'dry-run': { type: 'boolean' } } })
+async function main() {
+  const text = { type: 'string' }
+  const flag = { type: 'boolean' }
+  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
-  if (!tags.length && !files.length) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] [--devices "<udid>,<serial>"] [--dry-run]')
-  const flows = flowsWith(tags, files)
-  const missing = files.filter((file) => !flows.some((flow) => flow.file === file))
+  if (!tags.length && !files.length && !values.all) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] | --all [--devices "<udid>,<serial>"] [--dry-run]')
+  const named = flowsWith(tags, files, values.all)
+  const missing = files.filter((file) => !named.some((flow) => flow.file === file))
   if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
-  if (!flows.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
+  if (!named.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
+  const flows = narrow(named, values)
+  const retries = retryCount(values.retries)
+  if (!flows.length) return console.log('No flow left to run here.')
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
-  if (!ids.length) throw new Error(`No booted simulator "Codync ${box.name}" and no emulator: boot them first (docs/guides/dev-app.md#worktree-sandboxes).`)
+  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
   const runs = planRuns(flows)
   const release = values['dry-run'] ? () => {} : lock()
   let failed = 0
   try {
     for (const [i, run] of runs.entries()) {
-      const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env }
+      // A setup that fails fails its run only: the runs after it still go.
+      const setup = run.setup && !values['dry-run'] ? await startSetup(run.setup, box).catch((error) => error) : null
+      if (setup instanceof Error) {
+        console.error(`\n== Maestro run ${i + 1}/${runs.length}: ${run.flows.map((f) => f.file).join(', ')} not run: ${setup.message}`)
+        failed += 1
+        continue
+      }
+      const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env, ...setup?.env }
       for (const flow of run.flows) for (const [k, v] of Object.entries(flow.env)) if (v === null && process.env[k]) env[k] = process.env[k]
       const files = run.flows.map((f) => join(flowsDir, f.file))
       const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
       // A run alone goes to each phone in turn; the others shard across all of them in one Maestro process.
-      const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs, ...files])
-        : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs, ...files]]
-      const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : ''
+      const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs])
+        : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
+      const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : run.setup ? ` (after ${run.setup})` : ''
       console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
-      for (const args of commands) {
-        console.log(`maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
-        if (values['dry-run']) continue
-        if (spawnSync('maestro', args, { stdio: 'inherit' }).status !== 0) failed += 1
+      try {
+        for (const args of commands) {
+          console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
+          if (values['dry-run']) continue
+          if (!maestro(args, files, retries)) failed += 1
+        }
+      } finally {
+        await setup?.stop()
       }
     }
   } finally {
@@ -176,10 +299,8 @@ function main() {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main()
-  } catch (error) {
+  main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
-  }
+  })
 }

@@ -184,12 +184,11 @@ impl App {
     pub(super) fn step_pick(&mut self, d: isize) {
         let Some(id) = self.selected.clone() else { return };
         let lane = self.chat(&id);
-        let picks: Vec<(String, bool)> = group(&lane)
+        let picks: Vec<(String, bool)> = group(&lane, super::super::routine_runs::shown())
             .into_iter()
             .filter_map(|item| match item {
                 Item::Entry(e)
                     if e.is_message()
-                        || e.conversation_link().is_some()
                         || e.unfolds()
                         || e.retries()
                         || e.continues()
@@ -198,6 +197,7 @@ impl App {
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
+                Item::Conversation(run) => Some((run[0].id.clone(), false)),
                 Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();

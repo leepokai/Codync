@@ -45,7 +45,7 @@ class BotEditorTest {
         name.performTextReplacement("")
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         // The agent row ("Claude · Default") unfolds into the model list; the agent's name opens the agents.
-        compose.onNodeWithText("Claude · Default").performScrollTo().performClick()
+        compose.onNodeWithText("Claude · Default", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Claude").performScrollTo().performClick()
         // The agent list scrolls on its own; bring the picker's last line, under it, into the form's view.
         compose.onNodeWithText("Changing the model starts a new agent session. Chat history is kept.").performScrollTo()
@@ -168,7 +168,7 @@ class BotEditorTest {
         render(scout.copy(model = "old-model"), fixture().copy(actualConnection = LinkState.Connecting))
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         compose.onNodeWithText("Reconnect to this computer to save settings.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Claude · old-model").performScrollTo().performClick()
+        compose.onNodeWithText("Claude · old-model", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Connect to this computer to load its models. You can still enter a model ID.").performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("old-model")).performTextReplacement("my-model")
         compose.onNode(hasSetTextAction() and hasText("my-model")).assertIsDisplayed()

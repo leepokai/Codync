@@ -59,14 +59,18 @@ onFlowComplete:
 - tapOn:
     text: "Kimi Code \\(not installed\\) · [^·]*"
     below: "Threads' agent"
-- tapOn: "Claude Code · .*"
+# Claude Code reads "(not installed)" on a computer without it (CI's).
+- scrollUntilVisible:
+    element: "Claude Code( \\(not installed\\))? · [^·]*"
+    centerElement: true
+- tapOn: "Claude Code( \\(not installed\\))? · [^·]*"
 - runScript:
     file: thread-settings.js
     env:
       STEP: picked
 # Closed again, so the threads' + sits right under their agent.
 - tapOn:
-    text: "Claude Code · .*"
+    text: "Claude Code( \\(not installed\\))? · .*"
     below: "Threads' agent"
 - scrollUntilVisible:
     element: "Threads' fallbacks"

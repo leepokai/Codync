@@ -52,6 +52,14 @@ pub fn ceiling(store: &Store, conversation: &str) -> Access {
         .fold(Access::Allow, crate::access::stricter)
 }
 
+/// Whether the user's own chat is kept out of `conversation`: it is held to a ceiling, or its other side is elsewhere
+/// and no message of it has come in yet, so what this computer's rules allow it isn't known.
+pub fn limited(store: &Store, conversation: &BotConfig) -> bool {
+    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref());
+    let unheard = peer.is_some_and(|p| store.kv_get(&format!("{}{}", ceiling_keys(&conversation.id), p.id)).is_none());
+    unheard || ceiling(store, &conversation.id).is_ceiling()
+}
+
 /// The level a local bot's reply to the request `entry` goes back at: its conversation's ceiling, since the reply
 /// may repeat what a less trusted computer said there. A conversation it goes back to (`origin`) is held to it too.
 pub(super) fn carry(hub: &Hub, entry: &str, origin: Option<&str>) -> Access {
@@ -264,7 +272,9 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
         let Side::Bot(bot) = side else { continue };
         let data = json!({
             "text": truncate(request.text, LINK_BYTES), "style": "info",
-            "conversation": {"id": conversation, "name": other.name(), "status": RequestStatus::Queued},
+            "conversation": {
+                "id": conversation, "name": other.name(), "status": RequestStatus::Queued, "incoming": new_turn == 1,
+            },
         });
         // The recipient's opens its next turn.
         let turn = hub.store.max_turn(&bot.id) + new_turn;
@@ -544,6 +554,8 @@ mod tests {
         hub.store.save_bot(&a).expect("saved");
         let away = between(&hub, &a, Side::Peer { id: "rev@laptop", name: "Rev on laptop" }).expect("made");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
+        // Nothing heard from it yet: it isn't trusted with the chat.
+        assert!(limited(&hub.store, &away));
         hold(&hub.store, &away.id, "rev@laptop", Access::Ask).expect("held");
         // Another's looser level doesn't lift it; its own does.
         hold(&hub.store, &away.id, "sam@desk", Access::Allow).expect("held");
@@ -553,6 +565,7 @@ mod tests {
         assert!(news.contains("Rev on laptop") && !news.contains("rm -rf"), "{news}");
         hold(&hub.store, &away.id, "rev@laptop", Access::Allow).expect("held");
         assert_eq!(ceiling(&hub.store, &away.id), Access::Allow);
+        assert!(!limited(&hub.store, &away));
     }
 
     #[tokio::test]

@@ -8,7 +8,7 @@ import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
-import { botStatus, usedText, windowTitle, type Bot, type Entry, type FallbackReason } from './models.ts'
+import { botStatus, usedText, windowTitle, type Bot, type CompactionThreshold, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
 import { isOpenPlan, isPlan, PLAN_OPEN_LINE, planFieldsOf, type PlanFields } from './plans.ts'
 
@@ -115,6 +115,15 @@ export interface WorkTask extends PlanFields {
   loginProfile?: string
   /** It runs on an agent, login or model the user picked for it, not its bot's: it may follow the bot again. */
   pinned?: boolean
+  /** How its thread is approved: the mode it works in on the agent it runs on (its bot's threads', or that agent's
+   * stand-in for it; null: the agent's default), which its model panel changes (`setThreadOptions`); `own` when it keeps
+   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads. Undefined from an
+   * older host. */
+  permissions?: { mode: string | null; own: boolean }
+  /** Its thread's Fast mode and compaction as it works now, the rest of its model panel's footer; undefined from a host
+   * before `hello.threadOptions`. */
+  fastMode?: boolean
+  compaction?: CompactionThreshold
   /** The fallback step its thread runs on (`runsOn`, `model` and `loginProfile` are that step's); absent on its own. */
   fallback?: WorkFallback
   /** How full its thread's conversation is, as its agent last said; undefined until it says (and for an agent that never
@@ -132,6 +141,17 @@ export interface WorkTask extends PlanFields {
   phase?: ThreadPhase
   /** Whom its thread waits on while `phase` is `awaiting`. */
   awaiting?: ThreadAwaiting
+  /** The card in its bot's chat it waits on, as its host says; absent when none does, and from an older host. */
+  card?: TaskCard
+}
+
+/** A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+ * here) or the card's own words. */
+export interface TaskCard {
+  id: string
+  agent?: string
+  tool?: string
+  title?: string
 }
 
 /** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): a turn runs, work its turn left
@@ -246,6 +266,10 @@ export interface ThreadModel {
   options: Record<string, string>
 }
 
+/** What a thread's model panel changes in its footer (`setThreadOptions`): one of them, or `follow` to drop what it keeps
+ *  of its own. */
+export type ThreadOptions = { mode: string } | { fastMode: boolean } | { compaction: CompactionThreshold } | { follow: true }
+
 /** A piece of work a thread's agent reports running in the background. */
 export interface BackgroundTask {
   id: string
@@ -295,7 +319,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | 'fastMode' | 'compaction' | 'card' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown; fastMode?: unknown; compaction?: unknown; card?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -335,6 +359,9 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...contextOf(t.context),
           ...planOf(t.plan),
           ...(t.pinned === true ? { pinned: true } : {}),
+          ...permissionsOf(t.permissions),
+          ...(typeof t.fastMode === 'boolean' ? { fastMode: t.fastMode } : {}),
+          ...(isCompaction(t.compaction) ? { compaction: t.compaction } : {}),
           ...fallbackOf(t.fallback),
           ...planFieldsOf(t as Record<string, unknown>),
           origin: t.origin === 'user' ? 'user' : 'bot',
@@ -342,10 +369,30 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           // One this app doesn't know (a newer host's) is left out: the row says what it did before.
           ...(typeof t.phase === 'string' && PHASES.includes(t.phase) ? { phase: t.phase as ThreadPhase } : {}),
           ...(typeof t.awaiting === 'string' && AWAITING.includes(t.awaiting) ? { awaiting: t.awaiting as ThreadAwaiting } : {}),
+          ...cardOf(t.card),
         }]
       : [],
   )
 }
+
+/** A task's `card`, left out when absent or malformed. */
+function cardOf(raw: unknown): Pick<WorkTask, 'card'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { id, agent, tool, title } = raw as Record<string, unknown>
+  if (typeof id !== 'string' || !id) return {}
+  return { card: { id, ...(typeof agent === 'string' ? { agent } : {}), ...(typeof tool === 'string' ? { tool } : {}), ...(typeof title === 'string' ? { title } : {}) } }
+}
+
+/** A task's `permissions`, left out when absent or malformed (an older host). */
+function permissionsOf(raw: unknown): Pick<WorkTask, 'permissions'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { mode, own } = raw as { mode?: unknown; own?: unknown }
+  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true } }
+}
+
+/** A compaction threshold as the host sends it: a named one, or a size in tokens. */
+const isCompaction = (raw: unknown): raw is CompactionThreshold =>
+  raw === 'early' || raw === 'nearLimit' || raw === 'off' || (typeof raw === 'number' && raw > 0)
 
 /** A task's `group`, left out when absent or malformed. */
 function groupOf(raw: unknown): Pick<WorkTask, 'group'> {
@@ -778,43 +825,10 @@ export function canCutIn(work: WorkTask[], maxThreads: MaxThreads): boolean {
   return !!first && !held && work.some(givesWay) && full
 }
 
-/** A card of a thread's waiting in the chat for the user: an approval, a choice, or a sign-in its agent needs. */
-function isPendingCard(e: Entry): boolean {
-  const request = e.data.connectionRequest
-  if (request) return request.kind === 'agent' && request.status === 'pending'
-  return (e.kind === 'permission' || !!e.data.decision) && e.data.status === 'pending'
-}
-
-/** A sign-in card that holds messages: signing in there is what sends them again. */
-function holdsMessages(e: Entry): boolean {
-  const held = e.data.connectionRequest?.entryIds
-  return Array.isArray(held) && held.length > 0
-}
-
-/** The card each task that needs the user waits on in the chat, by task id: its thread's newest pending one, or, when
- * that is a sign-in and another (the agent the turn left signed out, while its fallback was too) holds the task's
- * message, that one, whose sign-in sends it again. */
-export function pendingCards(entries: Entry[]): Map<string, Entry> {
-  const newest = new Map<string, Entry>()
-  const holding = new Map<string, Entry>()
-  for (const e of entries) {
-    const task = e.data.task
-    if (!task || !isPendingCard(e)) continue
-    newest.set(task, e)
-    if (holdsMessages(e)) holding.set(task, e)
-  }
-  return new Map([...newest].map(([task, e]) => [task, (e.data.connectionRequest && holding.get(task)) || e]))
-}
-
-/** What each task that needs the user is asked, by task id: what its card waiting in the chat (`pendingCards`) says
- * (an approval's tool sentence or title, a choice's question, which agent to sign in to). */
-export function pendingAsks(entries: Entry[], tr: Translate): Map<string, string> {
-  const ask = (e: Entry) => {
-    const request = e.data.connectionRequest
-    if (request) return fill(tr('Needs {agent} sign-in'), { agent: String(request.title ?? '') })
-    return e.data.tool ? tr(e.data.tool.title) : (e.data.title ?? e.data.question ?? '')
-  }
-  return new Map([...pendingCards(entries)].map(([task, e]) => [task, ask(e)]))
+/** What a task's card asks: which agent to sign in to, an approval's tool sentence or title, a choice's question. */
+export function cardAsk(card: TaskCard, tr: Translate): string {
+  if (card.agent) return fill(tr('Needs {agent} sign-in'), { agent: card.agent })
+  return card.tool ? tr(card.tool) : (card.title ?? '')
 }
 
 /** Why a thread that takes no message is read only, as a catalog key: its result has an owner already. Null for an

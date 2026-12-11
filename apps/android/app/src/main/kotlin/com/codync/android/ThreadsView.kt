@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
@@ -178,8 +179,9 @@ private data object ThreadsPage
     // A thread renamed from its row's menu.
     var naming by remember { mutableStateOf<Naming?>(null) }
     // The search field is open, and what it finds threads by.
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     fun track(option: LayoutOption, on: Boolean) = Analytics.capture(AnalyticsEvent.ListLayoutChanged(LayoutList.Threads, option, on))
     fun group(by: ThreadGrouping, option: LayoutOption) = layoutOption(groupTitle(by), grouping == by) { on ->
         track(option, on)

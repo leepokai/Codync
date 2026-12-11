@@ -1,0 +1,22 @@
+# Waits for bot ${BOT}'s row on the bot list to show the amber Needs you dot (docs/design/notification-dots.md).
+# iPhone reads the row as one element whose label ends with the dot's; on Android the dot is a child of the row's node,
+# which holds the name as a child too (the name alone would also match that child, so the row is found by it).
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "${BOT}.*Needs you.*"
+          timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "dot-needsYou"
+            childOf:
+              containsChild: "${BOT}"
+          timeout: 20000

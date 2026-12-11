@@ -259,6 +259,18 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
     }
 }
 
+/// The mode a bot that wants `wanted` works in on agent `backend`, whose modes clients were offered as `catalog`
+/// ([`Modes::catalog`], none while unread): `wanted` where the agent has it or it carries over, else the agent's
+/// [`Modes::stand_in`] for it, by its catalog id, so clients show the mode in effect. `wanted` as it is when the agent
+/// has none to stand in, since its turns don't start then.
+pub fn in_effect(catalog: &Value, backend: &str, wanted: Option<&str>) -> Option<String> {
+    let modes = Modes::from_session(&json!({"modes": {"availableModes": catalog}}), backend);
+    match (modes.as_ref(), switch(modes.as_ref(), wanted)) {
+        (Some(modes), Switch::StandIn(mode)) => Some(modes.catalog_id(mode)),
+        _ => wanted.map(str::to_owned),
+    }
+}
+
 /// The rank of a read-only or plan mode (see [`rank`]).
 const READ_ONLY_RANK: u8 = 0;
 /// The rank of a mode that asks before every edit and command (see [`rank`]).
@@ -425,6 +437,20 @@ mod tests {
         assert_eq!(kept("read-only").as_deref(), Some("plan"), "an equal rank is stored under its catalog id");
         // A ceiling still lowers bypass to what it allows.
         assert_eq!(agy.under(Some(BYPASS), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+    }
+
+    #[test]
+    fn the_mode_in_effect_is_the_wanted_one_or_the_agents_stand_in_by_its_catalog_id() {
+        let codex = Modes::from_session(&codex(), "codex").unwrap().catalog();
+        assert_eq!(in_effect(&codex, "codex", Some("bypassPermissions")).as_deref(), Some("agent-full-access"));
+        assert_eq!(in_effect(&codex, "codex", Some("plan")).as_deref(), Some("read-only"));
+        assert_eq!(in_effect(&codex, "codex", Some(AUTO)).as_deref(), Some(AUTO), "Auto carries over");
+        assert_eq!(in_effect(&codex, "codex", Some("read-only")).as_deref(), Some("read-only"), "its own");
+        assert_eq!(in_effect(&codex, "codex", None), None, "the agent's default");
+        let claude = Modes::from_session(&claude(), "claude").unwrap().catalog();
+        assert_eq!(in_effect(&claude, "claude", Some("agent-full-access")).as_deref(), Some(AUTO));
+        assert_eq!(in_effect(&claude, "claude", Some("build")).as_deref(), Some("build"), "none stands in");
+        assert_eq!(in_effect(&Value::Null, "codex", Some("plan")).as_deref(), Some("plan"), "no list read yet");
     }
 
     #[test]

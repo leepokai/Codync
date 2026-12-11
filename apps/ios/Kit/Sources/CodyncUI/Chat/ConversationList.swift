@@ -184,15 +184,13 @@ private struct ConversationCollection: UIViewRepresentable {
             case .instant:
                 dataSource.apply(snapshot, animatingDifferences: false)
             case .pop:
-                // New rows pop in as the list moves up to them, in one motion (Grok Bot's 0.24 s ease-out). A glide
-                // down to the end, when one runs, owns the offset instead (`pinToEnd` yields to it).
-                UIViewPropertyAnimator(duration: 0.24, controlPoint1: CGPoint(x: 0.23, y: 1),
-                                       controlPoint2: CGPoint(x: 0.32, y: 1)) {
+                // New rows pop in as the list moves up to them, in one motion, slower for the reader's own message. A
+                // glide down to the end, when one runs, owns the offset instead (`pinToEnd` yields to it).
+                UIView.animate(change.sent ? Motion.send : Motion.arrival) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
                     self.view.layoutIfNeeded()
                     self.view.pinToEnd()
                 }
-                .startAnimation()
             case .keepingPlace:
                 applyKeepingPlace(snapshot)
             }

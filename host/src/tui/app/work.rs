@@ -36,6 +36,36 @@ pub enum Source {
     Routine,
 }
 
+/// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
+/// bot's, or that agent's stand-in for it; none: the agent's default), its Fast mode and summarize setting, and whether
+/// it keeps any of them of its own rather than its bot's threads'.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Permissions {
+    pub mode: Option<String>,
+    pub own: bool,
+    pub fast: bool,
+    /// `None`: a host before it, or none to show.
+    pub compaction: Option<codync_mem::compaction::Threshold>,
+    pub agent: String,
+    pub login_profile: Option<String>,
+}
+
+impl Permissions {
+    /// From a work row `v`; none from a host before them.
+    fn parse(v: &Value) -> Option<Self> {
+        let p = v["permissions"].as_object()?;
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+        Some(Self {
+            mode: p.get("mode").and_then(text),
+            own: p.get("own").is_some_and(|own| own == true),
+            fast: v["fastMode"] == true,
+            compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
+            agent: text(&v["runsOn"]).unwrap_or_default(),
+            login_profile: text(&v["loginProfile"]),
+        })
+    }
+}
+
 /// One piece of work in a bot's box (`bot.work`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WorkTask {
@@ -90,6 +120,8 @@ pub struct WorkTask {
     pub origin: Origin,
     /// Its thread runs on an agent, login or model the user picked for it (`pinned`): `F` follows the bot again.
     pub pinned: bool,
+    /// How its thread is approved, shown in its page's header; none from an older host.
+    pub permissions: Option<Permissions>,
     /// The fallback step its thread runs on now; none on its own.
     pub fallback: Option<ThreadFallback>,
     /// What its thread does between turns, as its host's `phase` says (a phrase to look up); none during a turn (its
@@ -109,6 +141,18 @@ pub struct WorkTask {
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
     pub plan_open: bool,
+    /// The card in its bot's chat it waits on, as its host says (`card`).
+    pub card: Option<TaskCard>,
+}
+
+/// A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+/// here) or the card's own words.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct TaskCard {
+    pub id: String,
+    pub agent: Option<String>,
+    pub tool: Option<String>,
+    pub title: Option<String>,
 }
 
 /// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
@@ -273,6 +317,7 @@ impl WorkTask {
             // An older host doesn't say, which reads as the bot.
             origin: serde_json::from_value(v["origin"].clone()).unwrap_or(Origin::Bot),
             pinned: v["pinned"] == true,
+            permissions: Permissions::parse(v),
             fallback: ThreadFallback::parse(&v["fallback"]),
             phase: phase_words(&v["phase"], &v["awaiting"]),
             kind: TaskKind::deserialize(&v["kind"]).unwrap_or_default(),
@@ -287,6 +332,7 @@ impl WorkTask {
             hold: Hold::deserialize(&v["hold"]).ok(),
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
+            card: TaskCard::deserialize(&v["card"]).ok(),
         })
     }
 

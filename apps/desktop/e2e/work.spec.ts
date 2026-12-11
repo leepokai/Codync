@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, openDetails, openPage, sandbox, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** The prompts of the thread working task `title`, as the scripted agent logged them in the bot's folder. */
 const threadPrompts = (botId: string, title: string) =>
@@ -27,7 +27,7 @@ const threadPrompts = (botId: string, title: string) =>
 const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
-interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> } }
+interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
 interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
@@ -254,7 +254,24 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     const seats = panel.locator('.model-picker-agent:not(.model-picker-add)')
     await expect(seats.first()).toHaveAttribute('aria-label', 'Custom command')
     await expect(seats.first()).toHaveAttribute('aria-pressed', 'true')
-    await expect(panel.locator('.model-picker-permissions')).toHaveCount(0)
+    // Its footer is the chat's: a permission menu that changes this thread alone (the bot's Thread settings are off),
+    // which then keeps them of its own until Use the bot's settings gives it the bot's again.
+    const permissions = panel.locator('.model-picker-permissions')
+    await expect(permissions).toContainText('Ask me')
+    await expect(permissions).not.toHaveClass(/static/)
+    await expect(panel.locator('.model-picker-footer.locked')).toHaveCount(0)
+    await permissions.click()
+    await page.getByRole('menuitemradio', { name: 'Approve automatically' }).click()
+    const permissionsOf = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.permissions
+    await expect.poll(permissionsOf).toEqual({ mode: 'approveAll', own: true })
+    expect((await api<{ bot: { mode?: string | null } }>(page, 'updateBot', { id: botId })).bot.mode ?? null).not.toBe('approveAll')
+    await chip.click()
+    await expect(permissions).toContainText('Approve automatically')
+    await panel.locator('.model-picker-status').getByRole('button', { name: "Use the bot's settings" }).click()
+    await expect.poll(async () => (await permissionsOf())?.own ?? false).toBe(false)
+    await chip.click()
+    await expect(permissions).toContainText('Ask me')
+    await expect(panel.locator('.model-picker-status')).toHaveCount(0)
     // An agent the computer doesn't have is refused, and the thread stays where it is.
     const audit = async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')!
     const { id: auditId, model: before } = await audit()
@@ -759,6 +776,8 @@ test('a working row stops once asked, and a stopped task tries again', async () 
 
 test("the Threads page groups every bot's work as chosen, shows a thread beside the list and starts one", async () => {
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   const name = `Work all e2e ${Date.now()}`
   let botId: string | undefined
   try {
@@ -831,7 +850,14 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
     await expect(thread('Count the files')).toHaveClass(/selected/)
     await expect(thread('Count the files')).toHaveAttribute('data-work-status', 'done')
     await expect(header).toContainText('Count the files')
+    // Its model panel shows the approvals it was started with, its own, which it may give up for the bot's.
+    await shown.locator('.composer-toolbar .thread-option[title="Model"]').click()
+    await expect(approval).toContainText('Approve automatically')
+    await expect(page.locator('.model-picker-status')).toContainText('Settings picked for this thread')
+    await expect(page.locator('.model-picker-status').getByRole('button', { name: "Use the bot's settings" })).toBeVisible()
+    await page.keyboard.press('Escape')
   } finally {
+    await restorePrefs()
     await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)
     await browser.close()
@@ -841,6 +867,8 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
 test("grouped by bot, the threads without a bot are one No bot group, whose + starts one with no bot", async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
     await openPage(page, 'Threads')
     await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
@@ -869,6 +897,7 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
     await group.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(bots).toContainText('No bot')
   } finally {
+    await restorePrefs()
     await openPage(page, 'Bots').catch(() => {})
     await browser.close()
   }
@@ -938,6 +967,8 @@ test('a new thread starts with a picture: it opens with the file, read from the 
 
 test("a thread's menu, from its … on hover or a right-click, offers what applies to it and does it", async () => {
   const { browser, page } = await attach()
+  // It picks a grouping in the list's menu, which the sandbox keeps after the run.
+  const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   const name = `Work menu e2e ${Date.now()}`
   let botId: string | undefined
   try {
@@ -986,6 +1017,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     await menu.getByRole('menuitem', { name: 'Open chat' }).click()
     await expect(page.locator('.roster-row.selected', { hasText: name })).toBeVisible()
   } finally {
+    await restorePrefs()
     // Open chat may already have gone to Bots, whose entry pressed again would fold the list away.
     if (!(await page.locator('.nav-rail [data-page="bots"][aria-current="page"]').count())) await openPage(page, 'Bots').catch(() => {})
     await cleanUp(page, botId)

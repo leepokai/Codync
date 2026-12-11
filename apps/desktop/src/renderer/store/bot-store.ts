@@ -19,7 +19,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -355,6 +355,12 @@ export class BotStore extends BotSync {
   /** A thread picked onto its own agent can follow its bot again here (`setThreadModel` with `follow`). */
   get threadsFollowBots() {
     return this.hello?.threadFollow === true
+  }
+
+  /** A thread's permissions, Fast mode and compaction change in its model panel here (`setThreadOptions`), and Thread
+   *  settings have their own. */
+  get changesThreadOptions() {
+    return this.hello?.threadOptions === true
   }
 
   /** A thread can be renamed here (`renameWork`). */
@@ -854,6 +860,12 @@ export class BotStore extends BotSync {
     return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadModel', { botId, taskId, follow: true }))
   }
 
+  /** Changes one thread's permissions (`mode`), Fast mode or compaction, only the one named: the thread's own, or with
+   *  Thread settings on the bot's threads' (the chat stays); `follow` drops what the thread keeps of its own. */
+  setThreadOptions(botId: string, taskId: string, options: ThreadOptions): Promise<boolean> {
+    return this.queueThreadSave(botId, taskId, (c) => c.call('setThreadOptions', { botId, taskId, ...options }))
+  }
+
   /** The save of each thread's model sent last (`botId/taskId`), which the next one waits for. */
   private threadSaves = new Map<string, Promise<boolean>>()
 
@@ -1013,17 +1025,21 @@ export class BotStore extends BotSync {
     }
   }
 
-  async loadOlder(botId: string) {
+  /** The page of entries before the loaded ones; whether it brought any (false when there was none to ask for or it
+   * failed). */
+  async loadOlder(botId: string): Promise<boolean> {
     // Held while everything is fetched again, like `canLoadOlder`.
-    if (!this.client || this.refetched || this.historyComplete.has(botId)) return
+    if (!this.client || this.refetched || this.historyComplete.has(botId)) return false
     const first = this.allEntries(botId).find((e) => e.seq > 0 && e.seq !== Number.MAX_SAFE_INTEGER)?.seq ?? Number.MAX_SAFE_INTEGER
     try {
       const older = await this.client.history(botId, first, 100)
       if (older.length < 100) this.historyComplete.add(botId)
       for (const e of older) this.upsert(e)
       this.changed()
+      return older.length > 0
     } catch (error) {
       console.warn('history failed', error)
+      return false
     }
   }
 
@@ -1036,13 +1052,16 @@ export class BotStore extends BotSync {
     return answer && normalizePullRequest(answer.pr)
   }
 
-  /** The card waiting in the bot's chat for task `taskId` (`pendingCards`: the one its row reads), older pages loaded
+  /** The card waiting in the bot's chat for task `taskId` (the one its host names, `work[].card`), older pages loaded
    * until it is there (`CARD_PAGES` at most). */
   async cardOf(botId: string, taskId: string): Promise<Entry | undefined> {
-    let found = pendingCards(this.allEntries(botId)).get(taskId)
+    const id = this.bots.get(botId)?.work.find((t) => t.id === taskId)?.card?.id
+    if (!id) return undefined
+    const find = () => this.allEntries(botId).find((e) => e.id === id)
+    let found = find()
     for (let page = 0; !found && page < CARD_PAGES && this.canLoadOlder(botId); page++) {
       await this.loadOlder(botId)
-      found = pendingCards(this.allEntries(botId)).get(taskId)
+      found = find()
     }
     return found
   }

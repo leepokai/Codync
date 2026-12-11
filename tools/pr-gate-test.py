@@ -44,8 +44,50 @@ assert gate.ci([running, failed]) == ("fail", ["test"])
 assert gate.ci([]) == ("pending", [])
 assert gate.ci([greptile_check]) == ("pending", [])
 
-base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [],
-        "approved": [], "greptile": {"score": 4, "commit": head, "current": True}}
+# A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
+kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
+ios = {**kit, "workflowName": "iOS e2e", "name": "ios"}
+reconnect = {**kit, "workflowName": "iOS e2e", "name": "iphone-reconnect"}
+assert gate.missing([ok], "dev") == []
+assert gate.missing([ok, kit, ios], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, ios, {**reconnect, "conclusion": "SKIPPED"}], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, ios, reconnect], "main") == []
+
+
+
+def thread(*authors, resolved=False, by=None):
+    return {"isResolved": resolved, "path": "a.py", "line": 3, "resolvedBy": {"login": by} if by else None,
+            "comments": {"nodes": [{"author": {"login": a} if a else None, "url": f"u{i}"} for i, a in enumerate(authors)]}}
+
+
+# A Greptile thread is handled once resolved, by Greptile itself (it saw the fix) or with someone's reply in it.
+assert gate.unhandled([thread("greptile-apps", "leepokai", resolved=True, by="leepokai"),
+                       thread("greptile-apps", resolved=True, by="greptile-apps[bot]")]) == []
+assert [t["why"] for t in gate.unhandled([thread("greptile-apps"), thread("greptile-apps", "leepokai")])] == \
+    ["unresolved", "unresolved"]
+assert gate.unhandled([thread("greptile-apps", resolved=True, by="leepokai")])[0]["why"].startswith("resolved without")
+# Greptile's own follow-up is no reply, nor is a deleted account's; other reviewers' threads aren't the gate's.
+assert len(gate.unhandled([thread("greptile-apps", "greptile-apps", None, resolved=True, by="leepokai")])) == 1
+assert gate.unhandled([thread("chatgpt-codex-connector"), thread()]) == []
+assert gate.unhandled([thread("greptile-apps")])[0] == {"path": "a.py", "line": 3, "url": "u0", "why": "unresolved"}
+
+# Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
+for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/ci.yml", "cloud/src/index.ts",
+             "relay/src/fcm.ts", "host/src/remote/crypto.rs", "apps/desktop/src/main/channel/crypto.ts",
+             "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
+             "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
+             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
+             ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json",
+             "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
+    assert gate.sensitive([path]) == [path], path
+assert gate.sensitive(["host/src/hub.rs", "apps/desktop/src/renderer/views/Chat.tsx", "docs/guides/development.md",
+                       "AGENTS.md", ".github/pull_request_template.md"]) == []
+assert gate.min_score("dev", ["cloud/x"]) == 5
+assert gate.min_score("dev", []) == 4
+assert gate.min_score("main", ["cloud/x"]) == 4
+
+base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
+        "approved": [], "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": []}
 
 
 def decided(**change):
@@ -55,7 +97,12 @@ def decided(**change):
 
 
 assert decided() == (True, True, 0)
+assert decided(missing=["iOS e2e / ios"]) == (False, False, 2)
 assert decided(greptile={"score": 3, "commit": head, "current": True}) == (False, True, 1)
+assert decided(min_score=5) == (False, True, 1)
+assert decided(min_score=5, greptile={"score": 5, "commit": head, "current": True}) == (True, True, 0)
+# An unhandled Greptile thread holds a passing score.
+assert decided(unhandled=[{"why": "unresolved"}]) == (False, True, 1)
 assert decided(greptile={"score": 5, "commit": old, "current": False}) == (False, False, 2)
 # A call that just approved fork runs is never ready: those runs haven't started.
 assert decided(approved=[1, 2]) == (False, False, 2)

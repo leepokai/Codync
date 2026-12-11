@@ -78,6 +78,11 @@ import time
 
 from prompt_tags import check, find, first, has, note, strip_tags
 
+legacy_fixture = pathlib.Path("legacy-work-agent")
+if "legacy-upgrade" in sys.argv and legacy_fixture.is_file():
+    old_script = legacy_fixture.read_text(encoding="utf-8")
+    os.execv(sys.executable, [sys.executable, old_script, *sys.argv[1:]])
+
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
 

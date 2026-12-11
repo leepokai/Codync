@@ -3807,15 +3807,26 @@ async fn an_upgraded_claude_task_revokes_the_frozen_skill_on_reopen() {
 }
 
 #[tokio::test]
-#[ignore = "requires a historical codync-host via CODYNC_LEGACY_HOST_BIN"]
+#[ignore = "requires CODYNC_LEGACY_HOST_BIN and a historical work_agent.py beside it"]
 async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_system() {
     let legacy = std::env::var_os("CODYNC_LEGACY_HOST_BIN").expect("set the historical codync-host path");
     let mut host = Host::start_from(Path::new(&legacy), &[]).await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system").await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "standard defer-system legacy-upgrade").await;
+    let legacy_fixture = Path::new(&legacy)
+        .with_file_name("work_agent.py")
+        .canonicalize()
+        .expect("place the historical work_agent.py beside codync-host");
+    let marker = flag(&host, &bot, "legacy-work-agent");
+    std::fs::write(&marker, legacy_fixture.to_str().unwrap()).unwrap();
     let title = "Legacy task";
     let skill = "- B: Release steps.";
     host.reply(&bot, "ADD Legacy task|COMPACT_NOW HOLD:legacy_start").await;
-    let initial = wait("the legacy task prompt", async || task_prompts(&host, &bot, title).into_iter().next()).await;
+    let initial = wait("the legacy task prompt", async || {
+        host.log(&bot, "prompts.jsonl")
+            .into_iter()
+            .find(|p| p["text"].as_str().is_some_and(|t| t.contains("[Task]") && t.contains("\"Legacy task\".")))
+    })
+    .await;
     let session = initial["session"].as_str().unwrap();
     let events = |host: &Host, method: &str| -> Vec<Value> {
         host.log(&bot, "standard_sessions.jsonl")
@@ -3863,6 +3874,14 @@ async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_syste
     assert_eq!(origin_load["activeSystem"], saved["system"]);
     assert_eq!(saved["epoch"], 1);
     assert_eq!(saved["announced"]["skills_brief"], "");
+    let mut saved_identity = saved["systemIdentity"].clone();
+    assert!(saved_identity.get("project_settings").is_none());
+    saved_identity["project_settings"] = json!(false);
+    let saved_skills = saved_identity["skills_brief"].as_str().unwrap();
+    assert!(saved_skills.contains(skill));
+    let (before_skills, after_skills) =
+        saved["system"].as_str().unwrap().split_once(&format!("\n\n{saved_skills}")).unwrap();
+    let refreshed_opening = format!("{before_skills}{after_skills}");
     for key in ["loadedTaskSkills", "confirmedTaskSkills", "pendingTaskSkills"] {
         assert!(saved.get(key).is_none(), "{key} in the historical snapshot");
     }
@@ -3873,7 +3892,7 @@ async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_syste
     let failed = task(&host, &bot, title, "failed").await;
     ended(&host, &origin_load["pid"]).await;
     assert_eq!(snapshot(), saved);
-    host.restart(|_| {}).await;
+    host.restart(|_| std::fs::remove_file(&marker).unwrap()).await;
 
     let first_message = "finish after upgrade HOLD:confirm";
     assert_eq!(tell(&host, &bot, &failed, first_message).await["reopened"], true);
@@ -3889,10 +3908,13 @@ async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_syste
     let before_reply = snapshot();
     let [_, upgraded] = events(&host, "session/load").try_into().unwrap();
     assert_eq!(before_reply["epoch"], 2);
-    assert_eq!(before_reply["systemIdentity"], saved["systemIdentity"]);
-    assert_eq!(before_reply["announced"], saved["systemIdentity"]);
-    assert_eq!(upgraded["system"], before_reply["system"]);
+    assert_eq!(before_reply["system"], saved["system"]);
+    assert_eq!(before_reply["systemIdentity"], saved_identity);
+    assert_eq!(before_reply["announced"], saved_identity);
+    assert_eq!(upgraded["system"], refreshed_opening);
     assert_eq!(upgraded["activeSystem"], origin_load["activeSystem"]);
+    assert_eq!(before_reply["pendingTaskSkills"], "");
+    assert!(before_reply.get("confirmedTaskSkills").is_none());
     release(&host, &bot, "confirm");
     let finished = result(&host, &bot, title, &format!("Thread {first_message}:")).await;
     ended(&host, &upgraded["pid"]).await;
@@ -3904,13 +3926,13 @@ async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_syste
     let replay = thread_prompt(&host, second_message).await;
     let [_, _, repeat] = events(&host, "session/load").try_into().unwrap();
     ended(&host, &repeat["pid"]).await;
-    assert_eq!(repeat["system"], upgraded["system"]);
+    assert_eq!(repeat["system"], refreshed_opening);
     assert_eq!(repeat["activeSystem"], origin_load["activeSystem"]);
     let updates = [&first, &replay].map(|prompt| {
         assert_eq!(prompt["session"], session);
         prompt["text"].as_str().unwrap().matches("<skills_update>").count()
     });
-    let revoked = first["text"].as_str().unwrap().contains("Skills: none.");
+    let revoked = first["text"].as_str().unwrap().contains("\nSkills: none.\n</skills_update>");
     eprintln!(
         "{session} upgraded from epoch 1 to 2, frozen system still contains B: \
          updates {updates:?}, revoked {revoked}, pending before prompt reply {}, confirmed before reply {}, \
@@ -3922,12 +3944,15 @@ async fn a_legacy_standard_task_revokes_skills_after_reopening_a_refreshed_syste
     );
     assert_eq!(updates, [1, 0]);
     assert!(revoked);
-    assert_eq!(before_reply["pendingTaskSkills"], saved["systemIdentity"]["skills_brief"]);
-    assert!(before_reply.get("confirmedTaskSkills").is_none());
+    assert!([&first, &replay].iter().all(|prompt| !prompt["text"].as_str().unwrap().contains(skill)));
     for state in [delivered, snapshot()] {
+        assert_eq!(state["epoch"], 2);
+        assert_eq!(state["system"], saved["system"]);
+        assert_eq!(state["systemIdentity"], saved_identity);
         assert_eq!(state["announced"]["skills_brief"], "");
-        assert_eq!(state["confirmedTaskSkills"], saved["systemIdentity"]["skills_brief"]);
+        assert_eq!(state["confirmedTaskSkills"], "");
         assert!(state.get("pendingTaskSkills").is_none());
+        assert!(state.get("taskSkillsUncertain").is_none());
     }
 }
 

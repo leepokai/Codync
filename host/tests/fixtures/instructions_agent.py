@@ -36,7 +36,9 @@ def compact(session):
     if mode == "claude":
         completed["summary"] = [{"type": "text", "text": f"Summary {compactions}: the user is planning a trip."}]
     update(session, completed)
-    update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
+    # Codync's Claude adapter measures the context only at the next model call: nothing after the summary this turn.
+    if mode != "claude":
+        update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
 
 
 for line in sys.stdin:

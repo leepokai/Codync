@@ -154,7 +154,7 @@ impl Actor {
                 }
                 // Claude's adapter carries the summary on one of its completed updates.
                 if compaction.done {
-                    self.compacted(&compaction.id, compaction.summary);
+                    self.compaction_done(&compaction.id, compaction.summary);
                 }
             }
             Event::Usage(usage) => {

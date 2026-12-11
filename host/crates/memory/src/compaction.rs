@@ -59,7 +59,8 @@ impl CacheLife {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Conversation {
-    /// Context in use and the window's size, from the agent's last usage report.
+    /// Context in use and the window's size, from the agent's last usage report; no use since a compaction until the
+    /// agent reports again.
     pub used: u64,
     pub size: u64,
     /// When its last turn ended (ms).
@@ -110,6 +111,7 @@ impl Conversation {
     pub fn compacted(&mut self, by_host: bool, idle: bool, now: i64) {
         self.compactions += 1;
         self.turns_since = 0;
+        self.used = 0;
         self.after = None;
         if by_host {
             self.host_compactions.retain(|at| now - at < DAY_MS);
@@ -307,6 +309,21 @@ mod tests {
         c.used = 210_000;
         assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "three today");
         assert_eq!(at_turn_end(&c, E, NOW + DAY_MS), Decision::Compact, "a day later");
+    }
+
+    #[test]
+    fn a_compacted_conversation_is_as_full_as_its_next_report_says() {
+        let mut c = Conversation { used: 200_974, ..full() };
+        c.compacted(true, false, NOW);
+        assert_eq!(c.used, 0, "the reading from before isn't the context now");
+        assert!(!rollover_due(&c, E, CacheLife::OneHour, NOW + 2 * HOUR_MS), "a summary isn't a large cold context");
+        c.usage(59_000, 1_000_000);
+        assert_eq!(c.after, Some(59_000));
+        for _ in 0..THRASH_TURNS {
+            c.turn_ended(NOW + HOUR_MS);
+        }
+        c.used = 201_000;
+        assert_eq!(at_turn_end(&c, E, NOW + HOUR_MS), Decision::Compact, "the last one left 30% of the trigger");
     }
 
     #[test]

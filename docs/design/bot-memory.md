@@ -488,7 +488,11 @@ The `idleCompaction` setting needs no change. The harness never idle-compacts in
 to true "does not turn idle compaction on".
 
 **Loop guard.** It allows at most 3 host-initiated compactions per lane per 24 hours. If post-compaction usage is
-≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead.
+≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead. Post-compaction usage is
+the first report made after the compaction: a finished compaction drops the usage reported before it (until the next
+report the conversation counts as empty, so it doesn't roll over cold either), and Codync's Claude adapter reports no
+use for the `/compact` turn itself, whose last model call ran before the summary; the next turn's first call measures
+it.
 
 - Claude Code added a 3-attempt circuit breaker in 2.1.76 and thrash detection in 2.1.89, and still fixed
   "conversations being compacted over and over" in 2.1.301.

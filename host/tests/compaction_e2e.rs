@@ -274,6 +274,38 @@ async fn compacting_too_often_turns_into_a_rollover_the_user_can_edit_or_turn_do
     assert!(!host.prompts(&bot).last().unwrap().contains("<handoff>"));
 }
 
+/// The conversation as the host keeps it for the loop guard.
+fn kept_conversation(host: &Host, bot: &str, session: &str) -> Value {
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let kept: String = db
+        .query_row("SELECT v FROM kv WHERE k = ?1", [format!("compaction.{bot}.{session}")], |row| row.get(0))
+        .expect("the conversation is kept");
+    serde_json::from_str(&kept).expect("kept as JSON")
+}
+
+/// The size after a compaction comes from a later report, so the next fill compacts again instead of rolling over.
+#[tokio::test]
+async fn the_size_after_a_compaction_is_read_after_it() {
+    let host = Host::start().await;
+    let bot = early_bot(&host, "Long", "claude").await;
+    host.reply(&bot, "USAGE 200974 SIZE 1000000").await;
+    notice(&host, &bot, "compaction").await;
+    host.reply(&bot, "USAGE 59000 SIZE 1000000").await;
+    let after = kept_conversation(&host, &bot, "s1")["after"].clone();
+    for used in [80_000, 110_000, 140_000, 170_000] {
+        host.reply(&bot, &format!("USAGE {used} SIZE 1000000")).await;
+    }
+    host.reply(&bot, "USAGE 201000 SIZE 1000000").await;
+    reaches_agent(&host, &bot, "next").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let cards: Vec<&Value> = entries.iter().filter_map(|e| e["data"].get("handoff")).collect();
+    assert!(cards.is_empty(), "no new conversation: {cards:?}\nprompts: {:?}", host.prompts(&bot));
+    assert_eq!(compactions(&host, &bot), 2, "full again: compacted again");
+    assert_eq!(host.requests(&bot, "session/new").len(), 1);
+    assert_eq!(after, 59_000, "the first reading after the compaction");
+}
+
 #[tokio::test]
 async fn turning_summaries_off_withdraws_a_fresh_conversation_already_drafted() {
     let host = Host::start().await;

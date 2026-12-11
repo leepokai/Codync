@@ -188,6 +188,34 @@ fn claude_compaction_starts_and_ends_under_one_id() {
     assert!(matches!(&end[..], [Event::Compaction(c)] if c.id == "claude-1" && c.done));
 }
 
+/// `/compact` on a full conversation: the turn's `result` carries no reading from before the summary.
+#[test]
+fn a_claude_compaction_turn_reports_no_use_from_before_it() {
+    let mut reader = claude::Reader::new();
+    let result = json!({"type": "result", "subtype": "success", "is_error": false,
+        "modelUsage": {"claude-opus-5-5": {"contextWindow": 1_000_000}}});
+    reader.read(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"usage":
+        {"input_tokens": 3, "cache_read_input_tokens": 199_500, "cache_creation_input_tokens": 1_471}}}}));
+    let full = reader.read(result.clone()).events;
+    assert!(matches!(&full[0], Event::Usage(u) if u.used == Some(200_974)), "{full:?}");
+
+    reader.read(json!({"type": "system", "subtype": "status", "status": "compacting"}));
+    reader.read(json!({"type": "system", "subtype": "compact_boundary",
+        "compact_metadata": {"trigger": "manual", "pre_tokens": 200_980}}));
+    reader.read(json!({"type": "user", "isCompactSummary": true,
+        "message": {"role": "user", "content": "This session continues from an earlier one: …"}}));
+    let compacted = reader.read(result).events;
+    assert!(
+        compacted.iter().all(|e| !matches!(e, Event::Usage(u) if u.used.is_some())),
+        "the reading from before the compaction isn't the context after it: {compacted:?}"
+    );
+
+    reader.read(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"usage":
+        {"input_tokens": 4, "cache_read_input_tokens": 12_086, "cache_creation_input_tokens": 0}}}}));
+    let next = reader.read(json!({"type": "result", "subtype": "success", "is_error": false})).events;
+    assert!(matches!(&next[0], Event::Usage(u) if u.used == Some(12_090)), "the next call measures it: {next:?}");
+}
+
 #[test]
 fn a_failed_claude_result_carries_its_errors() {
     let mut reader = claude::Reader::new();

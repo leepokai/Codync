@@ -242,6 +242,18 @@ impl Actor {
         }
     }
 
+    /// A compaction ended that no usage report showed: the size after it comes from the next report.
+    pub(super) fn compaction_done(&mut self, id: &str, summary: Option<String>) {
+        self.forget_usage();
+        self.compacted(id, summary);
+    }
+
+    fn forget_usage(&mut self) {
+        if let (Some(conn), Some(sid)) = (self.conn.as_mut(), self.turn_session.as_deref()) {
+            conn.usage.remove(sid);
+        }
+    }
+
     /// The agent summarized its context: the next turn is told again what the summary may have dropped (see
     /// `context`, `memory::compacted`), a harness that got its instructions in its first message gets them again, and
     /// the chat shows the summary.
@@ -368,12 +380,9 @@ impl Actor {
             && self.compaction_notice.is_none()
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
         if unconfirmed {
-            self.compacted(&format!("command-{}", now_ms()), None);
             // The usage it last reported is from before the summary: the next report starts afresh, giving this
             // compaction's result instead of reading as another compaction.
-            if let (Some(conn), Some(sid)) = (self.conn.as_mut(), self.turn_session.as_deref()) {
-                conn.usage.remove(sid);
-            }
+            self.compaction_done(&format!("command-{}", now_ms()), None);
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),

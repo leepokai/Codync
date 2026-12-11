@@ -396,7 +396,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   "Default · 400K"; Codex's is not read. Moving the bot to another agent, login or model drops it until its next turn
   reads that one's.
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
-  fewer than five turns ago, the host rolls over instead of compacting again.
+  fewer than five turns ago, the host rolls over instead of compacting again. What a compaction left is the first
+  usage the agent reports after it, never a reading from before the summary.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired) or after eight hours away
   with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,
   the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill

@@ -29,7 +29,7 @@ pub struct Reader {
     streamed: HashSet<String>,
     /// Tool calls already started.
     started: HashSet<String>,
-    /// The context the main agent's latest model call sent, in tokens.
+    /// The context the main agent's latest model call since the last compaction sent, in tokens.
     context: Option<u64>,
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
@@ -111,6 +111,8 @@ impl Reader {
             self.compactions += 1;
         }
         self.compacting = false;
+        // The last model call measured the context before the summary: the next one measures it again.
+        self.context = None;
         vec![self.compaction(true)]
     }
 

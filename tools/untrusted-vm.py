@@ -206,7 +206,7 @@ ok() {{ echo "ok    $1"; }}
 bad() {{ echo "FAIL  $1"; fail=1; }}
 [ "$HOME" = /home/pr ] && ok "HOME is /home/pr" || bad "HOME is $HOME"
 [ ! -e {shlex.quote(home)} ] && ok "the Mac's home folder {home} doesn't exist here" || bad "{home} exists in the VM"
-mounts=$(findmnt -rn -o TARGET,FSTYPE | grep -E 'virtiofs|9p|sshfs|fuse' || true)
+mounts=$(findmnt -rn -o TARGET,FSTYPE | grep -E ' (virtiofs|9p|fuse[.]sshfs|nfs|smb3?|cifs)$' || true)
 [ -z "$mounts" ] && ok "no folder of the Mac is mounted" || bad "mounted from the Mac: $mounts"
 [ -z "$SSH_AUTH_SOCK" ] && ! ls /tmp/ssh-* >/dev/null 2>&1 && ok "no SSH agent" || bad "an SSH agent is reachable"
 [ -z "$(env | grep -iE 'token|secret|_key=|password|gh_|github' || true)" ] && ok "no token in the environment" || bad "a token-like variable is set"

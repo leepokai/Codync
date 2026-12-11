@@ -69,7 +69,7 @@ def run(args, cwd=None, empty=None):
 def export(rev, paths, into):
     """The files of `paths` that exist at `rev`, written under `into` (nothing checked out, no hooks or filters)."""
     into.mkdir(parents=True, exist_ok=True)
-    present = [p for p in git("ls-tree", "-r", "--name-only", rev, "--", *paths).splitlines() if p] if paths else []
+    present = [p for p in git("ls-tree", "-r", "-z", "--name-only", rev, "--", *paths).split("\0") if p] if paths else []
     if present:
         archive = subprocess.run(["git", "archive", rev, "--", *present], check=True, capture_output=True).stdout
         subprocess.run(["tar", "-x", "-C", str(into)], input=archive, check=True)
@@ -180,7 +180,7 @@ def lock_sources(tree, files):
 
 def allow_markers(base, head, files):
     """Added lines that mark a secret as made-up, which also silence gitleaks: shown so a person checks them."""
-    diff = git("diff", "-U0", base, head, "--", *files) if files else ""
+    diff = git("-c", "core.quotePath=false", "diff", "-U0", base, head, "--", *files) if files else ""
     found, path, line = [], "?", 0
     for text in diff.splitlines():
         if text.startswith("+++ b/"):
@@ -212,7 +212,8 @@ def tool(name, step, timings, problems):
 
 
 def scan(base, head, honour_markers, config_ref):
-    changed = [p for p in git("diff", "--name-only", "--no-renames", "--diff-filter=d", base, head).splitlines() if p]
+    # -z: a name git would quote (non-ASCII, a quote, a newline) stays as it is, so it is scanned like any other.
+    changed = [p for p in git("diff", "-z", "--name-only", "--no-renames", "--diff-filter=d", base, head).split("\0") if p]
     workflows = [p for p in changed if WORKFLOW.search(p)]
     locks = [p for p in changed if LOCKFILE.search(p)]
     timings, problems, found = {}, [], []

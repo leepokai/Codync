@@ -61,6 +61,8 @@ with tempfile.TemporaryDirectory() as repo:
         "node_modules/b": {"resolved": "git+ssh://git@github.com/someone/b.git#abc"}}}))
     write("host/Cargo.lock", 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
           'source = "git+https://github.com/someone/c?rev=1#1234"\n')
+    # A file name git would quote (non-ASCII) is scanned like any other.
+    write("w\u00e9b/package-lock.json", json.dumps({"packages": {"node_modules/d": {"resolved": "https://evil.example/d.tgz"}}}))
     write("web/fake.ts", 'const key = "x" // secret-scan: allow\n')
     git("add", "-A")
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "head")
@@ -75,12 +77,13 @@ with tempfile.TemporaryDirectory() as repo:
     finally:
         os.chdir(cwd)
 
-    assert files == 3, files
+    assert files == 4, files
     missing = sorted(x["tool"] for x in findings if x["rule"] == "missing")
     assert missing == ["actionlint", "gitleaks", "osv-scanner", "semgrep", "zizmor"], missing
     sources = sorted((x["where"], x["message"]) for x in findings if x["tool"] == "lockfile")
     assert sources == [("host/Cargo.lock", "fetches from git+https://github.com/someone/c?rev=1"),
-                       ("web/package-lock.json", "fetches from git+ssh://git@github.com/someone/b.git")], sources
+                       ("web/package-lock.json", "fetches from git+ssh://git@github.com/someone/b.git"),
+                       ("w\u00e9b/package-lock.json", "fetches from https://evil.example/d.tgz")], sources
     assert all(x["level"] == mod.HIGH for x in findings if x["tool"] == "lockfile")
     marked = [x["where"] for x in findings if x["tool"] == "allow-marker"]
     assert marked == ["web/fake.ts:1"], marked
@@ -88,7 +91,7 @@ with tempfile.TemporaryDirectory() as repo:
     assert not [x for x in ours if x["tool"] == "allow-marker"], ours
 
     text = mod.summary(findings, timings, files, base, head)
-    assert text.startswith("## Security scan: 2 high, 6 warning(s)"), text
+    assert text.startswith("## Security scan: 3 high, 6 warning(s)"), text
     report = mod.sarif(findings)
     lockfile_run = next(r for r in report["runs"] if r["tool"]["driver"]["name"] == "lockfile")
     assert lockfile_run["results"][0]["level"] == "error"

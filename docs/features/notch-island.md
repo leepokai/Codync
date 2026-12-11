@@ -39,8 +39,10 @@ The island shows each completion once across hiding and showing a bot. If the ne
 in the bot's own chat fails before the island updates, it shows the failure instead. Live errors
 from room turns link to their rooms. If a newer notice takes over before you acknowledge a room
 error, the error returns once the newer cards clear, as long as the room and bot are still
-visible. Room errors and completion notices arriving together from the same computer are shown
-newest first, even across different bots. Press OK to advance to the next queued notice.
+visible. A restore from backup or replacement clears notices from that computer, even if the same
+room and bot reappear. Replies and errors arriving together from the same computer are shown
+newest first when their entries are available, even across different bots. Press OK to advance
+to the next queued notice.
 
 Opened by hover, the island folds 0.8 s after the pointer leaves; opened by a click or a tab,
 10 s after (a 2 pt line counts down). The message field stays until it sends, Esc or a click in
@@ -74,7 +76,9 @@ slide to their new places.
   displays change.
 - **Data**: the chat window owns the stores. `useIslandSummary` (next to the tray's summary)
   sends bots and pending permission cards when they change; the island window renders them
-  (`views/island/`, state in `IslandModel`, pure rules in `shared/island.ts`). Buttons travel back
+  (`views/island/`, state in `IslandModel`, pure rules in `shared/island.ts`). Each store's mirror
+  epoch lets the island clear just that computer's old notices on reset without treating reconnects
+  or gaps in history paging as resets. Buttons travel back
   as `WindowCommand`s (`openBot`, `respondPermission`, `sendMessage`) to the chat window, which
   calls the host. The island has no host connection of its own: its analytics events go
   through `window.codync.island.track` to the main process, which sends them on with the host

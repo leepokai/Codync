@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import { buildChat } from './chat-items.ts'
+import { buildChat, showingRoutineRuns } from './chat-items.ts'
 
 let seq = 0
 const notice = (text: string, routineId: string, data: object = {}, after = 0) => {
@@ -35,4 +35,17 @@ test("an hourly routine's runs, a moment over an hour apart, stay on one line", 
 test("an older host's failure notice, which has no retry key, stays its own line", () => {
   const failed = notice('Routine could not finish: old', 'a', { runId: 'r', style: 'error' })
   assert.deepEqual(lines([run('a', 'A'), failed]), ['—', 'Routine · A', 'Routine could not finish: old'])
+})
+
+test('with routine runs hidden, only what the user needs from a routine stays: its reply, a failure to retry, Created routine', () => {
+  const reply = { id: 'reply', seq: 99, kind: 'agent', createdAt: 99_000, data: { text: 'Cleaned 3 worktrees', final: true } } as unknown as Entry
+  const entries = [
+    notice('Created routine: A', 'a'),
+    run('a', 'A'),
+    notice('Routine could not finish: limit. Trying again in 5 minutes.', 'a', { runId: 'r', retry: false, style: 'info' }),
+    notice('Routine could not finish: timed out', 'a', { runId: 'r', retry: true, style: 'error' }),
+    reply,
+  ]
+  assert.deepEqual(lines(showingRoutineRuns(entries, false)), ['—', 'Created routine: A', 'Routine could not finish: timed out', 'Cleaned 3 worktrees'])
+  assert.equal(showingRoutineRuns(entries, true), entries)
 })

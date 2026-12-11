@@ -17,6 +17,15 @@ const routineRun = (e: Entry) =>
   e.kind === 'notice' && e.data.runId && e.data.retry === undefined && e.data.style !== 'error' ? e.data.routineId : undefined
 
 /**
+ * A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which Show routine
+ * runs off hides. A failure that waits on the user (`error` style) and "Created routine" (no `runId`) aren't.
+ */
+export const isRoutineStatus = (e: Entry) => e.kind === 'notice' && !!e.data.runId && e.data.style !== 'error'
+
+/** The chat without routines' run lines unless `shown` (Settings → Chat → Show routine runs); a run's reply shows either way. */
+export const showingRoutineRuns = (entries: Entry[], shown: boolean) => (shown ? entries : entries.filter((e) => !isRoutineStatus(e)))
+
+/**
  * The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
  * which start a moment more or less than an hour apart, stay together.
  */

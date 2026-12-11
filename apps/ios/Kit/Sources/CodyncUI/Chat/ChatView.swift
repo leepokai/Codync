@@ -11,6 +11,7 @@ public struct ChatView: View {
     public init(botId: String) { self.botId = botId }
     @Environment(BotStore.self) var model
     @State var showTrace = false
+    @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
     /// The message whose text is open for selecting a part to reply to.
@@ -557,9 +558,10 @@ extension ChatView {
     /// scrolls up; the chat follows the newest message until they scroll away, and a reply is
     /// revealed steadily as it's written.
     /// What voice calls carried shows in each call's conversation, not in the chat.
-    /// Messages waiting behind the bot's work show above the composer instead.
+    /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
+    /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy))
+        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.

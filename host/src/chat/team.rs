@@ -938,7 +938,10 @@ fn lead_notice(
         hop_lift: true,
     };
     lifetime.entry = Some(exchange.notice(hub, &lead.id, heading, true)?);
-    let _ = hub.send_cmd(&lead.id, Cmd::RefreshTools);
+    // Best-effort: `offer_cmd` below is the delivery and reports a lead that isn't running.
+    if let Err(error) = hub.send_cmd(&lead.id, Cmd::RefreshTools) {
+        tracing::debug!(bot = %lead.id, error = format!("{error:#}"), "couldn't refresh the lead's tools");
+    }
     let was = std::mem::replace(&mut lifetime.admitted, true);
     let request = BotRequest {
         lead: prompt.to_owned(),

@@ -1155,7 +1155,8 @@ only recalled, never listed.
   thread bot (`archive::bring_back`, under the box's lock: the dispatcher never sees the thread without its task).
 - **A deleted bot** takes its archive and parked threads with it.
 - Analytics: `setting_changed` (`thread_keep_days`, `days`), `threads_deleted` (`count`, `days`, `default`: the user never chose),
-  `older_threads_listed` (`count`, `more`, `first`); a failed archive is a host error.
+  `older_threads_listed` (`count`, `more`, `first`); `thread_expiry_failed` counts individual expiry failures and retries
+  (`error`), while a failed cleanup batch is a host error.
 
 ## Wire
 

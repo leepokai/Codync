@@ -48,7 +48,7 @@ The host offers 16 driver tools (`packaging/cua-driver/tools.mjs` lists them): `
 
 Descriptions come from the running driver, so they match the platform; when it can't start, the host lists the copy in `host/src/screen/cua_tools.json` and each call explains why it failed. Results pass through as MCP content. When the text is only a summary, the structured data follows as JSON; window snapshots add how to spell element tokens (`<snapshot_id>:<index>`).
 
-`type_login {login, field, pid?}` (`screen/login.rs`): the focused control of that app is read (app, page URL, secure field), the host checks it against the login, then types through the driver into that app in the background (macOS) or into the checked front window (Linux, Windows). The driver's reply is not passed on.
+`type_login {login, field, pid?}` (`screen/login.rs`): the focused control of that app is read (app, page URL, secure field), the host checks it against the login, then types through the driver into that app in the background (macOS) or into the checked front window (Linux); the driver's reply is not passed on. On Windows the host itself writes the value into the control it checked.
 
 Codync Screen reads the control on macOS and Linux (`focusedField`). Windows has no Codync Screen, so the host reads it with UI Automation (`screen/focus_windows.rs`):
 
@@ -56,6 +56,7 @@ Codync Screen reads the control on macOS and Linux (`focusedField`). Windows has
 - The app is the program's file name (`msedge`, `slack`).
 - Every UI Automation document of a browser engine (Chromium, Gecko) around the control is a page (a text editor's "document" is its text, so it doesn't count), and all of them must be the login's site (a frame from elsewhere is refused, and content that only claims to be a document can't stand in for the page around it). A document that doesn't say its address refuses the call.
 - A password field is one UI Automation reports as `IsPassword`.
+- The value is set on that same control (UI Automation's value pattern, replacing what's in it), not typed, so focus moving after the check can't send it elsewhere and it never reaches the driver. A control that doesn't take a value is refused.
 
 ## Packaging
 

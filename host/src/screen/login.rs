@@ -1,12 +1,15 @@
 //! `type_login`: types a saved login only into its own site or app, and a password only into a
 //! password field, so a misled bot can't paste it into a page or chat that would show it.
 //! Before typing, the focused field is read from accessibility (which app, which web pages,
-//! whether it's secure): by Codync Screen on macOS and Linux, by the host on Windows
-//! (`focus_windows.rs`). Anything unreadable refuses.
+//! whether it's secure): by Codync Screen on macOS and Linux, which then has the driver type; by
+//! the host on Windows, which writes into the very control it checked (`focus_windows.rs`).
+//! Anything unreadable refuses.
 
+#[cfg(not(windows))]
+use super::cua;
 #[cfg(target_os = "linux")]
 use super::helper_tools;
-use super::{Screen, computer::Backend, cua};
+use super::{Screen, computer::Backend};
 use crate::hub::Hub;
 use crate::market::logins;
 use anyhow::{Result, anyhow};
@@ -107,15 +110,47 @@ async fn attempt(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) -> Re
             (crate::market::passwords::resolve(&hub.store, &login.password).await.map_err(bad)?, true)
         }
     };
-    let screen = &hub.screen;
-    let field = focused_field(screen, a.pid).await?;
-    check(&field, &login.site, password)?;
+    deliver(&hub.screen, bot, backend, a.pid, Wanted { site: login.site, password }, text).await
+}
+
+/// What the focused field has to be for the value to go into it.
+struct Wanted {
+    site: String,
+    password: bool,
+}
+
+/// Checks the focused field and types `text` into it.
+#[cfg(not(windows))]
+async fn deliver(
+    screen: &Screen,
+    bot: &str,
+    backend: Backend,
+    pid: Option<i64>,
+    wanted: Wanted,
+    text: String,
+) -> Result<Value, Refused> {
+    let field = focused_field(screen, pid).await?;
+    check(&field, &wanted.site, wanted.password)?;
     type_text(screen, bot, backend, &field, text).await.map_err(|e| Outcome::TypeFailed.refused(e))
 }
 
+/// Checks the focused field and writes `text` into that same control, so focus moving
+/// meanwhile can't send it anywhere else.
 #[cfg(windows)]
-async fn focused_field(_screen: &Screen, pid: Option<i64>) -> Result<Field, Refused> {
-    super::focus_windows::focused_field(pid).await
+async fn deliver(
+    _screen: &Screen,
+    _bot: &str,
+    _backend: Backend,
+    pid: Option<i64>,
+    wanted: Wanted,
+    text: String,
+) -> Result<Value, Refused> {
+    let app = super::focus_windows::fill(pid, text, move |field| check(field, &wanted.site, wanted.password)).await?;
+    Ok(typed(&app))
+}
+
+fn typed(app: &str) -> Value {
+    json!({"content": [{"type": "text", "text": format!("Typed the saved value into {app}. Take a fresh look to check it landed.")}]})
 }
 
 #[cfg(not(windows))]
@@ -155,11 +190,12 @@ fn check(field: &Field, site: &str, password: bool) -> Result<(), Refused> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, text: String) -> Result<Value> {
     let app = &field.app;
     match backend {
         Backend::Driver => {
-            // macOS: into the checked app, in the background; Linux and Windows: the front window it checked.
+            // macOS: into the checked app, in the background; Linux: the front window it checked.
             let args = if cfg!(target_os = "macos") {
                 json!({"pid": field.pid, "text": text})
             } else {
@@ -170,9 +206,7 @@ async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, 
             if res["isError"] == true {
                 anyhow::bail!("Couldn't type into {app}'s field. Click it again and retry.");
             }
-            Ok(
-                json!({"content": [{"type": "text", "text": format!("Typed the saved value into {app}. Take a fresh look to check it landed.")}]}),
-            )
+            Ok(typed(app))
         }
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::type_text(screen, text).await,

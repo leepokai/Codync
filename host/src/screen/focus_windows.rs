@@ -1,17 +1,20 @@
-//! The focused control on Windows, read with UI Automation for `type_login`. Windows has one
-//! focus, in the front window, so that's the only app it can read.
+//! `type_login` on Windows, with UI Automation: reads the focused control and writes into that
+//! same one. Windows has one focus, in the front window, so that's the only app it can read.
 
 use super::login::{Field, Outcome, Refused};
 use anyhow::{Context, Result, anyhow, bail};
 use std::time::Duration;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationValuePattern, UIA_DocumentControlTypeId, UIA_ValuePatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationValuePattern, UIA_DocumentControlTypeId,
+    UIA_ValuePatternId,
 };
-use windows::core::{Owned, PWSTR};
+use windows::core::{BSTR, Owned, PWSTR};
 
 /// An app that doesn't answer accessibility calls must not hang the bot's turn.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -23,21 +26,31 @@ const WEB_ENGINES: [&str; 2] = ["Chrome", "Gecko"];
 /// How long a browser gets to build its page's accessibility tree.
 const WAKE: Duration = Duration::from_secs(1);
 
-pub(super) async fn focused_field(pid: Option<i64>) -> Result<Field, Refused> {
-    let read = tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(read_awake));
-    let field = match read.await {
-        Ok(Ok(Ok(field))) => field,
-        Ok(Ok(Err(e))) => return Err(unreadable(e)),
-        Ok(Err(e)) => return Err(unreadable(e.into())),
-        Err(_) => return Err(unreadable(anyhow!("the app didn't answer in time"))),
-    };
-    if pid.is_some() && pid != field.pid {
-        return Err(Outcome::NotFront.refused(anyhow!(
-            "That app isn't in front: the focused field is in {}. Bring its window to the front, click the field, and retry.",
-            field.app
-        )));
+/// Puts `text` into the focused control when `check` accepts it, and returns its app's name.
+pub(super) async fn fill(
+    pid: Option<i64>,
+    text: String,
+    check: impl FnOnce(&Field) -> Result<(), Refused> + Send + 'static,
+) -> Result<String, Refused> {
+    let work = tokio::task::spawn_blocking(move || {
+        // Declared first, so it outlives every UI Automation object below.
+        let _com = Com::enter().map_err(unreadable)?;
+        let (field, control) = read_awake().map_err(unreadable)?;
+        if pid.is_some() && pid != field.pid {
+            return Err(Outcome::NotFront.refused(anyhow!(
+                "That app isn't in front: the focused field is in {}. Bring its window to the front, click the field, and retry.",
+                field.app
+            )));
+        }
+        check(&field)?;
+        set_value(&control, &text).map_err(|e| Outcome::TypeFailed.refused(e))?;
+        Ok(field.app)
+    });
+    match tokio::time::timeout(TIMEOUT, work).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(e)) => Err(unreadable(e.into())),
+        Err(_) => Err(unreadable(anyhow!("the app didn't answer in time"))),
     }
-    Ok(field)
 }
 
 fn unreadable(e: anyhow::Error) -> Refused {
@@ -46,11 +59,40 @@ fn unreadable(e: anyhow::Error) -> Refused {
     ))
 }
 
+/// This thread's membership in COM's multithreaded apartment, left on drop.
+struct Com;
+
+impl Com {
+    fn enter() -> Result<Self> {
+        // SAFETY: no reserved pointer; a thread already in the apartment answers S_FALSE, which
+        // counts as one more entry to leave.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+        Ok(Self)
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: pairs the successful `CoInitializeEx` that made `self`, on the same thread.
+        unsafe { CoUninitialize() }
+    }
+}
+
+/// Replaces the control's text. The errors never quote it.
+fn set_value(control: &IUIAutomationElement, text: &str) -> Result<()> {
+    // SAFETY: a plain COM call on an element UI Automation returned.
+    let value: IUIAutomationValuePattern = unsafe { control.GetCurrentPatternAs(UIA_ValuePatternId) }
+        .map_err(|_| anyhow!("That field can't be filled in this way. Ask the user to type it."))?;
+    // SAFETY: as above.
+    unsafe { value.SetValue(&BSTR::from(text)) }
+        .map_err(|_| anyhow!("Couldn't fill the field. Click it again and retry."))
+}
+
 /// Chromium builds its pages' accessibility tree only once something asks, so the first answer
 /// shows no page: look again after a moment.
-fn read_awake() -> Result<Field> {
+fn read_awake() -> Result<(Field, IUIAutomationElement)> {
     let first = read()?;
-    if !first.pages.is_empty() {
+    if !first.0.pages.is_empty() {
         return Ok(first);
     }
     std::thread::sleep(WAKE);
@@ -59,10 +101,8 @@ fn read_awake() -> Result<Field> {
 
 /// The focused control: its app, whether it's a password field, and the address of every web
 /// page (a browser engine's UI Automation document) around it.
-fn read() -> Result<Field> {
-    // SAFETY: no reserved pointer; a thread already in the multithreaded apartment answers S_FALSE.
-    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
-    // SAFETY: COM is initialized on this thread, and `CUIAutomation` implements `IUIAutomation`.
+fn read() -> Result<(Field, IUIAutomationElement)> {
+    // SAFETY: COM is initialized on this thread (`Com`), and `CUIAutomation` implements `IUIAutomation`.
     let ui: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }?;
     // SAFETY: a plain COM call on an interface COM just created; the same holds for every call below.
     let focused = unsafe { ui.GetFocusedElement() }.context("nothing has the keyboard focus")?;
@@ -77,11 +117,11 @@ fn read() -> Result<Field> {
     };
     // SAFETY: as above.
     let (walker, desktop) = unsafe { (ui.ControlViewWalker()?, ui.GetRootElement()?) };
-    let mut element = focused;
+    let mut element = focused.clone();
     for _ in 0..MAX_DEPTH {
         // SAFETY: as above.
         if unsafe { ui.CompareElements(&element, &desktop) }?.as_bool() {
-            return Ok(field);
+            return Ok((field, focused));
         }
         // SAFETY: as above.
         if unsafe { element.CurrentControlType() }? == UIA_DocumentControlTypeId

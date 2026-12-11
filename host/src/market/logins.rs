@@ -91,12 +91,20 @@ pub fn remove(store: &Store, id: &str) -> Result<()> {
 /// Whether the focused window belongs to the login's site: the page's host is the
 /// site or one of its subdomains; without a page, the app's name is the site.
 pub fn matches(site: &str, url: Option<&str>, app: &str) -> bool {
+    let by_app = !app.is_empty() && app.eq_ignore_ascii_case(site);
+    let Some(url) = url.filter(|url| !url.is_empty()) else { return by_app };
     // Parsed as a browser would: the site's name elsewhere in the address (a path, a fragment, a
     // `data:` page's content, a user name) is not the page's host.
-    let page = url.and_then(|url| url::Url::parse(url).ok());
-    match page.as_ref().and_then(url::Url::host_str) {
-        Some(host) => host == site || host.ends_with(&format!(".{site}")),
-        None => !app.is_empty() && app.eq_ignore_ascii_case(site),
+    let Ok(page) = url::Url::parse(url) else { return false };
+    match page.host_str() {
+        Some(host) => {
+            // An international name as the address spells it (`bücher.de` → `xn--bcher-kva.de`).
+            let site = url::Host::parse(site).map_or_else(|_| site.to_owned(), |h| h.to_string());
+            host == site || host.ends_with(&format!(".{site}"))
+        }
+        // An app's own files are judged by the app; any other page without a host (`data:`,
+        // `about:`) is anyone's.
+        None => page.scheme() == "file" && by_app,
     }
 }
 
@@ -136,7 +144,17 @@ mod tests {
             assert!(!matches("github.com", Some(page), "msedge"), "{page}");
         }
         assert!(matches("github.com", Some("https://user@www.GitHub.com:443/login#x"), "msedge"));
-        // A page without a host (an app's own files) is judged by its app.
+        // An app's own files are judged by the app; other pages without a host never are.
         assert!(matches("obsidian", Some("file:///C:/app/index.html"), "Obsidian"));
+        for page in ["data:text/html,<input type=password>", "about:blank", "not an address"] {
+            assert!(!matches("slack", Some(page), "Slack"), "{page}");
+        }
+    }
+
+    #[test]
+    fn an_international_site_matches_its_page() {
+        assert!(matches("bücher.de", Some("https://www.bücher.de/login"), "msedge"));
+        assert!(matches("bücher.de", Some("https://xn--bcher-kva.de/"), "msedge"));
+        assert!(!matches("bücher.de", Some("https://bucher.de/"), "msedge"));
     }
 }

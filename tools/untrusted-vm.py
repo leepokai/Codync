@@ -180,16 +180,18 @@ cd apps/desktop
 npm ci
 export CODYNC_HOST_BIN="$PWD/build/native/codync-host"
 log=$(mktemp)
-xvfb-run -a npm run dev -- --sandbox --cdp > "$log" 2>&1 &
+# Its own process group, so the whole sandbox (Vite, Electron, the host) stops with it below.
+setsid xvfb-run -a npm run dev -- --sandbox --cdp < /dev/null > "$log" 2>&1 &
+sandbox=$!
 for _ in $(seq 1 150); do
   cdp=$(grep -o 'DevTools protocol *127.0.0.1:[0-9]*' "$log" | grep -o '[0-9]*$' || true)
   if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then break; fi
   sleep 2
 done
-[ -n "$cdp" ] || { cat "$log"; exit 1; }
+[ -n "$cdp" ] || { cat "$log"; kill -- -"$sandbox" 2> /dev/null; exit 1; }
 status=0
 npm run e2e -- {specs} || status=$?
-node tools/stop-port.mjs --sandbox > /dev/null 2>&1 || true
+kill -- -"$sandbox" 2> /dev/null || true
 exit $status
 """
 

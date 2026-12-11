@@ -543,3 +543,51 @@ test('a queued message recalled with a pasted block keeps the block when it is s
     await browser.close()
   }
 })
+
+test('↑ recalls the last live queued row, never a scheduled row shown after it', async () => {
+  const { browser, page } = await attach()
+  const name = `ArrowUp schedule e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { version } = await api<{ version: string }>(page, 'hello', {})
+    test.skip(!canRecall(version), `the sandbox host (${version}) can't recall yet`)
+    const bot = await steerBot(page, name, 60)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const queued = page.locator('.queued-row')
+    const input = page.locator('.composer:not(.thread-chat .composer) .composer-input')
+    await api(page, 'send', { botId, text: 'first' })
+    await expect.poll(() => started(page, bot.id, 'first')).toBe(true)
+    await api(page, 'send', { botId, text: 'queued tail' })
+    await expect(queued.filter({ hasText: 'queued tail' })).toHaveCount(1)
+    await api(page, 'scheduleSend', {
+      botId,
+      text: 'scheduled tail',
+      notBefore: Date.now() + 60 * 60_000,
+      clientNonce: crypto.randomUUID(),
+    })
+    const scheduled = queued.filter({ hasText: 'scheduled tail' })
+    await expect(scheduled).toBeVisible()
+    await expect(queued).toHaveCount(2)
+
+    // The tray lists the scheduled row after the live one, but ↑ must take the live queued row.
+    await input.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(input).toHaveText('queued tail')
+    await expect(queued).toHaveCount(1)
+    await expect(scheduled).toBeVisible()
+
+    // With only a scheduled row left, ↑ has nothing to recall and must not touch it.
+    await input.fill('')
+    await page.keyboard.press('ArrowUp')
+    await expect(input).toHaveText('')
+    await expect(scheduled).toBeVisible()
+    await expect(queued).toHaveCount(1)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})

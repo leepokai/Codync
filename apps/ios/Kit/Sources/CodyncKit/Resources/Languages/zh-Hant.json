@@ -1742,6 +1742,7 @@
   "Schedule needs attention": "日程需要處理",
   "Search time zones": "搜尋時區",
   "Send": "傳送",
+  "Send /new now; it can’t be scheduled": "立即傳送 /new；無法定時傳送",
   "Sent to Composio, which keeps it for {name}.": "已傳送給 Composio，由它為 {name} 保存。",
   "Set up this {device}": "設定這臺{device}",
   "Show bots": "顯示 Bot",

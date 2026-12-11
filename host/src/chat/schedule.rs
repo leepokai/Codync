@@ -322,6 +322,43 @@ mod tests {
         f.close().await;
     }
 
+    /// The API checks the row it read, but a second caller can hold for later after another caller changed the
+    /// text. The actor re-checks the effective text inside the write, so a queued `/new` cannot become a
+    /// scheduled one through that race.
+    #[tokio::test]
+    async fn a_hold_rechecks_the_text_after_a_racing_edit() {
+        let f = Fixture::new();
+        f.send("live now BLOCK").await;
+        f.until(|| f.prompts().len() == 1).await;
+        f.send("race me").await;
+        let waiting = f.message("race me");
+        assert_eq!(f.status_of(&waiting.id), "queued");
+        // Caller A: a text-only edit, which is allowed to stay in the live queue.
+        f.call("updateScheduled", json!({"botId": "b", "entryId": waiting.id, "text": "/new"})).await.unwrap();
+        assert_eq!(f.hub.store.entry(&waiting.id).unwrap().data["text"], "/new");
+        // Caller B: its API snapshot predates A's write, so only the actor can refuse it now.
+        let (reply, answered) = tokio::sync::oneshot::channel();
+        f.hub
+            .send_cmd(
+                "b",
+                crate::agent::bot::Cmd::Hold {
+                    entry_id: waiting.id.clone(),
+                    text: None,
+                    not_before: Some(crate::store::now_ms() + 120_000),
+                    expected_rev: None,
+                    pasted: vec![],
+                    reply,
+                },
+            )
+            .unwrap();
+        let refused = answered.await.unwrap().expect_err("the actor re-checks the effective text");
+        assert!(refused.to_string().contains("/new"), "{refused}");
+        let row = f.hub.store.entry(&waiting.id).unwrap();
+        assert_eq!(row.data["status"], "queued", "the row stayed live-queued");
+        assert_eq!(row.data.get("notBefore"), None, "no time was written");
+        f.close().await;
+    }
+
     /// A retry whose draft was corrected after the answer was lost can rewrite the held row; that correction cannot
     /// turn it into a scheduled `/new` either.
     #[tokio::test]

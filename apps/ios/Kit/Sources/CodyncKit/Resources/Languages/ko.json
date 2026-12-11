@@ -1742,6 +1742,7 @@
   "Schedule needs attention": "일정 확인이 필요합니다",
   "Search time zones": "시간대 검색",
   "Send": "보내기",
+  "Send /new now; it can’t be scheduled": "지금 /new를 보내세요. 예약할 수 없습니다",
   "Sent to Composio, which keeps it for {name}.": "Composio에 전송되어 {name}용으로 보관됩니다.",
   "Set up this {device}": "이 {device} 설정",
   "Show bots": "봇 표시",

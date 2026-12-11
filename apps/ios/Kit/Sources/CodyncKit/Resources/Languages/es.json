@@ -1742,6 +1742,7 @@
   "Schedule needs attention": "La programación necesita atención",
   "Search time zones": "Buscar zonas horarias",
   "Send": "Enviar",
+  "Send /new now; it can’t be scheduled": "Envía /new ahora; no se puede programar",
   "Sent to Composio, which keeps it for {name}.": "Enviado a Composio, que lo guarda para {name}.",
   "Set up this {device}": "Configurar este {device}",
   "Show bots": "Mostrar bots",

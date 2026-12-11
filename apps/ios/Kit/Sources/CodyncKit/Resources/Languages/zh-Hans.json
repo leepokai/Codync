@@ -1742,6 +1742,7 @@
   "Schedule needs attention": "日程需要处理",
   "Search time zones": "搜索时区",
   "Send": "发送",
+  "Send /new now; it can’t be scheduled": "立即发送 /new；无法定时发送",
   "Sent to Composio, which keeps it for {name}.": "已发送给 Composio，由它为 {name} 保存。",
   "Set up this {device}": "设置这台{device}",
   "Show bots": "显示 Bot",

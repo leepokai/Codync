@@ -43,10 +43,23 @@ pub(crate) fn is_new_session_text(text: &str) -> bool {
 /// ordinary turn, so every path that writes or rewrites a scheduled row refuses it with this line.
 pub(crate) const NEW_SESSION_SCHEDULE_REFUSAL: &str = "a /new command starts a new session now; it can't be scheduled";
 
+/// The refusal, as a type, so a caller that reaches it through an actor can pass it on rather than flatten it into
+/// a generic "not waiting" error.
+#[derive(Debug)]
+pub(crate) struct NewSessionScheduleRefusal;
+
+impl std::fmt::Display for NewSessionScheduleRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(NEW_SESSION_SCHEDULE_REFUSAL)
+    }
+}
+
+impl std::error::Error for NewSessionScheduleRefusal {}
+
 /// Refuses `text` for a scheduled row of `cfg`'s chat: a bare `/new` is a session command, not a message to hold.
 pub(crate) fn ensure_schedulable_text(cfg: &BotConfig, text: &str) -> Result<()> {
     if !cfg.is_thread() && !cfg.is_group() && is_new_session_text(text) {
-        return Err(anyhow!(NEW_SESSION_SCHEDULE_REFUSAL));
+        return Err(NewSessionScheduleRefusal.into());
     }
     Ok(())
 }

@@ -1742,6 +1742,7 @@
   "Schedule needs attention": "スケジュールに確認が必要です",
   "Search time zones": "タイムゾーンを検索",
   "Send": "送信",
+  "Send /new now; it can’t be scheduled": "今すぐ /new を送信してください。予約はできません",
   "Sent to Composio, which keeps it for {name}.": "Composio に送信され、{name} 用に保管されます。",
   "Set up this {device}": "この{device}を設定",
   "Show bots": "ボットを表示",

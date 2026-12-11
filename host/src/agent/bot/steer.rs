@@ -302,6 +302,13 @@ impl Actor {
             let incoming: Vec<&str> = pasted.iter().map(String::as_str).collect();
             crate::chat::messages::merge_pasted(&mut cur.data, &incoming);
             if let Some(at) = not_before {
+                // The API checked the row it read, but another caller can change its text before this command
+                // reaches the actor. Re-check the text this write is about to hold, or a queued `/new` could
+                // become a scheduled one and fire as ordinary agent text.
+                crate::chat::messages::ensure_schedulable_text(
+                    &self.cfg,
+                    cur.data["text"].as_str().unwrap_or_default(),
+                )?;
                 cur.data["status"] = json!("scheduled");
                 cur.data["notBefore"] = json!(at);
             }
@@ -324,6 +331,11 @@ impl Actor {
             Ok(_) => {
                 tracing::warn!(bot = %self.cfg.id, entry = entry_id, "a hold arrived for a message changed since it was read");
                 return Err(anyhow!("that message changed underneath you; take another look"));
+            }
+            Err(error) if error.downcast_ref::<crate::chat::messages::NewSessionScheduleRefusal>().is_some() => {
+                // The row changed under the API's check. Pass the refusal through so the caller sees why the
+                // hold wrote nothing, and leave the message live-queued.
+                return Err(error);
             }
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, entry = entry_id, error = format!("{error:#}"), "a hold found no store row; the message stays live-queued");

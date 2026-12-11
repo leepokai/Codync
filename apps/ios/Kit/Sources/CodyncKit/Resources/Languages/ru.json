@@ -1742,6 +1742,7 @@
   "Schedule needs attention": "Расписанию нужно внимание",
   "Search time zones": "Поиск часовых поясов",
   "Send": "Отправить",
+  "Send /new now; it can’t be scheduled": "Отправьте /new сейчас; команду нельзя запланировать",
   "Sent to Composio, which keeps it for {name}.": "Передано в Composio, который хранит это для {name}.",
   "Set up this {device}": "Настроить этот {device}",
   "Show bots": "Показать ботов",

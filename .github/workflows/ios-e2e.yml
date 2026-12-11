@@ -33,6 +33,9 @@ jobs:
   ios:
     # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
     runs-on: xcode-27
+    permissions:
+      contents: read
+      pull-requests: read
     # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator.
     timeout-minutes: 240
     env:
@@ -70,7 +73,16 @@ jobs:
           shared-key: mobile-e2e-macos
           # Saved at night, on the default branch, where a release pull request can read it.
           save-if: ${{ github.event_name == 'schedule' }}
+      # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
+      # (no install scripts: Electron's download isn't needed).
+      - name: Install the stand-ins' tools
+        run: |
+          command -v ffmpeg > /dev/null || brew install ffmpeg
+          npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
       - name: Start a host
+        env:
+          # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
+          GH_TOKEN: ${{ github.token }}
         run: tools/ci-e2e-host.sh
       - name: Install Maestro
         run: |

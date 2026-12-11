@@ -248,6 +248,13 @@ jobs:
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-e2e-flows.sh $FLOWS
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh; fi
+      # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
+      - name: Delete the test account
+        if: always() && matrix.shard == 1
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+        run: |
+          if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

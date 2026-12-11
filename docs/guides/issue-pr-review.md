@@ -9,7 +9,16 @@ too. Release pull requests into `main` go through the `release-pr` workflow ([Gi
 ```
 Workflow({ name: "review-issue-pr", args: { items: "pr 280, issue 283" } })
 Workflow({ name: "review-issue-pr", args: { items: "pr 743, pr 745, issue 763", approveSmallFeatures: true } })
+Workflow({ name: "review-issue-pr", args: { items: "pr 812", runOnMac: [{ number: 812, head: "<full sha the maintainer read>" }] } })   // after the maintainer approved it
 ```
+
+**Outside code runs in a VM.** A PR whose author isn't the maintainer (`leepokai`; our own bots and agents open PRs as
+the maintainer, so theirs run here as before) is an *outside* PR. Its code (build scripts, tests, its tools and git
+hooks) never runs on this Mac until the maintainer has read its diff and approved that on a card: before that, every
+build, test and walk of it runs in the `codync-untrusted` Lima VM, which holds none of this Mac's accounts
+([running outside code](security-check.md#running-outside-code)). Steps only this Mac can do (the iPhone simulator,
+the macOS app) end the item as `approve_mac`; on a yes, rerun it with `runOnMac: [{number, head: <full sha read>}]`, and its result says the
+maintainer approved (`ranOn`).
 
 Each item gets a [tier](#tiers) from its diff, so a batch spends the heavy steps only where they matter.
 
@@ -36,6 +45,21 @@ ends in `startup_failure`, with the reason only on the run's web page. The repos
 `pr-validation.yml`, `issue-triage.yml` and `contributor.yml`. A new or renamed workflow that needs the event has to be
 added to the policy's paths, and a new trigger of those three to its events.
 
+## Triagers
+
+The community triagers the maintainer recognizes are listed in [`.github/triagers.json`](../../.github/triagers.json),
+one object each: `login` (GitHub handle), `id` (the permanent numeric GitHub user ID, so a later username change
+can't impersonate a listed triager) and `added` (month). The list on `origin/dev` is the one that counts, and **only
+`@leepokai` may edit it**: an external pull request that touches it is flagged as sensitive by
+`tools/pr-security-scan.py` and held for the maintainer. It is a file because `leepokai/Codync` is a personal
+repository, which has no GitHub Triage role, and listing people beats granting them Write access or moving the
+repository to an organization.
+
+Triagers review issues and pull requests and comment with concrete evidence (commit hashes, version numbers, merged
+PRs or reproduction notes) and a recommendation (close as fixed or duplicate, ask for details, …). The maintainer, or
+an agent acting for them, periodically reads the listed accounts' activity, verifies the cited evidence against the
+codebase, then labels, closes or follows up.
+
 ## Steps
 
 1. **Security** (read-only, every item at once). Follow the [security check](security-check.md). A PR gets two
@@ -59,7 +83,8 @@ added to the policy's paths, and a new trigger of those three to its events.
    wrote or pictured is no proof. A PR that brings a unit test: the test passes on its branch and fails with its
    other files put back as dev has them, with no app run (a test that passes either way proves nothing). Otherwise
    reproduce it the way a user meets it, with a failing test below the UI or on the real apps. Not reproduced: stop
-   and reply. An issue's fix is written right here, keeping the reproduction as a regression test. A PR's branch
+   and reply. An outside PR's branch is checked out with its git hooks off, and its tests run in the VM; reproducing
+   on `dev` before the checkout runs our own code, so it may use this Mac. An issue's fix is written right here, keeping the reproduction as a regression test. A PR's branch
    (its head must be the security-checked commit) gets `origin/dev` merged into it, never rebased. Failures dev's
    CI already has, read once for the batch, count as preexisting without more proof.
 4. **Merge.** A PR takes the **shortcut** when all of these hold, and is squash-merged as it is, with no reviewer
@@ -72,7 +97,9 @@ added to the policy's paths, and a new trigger of those three to its events.
      **4/5 or more** (`python3 tools/pr-gate.py <n>`; read the score, since the *Greptile Review* check passes
      whatever it is).
 
-   Everything else goes to [`after-code-change`](after-code-change.md) on the worktree: e2e with the PR applied (the
+   Everything else goes to [`after-code-change`](after-code-change.md) on the worktree (for an outside PR not yet approved for
+   this Mac, with `untrusted: true`: every step runs its code in the VM, and a walk that needs this Mac stops before
+   the review as `approve_mac`): e2e with the PR applied (the
    reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
    then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
@@ -97,7 +124,7 @@ the plan; the workflow runs it first through a small agent.
 | skip | A closed or merged item, or a draft PR | none | none |
 | **lite** | A PR of at most 150 changed lines outside tests and docs (the website's code counts), 300 in all, in at most 6 files and one area, touching nothing below; every issue | One reader for code and prompt injection (an issue always had one) | The tier its own diff picks (light for a small one) |
 | **standard** | Any other PR not in full | Two lenses | At least standard |
-| **full** | A PR touching agent instructions (`.github/triage.md` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
+| **full** | A PR touching agent instructions (`.github/triagers.json` included), CI, hooks, dependencies or build tooling (the paths `tools/pr-security-scan.py` flags, Gradle catalogs and wrappers, toolchain and bundler configs included), a trust boundary (device permissions, approvals, pairing, the vault, keys, tokens, accounts, logins, OAuth, credentials, crypto, signing, in any folder or file name; `cloud/`, `relay/`, the network crate), a path with characters other than letters, digits, `.`, `_`, `-` and `/`, after-code-change's full-tier paths (packaging, platform code, the wire), or more than 400 changed lines outside tests and docs or 1000 in all. No shortcut | Two lenses | At least standard (after-code-change's own plan raises the full-tier paths to full) |
 
 Why the lite savings are safe: every item still gets its security check on the exact head commit before anything
 runs, and a lite diff is small enough for one reader to read whole; it can't hold a path where the second lens
@@ -124,7 +151,7 @@ after-code-change (step 4). This section is what the workflow's judge reads.
 
 Anything else is **excessive** and waits for the maintainer: any feature; more than about 400 changed lines
 outside tests and lockfiles, or many subsystems at once; new dependencies; changes to CI, release jobs, signing,
-agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triage.md`, `.claude/`, `.agents/`), trust boundaries (device permissions,
+agent instructions (`CLAUDE.md`, `AGENTS.md`, `.github/triagers.json`, `.claude/`, `.agents/`), trust boundaries (device permissions,
 approvals, pairing, relay, vault, crypto), `cloud/` or `relay/`; a protocol change or `minApp` bump; multi-computer
 work nobody asked for; or a design the maintainer wouldn't write. A feature PR from outside is the author's to
 finish: they bring Greptile to 4/5 or more and validate it end to end themselves. The maintainer reviews it after
@@ -143,6 +170,7 @@ while the PR's head is unchanged: after a push it would replay the old head's ch
 | `reply` | Not reproduced on `dev`, not a bug, already fixed, or the report lacks what's needed | Post the drafted reply. |
 | `changes` | A wrong approach, a conflict with `dev`, an approved feature below Greptile 4/5 or with defects of its own, or a fork we can't push to that the shortcut didn't merge (after-code-change needs to push) | Post the drafted review requesting changes. |
 | `merged` | The PR, or the issue's fix, is on `dev` | Post the thank-you or issue comment, then close the linked issues: a fix merged into `dev` closes its issue. |
+| `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `runOnMac: [{number: N, head: <full sha read>}]`. The worktree is kept, and the rerun continues it (its earlier fixes, unpushed) instead of stopping on it as leftover work. |
 | `unfinished` | The head moved (new commits nobody security-checked), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:

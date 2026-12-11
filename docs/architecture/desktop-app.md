@@ -175,7 +175,7 @@ it builds in seconds). Packaging stops if the bundled host or the speech helper 
 `dev-app` profile, and signatures without Apple's timestamp server (only notarized builds need it;
 asking it for every file adds about 5 minutes). `CODYNC_HOST_PROFILE` (`dev-app` or `release`)
 overrides the host's profile: the release workflow's Windows dry runs on PRs into `dev` build
-`dev-app`, since nothing they make ships (its macOS job keeps `release`, the profile its cache holds).
+`dev-app`, since nothing they make ships (its macOS job runs only on tags, manual runs and release PRs into `main`, all on `release`).
 Extra electron-builder flags go after `--`.
 `dist:mac:dev` signs with the team 7FUM8A8H72 development certificate (`CSC_NAME` in
 `package.json`): the Screen launch agent only runs code from that team, and the keychain holds

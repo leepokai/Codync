@@ -4,12 +4,17 @@ name: iOS e2e
 # can run on a simulator, and the reconnect test. Only on release pull requests (dev into main) and every night on dev:
 # a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os),
 # so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires both jobs on a
-# pull request into main. A schedule only runs once this file is on `main`.
+# pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this file: a schedule only runs from the
+# default branch (`main`), which doesn't have this file until the next release.
 on:
   pull_request:
     branches: [main]
-  schedule:
-    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
+  workflow_call:
+    inputs:
+      ref:
+        description: "The branch to test; empty is the one that started the run"
+        type: string
+        default: ""
   workflow_dispatch:
 
 concurrency:
@@ -39,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -107,7 +112,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24

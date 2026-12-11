@@ -349,8 +349,10 @@ pub enum Event {
     OrphanDevServersStopped,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
-    /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
+    /// Retention cleanup dropped old task rows (`count`, `days`, `default`) (`work::archive`).
     ThreadsDeleted,
+    /// One failed retention cleanup attempt for an expired thread (`error`).
+    ThreadExpiryFailed,
     /// An app listed a page of older threads (`count`, `more`, `first`: the first page) (`olderThreads`).
     OlderThreadsListed,
     McpClientCreated,
@@ -708,6 +710,7 @@ impl Event {
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
+            Self::ThreadExpiryFailed => "thread_expiry_failed",
             Self::OlderThreadsListed => "older_threads_listed",
             Self::McpClientCreated => "mcp_client_created",
             Self::AccessMigrated => "access_migrated",

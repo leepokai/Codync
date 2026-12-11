@@ -10,7 +10,7 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{Archived, BotConfig, Store, UnparkError, now_ms};
 use anyhow::{Result, ensure};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -174,17 +174,16 @@ pub(super) fn forget(hub: &Hub, bot: &str) {
 
 /// Parked thread `id` goes for good, as a thread bot does (`Hub::delete_bot`).
 fn delete_parked(hub: &Hub, id: &str) {
-    finish_parked_deletion(hub, id, hub.store.unpark_thread(id).map(|_| ()));
+    // The shared helper logs failures; explicit bot deletion is not expiry.
+    let _ = finish_parked_deletion(hub, id, hub.store.unpark_thread(id).map(|_| ()));
 }
 
-fn finish_parked_deletion(hub: &Hub, id: &str, unparked: Result<(), UnparkError>) {
-    let deleted = unparked
+fn finish_parked_deletion(hub: &Hub, id: &str, unparked: Result<(), UnparkError>) -> Result<(), &'static str> {
+    unparked
         .map_err(UnparkError::category)
         .and_then(|()| hub.delete_bot(id).map_err(|_| "delete"))
-        .and_then(|()| hub.store.finish_expired_thread(id).map_err(|_| "storage"));
-    if let Err(category) = deleted {
-        tracing::warn!(thread = id, category, "couldn't remove an old thread");
-    }
+        .and_then(|()| hub.store.finish_expired_thread(id).map_err(|_| "storage"))
+        .inspect_err(|&category| tracing::warn!(thread = id, category, "couldn't remove an old thread"))
 }
 
 /// The threads that last ended longer ago than the user keeps them go, and apps connected list theirs again.
@@ -226,7 +225,9 @@ fn delete_old_with(hub: &Arc<Hub>, decode: impl Fn(&str) -> serde_json::Result<T
     super::plan::forget(&expired.tasks);
     super::worktree::leave(Some(hub), &expired.tasks);
     for (id, unparked) in expired.threads {
-        finish_parked_deletion(hub, &id, unparked);
+        if let Err(category) = finish_parked_deletion(hub, &id, unparked) {
+            analytics::capture(hub, Event::ThreadExpiryFailed, Map::from_iter([("error".into(), category.into())]));
+        }
     }
     if expired.tasks.is_empty() {
         return false;
@@ -598,11 +599,7 @@ mod tests {
         assert!(told().is_empty(), "nothing deleted, nothing said");
     }
 
-    #[tokio::test]
-    async fn prune_retries_an_expired_transcript_after_its_deletion_fails() {
-        let hub = ended_thread(40);
-        super::super::age(&hub, "b1");
-        hub.store.kv_set(KEEP_DAYS, "30").expect("expire old threads");
+    fn reject_transcript_delete(hub: &Hub) {
         hub.store
             .with_immediate(|tx| {
                 tx.execute_batch(
@@ -612,8 +609,18 @@ mod tests {
                 Ok(())
             })
             .expect("inject a transcript deletion failure");
+    }
+
+    #[tokio::test]
+    async fn prune_retries_an_expired_transcript_after_its_deletion_fails() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        hub.store.kv_set(KEEP_DAYS, "30").expect("expire old threads");
+        reject_transcript_delete(&hub);
         prune(&hub);
         assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 1);
+        assert!(hub.store.archived_task("b1", "t1").expect("read").is_none());
+        prune(&hub);
 
         hub.store
             .with_immediate(|tx| {
@@ -628,6 +635,16 @@ mod tests {
         let rev = hub.store.current_rev();
         prune(&hub);
         assert_eq!(hub.store.current_rev(), rev, "the completed deletion is not repeated");
+
+        let sent = analytics::tests::drained(&hub);
+        let failures = sent.iter().filter(|event| event["event"] == "thread_expiry_failed").collect::<Vec<_>>();
+        assert_eq!(failures.len(), 2, "each failure counts, even when only a pending deletion was retried");
+        for failure in failures {
+            assert_eq!(failure["properties"]["error"], "delete");
+            let payload = failure.to_string();
+            assert!([THREAD, "transient failure", "all done"].iter().all(|marker| !payload.contains(marker)));
+        }
+        assert_eq!(sent.iter().filter(|event| event["event"] == "threads_deleted").count(), 1);
     }
 
     #[tokio::test]
@@ -692,6 +709,13 @@ mod tests {
         assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
         assert!(hub.store.history(THREAD, i64::MAX, 10).expect("read").is_empty());
         assert_eq!(crate::market::skills(&hub.store), authors);
+        let sent = analytics::tests::drained(&hub);
+        let failures = sent
+            .iter()
+            .filter(|event| event["event"] == "thread_expiry_failed")
+            .map(|event| &event["properties"]["error"])
+            .collect::<Vec<_>>();
+        assert_eq!(failures, [&json!("storage"), &json!("decode")]);
         let log = String::from_utf8(log.0.locked().clone()).expect("log");
         assert!([CONFIG, DETAIL, SKILL].iter().all(|marker| !log.contains(marker)));
         for ((task, thread, category), original) in cases.into_iter().zip(originals) {
@@ -875,6 +899,17 @@ mod tests {
         assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
         assert_eq!(hub.store.archived_before(None, i64::MAX, 10).expect("read").len(), 0);
         assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_explicit_bot_deletion_failure_does_not_count_as_expiry() {
+        let hub = ended_thread(40);
+        super::super::age(&hub, "b1");
+        reject_transcript_delete(&hub);
+        hub.delete_bot("b1").expect("the bot was deleted");
+        assert!(hub.store.bot(THREAD).expect("read").is_some_and(|row| !row.deleted), "unparked but not deleted");
+        assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 1);
+        assert!(analytics::tests::drained(&hub).iter().all(|event| event["event"] != "thread_expiry_failed"));
     }
 
     #[tokio::test]

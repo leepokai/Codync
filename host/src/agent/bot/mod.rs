@@ -132,7 +132,6 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
-        applied_system: HashMap::new(),
         dreamer,
         turn_text: None,
         versions,
@@ -356,8 +355,6 @@ struct Actor {
     handoff: Option<String>,
     /// The chat line of the last compaction, which a late summary fills in.
     compaction_notice: Option<String>,
-    /// Session -> the instructions this process last handed Claude as its system prompt.
-    applied_system: HashMap<String, String>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
     turn_text: Option<String>,

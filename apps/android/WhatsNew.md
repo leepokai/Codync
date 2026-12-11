@@ -7,6 +7,23 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.1
+### zh-Hant
+- 機器人之間的訊息現在是一個可以打開、你也能加入的對話。需要更新到這一版才能繼續使用。
+- 同一個機器人的 thread 可以直接互傳訊息，訊息標示來自哪個 thread；Limits 可限制則數。
+- 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- thread 的模型面板可以直接改這個 thread 的權限模式、Fast 模式與摘要時機；Thread settings 也有自己的這三項設定。
+- 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改成和 iPhone 一樣的樣式；點對話框外面或按返回即可取消。
+- Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
+
+### en-US
+- Messages between bots are now a conversation you can open and join. Updating to this version is required.
+- A bot's threads can now message each other directly.
+- A routine that runs again and again now takes one line in the chat, with a count.
+- A thread's permissions, Fast mode and summarizing can now be changed in its model panel, and Thread settings get their own.
+- Confirmations (delete, stop, sign out, start over and the like) and error notices now look like the iPhone's; tap outside one or press Back to cancel.
+- On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
+
 ## 2.60.0
 ### zh-Hant
 - Extensions 的 Agents 可以管理每個 agent 在這台電腦上的狀態：停用後不會出現在新的 agent 選擇裡（已設定的 bot 照常執行，停用前會先告訴你哪些 bot、thread 或備援還在用它）；常用的可以置頂（置頂只留這台裝置）；Codync 自己安裝的 agent 可以直接卸載，仍被使用時會攔下並說明是誰。還沒安裝的 registry agent 照常可用。

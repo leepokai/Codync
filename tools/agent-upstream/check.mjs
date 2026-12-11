@@ -90,8 +90,11 @@ async function runAgent(backend, mode, scenarios, server) {
   // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
   mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
   const of = (request) => scenarios.find((s) => s.mark === turnOf(request).mark || turnOf(request).mark?.startsWith(`${s.mark}-`));
+  // Gemini ends a tool call with STOP: aimock's FUNCTION_CALL is no Gemini finish reason, and agy >= 1.5.28 discards
+  // the response ("unspecified provider stop reason"). Antigravity is the one backend on the Gemini wire.
+  const finished = (reply) => (backend === "antigravity" && reply?.toolCalls && !reply.finishReason ? { ...reply, finishReason: "stop" } : reply);
   for (const scenario of scenarios) {
-    mock.on({ predicate: (request) => of(request) === scenario }, (request) => scenario.model(request, turnOf(request)), scenario.latency);
+    mock.on({ predicate: (request) => of(request) === scenario }, (request) => finished(scenario.model(request, turnOf(request))), scenario.latency);
   }
   mock.on({ predicate: (request) => turnOf(request).mark === "CODYNC-NEXT" }, () => ({ content: "next-ok" }));
   mock.on({ predicate: () => true }, () => ({ content: "ok" }));

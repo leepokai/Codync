@@ -154,6 +154,23 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("options".into(), b["model"]["options"].as_object().map_or(0, Map::len).into());
             Event::ThreadModelSwitched
         }
+        // What changed (the mode as the agent's own word for it, never content), or `follow`: its bot's again.
+        "setThreadOptions" => {
+            p.insert("follow".into(), (b["follow"] == true).into());
+            if let Some(mode) = b["mode"].as_str() {
+                p.insert("mode".into(), mode.into());
+            }
+            if let Some(fast) = b["fastMode"].as_bool() {
+                p.insert("fastMode".into(), fast.into());
+            }
+            if !b["compaction"].is_null() {
+                p.insert(
+                    "compaction".into(),
+                    Threshold::deserialize(&b["compaction"]).unwrap_or_default().kind().into(),
+                );
+            }
+            Event::ThreadOptionsSet
+        }
         // Never the name: only how long it is.
         "renameWork" => {
             p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
@@ -512,9 +529,16 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             p.insert("loginChanged".into(), (answer["loginChanged"] == true).into());
             // A thread on a fallback: its step's model switched, or the thread went back to the login picked.
             p.insert("onFallback".into(), answer["onFallback"].as_str().unwrap_or("no").into());
+            // With Thread settings on, the pick leads the threads' chain now.
+            p.insert("threadSettings".into(), (answer["threadSettings"] == true).into());
         }
         Event::ThreadRenamed => {
             p.insert("outcome".into(), "renamed".into());
+        }
+        // Whether it went to the thread alone or to the bot's Thread settings.
+        Event::ThreadOptionsSet => {
+            p.insert("outcome".into(), "set".into());
+            p.insert("applied".into(), answer["applied"].clone());
         }
         Event::WorkMessaged => {
             p.insert("outcome".into(), "sent".into());
@@ -573,6 +597,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         Event::LoginProfileChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
+        | Event::ThreadOptionsSet
         | Event::ThreadRenamed
         | Event::ArtifactPublished
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),

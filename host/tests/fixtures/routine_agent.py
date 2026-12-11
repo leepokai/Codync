@@ -10,6 +10,8 @@ import threading
 import time
 import uuid
 
+from prompt_tags import has
+
 lock = threading.RLock()
 sessions_file = pathlib.Path("sessions.json")
 sessions = json.loads(sessions_file.read_text()) if sessions_file.exists() else {}
@@ -47,7 +49,7 @@ def prompt(request, stop):
             temp.write_text(json.dumps(sessions))
             temp.replace(sessions_file)
     log("resumed" if resumed else "started", sid, text)
-    if "VERIFY_ROUTINE_TOOLS" in text and "Scheduled routine:" not in text:
+    if "VERIFY_ROUTINE_TOOLS" in text and not has(text, "routine"):
         try:
             verify_routine_tools()
             log("tools_verified", sid, "Routine MCP lifecycle")

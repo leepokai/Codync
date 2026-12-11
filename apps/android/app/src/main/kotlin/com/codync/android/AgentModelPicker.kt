@@ -162,7 +162,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
         }
     }
     if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = loginProfile.orEmpty()) }
-    CodyncDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED, cancel = "OK") { emptyList() }
+    NoticeDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED)
 }
 
 /** [agents] as the Agent pickers list them, one row per login ("(not installed)" after an agent that isn't;

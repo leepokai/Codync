@@ -330,6 +330,7 @@ impl App {
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
+                self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.agent_management = v["agentManagement"] == true;
                 self.screen = v["screen"].clone();
@@ -613,7 +614,7 @@ mod tests {
         let mut app = test_app();
         app.upsert_bot(&json!({"id":"b", "fastMode":true}));
         assert!(app.bots["b"].fast_mode);
-        assert!(FIELDS.contains(&Field::Fast));
+        assert!(FIELDS.contains(&Field::Fast(crate::tui::app::Scope::Chat)));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
+use crate::prompt::{NoteKind, note};
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot-profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
-const PROFILE_AGAIN: &str = "Your context was summarized. This is your full, current profile and memory; it replaces any earlier bot profile in this conversation.";
+const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
 
 impl Actor {
     /// This session's frozen instructions (reads memory files when re-rendering).
@@ -93,13 +94,20 @@ impl Actor {
         for reminder in reminders {
             prompt = format!("{prompt}\n\n{reminder}");
         }
+        if own_chat
+            && known
+            && let Some(news) = crate::chat::team::conversation::take_news(&self.hub.store, &self.cfg.id)
+        {
+            prompt = format!("{news}\n\n{prompt}");
+        }
         // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
         // custom command gets the message as written.
         if own_chat
             && known
             && let Some(lines) = work::lines(&self.hub, &self.cfg, "Your")
         {
-            prompt = format!("{prompt}\n\n[Codync: {lines}]");
+            // Task titles are the bot's words: the box goes in as outside words.
+            prompt = format!("{prompt}\n\n{}", NoteKind::EventBox.element().data(&lines));
         }
         Ok(prompt)
     }
@@ -109,8 +117,11 @@ impl Actor {
     pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
         if self.cfg.is_thread() {
-            // Another computer's request holds the thread's turn to its ceiling.
-            self.hub.ceilings.set(&self.cfg.id, work::access_of(&self.hub, &self.cfg));
+            // An app's thread is held to its ceiling. A group chat's ceiling is its room turn's (another computer's
+            // request), set as the queue took the turn: not to be overwritten here.
+            if !self.cfg.is_group_chat() {
+                self.hub.ceilings.set(&self.cfg.id, work::access_of(&self.hub, &self.cfg));
+            }
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.
             self.routine_deadline = match &self.task_source {
@@ -154,12 +165,8 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        let team_turn = if self.in_request() {
-            crate::chat::team::Turn::Request
-        } else {
-            crate::chat::team::Turn::Chat(self.reply_hops.unwrap_or(0))
-        };
-        self.hub.team.start_turn(&self.cfg.id, team_turn);
+        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
+        self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
         if hidden {
             self.hidden_turn();
         } else {
@@ -469,12 +476,11 @@ impl Actor {
             && let Some(mut e) = self.hub.store.entry(&id)
         {
             let text = e.data["text"].as_str().map(str::to_owned);
-            // A pass stays in the trace: neither a room nor the user sees it (a bot request's reply goes back as it
-            // is, from a thread too). A routine's pass may follow a line of text and the run still says
-            // nothing.
+            // A pass stays in the trace: neither a room nor the user sees it. A routine's pass may follow a line of
+            // text and the run still says nothing.
             let pass: fn(&str) -> bool =
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
-            if self.in_request() || !text.as_deref().is_none_or(pass) {
+            if !text.as_deref().is_none_or(pass) {
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
                 final_text = text;
@@ -749,15 +755,9 @@ impl Actor {
         matches!(self.task_source, Source::Routine { .. })
     }
 
-    /// The turn is a thread's whose task is another bot's request.
-    pub(super) fn in_request(&self) -> bool {
-        matches!(self.task_source, Source::Request { .. })
-    }
-
-    /// The turn is the bot's own (a thread on the bot's own work counts): not a room's, a routine's run or another
-    /// bot's request.
+    /// The turn is the bot's own (a thread on the bot's own work counts): not a room's or a routine's run.
     pub(super) fn in_own_chat(&self) -> bool {
-        self.active_group.is_none() && !self.in_routine() && !self.in_request()
+        self.active_group.is_none() && !self.in_routine()
     }
 
     /// What started the turn that is starting or running. A thread's turn is what its task came from.
@@ -768,10 +768,11 @@ impl Actor {
             match group.asked.kind {
                 crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
                 // As the same turns in the bot's own chat.
-                crate::chat::group::TurnKind::Report => TurnSource::Host,
+                crate::chat::group::TurnKind::Report | crate::chat::group::TurnKind::Question => TurnSource::Host,
+                crate::chat::group::TurnKind::Request | crate::chat::group::TurnKind::Reply => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }
-        } else if self.in_request() || self.reply_hops.is_some() {
+        } else if self.reply_hops.is_some() {
             TurnSource::Bot
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)
@@ -786,7 +787,7 @@ fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Ve
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
     let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
-        texts.push(format!("[Codync: {}]", work::EACH_TURN));
+        texts.push(note(NoteKind::EachTurn, work::EACH_TURN));
     }
     (owed, texts)
 }
@@ -853,11 +854,11 @@ mod tests {
         let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         let current = context::render(&hub.store, &bot);
         let precedence = Missing::Precedence.text();
-        let each_turn = format!("[Codync: {}]", work::EACH_TURN);
+        let each_turn = note(NoteKind::EachTurn, work::EACH_TURN);
         // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
         assert_eq!(reminders("", &[], false, true).1, std::slice::from_ref(&precedence));
         let (owed, own) = reminders("", &[], true, true);
-        assert_eq!((own.first(), own.len()), (Some(&precedence), 4), "{own:?}");
+        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
         assert!(!own.contains(&each_turn), "the whole box brief goes instead");
         // Told once: the next turns carry the box's line alone, as a current session's do.
         assert_eq!(reminders("", &owed, true, true), (Vec::new(), vec![each_turn.clone()]));
@@ -879,7 +880,7 @@ mod tests {
         context::mark_told(&hub.store, "b1", &old, &[Missing::FollowUp]).unwrap();
         let next = context::resolve(&hub.store, &bot, "s1").unwrap();
         assert!(reminders(&next.system, &next.told, true, true).0.is_empty(), "told once, not each turn");
-        context::refresh(&hub.store, "b1", "s1").unwrap();
+        context::invalidate(&hub.store, "b1").unwrap();
         let fresh = context::resolve(&hub.store, &bot, "s1").unwrap();
         assert!(fresh.told.is_empty() && fresh.system.contains(crate::routines::BRIEF));
     }

@@ -359,7 +359,7 @@ struct BotListView: View {
                 GroupEditorView(group: target.group).environment(store)
             }
         }
-        .codyncDialog("Delete \(confirmDelete?.bot.name ?? "bot")?",
+        .confirmation("Delete \(confirmDelete?.bot.name ?? "bot")?",
                       isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                       message: confirmDelete?.bot.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are.") {
             let item = confirmDelete
@@ -367,7 +367,7 @@ struct BotListView: View {
                 if let item { accounts.store(for: item.ref.computerId)?.delete(item.bot) }
             }]
         }
-        .codyncDialog("Start a new session?",
+        .confirmation("Start a new session?",
                       isPresented: Binding(get: { confirmNewSession != nil }, set: { if !$0 { confirmNewSession = nil } }),
                       message: "The conversation stays here, but the agent starts with a fresh context.") {
             let item = confirmNewSession

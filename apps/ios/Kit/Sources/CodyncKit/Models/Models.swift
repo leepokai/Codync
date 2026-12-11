@@ -60,6 +60,12 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+    /// and "Created routine" (no `runId`) name a routine too.
+    public var routineRun: String? {
+        kind == "notice" && data.runId != nil && data.retry == nil && data.style != "error" ? data.routineId : nil
+    }
+
     /// A message a reply can quote: the user's or a final bot reply, once the computer has it.
     public var isReplyable: Bool {
         (kind == "user" || (kind == "agent" && data.final == true)) && !id.hasPrefix("local-")
@@ -440,6 +446,9 @@ public struct Hello: Codable, Sendable {
     /// A thread the user picked an agent for can follow its bot again (`setThreadModel` with `follow`). Missing on
     /// older hosts.
     public var threadFollow: Bool?
+    /// A thread's permissions, Fast mode and compaction change from its model panel (`setThreadOptions`), and Thread
+    /// settings carry their own (`Bot.threadMode`…). Missing on older hosts.
+    public var threadOptions: Bool?
     /// A message every agent was out of usage for goes out again on its own once a limit resets (`setAutoResend`, on
     /// by default). Missing on older hosts, which have no switch.
     public var autoResend: Bool?
@@ -525,6 +534,10 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var threadAgent: BotFallback?
     /// Nil where the host has no Thread settings (an older one), so neither it nor `threadAgent` is sent.
     public var threadFallbacks: [BotFallback]?
+    /// With Thread settings on, the threads' permissions, Fast mode and compaction; nil: the chat's (`threadsMode`…).
+    public var threadMode: String?
+    public var threadFastMode: Bool?
+    public var threadCompaction: CompactionThreshold?
     public var pinned: Bool?
     public var hidden: Bool?
     public var notify: Bool?
@@ -598,6 +611,9 @@ public struct BotDraft: Codable, Hashable, Sendable {
         selfFallbacks = bot.selfFallbacks
         threadAgent = bot.threadAgent
         threadFallbacks = bot.threadFallbacks
+        threadMode = bot.threadMode
+        threadFastMode = bot.threadFastMode
+        threadCompaction = bot.threadCompaction
         pinned = bot.pinned
         hidden = bot.hidden
         notify = bot.notify
@@ -677,7 +693,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
         }
         follow(\.name); follow(\.description); follow(\.avatarColor); follow(\.avatarShape); follow(\.backend)
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
-        follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks); follow(\.pinned); follow(\.hidden)
+        follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks);
+        follow(\.threadMode); follow(\.threadFastMode); follow(\.threadCompaction); follow(\.pinned); follow(\.hidden)
         follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)

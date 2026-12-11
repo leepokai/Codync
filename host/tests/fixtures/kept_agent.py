@@ -7,6 +7,8 @@
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
 import json, os, subprocess, sys, threading, time
 
+from prompt_tags import check, unwrap
+
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n")
     sys.stdout.flush()
@@ -86,7 +88,7 @@ for line in sys.stdin:
     elif meth in ("session/new", "session/load"):
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"sessionId": sid} if meth == "session/new" else {}})
     elif meth == "session/prompt":
-        text = "".join(b.get("text", "") for b in m["params"]["prompt"])
+        text = unwrap(check("".join(b.get("text", "") for b in m["params"]["prompt"])))
         threading.Thread(target=turn, args=(m["id"], text)).start()
     elif "id" in m:
         send({"jsonrpc": "2.0", "id": m["id"], "result": {}})

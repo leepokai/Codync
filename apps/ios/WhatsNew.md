@@ -6,6 +6,23 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.1
+### zh-Hant
+- 機器人之間的訊息現在是一個對話：從聊天裡的那一行點進去就能看，也能自己加入發言。需要更新到這一版才能繼續使用。
+- 同一個機器人的 thread 可以直接互傳訊息，不必經過聊天；收到的訊息標示來自哪個 thread。Limits 新增「限制 thread 之間的訊息」。
+- 同一個例行任務連續執行時，聊天裡只顯示一行並標上次數。
+- thread 的模型面板底部現在可以直接改權限模式、Fast 和摘要時機，跟聊天的一樣；開啟「Thread 設定」時改的是所有 thread 的設定，聊天不受影響。Thread 設定也有自己的權限模式、Fast 和摘要時機。
+- 確認對話框（刪除、停止、登出、重新開始等）與錯誤提示改用 iPhone 系統的對話框；點對話框外面即可取消。
+- Thread 頁面上，工作的分支或資料夾改到右上角「⋯」選單（取代「複製資料夾路徑」），點一下就複製路徑；輸入框那一列不再被擠掉。
+
+### en-US
+- Messages between bots are now a conversation: open it from its line in the chat, and join in yourself. This version is required to keep using Codync.
+- Threads of one bot can now message each other directly, without going through the chat; each message says which thread sent it. Limits gets Limit messages between threads.
+- A routine that runs again and again now takes one line in the chat, with a count.
+- A thread's model panel now ends in the same controls as the chat's: change its permissions, Fast mode and when it's summarized right there. With Thread settings on, a change goes to all the bot's threads; the chat stays as it is. Thread settings get their own permissions, Fast mode and summarizing.
+- Confirmations (delete, stop, sign out, start over and the like) and error notices now use the iPhone's system dialogs; tap outside one to cancel.
+- On a thread's page, the branch or folder it works in moved to the ⋯ menu at the top right (in place of Copy folder path); tap it to copy the path. The message box's row no longer gets cut off.
+
 ## 2.60.0
 ### zh-Hant
 - Extensions 的 Agents 可以管理每個 agent 在這台電腦上的狀態：停用後不會出現在新的 agent 選擇裡（已設定的 bot 照常執行，停用前會先告訴你哪些 bot、thread 或備援還在用它）；常用的可以置頂（置頂只留這台裝置）；Codync 自己安裝的 agent 可以直接卸載，仍被使用時會攔下並說明是誰。還沒安裝的 registry agent 照常可用。

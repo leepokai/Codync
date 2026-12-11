@@ -106,7 +106,7 @@ private fun taken(own: Login, list: List<Fallback>, but: Int): List<Login> = lis
             else "If {agent} runs out of usage or can't answer, the bot carries on with the next one. Chat, memory and workspace carry over.")
             .replace("{agent}", backendName(state, own.backend)), style = Type.caption, color = Palette.secondary)
     }
-    CodyncDialog("Fallbacks", about, { about = false }, ABOUT_FALLBACKS, cancel = "OK") { emptyList() }
+    NoticeDialog("Fallbacks", about, { about = false }, ABOUT_FALLBACKS)
 }
 
 /** One fallback: its place, its agent, model and login picked in place ([taken] is the rest of the chain's logins; the other

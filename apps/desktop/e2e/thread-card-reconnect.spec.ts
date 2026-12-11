@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
 import { attach } from './sandbox.ts'
 
-const fixture = `/@fs${resolve(__dirname, 'thread-card-reconnect-fixture.tsx')}`
+const fixturePath = resolve(__dirname, 'thread-card-reconnect-fixture.tsx').replace(/\\/g, '/')
+const fixture = fixturePath.startsWith('/') ? `/@fs${fixturePath}` : `/@fs/${fixturePath}`
 type Fixture = Awaited<ReturnType<typeof import('./thread-card-reconnect-fixture.tsx').mount>>
 
 declare global {

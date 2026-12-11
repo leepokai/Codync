@@ -89,6 +89,14 @@ jobs:
             fi
           } > "$RUNNER_TEMP/prompt.txt"
 
+      # No tools: no shell commands and no web search, so the model can only answer the schema. codex-args may not
+      # touch `features` under drop-sudo, but the action keeps a config.toml already in Codex's home and adds its proxy.
+      - name: Turn off Codex's tools
+        run: |
+          mkdir -p ~/.codex
+          printf '%s\n' 'web_search = "disabled"' '[features]' 'shell_tool = false' 'unified_exec = false' \
+            > ~/.codex/config.toml
+
       # Last step of the job, as the action's security guide asks. No checkout: the PR's code is never on this runner.
       - name: Classify
         id: codex
@@ -97,9 +105,6 @@ jobs:
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           codex-version: 0.175.0
-          # No tools: no shell commands and no web search, so the model can only answer the schema.
-          codex-args: >-
-            ["-c", "web_search=\"disabled\"", "-c", "features.shell_tool=false", "-c", "features.unified_exec=false"]
           model: gpt-6-luna
           effort: low
           permission-profile: ":read-only"

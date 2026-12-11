@@ -199,7 +199,8 @@ pub enum Cmd {
 /// Work waiting on the actor, and the pause generation it was admitted under.
 ///
 /// `start_turn` admits with `epoch` for work whose permission is the moment it was queued. A generation read
-/// at start time would compare the epoch with itself. A `BotRequest` keeps `pause_epoch` from when it was made.
+/// at start time would compare the epoch with itself. A `BotRequest` keeps `pause_epoch` from when it was made, and
+/// its room turn carries it (`Asked::pause_epoch`) into the queue's stamp.
 pub(super) struct Admitted {
     pub item: Queued,
     pub epoch: u64,

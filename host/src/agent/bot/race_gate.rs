@@ -29,6 +29,9 @@
 //!   the queue it must leave for the resume.
 //! - `before_cmd` — the actor has read a command and has not acted on it. A pause can close
 //!   admission in that gap, so a click, an answer or a grant is read while the bot is paused.
+//! - `after_request_begun` — a request's room turn has passed its admission (`chat::team::Requests::begin`)
+//!   and its room command is not queued. A pause and a resume can both finish before the queue
+//!   stamps the turn with the generation it was admitted under.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

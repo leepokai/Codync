@@ -795,6 +795,13 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(true, None, "paused");
         }
+        // No prompt went out, so the request this turn took up never started: its sender hears that, not "partial work
+        // may have happened" (`conversation::turn_ended` would settle it as a turn that began).
+        if let Some(id) = self.active_group.as_ref().and_then(|turn| turn.asked.request.clone())
+            && let Some(request) = self.hub.team.take(&id)
+        {
+            request.fail(&crate::chat::team::no_reply::not_started("this bot is paused"));
+        }
         self.complete_group(Err(anyhow::anyhow!("this bot is paused")));
         let mut told = !self.turn_entries.is_empty();
         for id in std::mem::take(&mut self.turn_entries) {

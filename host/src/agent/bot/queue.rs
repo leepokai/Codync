@@ -333,6 +333,9 @@ impl Actor {
         let epoch = match &item {
             // A fresh read here would admit a step under a pause that landed after its guard.
             Queued::WorkflowStep { sent_epoch, .. } => *sent_epoch,
+            // A request keeps the generation its admission compared (`Requests::begin`): a pause and a resume that
+            // both finished while its room turn waited must refuse it, where a fresh read would admit it.
+            Queued::Group(turn) => turn.asked.pause_epoch.unwrap_or_else(|| self.hub.pause.epoch(self.cfg.owner())),
             _ => self.hub.pause.epoch(self.cfg.owner()),
         };
         Admitted { item, epoch }

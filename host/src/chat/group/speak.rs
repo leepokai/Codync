@@ -206,14 +206,14 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
         // A host going down starts none: it stays queued, and the next start sends it again.
-        Why::Request(id) => {
-            (!hub.routines.stopping()).then(|| hub.team.begin(hub, id)).flatten().map(|(prompt, access, hops)| {
-                let mut asked = Asked::of(TurnKind::Request, Some(prompt), hops);
-                asked.access = access;
-                asked.request = Some(id.clone());
-                asked
-            })
-        }
+        Why::Request(id) => (!hub.routines.stopping()).then(|| hub.team.begin(hub, id)).flatten().map(|begun| {
+            let mut asked = Asked::of(TurnKind::Request, Some(begun.prompt), begun.hops);
+            asked.access = begun.access;
+            // The generation the request passed, not the one its turn will be stamped with.
+            asked.pause_epoch = Some(begun.pause_epoch);
+            asked.request = Some(id.clone());
+            asked
+        }),
         Why::Reply(reply) => {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
@@ -248,6 +248,12 @@ pub(super) async fn run(
         }
     };
     let follow_up = what.kind == TurnKind::FollowUp;
+    // A request's turn has passed its admission (`Requests::begin`) and its room command isn't queued yet: a pause and
+    // a resume that both finish in this gap must still refuse it, so the generation it was admitted under is the one
+    // the queue stamps it with (`Asked::pause_epoch`).
+    if what.kind == TurnKind::Request {
+        crate::agent::bot::race_gate::wait("after_request_begun").await;
+    }
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
     let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
     if follow_up {

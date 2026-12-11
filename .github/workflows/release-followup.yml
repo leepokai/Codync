@@ -72,11 +72,13 @@ jobs:
             git push origin --delete "$branch" || echo "::warning::$branch was already gone"
           done
 
-  # The runs of a version tag (head_branch is the tag); dev's and pull requests' runs are theirs to watch.
+  # The runs of a version tag (head_branch is the tag); dev's and pull requests' runs are theirs to watch. The release
+  # gate is not a tag's run (it follows the uploads and updates `latest` on the default branch): any failure of it counts.
   release-run-failed:
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' &&
-      startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.event == 'push'
+      ((startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.event == 'push') ||
+      github.event.workflow_run.name == 'Release gate')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -88,7 +90,8 @@ jobs:
           TAG: ${{ github.event.workflow_run.head_branch }}
           URL: ${{ github.event.workflow_run.html_url }}
         run: |
-          title="$WORKFLOW failed for $TAG"
+          # The gate's runs sit on the default branch, not a tag: no tag in its title.
+          if [ "$WORKFLOW" = "Release gate" ]; then title="$WORKFLOW failed"; else title="$WORKFLOW failed for $TAG"; fi
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Failed again: $URL"

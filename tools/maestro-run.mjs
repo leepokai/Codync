@@ -257,7 +257,13 @@ async function main() {
   let failed = 0
   try {
     for (const [i, run] of runs.entries()) {
-      const setup = run.setup && !values['dry-run'] ? await startSetup(run.setup, box) : null
+      // A setup that fails fails its run only: the runs after it still go.
+      const setup = run.setup && !values['dry-run'] ? await startSetup(run.setup, box).catch((error) => error) : null
+      if (setup instanceof Error) {
+        console.error(`\n== Maestro run ${i + 1}/${runs.length}: ${run.flows.map((f) => f.file).join(', ')} not run: ${setup.message}`)
+        failed += 1
+        continue
+      }
       const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env, ...setup?.env }
       for (const flow of run.flows) for (const [k, v] of Object.entries(flow.env)) if (v === null && process.env[k]) env[k] = process.env[k]
       const files = run.flows.map((f) => join(flowsDir, f.file))

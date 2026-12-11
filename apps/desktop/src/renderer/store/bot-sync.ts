@@ -534,6 +534,11 @@ export class BotSync extends BotMirror {
   protected latestHostRevision(): number {
     let latest = Math.max(this.rev, this.threadTranscripts.latestHostRevision())
     for (const bot of this.bots.values()) latest = Math.max(latest, bot.rev)
+    for (const entries of this.entries.values()) {
+      for (const entry of entries) {
+        if (!entry.id.startsWith('local-')) latest = Math.max(latest, entry.rev)
+      }
+    }
     for (const { rev } of this.artifacts.byId.values()) latest = Math.max(latest, rev ?? 0)
     return latest
   }

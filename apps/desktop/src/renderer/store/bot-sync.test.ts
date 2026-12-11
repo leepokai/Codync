@@ -2069,7 +2069,10 @@ for (const stop of ['stream closes', 'mirror refetches', 'replay times out'] as 
       assert.equal(requests.at(-1), 0)
       send({ type: 'hello', hostId: 'host', rev: 380, catchUp: 1 })
     }
-    if (stop === 'replay times out') t.mock.timers.tick(20_000)
+    if (stop === 'replay times out') {
+      t.after(() => storage.delete('codync-mirror-local-stream'))
+      t.mock.timers.tick(20_000)
+    }
     assert.equal(await reveal, undefined)
     finishReplay()
     await nextTurn()
@@ -2145,6 +2148,43 @@ test('a task card search stops when a history page does not move the cursor', { 
   assert.deepEqual(historyCalls.map(({ body }) => body.beforeSeq), [recent.seq])
   assert.equal(store.canLoadOlder('a'), true)
 })
+
+for (const page of ['accepted', 'aborted', 'stale'] as const) {
+  test(`only an accepted history page affects rollback detection (${page})`, { timeout: 5000 }, async (t) => {
+    let answer!: (result: { entries: Entry[] }) => void
+    const { store, connect, send, requests } = storeWithStream(t, async (method) => {
+      if (method !== 'history') return hostHello
+      return new Promise((resolve) => { answer = resolve })
+    }, `older-page-${page}`)
+    const recent = chatRow(203)
+    const card = taskCard(1)
+    const edited = { ...card, rev: recent.rev + 2, data: { ...card.data, text: 'Discarded edit' } }
+    await connect(recent.rev, 1)
+    send({ type: 'entry', entry: recent })
+    const epoch = store.syncEpoch
+    const target = new AbortController()
+    const search = store.cardOf('a', card.data.task!, target.signal)
+    if (page === 'aborted') target.abort()
+    if (page === 'stale') await connect(edited.rev, 0)
+    answer({ entries: [edited] })
+    assert.deepEqual(await search, page === 'accepted' ? edited : undefined)
+    await nextTurn()
+    assert.deepEqual(store.allEntries('a'), page === 'accepted' ? [edited, recent] : [recent])
+
+    const restoredRev = recent.rev + 1
+    await connect(restoredRev, 0)
+    await nextTurn()
+    assert.deepEqual(requests, page === 'accepted'
+      ? [0, recent.rev, 0] : page === 'stale' ? [0, recent.rev, recent.rev] : [0, recent.rev])
+    assert.equal(store.syncEpoch, epoch + (page === 'accepted' ? 1 : 0))
+    if (page === 'accepted') {
+      send({ type: 'hello', hostId: 'host', rev: restoredRev, catchUp: 2 })
+      send({ type: 'entry', entry: card })
+      send({ type: 'entry', entry: recent })
+      assert.deepEqual(store.allEntries('a'), [card, recent])
+    }
+  })
+}
 
 test('#606 B a same-nonce retry preserves the loaded history boundary and saved attachment', { timeout: 5000 }, async (t) => {
   const { store, entry, local, recent, older, refetch, sends, uploads, historyCalls, confirmedCount } = await storeWithRecentWindow(t)

@@ -15,7 +15,7 @@ on:
       - "host/**"
       - "tools/maestro-run.mjs"
       - "tools/ci-e2e-*.sh"
-      - "tools/ci-android-instrumented.sh"
+      - "tools/ci-android-instrumented*"
   push:
     branches: [dev]
     paths:
@@ -27,7 +27,7 @@ on:
       - "host/**"
       - "tools/maestro-run.mjs"
       - "tools/ci-e2e-*.sh"
-      - "tools/ci-android-instrumented.sh"
+      - "tools/ci-android-instrumented*"
   schedule:
     - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
   workflow_dispatch:
@@ -168,7 +168,8 @@ jobs:
   android:
     needs: [android-build, host]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # tasks.yaml alone takes 8 to 12 minutes on this emulator, and a failed flow runs twice.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

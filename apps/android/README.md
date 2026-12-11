@@ -138,7 +138,7 @@ work.
 CI runs both on every pull request and push to `dev` that touches the app or the
 host (`.github/workflows/mobile-e2e.yml`): the instrumented suite through
 `am instrument` (`tools/ci-android-instrumented.sh`), with the `Live*` suites
-skipped, and every Maestro flow CI can run on six emulators
+and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack.md#phones-in-ci)).
 
 Use the [shared test emulator](../../docs/guides/dev-app.md#worktree-sandboxes),

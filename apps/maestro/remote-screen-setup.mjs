@@ -23,16 +23,21 @@ const { screen } = await api('hello')
 await api('setScreenEnabled', { enabled: true })
 const standIn = spawn(process.execPath, [resolve(import.meta.dirname, '../desktop/e2e/screen-helper-stand-in.mjs'), join(home, 'screen.sock')],
   { stdio: ['ignore', 'pipe', 'inherit'] })
-const stop = async () => {
-  standIn.kill('SIGTERM')
-  await api('setScreenEnabled', { enabled: screen.enabled }).catch(() => {})
-  process.exit(0)
-}
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, stop)
-standIn.once('exit', (code) => {
+const ended = (code) => {
   console.error(`the stand-in screen helper ended (${code})`)
   process.exit(1)
-})
+}
+// The stand-in ending on our own SIGTERM is no failure, and must not exit before Remote screen is put back.
+const stop = async (status = 0) => {
+  standIn.off('exit', ended)
+  standIn.kill('SIGTERM')
+  await api('setScreenEnabled', { enabled: screen.enabled }).catch(() => {})
+  process.exit(status)
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stop())
+// A setup that fails leaves nothing behind either.
+process.on('uncaughtException', (error) => { console.error(error); stop(1) })
+standIn.once('exit', ended)
 // Ready once the host has the stand-in's display: the phone's viewer opens on it.
 for await (const line of createInterface({ input: standIn.stdout })) if (line === 'ready') break
 for (let tries = 0; !(await api('hello')).screen.connected; tries += 1) {

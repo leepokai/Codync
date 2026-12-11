@@ -45,8 +45,7 @@ mod tests {
     #[tokio::test]
     async fn starts_take_turns_only_until_the_database_is_there() {
         assert!(turn("claude").await.is_none(), "another agent waited for omp's turn");
-        let dir = std::env::temp_dir().join(format!("codync-agent-first-session-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::TempDir::new("codync-agent-first-session");
         let db = dir.join("agent.db");
         let turns = Arc::default();
         let first = turn_until(&db, &turns).await.expect("a turn while there is no database");
@@ -55,7 +54,6 @@ mod tests {
         drop(first);
         std::fs::write(&db, "").unwrap();
         assert!(turn_until(&db, &turns).await.is_none(), "a start waited once the database was there");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

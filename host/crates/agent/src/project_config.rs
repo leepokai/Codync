@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn finds_each_agents_files_and_each_skill_on_its_own() {
-        let project = std::env::temp_dir().join(format!("codync-agent-project-{}", uuid::Uuid::new_v4()));
+        let project = crate::TempDir::new("codync-agent-project");
         std::fs::create_dir_all(project.join(".claude/skills/review")).expect("skills");
         std::fs::create_dir_all(project.join(".claude/skills/deploy")).expect("skills");
         std::fs::create_dir_all(project.join(".codex")).expect("codex");
@@ -189,6 +189,5 @@ mod tests {
             ]
         );
         assert_eq!(find(&project.join("missing")), [] as [Found; 0]);
-        std::fs::remove_dir_all(project).expect("cleanup");
     }
 }

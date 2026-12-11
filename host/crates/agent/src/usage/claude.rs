@@ -187,8 +187,7 @@ mod tests {
     #[tokio::test]
     async fn usage_is_read_from_the_subscription_when_claude_code_is_routed_elsewhere() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("codync-claude-usage-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::TempDir::new("codync-claude-usage");
         let claude = dir.join("claude");
         std::fs::write(
             &claude,
@@ -211,13 +210,12 @@ echo '{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"week
         )
         .unwrap();
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let _path = crate::backends::TestSearchPath::set(dir.clone());
+        let _path = crate::backends::TestSearchPath::set(dir.to_path_buf());
         let routed = vec![
             ("ANTHROPIC_AUTH_TOKEN".to_owned(), "gateway-token".to_owned()),
             ("CLAUDE_CODE_USE_BEDROCK".to_owned(), "1".to_owned()),
         ];
         let windows = collect(routed).await;
-        std::fs::remove_dir_all(&dir).ok();
         let windows = windows.expect("the subscription's limits, not the gateway's token costs");
         assert_eq!(windows[0].id, "seven_day");
         assert!((windows[0].percent - 43.0).abs() < f64::EPSILON);

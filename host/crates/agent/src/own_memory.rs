@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn folder_settings_keep_what_the_user_set() {
-        let dir = std::env::temp_dir().join(format!("codync-agent-own-memory-{}", uuid::Uuid::new_v4()));
+        let dir = crate::TempDir::new("codync-agent-own-memory");
         let file = dir.join(".qwen/settings.json");
         std::fs::create_dir_all(dir.join(".qwen")).expect("dir");
         std::fs::write(&file, r#"{"model": {"name": "qwen3"}, "memory": {"other": 1}}"#).expect("settings");
@@ -125,7 +125,6 @@ mod tests {
         assert_eq!(settings()["memory"], json!({"other": 1}), "kept on, Qwen Code's own setting applies again");
         set_in_folder("codex", &dir.join("none"), false).expect("set");
         assert!(!dir.join("none").exists(), "nothing for other harnesses");
-        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]

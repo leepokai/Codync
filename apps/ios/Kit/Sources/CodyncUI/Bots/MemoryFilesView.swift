@@ -32,10 +32,12 @@ struct MemoryFilesList: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 6)
             .codyncSheet(item: $open) { sheet in content(sheet) }
-            .codyncDialog("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            .confirmation("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                           message: "No bot or dreaming will write it back.") {
-                [DialogAction("Delete", destructive: true) {
-                    if let file = deleting { memory.editInPlace(.delete(file: file.name, base: file.hash), shared: shared) }
+                // Taken now: the system dialog clears `deleting` before it runs the action.
+                let target = deleting
+                return [DialogAction("Delete", destructive: true) {
+                    if let file = target { memory.editInPlace(.delete(file: file.name, base: file.hash), shared: shared) }
                 }]
             }
         if live.isEmpty {

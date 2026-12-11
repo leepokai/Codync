@@ -93,12 +93,12 @@ internal fun cloudStateLabel(state: String): String = when {
     CodyncSheet(keyFor, { keyFor = null }) { CloudKeySheet(it, offer, state, store) }
     NameDialog(naming, "Name", { naming = null }, { it.take(CLOUD_NAME_LIMIT) })
     val snapshots = lastOf(confirmSnapshots)
-    CodyncDialog("Delete snapshots?", confirmSnapshots != null, { confirmSnapshots = null },
+    ConfirmationDialog("Delete snapshots?", confirmSnapshots != null, { confirmSnapshots = null },
         "Erases your cloud computer's earlier saved states and its backup. The computer and what's on it now stay.") {
         listOf(DialogAction("Delete", destructive = true) { snapshots?.let { store.deleteCloudSnapshots(it.cloudComputerId) } })
     }
     val deleting = lastOf(confirmDelete)
-    CodyncDialog(tr("Delete {name}?").replace("{name}", deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
+    ConfirmationDialog(tr("Delete {name}?").replace("{name}", deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
         if (deleting?.imported == true) "Takes it out of Codync. The machine and what's on it stay in your provider account."
         else "Erases everything on it: bots, chats, files and sign-ins. This can't be undone.") {
         listOf(DialogAction("Delete", destructive = true) { deleting?.let { store.deleteCloudComputer(it.cloudComputerId) } })

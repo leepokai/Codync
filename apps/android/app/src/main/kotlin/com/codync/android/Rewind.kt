@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.codync.android.core.AppVersion
 import com.codync.android.core.Entry
-import com.codync.android.design.CodyncDialog
+import com.codync.android.design.ConfirmationDialog
 import com.codync.android.design.DialogAction
 import com.codync.android.design.MenuItem
 import com.codync.android.design.tr
@@ -87,8 +87,8 @@ internal fun AppStore.rewind(target: RewindTarget, folder: Boolean) = action("re
         tr("Messages to other bots, tasks, routines and files made since stay."),
         if (folder) tr("Rewind with folder also brings the bot's folder back to how it was then.") else null,
     ).joinToString(" ")
-    CodyncDialog("Rewind to this message?", target != null, dismiss, message) {
-        val shown = target ?: return@CodyncDialog emptyList()
+    ConfirmationDialog("Rewind to this message?", target != null, dismiss, message) {
+        val shown = target ?: return@ConfirmationDialog emptyList()
         listOfNotNull(
             if (folder) DialogAction("Rewind with folder") { store.rewind(shown, folder = true) } else null,
             DialogAction("Rewind") { store.rewind(shown, folder = false) },

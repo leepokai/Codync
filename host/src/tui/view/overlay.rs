@@ -143,7 +143,6 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::UsageChooser { row, .. } => usage_chooser(buf, area, app, *row),
         Overlay::Pair(code) => pair(buf, area, app, code),
         Overlay::Memory(m) => super::super::sheets::memory(buf, area, app, m),
-        Overlay::BotChat(c) => super::bot_chat::bot_chat(buf, area, app, c),
         Overlay::Thread(s) => super::thread::thread_details(buf, area, app, s),
         Overlay::Plan(p) => super::plan::plan(buf, area, app, p),
         Overlay::CutIn(c) => super::work::cut_in(buf, area, app, c),

@@ -1,5 +1,8 @@
 # Bots, projects and threads
 
+> Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+
 Status (2026-11-30): every part below is built on `dev`; only [Open](#open) is left for the owner. Since then, threads also get computer use and Manage the team when their bot has them (under the computer lock and the team lock), a thread waiting on the user keeps its seat (2.55.0), group turns run in a member's chat in the group, and **Threads at once** can be Unlimited; how it all fits now: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). One plan for where a bot lives, where its work happens and what a thread is given. It replaces
 the separate "bot home and projects" and "thread profile" plans. Answers part of stage A in
 [personal agent: daily and project work](personal-agent-experience.md). What is built, decided or only proposed:
@@ -406,7 +409,7 @@ Besides the agent's own tools (files, shell, web) and what the agent loads from 
 
 | Server | A thread lists | A thread doesn't list |
 | --- | --- | --- |
-| `chat` | `ask_chat` (a thread on the bot's own task), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `tell_thread`, `work_status`, `recall_task`, the profile and fallback tools |
+| `chat` | `ask_chat` (a thread on the bot's own task), its own `tell_thread` and `work_status` ([to its siblings](../features/work.md#threads-talking-to-each-other)), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, the chat's `tell_thread` and `work_status`, `recall_task`, the profile and fallback tools |
 | `memory` | `search_memory`, `read_memory`, `search_history`, `edit_memory` (writes the bot's memory as the thread's own turn, as today) | |
 | connectors, Composio, `workflows` | as the bot has them | |
 | `routines`, `team` | only on a routine's run or a request (table above) | otherwise |

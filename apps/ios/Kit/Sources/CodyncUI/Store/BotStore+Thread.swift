@@ -21,7 +21,7 @@ extension BotStore {
         lastSentNonce = nonce
         var data = EntryData(text: trimmed, status: "sending", clientNonce: nonce)
         if !files.isEmpty {
-            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: Int64($0.data.count)) }
+            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
             outgoingFiles[nonce] = files
         }
         var local = Entry(id: Entry.localId(nonce), seq: .max, botId: thread.threadId, rev: 0, kind: "user", turn: 0,
@@ -85,6 +85,16 @@ extension BotStore {
     /// it. Not replayed: the next pick sends its own.
     public func setThreadModel(botId: String, taskId: String, model: ThreadSetup.Model, login: AgentLogin? = nil) async throws {
         try await withLink { try await $0.setThreadModel(botId: botId, taskId: taskId, model: model, login: login) }
+    }
+
+    /// Whether a thread's permissions, Fast mode and compaction change in its model panel, and Thread settings carry
+    /// their own (`setThreadOptions`); false before hello or on older hosts.
+    public var changesThreadOptions: Bool { hello?.threadOptions == true }
+
+    /// Changes `botId`'s task `taskId`'s footer as `options` name it; sync brings its row (and with Thread settings on,
+    /// its bot) with it. Not replayed: the next change sends its own.
+    public func setThreadOptions(botId: String, taskId: String, _ options: ThreadOptions) async throws {
+        try await withLink { try await $0.setThreadOptions(botId: botId, taskId: taskId, options: options) }
     }
 
     /// Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts.

@@ -33,19 +33,22 @@ Built differently from the plan below, for now:
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
 - A memory notice is one line naming the files that changed, never their content: the bot reads them when they
-  matter, and a compaction renders the whole memory into its instructions again.
+  matter, and after a compaction it names them again (`memory::compacted`).
 - The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
   not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
-- The host compacts only Claude and Codex ahead of time; other harnesses keep their own timing. Codex's
-  compaction line in the chat has no summary, since Codex reports none; its handoff is built from the chat.
+- The host compacts ahead of time any harness that reports its context use (ACP `usage_update`): Claude and Codex
+  with `/compact`, another agent with the compaction command it lists (`codync_agent::compaction`), and one that
+  lists none by rolling over into a fresh conversation instead. An agent that never reports its use keeps its own
+  timing. Codex's compaction line in the chat has no summary, since Codex reports none; its handoff is built from
+  the chat.
 - The handoff card appears as soon as a rollover is due, not when the user returns, so it can be edited before
   the message that sends it.
 - A memory file changed outside every bot's turn (an editor, another program) is recorded without the checks or a
   chat line: the user owns their computer. A line of it, or its description, that fails the checks is left out of
   the opening.
 
-In one line: **memory records what makes the bot better next time (how the user wants work done, decisions, fixes, where things are, and the person), the transcript stays in the host, the opening stays frozen until
-compaction, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
+In one line: **memory records what makes the bot better next time (how the user wants work done, decisions, fixes, where things are, and the person), the transcript stays in the host, the opening stays frozen for the
+whole session, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
 
 ## Why redesign
 
@@ -324,7 +327,7 @@ The opening, in order:
 3. yours;
 4. this bot.
 
-It stays byte-identical until compaction or a new session.
+It stays byte-identical until a new session; a compaction keeps it.
 
 - **Claude transport.** Send the object form, which the adapter spreads into the SDK preset:
   `_meta: {"systemPrompt": {"append": …, "excludeDynamicSections": true}}`.
@@ -333,8 +336,8 @@ It stays byte-identical until compaction or a new session.
   - `excludeDynamicSections` moves the working directory, git status and similar per-session context into the
     first user message. The opening is then identical across a bot's chat, group turns and routines, and a new
     session reads the cache.
-- **Change the opening only at compaction or rollover.** Every change restarts the adapter's query and replays
-  history. Resume has had regressions, such as 2.1.288 dropping files a compaction had just restored.
+- **Change the opening only at rollover** (a new session); a compaction keeps it. Every change restarts the adapter's
+  query, ending its background work, and replays history. Resume has had regressions, such as 2.1.288 dropping files a compaction had just restored.
   - The SDK has undocumented mid-session invalidation hooks (`liveAppendSections`,
     `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`).
   - They are unstable and any re-render invalidates the system-prompt cache layer, so the design doesn't depend on
@@ -363,7 +366,7 @@ it offers (`Instructions` in `agent/bot`):
    `{"mode": "append", "content": [text]}` on `session/new` and `session/load` (the session's current snapshot). The
    agent keeps it at system level, across compaction.
 3. **Every other agent: the first message.** A `<bot-profile>` block precedes the first prompt of a new session, and each retry until a prompt carrying it succeeds (the snapshot's `unprompted`, kept across a host restart).
-   After a compaction the next prompt carries a fresh one that says it replaces any earlier profile, so the agent
+   After a compaction the next prompt carries it again, saying it replaces any earlier profile, so the agent
    never holds two versions that disagree. The compaction is the agent's `compaction_update`, or, for an agent
    that never sent one, its `usage_update.used` falling below half of a previous value of at least 20k. A stream's
    start reports zero use before the model has answered, which is not a reading (issue #496).
@@ -437,7 +440,7 @@ doubles the write cost on API billing.
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
-These are Early's rules. Each Claude Code or Codex bot has a **Summarize long chats** setting (`compaction` in its
+These are Early's rules. Each bot whose agent reports its context use has a **Summarize long chats** setting (`compaction` in its
 config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
 default is Auto: the host stays out and the harness compacts on its own.
 
@@ -459,10 +462,22 @@ The 40k headroom is the compaction turn itself (its prompt and a summary of abou
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
 the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
-lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept
-in `context.window.<bot>`); before that they offer only the three choices. A custom command that
-reported a window keeps its setting while its agent isn't running. Other agents have no setting (`compaction` is
-`null`) and get the default: no compaction or rollover from the host.
+lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept per
+login in `fallback.window.<bot>.<login>`); before that a Claude Code or Codex bot offers only the three choices.
+Any other agent, a custom command included, gets the setting once it has reported its window on the bot's own login,
+and keeps it while its agent isn't running. An agent that never reports one has no setting (`compaction` is `null`)
+and gets the default: no compaction or rollover from the host.
+
+Agents other than Claude Code and Codex: ACP has no compact request, so the host prompts the command the agent lists
+for it (`compact`, then `compress`, then `summarize`; Kilo's unlisted `/compact`), as a hidden turn like Claude's.
+Without `compaction_update`, a fall in context use shows it, and a command turn that shows neither is counted as one
+anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`); the usage it reported before is dropped,
+so its next, lower report settles that compaction instead of reading as a second one. An agent that lists no such
+command (Gemini CLI, whose `/compress` works only in its terminal; Antigravity; Droid) gets a handoff card when the
+end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
+setting changes, and the idle and cold rollovers as usual. Agents that report no
+`usage_update` at all (Cursor, Grok Build, which reports use in its own extension, Auggie, DeepSeek TUI) have no
+setting. Checked against each agent's source on 2026-12-08.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another
 turn may have gone first, or the user changed the setting). When the setting changes, a handoff card it no longer

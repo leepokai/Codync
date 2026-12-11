@@ -25,7 +25,7 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
 | Dot | Means | Goes away |
 |---|---|---|
 | ⚪ **Unread** (the ink: white in dark mode, near-black in light) | A new reply, or a thread the user started finished and isn't seen yet | Once it's opened |
-| 🟡 **Needs you** (amber) | A card waits on the user: a permission, a question, a sign-in | Only once answered (opening it isn't enough) |
+| 🟡 **Needs you** (amber) | A card waits on the user: a permission, a question, a sign-in | Only once answered (opening it isn't enough); a question's card is also answered by any message the user writes where it waits (its chat, or a thread's own thread), which clears the dot |
 | 🔴 **Failed** (a soft coral red) | A thread the user started failed or was stopped, and they haven't looked since | Once it's opened |
 
 - Never a number. When several apply, one shows: **amber > red > white**.

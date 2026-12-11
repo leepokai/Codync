@@ -115,6 +115,8 @@ public final class BotStore {
     public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.
     public internal(set) var installedConnectors: [InstalledConnector] = []
+    /// The last `agentMcp` answer per agent and login (`agentMcp(for:)`), so a reopened card shows at once.
+    private var agentMcpCache: [AgentLogin: AgentMcp] = [:]
     public internal(set) var installedSkills: [InstalledSkill] = []
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
@@ -201,6 +203,9 @@ public final class BotStore {
     /// Permission cards whose answer is on its way, with the chosen option: the card shows
     /// a spinner on it and takes no second answer.
     public internal(set) var answering: [String: String] = [:]
+
+    /// The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote.
+    public internal(set) var lastRecall: Recall?
 
     /// The chats on screen, by the view showing each.
     @ObservationIgnored var readingViews: [UUID: String] = [:]
@@ -305,7 +310,7 @@ public final class BotStore {
 
         /// Roster order: the lead, pinned bots, then where the user dragged them, then most recent activity.
     public var roster: [Bot] {
-        bots.values.filter { !$0.hidden }.sorted {
+        bots.values.filter { !$0.hidden && !$0.isConversation }.sorted {
             if $0.band != $1.band { return $0.band < $1.band }
             if $0.position != $1.position { return $0.position < $1.position }
             return $0.lastAt > $1.lastAt
@@ -338,6 +343,11 @@ public final class BotStore {
     }
 
     static let queueActionsHost = "2.39.0"
+
+    /// From host 2.59.1 a queued message comes back to the message box to edit (`recallQueued`); an older host shows no Edit.
+    public var supportsRecall: Bool {
+        hostVersion.map { !AppVersion.isBelow($0.version, recallHost) } ?? false
+    }
 
     /// From host 2.48.1 a reply can quote a part of a message (`send`'s `replyPart`); an older host drops the part
     /// and quotes the whole message, so its messages offer no Select Text.
@@ -412,15 +422,24 @@ public final class BotStore {
     /// A group's bots that still exist.
     public func members(of group: Bot) -> [Bot] { group.members.compactMap { bots[$0] } }
 
-    /// Display name of an entry's author; `fallback` for one that isn't this computer's (a bot on another computer).
-    public func authorName(_ id: String?, fallback: String? = nil) -> String {
-        id.flatMap { bots[$0]?.name } ?? fallback ?? "A deleted bot"
+    /// The conversations between two bots: in no list, but their waiting cards still count.
+    public var conversations: [Bot] { bots.values.filter(\.isConversation) }
+
+    /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
+    public func authorName(_ id: String?) -> String {
+        id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
+            ?? "A deleted bot"
     }
 
     /// The model list `login` offers as this computer gave it last.
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
 
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
+
+    /// The MCP servers `login` reaches as this computer gave them last.
+    func agentMcp(for login: AgentLogin) -> AgentMcp? { agentMcpCache[Self.listed(login)] }
+
+    func keepAgentMcp(_ answer: AgentMcp, for login: AgentLogin) { agentMcpCache[Self.listed(login)] = answer }
 
     /// An empty login profile is the default login.
     private static func listed(_ login: AgentLogin) -> AgentLogin {

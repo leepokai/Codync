@@ -132,8 +132,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            work::refuse_chat_only(hub, bot, name)?;
-            if work::TOOLS.contains(&name) {
+            // A thread's `tell_thread` and `work_status` are its own, to its siblings (`work::peer`).
+            let peer = work::peer::takes(hub, bot, name)?;
+            if !peer {
+                work::refuse_chat_only(hub, bot, name)?;
+            }
+            if peer {
+                work::peer::call(hub, bot, name, &b["arguments"]).await?
+            } else if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
                 work::plan::tools::call(hub, bot, name, &b["arguments"])?
@@ -241,7 +247,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let hub = hub.clone();
             let switched =
                 tokio::task::spawn_blocking(move || work::set_thread_model(&hub, &bot, &task, &pick)).await??;
-            json!({"agentChanged": switched.agent, "loginChanged": switched.login, "onFallback": switched.on_fallback.as_str()})
+            json!({"agentChanged": switched.agent, "loginChanged": switched.login, "onFallback": switched.on_fallback.as_str(),
+                "threadSettings": switched.thread_settings})
+        }
+        // The user changes one of their threads' permissions (`mode`), Fast mode (`fastMode`) or compaction
+        // (`compaction`) from its model panel: its own, or with Thread settings on the bot's threads'. `follow`: what
+        // it keeps of its own goes, and it follows its bot's threads again.
+        "setThreadOptions" => {
+            let (bot, task) = (str_arg(&b, "botId")?.to_owned(), str_arg(&b, "taskId")?.to_owned());
+            let options = work::ThreadOptions {
+                mode: b["mode"].as_str().map(str::to_owned),
+                fast_mode: b["fastMode"].as_bool(),
+                compaction: if b["compaction"].is_null() {
+                    None
+                } else {
+                    Some(serde_json::from_value(b["compaction"].clone())?)
+                },
+                follow: b["follow"] == true,
+            };
+            let hub = hub.clone();
+            let applied =
+                tokio::task::spawn_blocking(move || work::set_thread_options(&hub, &bot, &task, &options)).await??;
+            json!({"applied": applied.as_str()})
         }
         // The user renames one of their threads (`title`), from its ⋯ menu.
         "renameWork" => {
@@ -278,9 +305,6 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"entries": hub.store.history(bot, before, limit)?})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
-        "botConversation" => {
-            json!({"entries": hub.store.bot_conversation(str_arg(&b, "botId")?, str_arg(&b, "peerId")?, 200)?})
-        }
         "createBot" => {
             let mut b = b;
             // Only a bot's `create_bot` records who made one.
@@ -547,6 +571,39 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let cmd = if method == "steer" { Cmd::Steer { entry_id } } else { Cmd::Unqueue { entry_id } };
             hub.send_cmd(bot, cmd)?;
             json!({})
+        }
+        // Edit on a queued message: it comes back for the message box, unless the agent has it (`refused`). The bot's
+        // actor decides, so a message its turn takes meanwhile is never both sent and recalled.
+        "recallQueued" => {
+            let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
+            let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
+            if thread.is_none() && crate::store::is_side_id(bot) {
+                bail!("unknown bot");
+            }
+            let ask = crate::agent::bot::RecallAsk {
+                via: serde_json::from_value(b["via"].clone()).unwrap_or_default(),
+                draft_merged: b["draftMerged"] == true,
+            };
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let sent = hub.send_cmd(thread.as_deref().unwrap_or(bot), Cmd::Recall { entry_id, ask, reply });
+            let answer = match sent {
+                Ok(()) => answer.await.map_err(|_| anyhow!("the bot stopped before it answered")),
+                Err(error) => Err(error),
+            };
+            match answer {
+                Ok(Ok(recalled)) => serde_json::to_value(recalled)?,
+                Ok(Err(refused)) => json!({"refused": refused}),
+                Err(error) => {
+                    crate::analytics::queued_message_recalled(
+                        hub,
+                        crate::analytics::Recall::Failed,
+                        0,
+                        thread.is_some(),
+                        ask,
+                    );
+                    return Err(error);
+                }
+            }
         }
         // Back to the agent heading the chain: the bot's chat's own agent, or with `taskId` that task's thread's head.
         "switchBack" => {

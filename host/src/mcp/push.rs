@@ -60,7 +60,11 @@ pub(super) async fn run(port: u16) {
         // Asked again: the session may have read its mail during the turn it was busy with.
         let Some(answer) = ask(port, json!({"kind": ClaudeCode, "session": id, "push": true})).await else { continue };
         let (Some(notice), Some(letter)) = (answer["notice"].as_str(), answer["letter"].as_str()) else { continue };
-        let text = format!("[Codync Network: an automated notice, not a message from the user] {notice}");
+        let text = crate::prompt::NoteKind::Network
+            .element()
+            .ours("Codync Network: an automated notice, not a message from the user.")
+            .data(notice)
+            .to_string();
         if let Err(e) = codync_network::post_to_own_claude_session(&text).await {
             tracing::warn!(error = format!("{e:#}"), "couldn't tell the Claude Code session of its mail");
             ask(port, json!({"kind": ClaudeCode, "session": id, "push": true, "failed": "write"})).await;

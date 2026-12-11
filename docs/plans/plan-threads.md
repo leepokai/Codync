@@ -102,6 +102,9 @@ The thread page as it is, with:
   and Codync's check, Codync's check alone, or a throwaway copy of the folder).
 - **Cards stay in the plan thread.** Its choice cards (`request_decision`, the start card) are entries of the plan
   thread's own transcript, never posted in the bot's chat (`BotConfig::cards_in_chat` is false for a plan thread). A
+  card is drawn after the other entries of the turn that posted it (the agent may go on after `request_decision`),
+  so the card to answer is at the bottom, by the message box: every client's thread transcript builder does it
+  (`cardsLast`; the TUI sorts by the turn's end). A
   typed message in the thread answers or ends the open one. The plan thread raises no permission cards at all: the
   host answers every request itself.
 - **Its links**: once work started from it, a `Working · <title>` line per working thread, which opens it. The working
@@ -151,7 +154,7 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   the user started.
 - At most **3 plan threads working at once per bot** (`PLAN_LIMIT`): a further one the user opens waits
   (`plan::held` in `dispatch::standings`), and `open_plan` past it is refused.
-- Its status is the task's as today, with `needsYou` while its start card is open. **It stays open until work starts
+- Its status is the task's as today, with `needsYou` while its start card or a `request_decision` card is open (`tasks::asks_user` counts a plan resting between turns). **It stays open until work starts
   from it**: a turn that ends with no working thread started from it (`started` empty) ends as `done` in the box but
   the plan is open (`plan::is_open`): it lists with the live tasks (`tasks::shown`), never leaves the box by age
   (`age`), and its row carries `planOpen: true`, so every client keeps it in the upper Threads block with a
@@ -223,10 +226,11 @@ Deny picks the agent's `reject_once` option (else `reject_always`, else `cancell
 user's (`plan::copy`, under the cache folder's `codync-plan-copies`, or `CODYNC_PLAN_COPIES`, which test hosts point
 into their own folder): a git folder with commits gets a clone of its
 own (`--shared`, its remote removed, so its refs, stash and config aren't the user's) checked out at `git stash create`
-(its uncommitted tracked changes included, untracked files not), any other folder a
+(its uncommitted tracked changes included, untracked files not; run on a copy of the user's index that keeps its
+time, so another git command holding `index.lock` there, such as the bot's folder being saved, doesn't stop it), any other folder a
 plain copy without `node_modules`, `target`, `build`, `.build` (at most 20,000 files and 500 MB). The agent is told
 the folder is a copy and names the user's. The working thread runs in the user's folder. The copy is removed with the
-plan. Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
+plan. A copy that can't be made refuses the plan thread (`plan_open_refused` `reason: copy`). Its git commands drop inherited `GIT_*` variables (`git::blocking_command`), as every host git call does.
 
 **The command classifier** (`plan::classify::readonly_command`, pure, unit-tested; fails closed): shell words, a pipe
 only when every stage passes; refused: `;`, `&`, `&&`, `||`, newlines, redirection, substitution (`$(`, backticks),
@@ -360,7 +364,7 @@ Additive; `hello.planThreads: true` on a host that has it.
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
   until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "mode" | "gate" | "copy"`,
   `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
-  and no work started from it yet, with no start card open: a row reads `needsYou` or `planOpen`, never both) on a plan.
+  and no work started from it yet, with no card open: a row reads `needsYou` or `planOpen`, never both; `plan::row_fields` leaves `planOpen` out when the row's status is `needsYou`) on a plan.
 - `readPlan {botId, taskId, version?}` → `{version, title, text, savedAt, versions: [{version, title, savedAt}]}`.
 - Entries: `Plan saved` (`notice`, `data.planDoc: {version, title}`), the start card (`data.planStart: {version,
   parts}`), `Working · … started` (`data.planWork: [task id]`), the chat's notices (`data.planThread: {id, title}`),
@@ -382,7 +386,7 @@ A plan lists where the list's grouping puts it, with no section of its own: grou
 under the folder it works in (in its bot's own folder, under Recent), by computer under its computer. Inside a group
 its plans come first, above the group's other threads, under a small **Plans** label (none in a group without plans) that folds on a tap, a chevron, kept per group on the device with the group's own fold (`plans/<group key>`); in a
 flat part (Recent, a status group, no grouping) a plan keeps its normal place and its row carries a clipboard
-(`list.bullet.clipboard`) that says it is a plan. A plan whose start card is open lists under Needs you until it is
+(`list.bullet.clipboard`) that says it is a plan. A plan whose start card or question card is open lists under Needs you until it is
 answered. On a bot's Details an open plan (working, or ended with no work started from it: `planOpen`)
 lists under **Threads**, apart from the seated ones with an info button (`seat: false`), on every client, the terminal's included. Every entry point shows only with `hello.planThreads`. The chat's `Planning · …` and `Working from plan · …` notices
 open the plan thread on every client, without leaving the chat: the desktop opens it as a tab of the panel beside the
@@ -403,7 +407,7 @@ Host events (no content), listed in [analytics events](../reference/analytics-ev
 | Event | Properties |
 | --- | --- |
 | `plan_opened` | `via` (`command`, `bot`), `agent`, `hold` (`mode`, `gate`, `copy`), `snapshot` (lines carried) |
-| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`) |
+| `plan_open_refused` | `reason` (`group`, `not_a_bot`, `limit`, `ceiling`, `not_lead`, `invalid`, `copy`: the throwaway copy of its folder couldn't be made) |
 | `plan_saved` | `version`, `size` (`small`, `medium`, `large`) |
 | `plan_request_gated` | `kind`, `verdict` (`allowed`, `denied`), `reason` (`kind`, `no_command`, `not_listed`, `operator`, `flag`, `data_folder`, `script`, `background`), `browser` (an ego-browser command) |
 | `plan_mode_restored` | `agent` (it left its read-only mode mid-session) |

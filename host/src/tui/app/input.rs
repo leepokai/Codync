@@ -116,6 +116,10 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let newline = k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         let reply = self.reply.clone();
+        // ↑ recalls in an empty box, or again in one the last recall filled and nothing changed since.
+        let untouched =
+            self.recalled_text.get(&key).is_some_and(|t| self.drafts.get(&key).is_some_and(|d| &d.text == t));
+        let recalls = self.recalls(&key);
         let draft = self.drafts.entry(key.clone()).or_default();
         match k.code {
             KeyCode::Esc => self.typing = false,
@@ -124,10 +128,11 @@ impl App {
             KeyCode::Enter => {
                 let text = draft.text.trim().to_owned();
                 let files = self.files.get(&key).cloned().unwrap_or_default();
-                if text.is_empty() && files.is_empty() {
+                let uploaded = super::queue::upload_ids(self.uploaded.get(&key));
+                if text.is_empty() && files.is_empty() && uploaded.is_empty() {
                     return;
                 }
-                if files.is_empty() && self.built_in_command(&text) {
+                if files.is_empty() && uploaded.is_empty() && self.built_in_command(&text) {
                     return;
                 }
                 if let Some(m) = &self.mismatch {
@@ -151,6 +156,9 @@ impl App {
                 );
                 self.chat_scroll = 0;
                 let mut body = json!({"botId": key, "text": text, "clientNonce": nonce});
+                if !uploaded.is_empty() {
+                    body["attachments"] = uploaded.into();
+                }
                 if let Some(reply) = reply {
                     body["replyTo"] = reply.into();
                 }
@@ -161,8 +169,10 @@ impl App {
                 self.flash("Sending… Your draft stays here until delivered.");
             }
             KeyCode::Backspace if draft.text.is_empty() => {
-                if let Some(files) = self.files.get_mut(&key) {
-                    files.pop();
+                if self.files.get_mut(&key).and_then(Vec::pop).is_none()
+                    && let Some(uploaded) = self.uploaded.get_mut(&key)
+                {
+                    uploaded.pop();
                 }
             }
             KeyCode::Char('c') if ctrl => {
@@ -172,6 +182,8 @@ impl App {
                     draft.clear();
                 }
             }
+            // ↑ in an empty box brings back the last queued message (again: the one before), else scrolls.
+            KeyCode::Up if (draft.text.is_empty() || untouched) && recalls => self.recall_last(),
             KeyCode::Up if draft.text.is_empty() => self.scroll_chat(1),
             KeyCode::Down if draft.text.is_empty() => self.scroll_chat(-1),
             KeyCode::PageUp => self.scroll_chat(page(self.chat_height)),
@@ -282,6 +294,7 @@ impl App {
                     self.focus = Focus::Chat;
                 } else if self.reply.is_some() {
                     self.reply = None;
+                } else if self.leave_conversation() {
                 } else if narrow && self.chat_page {
                     self.chat_page = false;
                     self.focus = Focus::Roster;
@@ -384,7 +397,10 @@ impl App {
             }
             KeyCode::Char('S') => self.steer_next(),
             KeyCode::Char('D') => self.unqueue_last(),
+            KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
+            // A conversation of two bots can't be deleted, pinned or made the lead from here.
+            KeyCode::Char('*' | 'x' | 'p') if self.bot().is_some_and(|b| b.conversation) => {}
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.
@@ -466,7 +482,7 @@ impl App {
                     }
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
-                    Some(Click::BotChat(entry)) => self.open_bot_chat(&entry),
+                    Some(Click::Conversation(id)) => self.open_conversation(&id),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);

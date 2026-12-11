@@ -88,7 +88,7 @@ import com.kyant.shapes.Capsule
 
 /** Asked once before a working task stops. */
 @Composable internal fun StopWorkDialog(isPresented: Boolean, dismiss: () -> Unit, stop: () -> Unit) {
-    CodyncDialog("Stop this task?", isPresented, dismiss, message = "What it already changed stays.") {
+    ConfirmationDialog("Stop this task?", isPresented, dismiss, message = "What it already changed stays.") {
         listOf(DialogAction("Stop", destructive = true, action = stop))
     }
 }

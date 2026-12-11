@@ -41,6 +41,23 @@ pub enum BotKind {
     Group,
 }
 
+/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `message_bot` request opened.
+/// It isn't listed with the bots; each side's chat links to it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Conversation {
+    /// The other side when it isn't one of this computer's bots (a bot on another computer, a coding agent's session,
+    /// the cloud assistant): the group's only member is then this computer's bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<Peer>,
+}
+
+/// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+}
+
 /// A bot's answer about one project's agent config (`BotConfig::project_settings`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +77,9 @@ pub struct BotConfig {
     /// A group's bots, in the order they were added.
     #[serde(default)]
     pub members: Vec<String>,
+    /// A group that is two bots' conversation; only the host makes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<Conversation>,
     pub name: String,
     #[serde(default)]
     pub description: String,
@@ -117,6 +137,15 @@ pub struct BotConfig {
     /// With Thread settings on, the agents that carry on, in order, when the threads' own can't answer.
     #[serde(default)]
     pub thread_fallbacks: Vec<Fallback>,
+    /// With Thread settings on, how the threads are approved (a mode id, as `mode`); none: as the chat is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_mode: Option<String>,
+    /// With Thread settings on, whether the threads ask for Fast mode; none: the chat's, on the chat's agent only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_fast_mode: Option<bool>,
+    /// With Thread settings on, when the threads' conversations are summarized; none: as the chat's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_compaction: Option<codync_mem::compaction::Threshold>,
     /// The bot may set its own fallbacks (`chat` server's `set_fallbacks`). On unless the user turns it off.
     #[serde(default = "yes")]
     pub self_fallbacks: bool,
@@ -353,8 +382,8 @@ impl BotConfig {
         self.is_thread() && is_group_chat_id(&self.id)
     }
 
-    /// A thread whose cards go to its bot's chat, where only a press answers them: every thread but a plan thread,
-    /// which is a conversation with the user of its own (its cards stay in it and take typed answers, as a chat's).
+    /// A thread whose cards go to its bot's chat, where only a press answers them (a message in the thread answers them
+    /// too): every thread but a plan thread, which is a conversation with the user of its own (its cards stay in it).
     pub fn cards_in_chat(&self) -> bool {
         self.is_thread() && !self.plan
     }

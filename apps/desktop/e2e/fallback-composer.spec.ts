@@ -20,12 +20,15 @@ test("the message box's model chip shows the fallback in use, and a model picked
     await expect(chip.locator('.model-picker-mark')).toBeVisible()
     await chip.click()
     const panel = page.locator('.model-picker')
-    // The panel is the fallback's: its agent on in the rail, why it is there and the way back, without the bot's own
-    // approvals or Fast mode.
+    // The panel is the fallback's: its agent on in the rail, why it is there and the way back; the bot's own approvals
+    // show as they are, to change in Settings.
     await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', /^Codex/)
     await expect(panel.locator('.model-picker-status')).toContainText('Using Codex while Kimi Code is signed out')
     await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back to Kimi Code' })).toBeVisible()
-    await expect(panel.locator('.model-picker-permissions')).toHaveCount(0)
+    const footer = panel.locator('.model-picker-footer.locked')
+    await expect(footer).toContainText("The bot's own settings, which its fallbacks follow. Change them in Settings.")
+    await expect(footer.locator('.model-picker-permissions.static')).toBeVisible()
+    await expect(panel.locator('.model-picker-permissions[aria-haspopup]')).toHaveCount(0)
     await expect(panel.getByRole('radiogroup', { name: 'Fast mode' })).toHaveCount(0)
 
     await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-step-model')

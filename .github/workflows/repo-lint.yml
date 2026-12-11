@@ -2,7 +2,7 @@ name: Repository lint
 
 # Rules no language linter reaches (tools/repo-lint.mjs), and the self-checks of the lint, the commit message check
 # and the Claude Code guard hooks. Plain Node, no install: a few seconds on every pull request, and on every push to
-# dev, which a direct merge reaches without a pull request (the pre-commit hook checks only each commit's own files).
+# dev (the release merged back reaches it without a pull request).
 on:
   pull_request:
   push:

@@ -21,7 +21,7 @@ struct CompactionPicker: View {
         .accessibilityValue(label)
         .accessibilityHint(L10n.tr(Self.explanation))
         .help(Text(verbatim: "\(L10n.tr("Summarize long chats")): \(label)\n\(L10n.tr(Self.explanation))"))
-        .codyncDialog("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
+        .textPrompt("Custom size", isPresented: $typing, message: "Thousands of tokens, rounded to 10K, up to what the model holds.",
                       field: DialogField(range.map { "\($0.min / 1000)–\($0.max / 1000)" } ?? "", text: $typed, keyboard: .numbersAndPunctuation)) {
             let tokens = TokenRange.typed(typed)
             return [DialogAction("Save", enabled: tokens != nil) {
@@ -58,8 +58,23 @@ struct CompactionPicker: View {
     private var label: String { Self.shown(selection.label(own: own)) }
 
     /// A `CompactionText` in the app's language.
-    private static func shown(_ text: CompactionText) -> String {
+    fileprivate static func shown(_ text: CompactionText) -> String {
         if text.verbatim { return text.title }
         return text.own.map { "\(L10n.tr(text.title)) · \($0)" } ?? L10n.tr(text.title)
+    }
+}
+
+/// When the chat is summarized, shown, not chosen (`PanelMenus` while a fallback runs): `CompactionPicker`'s button.
+struct CompactionValue: View {
+    let selection: CompactionThreshold
+    /// The size the agent compacts at by the user's settings, for Auto.
+    let own: Int?
+
+    var body: some View {
+        let value = CompactionPicker.shown(selection.value(own: own))
+        PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: value, chevron: false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L10n.tr("Summarize long chats"))
+            .accessibilityValue(value)
     }
 }

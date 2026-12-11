@@ -80,9 +80,13 @@ pub struct ThreadSheet {
     pub typing: bool,
     /// Files dragged onto the terminal while typing, sent with the next message (`⌫` on an empty draft drops the last).
     pub files: Vec<std::path::PathBuf>,
+    /// Files already on the computer: those of a queued message brought back (`E`), sent again by their upload ids.
+    pub uploaded: Vec<Value>,
+    /// The draft's text as the last recall left it: ↑ there brings back the message before (`recallQueued`).
+    pub recalled: Option<String>,
     /// The message on its way to the host and the files that went with it: the draft stays until it is delivered, and
     /// the files come back to the box if it isn't.
-    pub sending: Option<(String, Vec<std::path::PathBuf>)>,
+    pub sending: Option<(String, Vec<std::path::PathBuf>, Vec<Value>)>,
     /// The line of what the thread put in the bot's chat that `↵` shows there (`tab` picks one): that entry's id.
     pub pick: Option<String>,
     /// The heading's link `↵` opens (`l` picks one): its place among [`App::thread_links`].
@@ -114,6 +118,8 @@ impl ThreadSheet {
             draft: Editor::default(),
             typing: false,
             files: Vec::new(),
+            uploaded: Vec::new(),
+            recalled: None,
             sending: None,
             pick: None,
             link: None,
@@ -214,8 +220,16 @@ impl App {
     pub(in crate::tui) fn open_thread(&mut self, bot: &str, task: &WorkTask) {
         let Some(thread) = task.thread.clone() else { return };
         self.fetch_thread(bot, &thread);
+        // Its header names its permissions as its agent lists them.
+        if let Some(p) = &task.permissions {
+            self.want_models(&p.agent, p.login_profile.as_deref());
+        }
         self.refresh_thread_pr(bot, &thread, task.pr.clone());
-        self.overlays.push(Overlay::Thread(ThreadSheet::new(bot.to_owned(), task.id.clone(), thread)));
+        let mut sheet = ThreadSheet::new(bot.to_owned(), task.id.clone(), thread);
+        if let Some((text, files)) = self.thread_recalls.remove(&task.id) {
+            refill(&mut sheet, &text, files);
+        }
+        self.overlays.push(Overlay::Thread(sheet));
     }
 
     /// Thread `thread` of `bot` shows, its task's `pr` `asked`: its pull request is looked up again.
@@ -323,10 +337,11 @@ impl App {
         for o in &mut self.overlays {
             if let Overlay::Thread(s) = o
                 && s.task == task
-                && let Some((sent, files)) = s.sending.take()
+                && let Some((sent, files, uploaded)) = s.sending.take()
             {
                 if answer.is_err() {
                     s.files.splice(0..0, files);
+                    s.uploaded.splice(0..0, uploaded);
                 } else if s.draft.text.trim() == sent {
                     s.draft.clear();
                 }
@@ -341,7 +356,7 @@ impl App {
     /// and reopens a task that ended.
     fn send_to_thread(&mut self, s: &mut ThreadSheet) {
         let text = s.draft.text.trim().to_owned();
-        if text.is_empty() && s.files.is_empty() {
+        if text.is_empty() && s.files.is_empty() && s.uploaded.is_empty() {
             return;
         }
         if s.sending.is_some() {
@@ -351,10 +366,14 @@ impl App {
         // ponytail: a new nonce each time, so a send whose answer was lost and is typed again goes twice; keep
         // the nonce with the draft as the chat does if that shows.
         let nonce = uuid::Uuid::new_v4().to_string();
-        let body = json!({"botId": s.bot, "taskId": s.task, "text": text, "clientNonce": nonce});
+        let mut body = json!({"botId": s.bot, "taskId": s.task, "text": text, "clientNonce": nonce});
+        let uploaded = std::mem::take(&mut s.uploaded);
+        if !uploaded.is_empty() {
+            body["attachments"] = crate::tui::app::upload_ids(Some(&uploaded)).into();
+        }
         let files = std::mem::take(&mut s.files);
         self.send_message(body, files.clone(), After::Sheet(Reply::ThreadSent(s.task.clone())));
-        s.sending = Some((text, files));
+        s.sending = Some((text, files, uploaded));
         s.scroll.set(0);
     }
 
@@ -367,6 +386,28 @@ impl App {
         };
         let id = picked.map(|e| e.id.clone());
         self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), id);
+    }
+
+    /// `E`: the thread's last waiting message comes back to its box to edit.
+    fn on_thread_recall(&mut self, s: &ThreadSheet) {
+        let last = self.thread_entries.queued(&s.thread).last().map(|e| e.id.clone());
+        let draft = !(s.draft.text.trim().is_empty() && s.files.is_empty() && s.uploaded.is_empty());
+        self.recall(json!({"botId": s.bot, "taskId": s.task}), last, draft);
+    }
+
+    /// A recalled message of `task`'s thread for its page's box. A page closed meanwhile gets it when it opens again
+    /// (`open_thread`).
+    pub(in crate::tui) fn thread_recalled(&mut self, task: &str, text: &str, files: Vec<Value>) {
+        let open = self.overlays.iter_mut().find_map(|o| match o {
+            Overlay::Thread(s) if s.task == task => Some(s),
+            _ => None,
+        });
+        match open {
+            Some(s) => refill(s, text, files),
+            None => {
+                self.thread_recalls.insert(task.to_owned(), (text.to_owned(), files));
+            }
+        }
     }
 
     /// The thread closes: nothing brings an ended thread's entries any more.
@@ -395,7 +436,17 @@ impl App {
             KeyCode::Char('j') if ctrl(k) => s.draft.insert("\n"),
             KeyCode::Enter => self.send_to_thread(s),
             KeyCode::Backspace if s.draft.text.is_empty() => {
-                s.files.pop();
+                if s.files.pop().is_none() {
+                    s.uploaded.pop();
+                }
+            }
+            // ↑ in an empty box brings back the thread's last queued message, as `E` does; again, the one before.
+            KeyCode::Up
+                if (s.draft.text.is_empty() || s.recalled.as_deref() == Some(s.draft.text.as_str()))
+                    && self.recalls_queued()
+                    && !self.thread_entries.queued(&s.thread).is_empty() =>
+            {
+                self.on_thread_recall(s);
             }
             _ => {
                 s.draft.key(k);
@@ -465,6 +516,7 @@ impl App {
             KeyCode::Char('i') | KeyCode::Enter if talks => s.typing = true,
             KeyCode::Char('S') => self.on_thread_queued(&s, Queued::SendNow),
             KeyCode::Char('D') => self.on_thread_queued(&s, Queued::Remove),
+            KeyCode::Char('E') => self.on_thread_recall(&s),
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.leave_thread(&s);
                 return None;
@@ -491,6 +543,18 @@ impl App {
             }
             // `F`: it drops the agent picked for it and follows the bot's.
             KeyCode::Char('F') if task.as_ref().is_some_and(|t| t.pinned) => self.follow_bot(&s.bot, &s.task),
+            // `m` / `v` / `c`: its permissions, Fast mode and summarize setting; `U`: the bot's settings again.
+            KeyCode::Char(c @ ('m' | 'v' | 'c' | 'U'))
+                if let Some(p) = task.as_ref().and_then(|t| self.thread_options_of(t)).cloned() =>
+            {
+                match c {
+                    'm' => self.next_thread_mode(&s.bot, &s.task, &p),
+                    'v' => self.toggle_thread_fast(&s.bot, &s.task, &p),
+                    'c' => self.next_thread_compaction(&s.bot, &s.task, &p),
+                    _ if p.own => self.thread_follows_bot(&s.bot, &s.task),
+                    _ => {}
+                }
+            }
             // `X` on a task that waits for a limit to reset: it doesn't go out again.
             KeyCode::Char('X') if task.as_ref().is_some_and(|t| t.limit_reset().is_some()) => {
                 self.cancel_thread_resend(&s.bot, &s.task);
@@ -559,6 +623,15 @@ pub(super) fn rename_fields(bot: String, task: &WorkTask) -> Fields {
         saving: false,
         submit: Submit::RenameThread { bot, task: task.id.clone() },
     }
+}
+
+/// A recalled message into the thread page's box: its words before the draft, its files with the draft's.
+fn refill(s: &mut ThreadSheet, text: &str, files: Vec<Value>) {
+    let filled = crate::tui::app::refilled(text, &s.draft.text);
+    s.draft = Editor::with(&filled);
+    s.recalled = Some(filled);
+    s.uploaded.splice(0..0, files);
+    s.typing = true;
 }
 
 #[cfg(test)]
@@ -667,6 +740,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_recalled_thread_message_fills_its_page_box_even_once_the_page_closed() {
+        use super::super::super::app::After;
+        let mut app = test_app();
+        let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        let own = app.bots["a"].work[0].clone();
+        app.open_thread("a", &own);
+        let to = json!({"botId": "a", "taskId": "i", "entryId": "q"});
+        let back = |text: &str, file: &str| Ok(json!({"text": text, "attachments": [{"id": file, "name": "a.png"}]}));
+        app.on_msg(Msg::Reply(After::Recalled(to.clone()), back("two", "u2")));
+        assert_eq!(sheet(&app).draft.text, "two");
+        assert_eq!(sheet(&app).recalled.as_deref(), Some("two"), "↑ again asks for the one before");
+        assert!(sheet(&app).typing);
+        app.overlays.clear();
+        app.on_msg(Msg::Reply(After::Recalled(to), back("one", "u1")));
+        app.open_thread("a", &own);
+        assert_eq!(sheet(&app).draft.text, "one", "kept for the page while it was closed");
+        assert_eq!(sheet(&app).uploaded, [json!({"id": "u1", "name": "a.png"})], "its file goes again by id");
+    }
+
+    #[tokio::test]
     async fn a_file_dropped_while_writing_to_a_thread_goes_with_the_next_message() {
         let mut app = test_app();
         let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true,
@@ -685,7 +779,7 @@ mod tests {
         assert!(sheet(&app).files.is_empty(), "⌫ on an empty draft drops it");
         app.on_paste(&path);
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        let sending = |app: &App| sheet(app).sending.as_ref().map(|(text, files)| (text.clone(), files.len()));
+        let sending = |app: &App| sheet(app).sending.as_ref().map(|(text, files, _)| (text.clone(), files.len()));
         assert_eq!(sending(&app), Some((String::new(), 1)), "a file alone is a message, out of the box");
         app.thread_sent("i", Err("refused".into()));
         assert_eq!(sheet(&app).files, std::slice::from_ref(&file), "refused: it comes back to the box");
@@ -720,7 +814,7 @@ mod tests {
         }
         assert!(sheet(&app).typing && sheet(&app).draft.text == "also q", "q types, it doesn't close");
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert_eq!(sheet(&app).sending.as_ref().map(|(text, _)| text.as_str()), Some("also q"));
+        assert_eq!(sheet(&app).sending.as_ref().map(|(text, ..)| text.as_str()), Some("also q"));
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!(hint(&mut app), "Sending…", "one at a time");
         app.thread_sent("i", Err("\"Fix login\" hasn't started yet".into()));
@@ -739,7 +833,7 @@ mod tests {
         key(&mut app, 'S');
         assert_eq!(hint(&mut app), "No message waiting");
         let told = json!({"id": "t1", "botId": "thread-1", "seq": 1, "rev": 1, "kind": "user", "turn": 1,
-            "data": {"text": "[Task] Fix login", "from": "host", "status": "queued"}});
+            "data": {"text": "Fix login", "from": "host", "status": "queued"}});
         let waits = json!({"id": "t2", "botId": "thread-1", "seq": 2, "rev": 2, "kind": "user", "turn": 2,
             "data": {"text": "also q", "status": "queued"}});
         for entry in [&told, &waits] {

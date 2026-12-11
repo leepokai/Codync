@@ -19,6 +19,10 @@ pub enum LimitKey {
     WaitingRequests,
     /// Tasks waiting in the bot's box (`add_task`).
     WaitingTasks,
+    /// Handoffs a chain of messages between bots may go through before the bot's next `message_bot` is refused.
+    BotRounds,
+    /// Messages one task's thread sends to the bot's other threads (`tell_thread` there).
+    ThreadMessages,
     /// Follow-ups set one from another with no word from the user.
     FollowUpChain,
     /// The bot's follow-ups waiting at once.
@@ -47,10 +51,12 @@ pub struct Scale {
 }
 
 impl LimitKey {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::BackgroundNearLimit,
         Self::WaitingRequests,
         Self::WaitingTasks,
+        Self::BotRounds,
+        Self::ThreadMessages,
         Self::FollowUpChain,
         Self::WaitingFollowUps,
         Self::RoutineQueue,
@@ -66,12 +72,13 @@ impl LimitKey {
             // The usage brakes' percents (`BRAKE_PERCENTS`, `BRAKE_STEP`).
             Self::BackgroundNearLimit => (50, 95, 5, 75),
             Self::WaitingRequests | Self::RoutineQueue => (4, 100, 4, 16),
-            Self::WaitingTasks => (5, 100, 5, 20),
+            Self::WaitingTasks | Self::ThreadMessages => (5, 100, 5, 20),
             Self::FollowUpChain => (4, 100, 4, 24),
             Self::WaitingFollowUps | Self::GroupReplies => (2, 50, 2, 10),
             Self::CreatedBots | Self::CreatedRoutines => (5, 50, 5, 20),
             Self::WatchdogWakes => (15, 240, 15, 60),
             Self::GroupRounds => (1, 10, 1, 3),
+            Self::BotRounds => (2, 50, 2, 8),
         };
         Scale { min, max, step, default }
     }
@@ -82,6 +89,8 @@ impl LimitKey {
             Self::BackgroundNearLimit => "backgroundNearLimit",
             Self::WaitingRequests => "waitingRequests",
             Self::WaitingTasks => "waitingTasks",
+            Self::ThreadMessages => "threadMessages",
+            Self::BotRounds => "botRounds",
             Self::FollowUpChain => "followUpChain",
             Self::WaitingFollowUps => "waitingFollowUps",
             Self::RoutineQueue => "routineQueue",

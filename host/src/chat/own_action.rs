@@ -51,6 +51,23 @@ pub(crate) async fn approve(
     if how == Approved::Mode {
         return Ok(how);
     }
+    approve_card(hub, source, title, detail, deadline).await?;
+    Ok(how)
+}
+
+/// A destructive action (such as deleting a bot) never skips its card: even when the bot's mode asks nothing,
+/// it waits for the user's Allow.
+pub(crate) async fn approve_destructive(
+    hub: &Hub,
+    source: &BotConfig,
+    title: String,
+    detail: String,
+    deadline: Instant,
+) -> Result<()> {
+    approve_card(hub, source, title, detail, deadline).await
+}
+
+async fn approve_card(hub: &Hub, source: &BotConfig, title: String, detail: String, deadline: Instant) -> Result<()> {
     if detail.encode_utf16().count() > MAX_CARD_DETAIL {
         bail!(
             "this change is too long for its approval card to show in full (at most {MAX_CARD_DETAIL} characters): \
@@ -60,7 +77,7 @@ pub(crate) async fn approve(
     let (reply, answer) = oneshot::channel();
     hub.send_cmd(&source.id, Cmd::Approve { title, detail, reply })?;
     let why = match tokio::time::timeout_at(deadline, answer).await {
-        Ok(Ok(true)) => return Ok(how),
+        Ok(Ok(true)) => return Ok(()),
         Ok(_) => "the user didn't allow this change; nothing changed",
         Err(_) => "the user didn't answer the approval card in time; nothing changed",
     };

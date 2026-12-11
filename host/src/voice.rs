@@ -129,7 +129,11 @@ fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
 
 /// `who` answers: the provider, or the user's own server (`Access::name`).
 async fn send(who: &'static str, req: reqwest::RequestBuilder) -> Result<Value> {
-    let res = req.timeout(TIMEOUT).send().await.map_err(|_| Unreachable(who))?;
+    // A timeout set by the caller (Gemini's `TIMEOUT * 4`) stays.
+    let (client, req) = req.build_split();
+    let mut req = req.map_err(|_| Unreachable(who))?;
+    req.timeout_mut().get_or_insert(TIMEOUT);
+    let res = client.execute(req).await.map_err(|_| Unreachable(who))?;
     let status = res.status();
     let body = res.bytes().await.unwrap_or_default();
     if !status.is_success() {
@@ -589,6 +593,26 @@ mod tests {
             axum::serve(listener, Router::new().route("/v1/models", routing::get(list))).await.unwrap();
         });
         url
+    }
+
+    /// Gemini transcription and speech allow `TIMEOUT * 4`: an answer after `TIMEOUT` still arrives.
+    /// Real time (about 16 s): a paused clock would jump past the timeout while the socket waits.
+    #[tokio::test]
+    async fn a_slow_gemini_answer_is_not_cut_off_at_the_default_timeout() {
+        use axum::{Json, Router, routing};
+        let slow = || async {
+            tokio::time::sleep(TIMEOUT + Duration::from_secs(1)).await;
+            Json(json!({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]}))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, Router::new().route("/v1beta/models/{call}", routing::post(slow))).await.unwrap();
+        });
+        // A stand-in base address; the request itself is the Gemini one.
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let v = send("Gemini", gemini_generate(&access, "gemini-test").json(&json!({}))).await.unwrap();
+        assert_eq!(v["candidates"][0]["content"]["parts"][0]["text"], "hello");
     }
 
     #[tokio::test]

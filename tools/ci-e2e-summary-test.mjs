@@ -1,6 +1,6 @@
 // Checks tools/ci-e2e-summary.mjs: what a shard's job summary says for Maestro's and Playwright's results.
 import assert from 'node:assert/strict'
-import { maestroSummary, playwrightSummary } from './ci-e2e-summary.mjs'
+import { maestroSummary, playwrightSummary, withJobStatus } from './ci-e2e-summary.mjs'
 
 // Maestro: a flow's last attempt decides it; one that failed and then passed is flaky.
 const pass = maestroSummary('Android emulator · 1 of 6', [{ flow: 'a.yaml', ok: true, attempt: 1 }, { flow: 'b.yaml', ok: false, attempt: 1 }, { flow: 'b.yaml', ok: true, attempt: 2 }])
@@ -31,5 +31,11 @@ assert.equal(green, '### ✅ Desktop macOS · 2 of 2: 2 passed\n')
 // An error outside any test (global setup) fails the shard even with no failed test.
 assert.match(playwrightSummary('Desktop Linux · 1 of 2', [{ suites: [], errors: [{ message: 'globalSetup threw' }] }]), /^### ❌[^]*Outside any test: globalSetup threw/)
 assert.match(playwrightSummary('Desktop Linux · 1 of 2', []), /^### ⚠️/)
+
+// A job that failed outside the reported tests (pairing, a step with no report, a timeout) is never shown as passed.
+assert.equal(withJobStatus(green, 'success'), green)
+assert.match(withJobStatus(green, 'failure'), /^### ⚠️ Desktop macOS · 2 of 2: 2 passed\nThe job failed outside these results/)
+assert.match(withJobStatus(pass, 'cancelled'), /^### ⚠️ [^]*flaky\): `b\.yaml`\nThe job was cancelled outside these results/)
+assert.equal(withJobStatus(red, 'failure'), red)
 
 console.log('ci-e2e-summary: ok')

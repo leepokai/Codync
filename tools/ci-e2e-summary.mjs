@@ -4,6 +4,7 @@
 //
 //   node tools/ci-e2e-summary.mjs --title "Android emulator · 3 of 6" --maestro <results.jsonl>
 //   node tools/ci-e2e-summary.mjs --title "Desktop Linux · 1 of 2" --playwright <report.json> [<report.json> …]
+//   --job-status <the job's status so far> keeps a job that failed outside these results from reading as passed.
 //
 // Maestro's results are the lines tools/maestro-run.mjs --results appends (one per flow and attempt); Playwright's are
 // its JSON reporter's files. A missing or empty file is a shard that stopped before its tests reported. Prints the
@@ -77,18 +78,27 @@ export function playwrightSummary(title, reports) {
   ].join('\n')
 }
 
+/**
+ * A passed summary on a job that didn't succeed: something outside the reported tests failed it (pairing, a step that
+ * writes no report, a timeout), so it reads as a warning instead.
+ */
+export function withJobStatus(markdown, status) {
+  if (!status || status === 'success' || !markdown.startsWith('### ✅')) return markdown
+  return `${markdown.replace('### ✅', '### ⚠️')}The job ${status === 'cancelled' ? 'was cancelled' : 'failed'} outside these results: see the job's log.\n`
+}
+
 /** A file's text, or null when the shard never wrote it. */
 const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim() || null : null)
 
 function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { title: { type: 'string' }, maestro: { type: 'string' }, playwright: { type: 'boolean' } } })
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { title: { type: 'string' }, maestro: { type: 'string' }, playwright: { type: 'boolean' }, 'job-status': { type: 'string' } } })
   if (!values.title || (!values.maestro && !values.playwright)) throw new Error('Usage: node tools/ci-e2e-summary.mjs --title <title> --maestro <results.jsonl> | --playwright <report.json> […]')
   if (values.maestro) {
     const text = read(values.maestro)
-    return process.stdout.write(maestroSummary(values.title, text ? text.split('\n').map((line) => JSON.parse(line)) : []))
+    return process.stdout.write(withJobStatus(maestroSummary(values.title, text ? text.split('\n').map((line) => JSON.parse(line)) : []), values['job-status']))
   }
   const reports = positionals.map(read).filter(Boolean).map((text) => JSON.parse(text))
-  process.stdout.write(playwrightSummary(values.title, reports))
+  process.stdout.write(withJobStatus(playwrightSummary(values.title, reports), values['job-status']))
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

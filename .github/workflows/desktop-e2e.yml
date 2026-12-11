@@ -138,7 +138,8 @@ jobs:
         if: always()
         env:
           TITLE: Desktop ${{ runner.os }} · ${{ matrix.shard }} of ${{ strategy.job-total }}
-        run: node ../../tools/ci-e2e-summary.mjs --title "$TITLE" --playwright "$RUNNER_TEMP/e2e-signed-in.json" "$RUNNER_TEMP/e2e-shard.json" >> "$GITHUB_STEP_SUMMARY"
+          JOB_STATUS: ${{ job.status }}
+        run: node ../../tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --playwright "$RUNNER_TEMP/e2e-signed-in.json" "$RUNNER_TEMP/e2e-shard.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Logs
         if: failure()
         run: |

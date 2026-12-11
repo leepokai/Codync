@@ -1,0 +1,94 @@
+import CodyncKit
+import Foundation
+import os
+
+private let log = Logger(subsystem: "com.pokai.Codync", category: "DraftFiles")
+
+/// The files of each message box's draft (by its draft key, as `composerDrafts` keeps its text): copies in this
+/// computer's `draftFilesFolder`, named by their ids, so switching chats or reopening the app brings them back.
+extension BotStore {
+    private var draftFilesFolder: URL { storage.draftFilesFolder(computer.id) }
+
+    func composerFiles(for key: String) -> [OutgoingFile] {
+        composerFiles[key] ?? []
+    }
+
+    /// `files` join draft `key` (`first`: before those there); their copies are written off the main thread.
+    func addComposerFiles(_ files: [OutgoingFile], for key: String, first: Bool = false) {
+        guard !retired, !files.isEmpty else { return }
+        composerFiles[key] = first ? files + (composerFiles[key] ?? []) : (composerFiles[key] ?? []) + files
+        persistComposerFiles()
+        let folder = draftFilesFolder
+        Task.detached(priority: .utility) { [weak self] in
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                for file in files { try file.data.write(to: folder.appending(path: file.id.uuidString), options: .atomic) }
+            } catch {
+                // The draft keeps them while the app runs; the next start leaves them out and counts them.
+                log.error("Cannot keep a draft's files: \(error.localizedDescription)")
+                await self?.draftFilesNotKept()
+            }
+        }
+    }
+
+    private func draftFilesNotKept() {
+        lastError = L10n.tr("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")
+    }
+
+    func removeComposerFile(_ id: UUID, for key: String) {
+        guard !retired, let files = composerFiles[key] else { return }
+        let kept = files.filter { $0.id != id }
+        composerFiles[key] = kept.isEmpty ? nil : kept
+        persistComposerFiles()
+        deleteCopies([id])
+    }
+
+    /// The drafts' files whose keys are `gone` (sent, or their chat deleted), copies included.
+    func removeComposerFiles(where gone: (String) -> Bool) {
+        guard !retired else { return }
+        let keys = composerFiles.keys.filter(gone)
+        guard !keys.isEmpty else { return }
+        let dropped = keys.flatMap { composerFiles.removeValue(forKey: $0) ?? [] }
+        persistComposerFiles()
+        deleteCopies(dropped.map(\.id))
+    }
+
+    private func persistComposerFiles() {
+        let saved = composerFiles.mapValues {
+            $0.map { SavedDraftFile(id: $0.id, name: $0.name, uploaded: $0.uploaded ? true : nil, size: $0.uploaded ? $0.size : nil) }
+        }
+        storage.composerDraftFiles[computer.id] = saved.isEmpty ? nil : saved
+    }
+
+    private func deleteCopies(_ ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        let folder = draftFilesFolder
+        Task.detached(priority: .utility) {
+            for id in ids { try? FileManager.default.removeItem(at: folder.appending(path: id.uuidString)) }
+        }
+    }
+
+    /// The saved drafts' files, mapped from their copies (nothing is read until sent or shown). A copy that is gone
+    /// (iOS emptied the caches, or it was never written) is left out and counted; copies no draft names are deleted.
+    func restoreComposerFiles() {
+        let folder = draftFilesFolder
+        var lost = 0
+        var restored: [String: [OutgoingFile]] = [:]
+        for (key, saved) in storage.composerDraftFiles[computer.id] ?? [:] {
+            let files = saved.compactMap { file in
+                (try? Data(contentsOf: folder.appending(path: file.id.uuidString), options: .mappedIfSafe))
+                    .map { OutgoingFile(id: file.id, name: file.name, data: $0, uploaded: file.uploaded == true, size: file.size) }
+            }
+            lost += saved.count - files.count
+            if !files.isEmpty { restored[key] = files }
+        }
+        composerFiles = restored
+        if lost > 0 {
+            persistComposerFiles()
+            Analytics.shared.capture(.draftFilesRestoreFailed(files: lost))
+        }
+        let named = Set(restored.values.joined().map(\.id.uuidString))
+        let stray = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? []).filter { !named.contains($0) }
+        for name in stray { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+    }
+}

@@ -1,7 +1,7 @@
 """ACP fixture recording how a bot's instructions and compactions reach it.
 
 `standard` advertises ACP `systemPrompt`; `reporting` reports compactions with `compaction_update`; `silent` only
-shows them in `usage_update`; `flaky` resumes sessions and fails its first prompt ever (across restarts), as a rate limit does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
+shows them in `usage_update`; `listing` lists a `/compress` command (as Qwen Code does), which compacts showing it only in `usage_update`; `quiet` lists it too but shows nothing of its compaction until the next prompt's usage; `flaky` resumes sessions and fails its first prompt ever (across restarts), as a rate limit does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
 them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
@@ -53,7 +53,7 @@ for line in sys.stdin:
             capabilities["_meta"] = {"claudeCode": {}}
         result = {"protocolVersion": 1, "agentCapabilities": capabilities}
         if mode == "codex":
-            result["agentInfo"] = {"name": "@agentclientprotocol/codex-acp", "version": "0"}
+            result["agentInfo"] = {"name": "codync-codex", "version": "0"}
     elif method == "session/new":
         sessions += 1
         result = {"sessionId": f"s{sessions}"}
@@ -65,6 +65,11 @@ for line in sys.stdin:
         if mode == "flaky" and not os.path.exists("failed"):
             open("failed", "w").close()
             send({"id": request["id"], "error": {"code": -32000, "message": "rate limited"}})
+            continue
+        if mode in ("listing", "quiet") and text.startswith("/compress"):
+            if mode == "listing":
+                update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
+            send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             continue
         if text.startswith("/compact") or ("COMPACT_NOW" in text and mode != "silent"):
             compact(session)
@@ -88,3 +93,7 @@ for line in sys.stdin:
         result = {}
     if "id" in request:
         send({"id": request["id"], "result": result})
+    if method == "session/new" and mode in ("listing", "quiet"):
+        update(result["sessionId"], {"sessionUpdate": "available_commands_update", "availableCommands": [
+            {"name": "about", "description": "Show version info"},
+            {"name": "compress", "description": "Compresses the context by replacing it with a summary"}]})

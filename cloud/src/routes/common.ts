@@ -93,11 +93,18 @@ export function oneOf<T extends string>(b: Body, key: string, allowed: readonly 
   return v as T;
 }
 
-/** A base64url field of exactly `len` bytes; returns the original string. */
-export function key(b: Body, name: string, len: number): string {
-  if (!fromB64url(b[name], len)) throw new ApiError("badRequest", `Invalid ${name}`);
+/** A base64url field of exactly `len` bytes (or one of the lengths `len` lists); returns the original string. */
+export function key(b: Body, name: string, len: number | readonly number[]): string {
+  const bytes = fromB64url(b[name]);
+  if (!bytes || !(typeof len === "number" ? [len] : len).includes(bytes.length)) throw new ApiError("badRequest", `Invalid ${name}`);
   return b[name] as string;
 }
+
+/**
+ * A host's mailbox key (`boxKey`, remote-relay.md §1): X-Wing (1216 bytes) from host 2.58.1, X25519 (32 bytes) before
+ * it. The cloud keeps serving those older hosts; it only stores the key and never seals with it.
+ */
+export const BOX_KEY_LENGTHS = [32, 1216] as const;
 
 // ---- auth ----
 

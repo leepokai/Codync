@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { SiteFooter, SiteHeader } from "../components/site-chrome";
 import CompareCards from "../components/compare-cards";
+import { canonical } from "../site";
 
 export const metadata: Metadata = {
   title: "Codync vs Grok Bot, Dots, Muse and Claude Code phone apps",
-  alternates: { canonical: "/compare" },
+  ...canonical("/compare"),
   description:
     "How Codync, the 100% free and open-source way to message AI agents as bots, compares with Grok Bot, Dots, Muse and phone apps for Claude Code.",
 };

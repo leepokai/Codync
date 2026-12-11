@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
-import { agentOf, NO_BOT_GROUP, OWN_FOLDER_GROUP, statusGroupTitle, taskLine, threadSections, type ThreadRowOf, type WorkTask } from '@shared/work'
+import { agentOf, groupParts, NO_BOT_GROUP, OWN_FOLDER_GROUP, plansFoldKey, statusGroupTitle, taskLine, threadSections, type ThreadGroup, type ThreadRowOf, type WorkTask } from '@shared/work'
+import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../components/AgentIcon'
 import { BotAvatar, NoBotAvatar } from '../components/Avatar'
 import { IconButton } from '../components/Controls'
@@ -20,7 +21,7 @@ import { CutInDialog, StopWorkDialog } from './chat/WorkDialogs'
 import { ThreadStatusMark } from './chat/ThreadStatusMark'
 import { NameDialog, type Naming } from './NameDialog'
 import { threadMenuItems } from './thread-menu'
-import { ListSectionHeading } from './ListSectionHeading'
+import { FoldChevron, Folding, ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
 import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
@@ -36,7 +37,8 @@ export interface ThreadPick {
 const SHOWN_RECENT = 8
 
 /**
- * The Threads page's list, in the shape of a chat app's sidebar (its header's `+` starts a thread): what needs the user, then
+ * The Threads page's list, in the shape of a chat app's sidebar (its header's `+` starts a thread): what needs the user, the
+ * plan threads (Plans), then
  * the groups the list's options make (`threadsGroup`: the folders threads work in outside their bot's own and the
  * routines' runs, a group per bot in the bot list's order, or one per computer), then the rest, newest first, the last of it on demand.
  * A row is a thread's title and one mark at its end for how it stands; a group's heading folds it, and a bot's has a
@@ -70,7 +72,8 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   const coral = [...headingMarks.values()].find((m) => m?.mark === 'failed')?.from
   // Counted only once its computer's hello says whether bot threads' status shows.
   useHeadingMarkReported(coral?.of.store.hello ? { source: coral.task.origin, botStatus: coral.of.store.showsBotThreadStatus } : null)
-  const row = ({ of, task, shown }: ThreadRowOf<RosterItem>, label = task.title) => (
+  // `planMark`: a plan says so on its row, except under a group's Plans heading.
+  const row = ({ of, task, shown }: ThreadRowOf<RosterItem>, label = task.title, planMark = true) => (
     <StoreContext.Provider key={`${refKey(of.ref)}/${task.id}`} value={of.store}>
       <ThreadRow
         flip={`${refKey(of.ref)}/${task.id}`}
@@ -78,6 +81,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
         mark={threadMark({ task, shown })}
         agent={agentOf(task, of.bot)}
         label={label}
+        plan={planMark && isPlan(task)}
         selected={picked !== null && picked.taskId === task.id && sameRef(picked.ref, of.ref)}
         open={task.thread ? () => pick({ ref: of.ref, taskId: task.id }) : undefined}
         items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, {
@@ -107,6 +111,26 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
+  // A group's plans first, apart under a small Plans heading (none without plans), then its threads.
+  const groupRows = (group: ThreadGroup<RosterItem>) => {
+    const { threads, plans } = groupParts(group.rows)
+    const plansKey = plansFoldKey(group)
+    const plansFolded = folded.includes(plansKey)
+    // Folded, the heading still says what is new in its plans, as a folded group's does.
+    const plansMark = plansFolded ? foldedGroupMark(plans) : null
+    const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
+    return <>
+      {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
+        <button className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
+          <Text size="caption" tone="tertiary">{tr('Plans')}</Text>
+          {plansMark ? <span className="thread-mark"><ThreadStatusMark mark={plansMark.mark} /></span> : null}
+          <FoldChevron folded={plansFolded} />
+        </button>
+        <Folding folded={plansFolded}><div className="thread-group-rows">{plans.map(line)}</div></Folding>
+      </div> : null}
+      {threads.map(line)}
+    </>
+  }
   const shownRecent = more ? recent : recent.slice(0, SHOWN_RECENT)
   // Older threads: each computer's first page once the list shows, the next as its end scrolls into view.
   const stores = [...new Set(roster.map((r) => r.store))]
@@ -147,10 +171,10 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
                     onFold={() => setFolded(toggled(folded, group.key))}
                     add={starter ? { title: 'New thread', action: () => start(starter) } : null}
                   />
-                  <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
+                  <Folding folded={isFolded}>
                     {/* A routine's runs are told apart by when they started. */}
-                    <div className="thread-group-rows">{group.rows.map((r) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title))}</div>
-                  </div>
+                    <div className="thread-group-rows">{groupRows(group)}</div>
+                  </Folding>
                 </div>
               )
             })}
@@ -192,11 +216,11 @@ function ListEnd({ reached }: { reached: () => void }) {
   return <div ref={end} aria-hidden />
 }
 
-/** One thread of the list: the coding agent it runs on (↪ while on a fallback), its title (a routine's run: when it started), its pull request
+/** One thread of the list: the coding agent it runs on (↪ while on a fallback), a clipboard on a plan outside a group's Plans heading, its title (a routine's run: when it started), its pull request
  * (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too; none
  * for one a bot started unless its computer shows bot threads' status), whose
  * place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
-function ThreadRow({ flip, task, mark, agent, label, selected, open, items }: { flip: string; task: WorkTask; mark: ThreadMark; agent: string | null; label: string; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
+function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items }: { flip: string; task: WorkTask; mark: ThreadMark; agent: string | null; label: string; plan: boolean; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
   const tr = useTr()
   const store = useStore()
   const context = useContextMenu()
@@ -208,6 +232,7 @@ function ThreadRow({ flip, task, mark, agent, label, selected, open, items }: { 
       <Open className={`thread-row ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         {task.fallback ? <span className="thread-fallback fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
+        {plan ? <Icon name="list.bullet.clipboard" size={11} color="var(--secondary)" title={tr('Plan')} /> : null}
         <Text tone="text" truncate grow>{label}</Text>
         {task.pr ? <PullRowMark pr={task.pr} /> : null}
         <span className="thread-mark"><ThreadStatusMark mark={mark} /></span>

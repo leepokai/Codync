@@ -5,7 +5,15 @@ export interface OutgoingFile {
   id: string
   name: string
   data: Uint8Array
+  /** Already on the computer under `id` (a recalled message's file): sent again by that id, never uploaded. `data`
+   *  holds its bytes only when this device has them (for the thumbnail). */
+  uploaded?: boolean
+  /** Its size when `data` doesn't hold it (`uploaded`). */
+  size?: number
 }
+
+/** A file's size, also for one whose bytes stayed on the computer. */
+export const fileSize = (f: OutgoingFile) => (f.uploaded ? f.size ?? f.data.length : f.data.length)
 
 /** Anything larger is refused by the computer. */
 export const MAX_FILE_SIZE = 100 * 1024 * 1024

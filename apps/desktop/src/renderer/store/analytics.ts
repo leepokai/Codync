@@ -26,6 +26,15 @@ export function useHeadingMarkReported(coral: { source: 'user' | 'bot'; botStatu
   }, [source, botStatus])
 }
 
+let markdownMarkerReported = false
+
+/** `markdown_marker_shown`, once per app session: a reply showed a `**` as it is beside a code span. */
+export function reportMarkdownMarker() {
+  if (markdownMarkerReported) return
+  markdownMarkerReported = true
+  analytics.track({ event: 'markdown_marker_shown' })
+}
+
 /** Opens an outbound link in the browser, counted by what it leads to. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })

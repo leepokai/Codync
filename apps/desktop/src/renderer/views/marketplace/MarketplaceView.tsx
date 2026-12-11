@@ -193,7 +193,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               onAgent={(backend, install = false) => setAgent({ backend, install })}
             />
           ) : section === 'logins' ? (
-            <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} onAgent={(backend) => setAgent({ backend, install: false })} />
+            <LoginProfilesPanel agents={agents} query={query} focus={focus?.agent} focusLogin={focus?.loginProfile ?? undefined} onAgent={(backend) => setAgent({ backend, install: false })} />
           ) : section === 'connectors' ? (
             <ConnectorsPanel
               catalog={connectors}
@@ -278,7 +278,7 @@ function InstalledView({ back }: { back: () => void }) {
     <SheetPage>
       <ScreenHeader title="Connectors & skills" onBack={back} />
       <div className="market-installed-body">
-        <div className="market-scroll">
+        <div className="market-scroll scroll-edges">
           <div className="market-page-content">
             {empty ? <EmptyState icon="shippingbox" title="Nothing installed" detail="Connectors and skills you add show up here." /> : null}
             {plugins.installedConnectors.length ? (

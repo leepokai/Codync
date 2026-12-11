@@ -48,7 +48,7 @@ async fn moves_old_memory_into_files_once() {
 
     let view = host.memory(&a).await;
     assert_eq!(texts(&view["bot"]), Vec::<String>::new());
-    assert_eq!(view["shared"], true, "a bot in its own workspace uses the shared layer");
+    assert_eq!(view["shared"], true, "a bot uses the shared layer unless the user turned it off");
     assert_eq!(texts(&view["yours"]), ["Time zone is Asia/Taipei"]);
     assert_eq!(view["yours"]["entries"][0]["author"], "user");
 
@@ -201,7 +201,12 @@ async fn dreaming_keeps_only_what_the_user_typed() {
     let entry = &view["bot"]["entries"][0];
     assert_eq!(entry["author"], "dream");
     assert_eq!(entry["evidence"], json!([message]), "it cites the message it learned from");
-    assert!(!view.to_string().contains("durian"), "pasted text isn't the user's own words");
+    // The message's own text is shown as the fact's source; nothing remembered may hold the paste.
+    let mut remembered = view.clone();
+    for entry in remembered["bot"]["entries"].as_array_mut().expect("entries") {
+        entry["source"] = Value::Null;
+    }
+    assert!(!remembered.to_string().contains("durian"), "pasted text isn't the user's own words");
     assert_eq!(view["dreams"][0]["added"][0]["text"], "Prefers concise Traditional Chinese explanations");
     // The review's session is deleted, or it would show in the harness's own history (Codex, ChatGPT: #346).
     let log = std::fs::read_to_string(host.home.join("background/dreams.log")).unwrap();
@@ -244,6 +249,16 @@ async fn a_failed_dream_still_deletes_its_session() {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(&log).unwrap_or_default().contains("dream\ndeleted ") {
         assert!(Instant::now() < deadline, "the failed dream's session wasn't deleted");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // The memory view tells the failure, with its error, until a run succeeds (#772).
+    loop {
+        let failure = host.memory(&bot).await["dreamFailure"].clone();
+        if failure["failures"].as_u64() >= Some(1) {
+            assert!(failure["error"].as_str().is_some_and(|e| !e.is_empty()), "{failure}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "the memory view shows no failure: {failure}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }

@@ -22,7 +22,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub use api::{create, emit, invite, join, leave, peers, promote, recover, remove, set_rules, status, view};
+pub use api::{
+    create, emit, invite, invite_for_cloud, is_in, join, leave, peers, promote, recover, remove, set_rules, status,
+    view,
+};
 pub use handles::{MAX_LEN, handle, numbered};
 
 /// Every address name ever given to one of this computer's bots (name → bot id).

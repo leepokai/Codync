@@ -86,6 +86,9 @@ drop or paste) in a thread's box; an app from before it never attaches there. It
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
 
+`recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
+the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
+
 ## Changing what crosses the wire
 
 The policy is to move people forward rather than carry old formats: a breaking change ships
@@ -109,7 +112,7 @@ couldn't get the matching side yet.
 - **Raise `minHost`** when the client's core flows need something older hosts lack. Hosts
   update without review, so this only asks the person to update the computer. An optional
   feature that needs a newer host hides its control instead (a new thread's login
-  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own; the `/` list's Side question only on a host from 2.55.0, since an older one would run `/side …` as a turn of the bot's with its tools; the `/` list later in the text and the desktop's skill chips only on a host from 2.57.1, since an older one reads only a `/<skill id>` that starts the message; background installs: a stream `hello` without `agentSetups` keeps the install sheet attached, with no *Continue in background*, and closes the terminal on leave, on the desktop, iPhone and Android, [background installs](../features/marketplace.md#background-installs)). A client's `minHost` never rises to
+  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own; the `/` list's Side question only on a host from 2.55.0, since an older one would run `/side …` as a turn of the bot's with its tools; the `/` list later in the text and the skill chips (desktop, iPhone, Android, terminal) only on a host from 2.57.1, since an older one reads only a `/<skill id>` that starts the message, and the agent's own skills there only on a host from 2.57.2, which marks them (`agentCommands[].skill`, additive, so no `minHost` change); Rewind to here only on a host from 2.57.2, which has `rewind` and `rewindPoint`; the memory edit menus (the `⋯` on a memory's lines, layers and notes, and the terminal's edit keys) only on a host from 2.58.3, which has `editMemoryLine`, `saveMemoryFile`, `renameMemoryFile`, `deleteMemoryFile`, `restoreMemoryFile`, `memoryImportSources` and `importMemory`; background installs: a stream `hello` without `agentSetups` keeps the install sheet attached, with no *Continue in background*, and closes the terminal on leave, on the desktop, iPhone and Android, [background installs](../features/marketplace.md#background-installs)). A client's `minHost` never rises to
   a release the gate holds ([below](#holding-releases-for-the-stores)): not in the release that
   raises `MIN_APP`, nor in one published while an earlier raise still waits for a store. Each
   store publishes its app the moment its own review passes, so the faster store's phones would
@@ -118,7 +121,15 @@ couldn't get the matching side yet.
 - Floors never exceed the release that ships them (unit tests in both crates check this).
 - The encrypted channel's handshake version (`v` in its `hello`, rejected with
   `unsupportedVersion`, close code 4400) is separate: the host must keep accepting every `v`
-  a supported client sends.
+  a supported client sends. Changing it (2.58.1: `v` 2, the post-quantum X-Wing handshake,
+  [remote relay §6.2](remote-relay.md#62-握手)) is a break below `hello`: neither side can read the
+  other's `hello`, so the floors can't be compared there. The host's `reject unsupportedVersion`
+  carries its `version` and `minApp` instead (from 2.58.1); a client that sees `minApp` above its
+  own version shows **Update this app**, and one whose `reject` has no `version` (a host from before
+  2.58.1) shows **Update Codync on** the computer, with its `minHost` as the minimum and
+  `channel_version_refused` (`needs`) reported. With no channel there is no `canUpdate`, so the
+  phones' notice gives instructions instead of **Update now**. The `reject` is unsigned: it only
+  picks the notice, and no client ever retries with an older `v`.
 
 ### Holding releases for the stores
 
@@ -128,7 +139,7 @@ follows the App Store and Google Play:
 
 - **Release gate** (`tools/release-gate.py`, run by `.github/workflows/release-gate.yml` after
   each release, and every 5 minutes while a newer release waits or the Homebrew tap trails the
-  latest one, dispatched by the cloud Worker's cron: `cloud/src/release-gate.ts`, token
+  latest one, dispatched by the `cloud/` Cloudflare Worker's cron: `cloud/src/release-gate.ts`, token
   `RELEASE_GATE_TOKEN`): releases are published without GitHub's *latest* mark. The gate marks
   the newest fully uploaded release whose `MIN_APP` both stores' versions meet: the App Store's
   iPhone version (`itunes.apple.com/lookup?id=6760984418`, with a query string of its own each time:
@@ -145,10 +156,10 @@ follows the App Store and Google Play:
   both reviews pass; within 5 minutes the gate then offers the newest. One store's phones can
   run the new app while the release still waits for the other store, which is why a client's
   `minHost` never rises to a held release (above). The gate itself reads the App Store from
-  GitHub's runners (Apple answers Workers with 403). The cron replaced the workflow's hourly GitHub
+  GitHub's runners (Apple answers Cloudflare Workers with 403). The cron replaced the workflow's hourly GitHub
   schedule, which GitHub ran late or not at all: on 2026-10-20 iPhone 2.20.1 reached the App Store
   at 09:49 UTC while the next scheduled run came at 11:43, so for two hours every phone that
-  updated said to update the computer to a host no updater could see. If the Worker can't dispatch
+  updated said to update the computer to a host no updater could see. If the Cloudflare Worker can't dispatch
   (its cron logs show `GitHub graphql: 401` or `release gate dispatch: 403`), releases wait for the
   next release's own run or a run by hand. The mark only moves forward on its own (a lookup can
   briefly answer with an older version); to move it back, run the *Release gate* workflow by hand
@@ -203,7 +214,8 @@ Update this table in the release that changes a floor, with the reason.
 
 | Release | Host `minApp` | Client `minHost` | Why |
 |---|---|---|---|
-| 2.57.0 | 2.57.0 | 2.26.0 (unchanged) | A bot's `status` (and `outside.status`) names what it shares with a task's `status` and a dot the same way: `needsInput` → `needsYou`, `error` → `failed`. Older apps would read `needsYou` as idle, so a bot waiting on an approval would show neither its amber mark nor a stop. Newer clients still read the old words from older hosts. A Live Activity's `contentState.status` keeps the old words: the relay Worker serves every host version. The bot's `permission` field (Codync's own Approvals) is removed too: the agent's `mode` alone says how a bot is approved, with `ask` / `approveAll` for an agent without modes. Older apps' Approvals row would show the wrong thing. Until `minHost` reaches 2.57.0, each app's old-host seam (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) adds the `permission` an older host requires to a thread setup's `approval` (`auto` for `approveAll`, else `ask`), which a newer host ignores; on such a host a bot still set to approve automatically shows by its mode alone. |
+| 2.58.1 | 2.58.1 | 2.58.1 (iPhone, Android, desktop); terminal client unchanged (2.20.1: it talks to its host over loopback, never the channel) | Every key agreement became post-quantum, with no classical path ([remote relay](remote-relay.md)): the channel handshake is `v` 2 (X-Wing), pushes are sealed to an X-Wing push key and mailbox messages to the host's X-Wing box key, which phones now get only from `hello` (the QR is `v=4`, without `bk`). A host from 2.58.1 refuses an older app's `v` 1 `hello`, and a 2.58.1 app refuses a host that can't answer `v` 2, so `minHost` rises to the release that holds `minApp` (the one exception to the rule above: the handshake itself breaks, so no app could reach an older host anyway). Between the two stores' reviews, phones that already updated reach only computers on 2.58.1, which the gate still holds; Codync Cloud computers update themselves (`Codync-App` `minHost`). A [private relay](../../private-relay/README.md) must be updated before or with its computers: an older one refuses the 1216-byte X-Wing `boxKey` in `register` (400), so the computer stays unreachable through it. Pairings, device keys and account approvals stay: `identity.json` moves to `v` 2 with a new box key and the same signing key (written beside it as `identity.next.json` and swapped in after two minutes, so an updater rollback still restarts a host that reads it), and each app makes its X-Wing push key on its own and registers it on the next connection. Older tickets' pushes carry only the generic text. With `minHost` at 2.58.1 the apps' seams for older hosts (the 2.51.0 and 2.57.0 rows: `old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) are gone; the terminal client keeps `tui/net/old_host.rs`, since its floor stays. |
+| 2.57.0 | 2.57.0 | 2.26.0 (unchanged) | A bot's `status` (and `outside.status`) names what it shares with a task's `status` and a dot the same way: `needsInput` → `needsYou`, `error` → `failed`. Older apps would read `needsYou` as idle, so a bot waiting on an approval would show neither its amber mark nor a stop. Newer clients still read the old words from older hosts. A Live Activity's `contentState.status` keeps the old words: the relay Cloudflare Worker serves every host version. The bot's `permission` field (Codync's own Approvals) is removed too: the agent's `mode` alone says how a bot is approved, with `ask` / `approveAll` for an agent without modes. Older apps' Approvals row would show the wrong thing. Until `minHost` reaches 2.57.0, each app's old-host seam (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) adds the `permission` an older host requires to a thread setup's `approval` (`auto` for `approveAll`, else `ask`), which a newer host ignores; on such a host a bot still set to approve automatically shows by its mode alone. |
 | 2.51.0 | 2.51.0 | 2.26.0 (unchanged) | A piece of work is a `task` and what does it a `thread` on the wire: `itemId` → `taskId`, the old `taskId` → `threadId`, `taskEntries`/`taskEntry` → `threadEntries`/`threadEntry`, `maxAgents`/`taskWorktrees` → `maxThreads`/`threadWorktrees`, and a card's `data.task` (an object) → `data.thread` with `data.item` → `data.task`. An older app would send `itemId`, which the host no longer reads: a message to a thread would land in the chat. Until `minHost` reaches 2.51.0 each client has one seam for hosts before 2.51.0 (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`, `tui/net/old_host.rs`): a call that names a task or a bot's thread settings carries both names (`taskId` and `itemId`, `maxThreads` and `maxAgents`, `threadWorktrees` and `taskWorktrees`) whatever the host's version, so one sent before `hello` or under the last connection's version still reaches the thread on either host; only `threadEntries`/`taskEntries` is chosen by the host's version, and what comes in is read in either shape. |
 | 2.49.0 | 2.49.0 | 2.26.0 (unchanged) | Routine runs and other bots' requests work as items in the bot's box, away from its chat: the chat's `status` no longer says they run and its Stop no longer stops them, and a task's choice card in the chat isn't answered by a typed message. Older apps show a running routine as an idle bot with nothing to stop, and their **Something else** answer to a task's card becomes an unrelated message. |
 | 2.45.1 | 2.45.1 | 2.26.0 (unchanged) | A bot's voice note is one message: the player and, in `text`, what the bot wrote. Older apps show a message with `files` as the file card only and never its `text`, so they would drop the message. |

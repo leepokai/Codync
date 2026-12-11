@@ -45,7 +45,7 @@ public struct BotEditorView: View {
         error = nil
         Task {
             do {
-                _ = try await model.save(draft.normalized)
+                _ = try await model.save(draft.normalized(saved: draft.id.flatMap { model.bots[$0] }))
                 dismiss()
             } catch {
                 self.error = error.localizedDescription
@@ -85,7 +85,7 @@ struct BotSettingsForm: View {
         .background(Palette.background)
         .task { await model.refreshPlugins() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(isPresented: $pickingFolder) {
+        .codyncSheet(isPresented: $pickingFolder, stack: .own) {
             FolderPicker(start: draft.cwd.isEmpty ? model.hello?.home : draft.cwd) {
                 draft.cwd = $0
                 pickingFolder = false
@@ -111,7 +111,8 @@ struct BotSettingsForm: View {
                          onAgentChange: { draft.setAgent($0) },
                          command: $draft.command,
                          installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode)
+                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode,
+                         compaction: compaction)
     }
 
     /// While the bot runs on a fallback: which, and Switch back.
@@ -128,29 +129,31 @@ struct BotSettingsForm: View {
         }
     }
 
-    /// Advisor mode, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
+    /// Thread settings, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
     /// setting, no lines inside it).
-    @ViewBuilder private var advisor: some View {
+    @ViewBuilder private var threadSettings: some View {
         if draft.threadFallbacks != nil {
             VStack(alignment: .leading, spacing: 16) {
-                SwitchRow("Advisor mode", detail: "The chat plans and hands work on; threads run on an agent of their own, with its own fallbacks.",
+                SwitchRow("Thread settings", detail: "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                           isOn: Binding(get: { draft.threadAgent != nil }, set: { on in
-                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setAdvisor(on, backends: model.hello?.backends ?? []) }
+                              withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { draft.setThreadSettings(on, backends: model.hello?.backends ?? []) }
                           }))
                 if draft.threadAgent != nil {
-                    ThreadsAgentRow(draft: $draft, bot: bot)
+                    // Nothing is set once Thread settings is off.
+                    AgentStepRow(title: "Threads' agent",
+                                 agent: Binding(get: { draft.threadAgent ?? BotFallback(backend: "") },
+                                                set: { new in if draft.threadAgent != nil { draft.threadAgent = new } }),
+                                 bot: bot, onAgentChange: { draft.setThreadAgent($0) })
                     FallbackList(draft: $draft, bot: bot, threads: true)
                 }
             }
         }
     }
 
-    /// Only where the host summarizes this bot's chat (its bot says).
-    @ViewBuilder private var compactionPicker: some View {
-        if bot?.compaction != nil, draft.compaction != nil {
-            CompactionPicker(selection: Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 }),
-                             range: bot?.compactionTokens)
-        }
+    /// Only where the host summarizes this bot's chat (its bot says): in the agent picker's bottom row.
+    private var compaction: Binding<CompactionThreshold>? {
+        guard bot?.compaction != nil, draft.compaction != nil else { return nil }
+        return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
     }
 
     /// The bot's one folder, on a host without projects: its own, or a project the user picks.
@@ -190,8 +193,7 @@ struct BotSettingsForm: View {
                 fallbackBanner
                 modelPicker
                 fallbackList
-                advisor
-                compactionPicker
+                threadSettings
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
 
@@ -248,12 +250,6 @@ struct BotSettingsForm: View {
                         }
                     }
                 }
-                // From a host that has the setting (its bots say).
-                if let slow = draft.slowNearLimit {
-                    SwitchRow("Slow down near usage limit",
-                              detail: "Over 75% of the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
-                              isOn: Binding(get: { slow }, set: { draft.slowNearLimit = $0 }))
-                }
                 // Only in a project folder in a git repository (a bot's own folder keeps all its work in one place),
                 // from a host that has the setting.
                 if model.hello?.projects != true, bot?.gitRepo == true, bot?.managedWorkspace == false, let worktrees = draft.threadWorktrees {
@@ -261,6 +257,8 @@ struct BotSettingsForm: View {
                               isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
                 }
             }
+
+            BotLimits(draft: $draft)
 
             // Under Projects, when the default project has agent config (or it is on), from a host that says.
             if model.hello?.projects == true, let bot, let settings = bot.projectSettings {
@@ -398,10 +396,11 @@ extension BotDraft {
     /// A saved bot keeps a name; only a new one goes without (the host names it after its first conversations).
     var isValid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// What the host should get: no stale command unless the agent is custom.
-    var normalized: BotDraft {
+    /// What the host should get: the typed command only on a custom agent; on the built-in agent the bot already runs
+    /// (`saved`), the bot's own command (#786); any other agent, none.
+    func normalized(saved: Bot?) -> BotDraft {
         var d = self
-        if d.backend != "custom" { d.command = nil }
+        if d.backend != "custom" { d.command = d.backend == saved?.backend ? saved?.command : nil }
         return d
     }
 }

@@ -4,11 +4,11 @@ Not one agent's bug: the protocol leaves these open, and the host covers them fo
 [README](README.md).
 
 - No way to tell that work a turn started still runs once the turn ended (a background shell, a CI watch): a thread
-  whose turn ends normally while something its agent runs detached (a session of its own, not listening) is asked
-  once to wait for it, and fails on the next such end ([work](../features/work.md#background-work-left-running),
-  #634; `host/src/agent/bot/background_work.rs`). What runs in the agent's own session isn't seen. Claude's adapter
+  whose turn ends normally while something its agent runs detached (a session of its own, not listening) stays in
+  the `background` phase, and the host looks every 15 s whether it still runs, then asks for the report
+  ([work](../features/work.md#background-work-left-running), #634; `host/src/agent/bot/background_work.rs`). What runs in the agent's own session isn't seen. Claude's adapter
   reports its background work through its `asyncTasks` extension instead
-  ([claude-agent-acp](claude-agent-acp.md#background-work)), so a Claude thread isn't checked this way.
+  ([Claude Code](claude-code.md#background-work)), so a Claude thread isn't checked this way.
 - No structured MCP server and tool name on a tool call: `host/src/agent/bot/tool_entry.rs` parses titles (`mcp__x__y`, `mcp.x.y`).
 - Every adapter names its error category differently (`errorKind`, `category`, `codexErrorInfo`): `host/crates/agent/src/acp.rs`.
 - Agents that ignore `session/cancel` are killed after 15 s; a hung `session/new`, `session/load` or `session/resume` after 3 min;
@@ -16,6 +16,10 @@ Not one agent's bug: the protocol leaves these open, and the host covers them fo
   `host/src/agent/bot/session.rs`).
 - Agents that send no `compaction_update`: a drop in context use by more than half stands in for one, and a stream's
   provisional zero (reported before the model answers) is not a reading at all (`host/src/agent/bot/compaction.rs`).
+- No request to compact a session (only the `usage_update` and `compaction_update` notifications): the host prompts
+  the compaction command the agent lists (`compact`, `compress`, `summarize`) and rolls over into a fresh
+  conversation for an agent that lists none (`host/crates/agent/src/compaction.rs`, `host/src/agent/bot/compaction.rs`;
+  [compaction](../design/bot-memory.md#compaction)).
 - Mode ids have no fixed meaning: Auto is found by id or name, and Goose's `auto` (approves everything) is hidden
   (`host/crates/agent/src/modes.rs`).
 - No way in ACP v1 to hand a running turn another message: *Send now* uses the agents' own `_session/steering`

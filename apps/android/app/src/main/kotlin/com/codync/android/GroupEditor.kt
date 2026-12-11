@@ -88,6 +88,7 @@ import com.codync.android.design.*
                 }
                 Text("Everyone answers in turn unless you @mention someone.", Modifier.padding(top = 10.dp), style = Type.caption, color = Palette.tertiary)
             }
+            GroupLimits(draft.limits) { draft = draft.copy(limits = it) }
             AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                 Text(state.error.orEmpty(), style = Type.footnote, color = Palette.danger)
             }

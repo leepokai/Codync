@@ -3,6 +3,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
+use crate::analytics::reported::{Reported, UnhideSource};
+
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
     ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, FolderMode, FolderPicker, Goto, GotoItem,
@@ -30,10 +32,8 @@ impl App {
         if want.is_none() {
             // First among the actions, so they show without scrolling past the long list.
             let unhide = super::super::l10n::tr("Unhide");
-            let mut hidden: Vec<&Bot> =
-                self.bots.values().filter(|b| b.hidden && fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()])).collect();
-            hidden.sort_by(|a, b| a.name.cmp(&b.name));
-            items.extend(hidden.into_iter().map(|b| GotoItem::Unhide(b.id.clone())));
+            let hidden = self.hidden_bots().into_iter().filter(|b| fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]));
+            items.extend(hidden.map(|b| GotoItem::Unhide(b.id.clone())));
             items.extend(
                 ACTIONS
                     .iter()
@@ -110,8 +110,12 @@ impl App {
                     match &c.act {
                         ConfirmAct::Delete(id) => self.call("deleteBot", json!({"botId": id}), After::Nothing),
                         ConfirmAct::NewSession(id) => self.call("newSession", json!({"botId": id}), After::Nothing),
-                        ConfirmAct::KeepHarnessMemory(id) => {
-                            self.call("updateBot", json!({"id": id, "harnessMemory": true}), changed);
+                        ConfirmAct::KeepBothMemories { bot, turn_on } => {
+                            self.track(Reported::MemoryBothOnAnswered { confirmed: true });
+                            self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
+                        }
+                        ConfirmAct::ForgetMemoryLine { .. } | ConfirmAct::DeleteMemoryFile { .. } => {
+                            self.memory_confirmed(&c.act);
                         }
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
@@ -138,10 +142,22 @@ impl App {
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
                         }
+                        ConfirmAct::Rewind { bot, entry } => self.rewind(bot, entry, false),
                     }
                     None
                 }
-                KeyCode::Esc | KeyCode::Char('q') => None,
+                KeyCode::Char('f') if matches!(c.act, ConfirmAct::Rewind { .. }) => {
+                    if let ConfirmAct::Rewind { bot, entry } = &c.act {
+                        self.rewind(bot, entry, true);
+                    }
+                    None
+                }
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    if matches!(c.act, ConfirmAct::KeepBothMemories { .. }) {
+                        self.track(Reported::MemoryBothOnAnswered { confirmed: false });
+                    }
+                    None
+                }
                 _ => Some(Overlay::Confirm(c)),
             },
             Overlay::NewBot(n) => self.new_bot_key(n, k),
@@ -152,6 +168,7 @@ impl App {
             Overlay::Memory(m) => self.memory_key(m, k),
             Overlay::BotChat(c) => Self::bot_chat_key(c, k),
             Overlay::Thread(s) => self.thread_key(s, k),
+            Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
             Overlay::AllWork(p) => self.all_work_key(p, k),
             Overlay::DevServers(sheet) => self.dev_servers_key(sheet, k),
@@ -159,7 +176,7 @@ impl App {
             Overlay::Routine(f) => self.routine_key(f, k),
             Overlay::Computer(bot) => self.computer_key(bot, k),
             Overlay::Library(l) => self.library_key(l, k),
-            Overlay::Gear(g) => Self::gear_key(g, k),
+            Overlay::Gear(g) => self.gear_key(g, k),
             Overlay::Market(m) => self.market_key(m, k),
             Overlay::Agent(a) => self.agent_key(a, k),
             Overlay::Fields(f) => self.fields_key(f, k),
@@ -238,9 +255,7 @@ impl App {
                         self.start_typing();
                     }
                     Some(GotoItem::Action(a)) => self.run_action(*a),
-                    Some(GotoItem::Unhide(id)) => {
-                        self.call("updateBot", json!({"id": id, "hidden": false}), After::Nothing);
-                    }
+                    Some(GotoItem::Unhide(id)) => self.unhide_bot(id, UnhideSource::Palette),
                     None => {}
                 }
                 return None;

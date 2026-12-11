@@ -26,7 +26,7 @@ import java.io.IOException
  * runs on now and the model, with ↪ on a fallback ([FallbackMark]). It opens the agent and model picker, whose rows are the
  * installed agents' logins. A pick (agent, login or model) becomes the bot's own (`setChatModel`, [AppState.picksChatModel]):
  * the computer moves the agent it ran on to the front of its fallbacks and switches to the pick. Picks and the permissions and
- * Fast mode (on its own agent only) are sent a moment after they're made, so closing the sheet right after still sends
+ * Fast mode (on its own agent only; a fallback's panel shows them as they are) are sent a moment after they're made, so closing the sheet right after still sends
  * them. An older host takes the pick as a change to the bot's settings. Saving needs the computer, as the settings' Save does.
  */
 @Composable internal fun ModelChip(bot: Bot, state: AppState, store: AppStore) {
@@ -79,18 +79,20 @@ import java.io.IOException
             saveError?.let { add(tr(it) to Palette.danger) }
         }
         if (state.picksChatModel) {
-            // On a fallback the permissions and Fast mode stay the bot's own agent's, in its settings.
-            val own = step == null
+            // On a fallback the permissions, Fast mode and summarizing are the bot's own, which it follows: shown as they are.
             ModelPanel(state, store, backend = pick.login.backend, loginProfile = pick.login.loginProfile, model = pick.model.id,
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
-                fast = draft.fastMode ?: false, setFast = if (own) { on -> draft = draft.copy(fastMode = on) } else null, bot = bot,
+                fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
                 seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
-                mode = draft.mode, setMode = if (own) { mode -> draft = draft.copy(mode = mode) } else null,
-                status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot))
+                mode = draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
+                compaction = draft.compaction, setCompaction = { c -> draft = draft.copy(compaction = c) },
+                status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
+                locked = if (step == null) null else LOCKED_SETTINGS)
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
             setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
-            notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) }, seatNote = seatNotes(bot))
+            notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) }, compaction = draft.compaction,
+            setCompaction = { draft = draft.copy(compaction = it) }, seatNote = seatNotes(bot))
     }
 }
 
@@ -106,3 +108,6 @@ import java.io.IOException
         Text(model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Under the bot's own settings in a fallback's model panel (iOS `ModelSheet.locked`). */
+internal const val LOCKED_SETTINGS = "The bot's own settings, which its fallbacks follow. Change them in Settings."

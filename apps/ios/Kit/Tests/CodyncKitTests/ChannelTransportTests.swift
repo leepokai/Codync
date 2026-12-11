@@ -79,7 +79,7 @@ struct HostSide {
     mutating func accept(hostKey: Curve25519.Signing.PrivateKey = v.hostSign) async throws -> [String: Any] {
         let hello = try await raw()
         #expect(hello["t"] as? String == "hello")
-        #expect(hello["v"] as? Int == 1)
+        #expect(hello["v"] as? Int == 2)
         let dk = Data(base64URL: hello["dk"] as? String ?? "") ?? Data()
         let ekD = Data(base64URL: hello["ek"] as? String ?? "") ?? Data()
         let n = Data(base64URL: hello["n"] as? String ?? "") ?? Data()
@@ -87,10 +87,11 @@ struct HostSide {
         let sig = Data(base64URL: hello["sig"] as? String ?? "") ?? Data()
         #expect(try Curve25519.Signing.PublicKey(rawRepresentation: dk)
             .isValidSignature(sig, for: RelayCrypto.hs1Input(cid: cid, dk: dk, ekD: ekD, n: n)))
-        let ekH = Curve25519.KeyAgreement.PrivateKey()
-        let th = RelayCrypto.transcriptHash(cid: cid, dk: dk, ekD: ekD, n: n, ekH: ekH.publicKey.rawRepresentation)
-        await push(["t": "welcome", "v": 1, "ek": ekH.publicKey.rawRepresentation.base64URL, "sig": try hostKey.signature(for: th).base64URL])
-        let keys = RelayCrypto.channelKeys(sharedSecret: try RelayCrypto.sharedSecret(ekH, ekD), transcriptHash: th)
+        #expect(ekD.count == RelayCrypto.kemPublicCount)
+        let (ct, ss) = try RelayCrypto.encapsulate(to: ekD)
+        let th = RelayCrypto.transcriptHash(cid: cid, dk: dk, ekD: ekD, n: n, ct: ct)
+        await push(["t": "welcome", "v": 2, "ct": ct.base64URL, "sig": try hostKey.signature(for: th).base64URL])
+        let keys = RelayCrypto.channelKeys(sharedSecret: ss, transcriptHash: th)
         sealer = RelayCrypto.FrameSealer(key: keys.h2d)
         opener = RelayCrypto.FrameOpener(key: keys.d2h)
         return hello
@@ -382,11 +383,12 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     let put = try await relay.raw()
     #expect(put["t"] as? String == "mbox.put" && put["nonce"] as? String == nonce)
     let blob = try #require(Data(base64URL: put["d"] as? String ?? ""))
-    let epk = blob.prefix(32), mboxSig = blob.dropFirst(32).prefix(64), ct = blob.dropFirst(96)
+    let kemCount = RelayCrypto.kemCiphertextCount
+    let kct = Data(blob.prefix(kemCount)), mboxSig = blob.dropFirst(kemCount).prefix(64), ct = blob.dropFirst(kemCount + 64)
     let cid = RelayCrypto.computerIdRaw(signKey: v.b64("keys", "hostSignPub"))
-    #expect(v.deviceSign.publicKey.isValidSignature(mboxSig, for: RelayCrypto.label("codync/mbox/v1") + cid + epk + ct))
-    let key = RelayCrypto.mailboxKey(sharedSecret: try RelayCrypto.sharedSecret(v.hostBox, Data(epk)), cid: cid,
-                                     dk: v.b64("keys", "deviceSignPub"), epk: Data(epk))
+    #expect(v.deviceSign.publicKey.isValidSignature(mboxSig, for: RelayCrypto.label("codync/mbox/v2") + cid + kct + ct))
+    let key = RelayCrypto.mailboxKey(sharedSecret: try RelayCrypto.decapsulate(v.hostBox, kct), cid: cid,
+                                     dk: v.b64("keys", "deviceSignPub"), hostBoxKey: v.b64("keys", "hostBoxPub"), kct: kct)
     let box = try ChaChaPoly.SealedBox(nonce: ChaChaPoly.Nonce(data: Data(count: 12)), ciphertext: ct.dropLast(16), tag: ct.suffix(16))
     let inner = object(String(decoding: try ChaChaPoly.open(box, using: key, authenticating: v.b64("keys", "deviceSignPub") + Data(nonce.utf8)), as: UTF8.self))
     #expect(inner["m"] as? String == "send")
@@ -486,4 +488,147 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     // The computer couldn't confirm the account's approval lately: the channel keeps trying.
     guard case .wait(.failed) = try reject("leaseExpired") else { Issue.record("expected a retrying failure"); return }
     guard case .stop(.unauthorized) = try reject("revoked") else { Issue.record("expected a revocation"); return }
+}
+
+// MARK: version refusals (docs/reference/compatibility.md)
+
+private func relayComputer() -> Computer {
+    var computer = v.computer
+    computer.urls = []
+    computer.cloud = URL(string: "https://cloud.example.dev")
+    return computer
+}
+
+/// A host from before 2.58.1 can't read this hello: its `reject` names no version.
+@Test(.timeLimit(.minutes(1))) func aHostTooOldForTheHandshakeAsksToUpdateItAndIsAskedAgain() async throws {
+    let (dial, sockets) = fakeDialer()
+    let t = testChannel(relayComputer(), dial: dial)
+    await t.start()
+    var it = sockets.makeAsyncIterator()
+    let relay = HostSide(try #require(await it.next()))
+    await relay.push(["t": "presence", "online": true, "lastSeenAt": NSNull()])
+    let hello = try await relay.raw()
+    #expect(hello["t"] as? String == "hello" && hello["v"] as? Int == 2)
+    await relay.push(["t": "reject", "code": "unsupportedVersion", "message": "Update Codync on this computer."])
+    let refused = LinkState.refused(.updateHost(version: nil, minimum: VersionMismatch.minHost))
+    #expect(await t.settled(within: .seconds(5)) == refused)
+    // The computer may be updated meanwhile: the same handshake is tried again, the notice showing.
+    #expect(await !t.isStopped)
+    await #expect(throws: HostError.versionRefused(.updateHost(version: nil, minimum: VersionMismatch.minHost))) {
+        _ = try await t.call("hello", body: Data(), timeout: 1)
+    }
+    let again = HostSide(try #require(await it.next()))
+    await again.push(["t": "presence", "online": true, "lastSeenAt": NSNull()])
+    #expect(try await again.raw()["v"] as? Int == 2)
+    #expect(await t.state == refused)
+    await t.shutdown()
+}
+
+/// A newer host names its version and the oldest app it serves: this app has to update (and asks again meanwhile).
+@Test(.timeLimit(.minutes(1))) func aHostNewerThanThisAppAsksToUpdateTheApp() async throws {
+    let (dial, sockets) = fakeDialer()
+    let t = testChannel(relayComputer(), dial: dial)
+    await t.start()
+    var it = sockets.makeAsyncIterator()
+    let relay = HostSide(try #require(await it.next()))
+    await relay.push(["t": "presence", "online": true, "lastSeenAt": NSNull()])
+    _ = try await relay.raw()
+    await relay.push(["t": "reject", "code": "unsupportedVersion", "message": "Update the app.", "version": "3.1.0", "minApp": "3.0.0"])
+    // Tests run without an app version, which is never below `minApp`: the host's own version is the minimum.
+    #expect(await t.settled(within: .seconds(5)) == .refused(.updateApp(minimum: "3.1.0")))
+    #expect(await !t.isStopped)
+    await t.shutdown()
+}
+
+/// A host that closes with 4400 and no `reject` predates the handshake it can't read.
+@Test(.timeLimit(.minutes(1))) func closingWith4400AsksToUpdateTheComputer() async throws {
+    let (dial, sockets) = fakeDialer()
+    let t = testChannel(relayComputer(), dial: dial)
+    await t.start()
+    var it = sockets.makeAsyncIterator()
+    let socket = try #require(await it.next())
+    let relay = HostSide(socket)
+    await relay.push(["t": "presence", "online": true, "lastSeenAt": NSNull()])
+    _ = try await relay.raw()
+    await socket.toDevice.close(4400)
+    #expect(await t.settled(within: .seconds(5)) == .refused(.updateHost(version: nil, minimum: VersionMismatch.minHost)))
+    await t.shutdown()
+}
+
+/// A direct-only cloud computer still surfaces a direct refusal and bare 4400 close instead of dropping them.
+@Test(.timeLimit(.minutes(1))) func directOnlySurfacesVersionRefusalAndBare4400() async throws {
+    var computer = v.computer
+    computer.urls = ["http://127.0.0.1:1"]
+    computer.cloud = URL(string: "https://cloud.example.dev")
+    computer.route = .directOnly
+
+    let (dial1, sockets1) = fakeDialer()
+    let t1 = testChannel(computer, dial: dial1)
+    await t1.start()
+    var it1 = sockets1.makeAsyncIterator()
+    let host1 = HostSide(try #require(await it1.next()))
+    _ = try await host1.raw()
+    await host1.push(["t": "reject", "code": "unsupportedVersion"])
+    #expect(await t1.settled(within: .seconds(5)) == .refused(.updateHost(version: nil, minimum: VersionMismatch.minHost)))
+    await t1.shutdown()
+
+    let (dial2, sockets2) = fakeDialer()
+    let t2 = testChannel(computer, dial: dial2)
+    await t2.start()
+    var it2 = sockets2.makeAsyncIterator()
+    let socket2 = try #require(await it2.next())
+    let host2 = HostSide(socket2)
+    _ = try await host2.raw()
+    await socket2.toDevice.close(4400)
+    #expect(await t2.settled(within: .seconds(5)) == .refused(.updateHost(version: nil, minimum: VersionMismatch.minHost)))
+    await t2.shutdown()
+}
+
+/// Pairing a computer too old for this app: update Codync on it, never a retry with another handshake.
+@Test(.timeLimit(.minutes(1))) func pairingAComputerThatRefusesTheHandshakeAsksToUpdateIt() async throws {
+    let (dial, sockets) = fakeDialer()
+    var computer = v.computer
+    computer.urls = ["http://127.0.0.1:1"]
+    computer.cloud = nil
+    let pairing = Pairing(computer: computer, code: v.str("pairing", "code"))
+    let paired = Task {
+        try await HostConnector.pair(pairing, identity: v.identity, deviceName: "iPhone", platform: "ios",
+                                     certificate: nil, claim: nil, dial: dial)
+    }
+    var it = sockets.makeAsyncIterator()
+    let host = HostSide(try #require(await it.next()))
+    #expect(try await host.raw()["v"] as? Int == 2)
+    await host.push(["t": "reject", "code": "unsupportedVersion"])
+    await #expect(throws: Pairing.Problem.outdatedHost) { _ = try await paired.value }
+}
+
+@Test func unsupportedVersionRejectsPickTheUpdateNotice() throws {
+    let reject = { (json: String) in ChannelTransport.rejection(try ChannelTransport.decodeWire(json)) }
+    guard case .stop(.refused(.updateHost(nil, VersionMismatch.minHost))) = try reject(#"{"t":"reject","code":"unsupportedVersion"}"#) else {
+        Issue.record("an old host's reject asks to update the computer"); return
+    }
+    guard case .stop(.refused(.updateApp("3.0.1"))) = try reject(#"{"t":"reject","code":"unsupportedVersion","version":"3.0.1","minApp":"3.0.0"}"#) else {
+        Issue.record("a newer host's reject asks to update this app"); return
+    }
+}
+
+/// A mailbox key pinned before 2.58.1 is classical: no mailbox until the next hello pins the X-Wing one.
+@Test(.timeLimit(.minutes(1))) func aStoredClassicalBoxKeyIsNotPinned() async throws {
+    var computer = relayComputer()
+    computer.boxKey = Data(repeating: 9, count: 32).base64URL
+    #expect(computer.mailboxKey == nil)
+    // Decoded from what an older app saved, the computer itself stays as it was.
+    let stored = try JSONDecoder().decode(Computer.self, from: try JSONEncoder().encode(computer))
+    #expect(stored == computer && stored.mailboxKey == nil)
+
+    let t = testChannel(computer, dial: { _ in throw HostError.unreachable })
+    await #expect(throws: HostError.self) { try await t.enqueue(botId: "b1", text: "hi", clientNonce: "n") }
+    // The hello's X-Wing key replaces it.
+    var hello = try JSONDecoder().decode(Hello.self, from: JSONSerialization.data(withJSONObject: helloBody()))
+    await t.merge(hello)
+    #expect(await t.computer.mailboxKey == v.b64("keys", "hostBoxPub"))
+    // A classical key from a hello is never pinned.
+    hello.boxKey = Data(repeating: 7, count: 32).base64URL
+    await t.merge(hello)
+    #expect(await t.computer.boxKey == v.str("keys", "hostBoxPub"))
 }

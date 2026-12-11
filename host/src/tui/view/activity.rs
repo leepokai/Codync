@@ -200,4 +200,41 @@ mod tests {
         assert!(lines[at("ls -la")].starts_with("   ✓ "), "{text}");
         assert!(lines[at("Read notes.md")].starts_with(" ✓ "), "{text}");
     }
+
+    #[test]
+    fn a_labeled_mcp_call_reads_as_its_sentence_with_its_source_and_arguments() {
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "bot", "name": "Bot", "activity": "Thinking…"}})));
+        let entry = |id: &str, seq, data: serde_json::Value| Entry {
+            id: id.into(),
+            seq,
+            turn: 1,
+            kind: Kind::Tool,
+            data,
+            created_at: 0,
+        };
+        let entries = [
+            entry(
+                "task",
+                1,
+                json!({"title": "mcp__chat__add_task", "toolKind": "other", "status": "completed", "bookkeeping": false,
+                "tool": {"server": "chat", "name": "add_task", "title": "Add task: Fix login", "icon": "task"},
+                "input": {"title": "Fix login", "brief": "Keep the return URL"}}),
+            ),
+            entry(
+                "pr",
+                2,
+                json!({"title": "mcp__github__create_pull_request", "toolKind": "other", "status": "in_progress",
+                "bookkeeping": false, "tool": {"server": "github", "name": "create_pull_request",
+                "title": "GitHub · Create pull request", "icon": "mcp", "site": "github.com"}}),
+            ),
+        ];
+        app.steps_open = Some(("bot".into(), 1));
+        let (text, _) = render(&app, &entries);
+        assert!(text.contains("task     Add task: Fix login"), "{text}");
+        assert!(text.contains("title: Fix login · brief: Keep the return URL"), "{text}");
+        assert!(text.contains("github   GitHub · Create pull request"), "{text}");
+        assert!(!text.contains("mcp__"), "{text}");
+    }
 }

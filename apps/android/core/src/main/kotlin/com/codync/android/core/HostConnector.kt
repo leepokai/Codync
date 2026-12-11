@@ -31,7 +31,14 @@ object HostConnector {
     suspend fun pair(pairing: Pairing, identity: DeviceIdentity, deviceName: String, certificate: DeviceCertificate?,
         claim: PairingClaim? = null, appVersion: String? = null): Paired {
         require(deviceName.isNotBlank() && deviceName.codePointCount(0, deviceName.length) <= 100)
-        val channel = connect(pairing.computer, identity, pairing, appVersion)
+        val channel = try { connect(pairing.computer, identity, pairing, appVersion) }
+        catch (error: VersionRefused) {
+            // A computer whose Codync can't speak this app's channel: update it and show a new code.
+            if (error.refusal.mismatch(appVersion.orEmpty()) is VersionMismatch.UpdateHost) {
+                throw PairingProblem(PairingProblem.Kind.OutdatedHost, error)
+            }
+            throw error
+        }
         try {
             val response = try {
                 channel.call("pair", buildJsonObject {
@@ -65,6 +72,8 @@ object HostConnector {
             try { return relay(computer, identity, pairing, appVersion) }
             catch (error: CancellationException) { throw error }
             catch (error: SecurityException) { throw error }
+            // The same computer answers directly: its version doesn't change with the route.
+            catch (error: VersionRefused) { throw error }
             catch (_: IOException) { /* Try the direct candidates below. */ }
         }
         val candidates = (computer.urls + discovered).distinct()
@@ -97,7 +106,8 @@ object HostConnector {
                             val outcome = attempts.receive()
                             winner = outcome.getOrNull()
                             ownedWinner = winner
-                            directError = outcome.exceptionOrNull() ?: directError
+                            // A version refusal says the most: an address that didn't answer doesn't hide it.
+                            if (directError !is VersionRefused) directError = outcome.exceptionOrNull() ?: directError
                         }
                     }
                     winner
@@ -109,7 +119,9 @@ object HostConnector {
         } } catch (error: Throwable) { ownedWinner?.close(); throw error }
         if (direct != null) return direct
         if (directError is SecurityException) throw requireNotNull(directError)
+        // Plaintext direct reject/4400 is unsigned: ask the pinned computer through the relay before trusting it.
         if (computer.cloud != null && computer.route == ConnectionRoute.Automatic) return relay(computer, identity, pairing, appVersion)
+        if (directError is VersionRefused) throw requireNotNull(directError)
         // With no relay, a computer that's off and a phone that's away look the same. An answer from the host says more.
         if (directError.isNoAnswer && (computer.cloud == null || computer.route == ConnectionRoute.DirectOnly)) {
             throw IOException(UNREACHABLE_DIRECTLY)

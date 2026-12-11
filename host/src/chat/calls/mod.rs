@@ -37,6 +37,19 @@ const MAX_TITLE_CHARS: usize = 60;
 pub const UNTITLED: &str = "Voice chat";
 /// The most of a call's messages the host reads or hands an app (`callEntries`), newest first.
 pub const CALL_ENTRIES: i64 = 500;
+/// A voice message's field with what the user said on the call since the bot last heard from it, word for word,
+/// which the bot reads after the voice's words (`chat::prompt::of_message`).
+pub const CALL_WORDS: &str = "callWords";
+
+/// A message's words for what reads them as plain text (a task's brief, a handoff): its text, then what the user said
+/// on the call, word for word, when the voice's words aren't all of it.
+pub fn words_of(data: &Value) -> String {
+    let text = data["text"].as_str().unwrap_or_default();
+    match data[CALL_WORDS].as_str() {
+        Some(said) => format!("{text}\n\nThe user's own words on the call: {said}"),
+        None => text.to_owned(),
+    }
+}
 
 /// One read-modify-write of a call's state at a time (lines and hand-offs arrive together).
 static STATE: Mutex<()> = Mutex::new(());
@@ -303,9 +316,9 @@ fn end_when(
     }
     let entry = hub.add_entry(&Lane::main(&bot), EntryKind::Notice, hub.store.max_turn(&bot), &data);
     // Replies from here on show in the chat again, and dreaming reads the call (its line is in the store by now)
-    // soon. A group's members answer it from their reply threads there, and dream as themselves.
+    // soon. A group's members answer it from their group chats there, and dream as themselves.
     let actors = if cfg.is_group() {
-        let threads = cfg.members.iter().map(|m| crate::chat::group::thread::id(&cfg.id, m));
+        let threads = cfg.members.iter().map(|m| crate::chat::group::chats::id(&cfg.id, m));
         cfg.members.iter().cloned().chain(threads).collect()
     } else {
         vec![cfg.id.clone()]
@@ -395,6 +408,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_reads_a_voice_message_as_text_gets_the_users_own_words_on_the_call_too() {
+        let said = json!({"text": "Make the home page blue", "from": "voice", CALL_WORDS: "首頁 改成藍色"});
+        assert_eq!(words_of(&said), "Make the home page blue\n\nThe user's own words on the call: 首頁 改成藍色");
+        assert_eq!(words_of(&json!({"text": "hi"})), "hi");
+    }
+
+    #[test]
     fn call_ids_are_plain() {
         assert!(checked("6f1c2e0a-1b2c-4d5e-8f90-123456789abc").is_ok());
         assert!(checked("").is_err());
@@ -473,8 +493,8 @@ mod tests {
         let relayed = hub.store.call_entries(&id, "c1", CALL_ENTRIES).unwrap();
         assert_eq!(relayed.len(), 1);
         assert_eq!(relayed[0].data["from"], "voice");
-        let text = relayed[0].data["text"].as_str().unwrap();
-        assert!(text.starts_with("Make the home page blue") && text.contains("«首頁 改成藍色»"), "{text}");
+        assert_eq!(relayed[0].data["text"], "Make the home page blue");
+        assert_eq!(relayed[0].data[CALL_WORDS], "首頁 改成藍色", "the user's own words, beside the voice's");
         assert_eq!(take_said(&hub.store, "c1").unwrap(), "", "the bot already heard it");
 
         let last = json!([{"from": "voice", "text": "Done."}]);

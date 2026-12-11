@@ -46,6 +46,7 @@ import androidx.annotation.DrawableRes
     "character.cursor.ibeam" -> R.drawable.sf_character_cursor_ibeam
     "chart.bar" -> R.drawable.sf_chart_bar
     "chart.bar.doc.horizontal" -> R.drawable.sf_chart_bar_doc_horizontal
+    "chart.bar.fill" -> R.drawable.sf_chart_bar_fill
     "checklist" -> R.drawable.sf_checklist
     "checkmark" -> R.drawable.sf_checkmark
     "checkmark.circle" -> R.drawable.sf_checkmark_circle
@@ -93,6 +94,7 @@ import androidx.annotation.DrawableRes
     "exclamationmark.triangle.fill" -> R.drawable.sf_exclamationmark_triangle_fill
     "eye" -> R.drawable.sf_eye
     "eye.slash" -> R.drawable.sf_eye_slash
+    "face.smiling" -> R.drawable.sf_face_smiling
     "figure.run" -> R.drawable.sf_figure_run
     "film" -> R.drawable.sf_film
     "folder" -> R.drawable.sf_folder
@@ -164,6 +166,7 @@ import androidx.annotation.DrawableRes
     "plus.rectangle.on.rectangle" -> R.drawable.sf_plus_rectangle_on_rectangle
     "point.3.connected.trianglepath.dotted" -> R.drawable.sf_point_3_connected_trianglepath_dotted
     "power" -> R.drawable.sf_power
+    "puzzlepiece.extension" -> R.drawable.sf_puzzlepiece_extension
     "qrcode" -> R.drawable.sf_qrcode
     "qrcode.viewfinder" -> R.drawable.sf_qrcode_viewfinder
     "questionmark.circle" -> R.drawable.sf_questionmark_circle
@@ -173,6 +176,7 @@ import androidx.annotation.DrawableRes
     "return" -> R.drawable.sf_return
     "rotate.right" -> R.drawable.sf_rotate_right
     "safari" -> R.drawable.sf_safari
+    "server.rack" -> R.drawable.sf_server_rack
     "shield" -> R.drawable.sf_shield
     "shift" -> R.drawable.sf_shift
     "shippingbox" -> R.drawable.sf_shippingbox

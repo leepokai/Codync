@@ -8,14 +8,31 @@ pub const OUTDATED: &[(&str, &str)] = &[
     // DeepSeek Harness 0.1.0 has only its `web` and `headless` profiles (no upstream issue: later releases
     // have `acp`; docs/upstream-agents/deepseek-harness.md).
     ("dsh", "profile acp does not exist"),
+    // Doubao CLI before 2.38 has no `acp` subcommand (docs/upstream-agents/doubao.md).
+    ("doubao", "未知命令或选项"),
 ];
+
+/// Whether Codync offers harness `id` on this computer: some ship for only a few platforms.
+pub(super) fn offered(id: &str) -> bool {
+    match id {
+        // The WorkBuddy app is built for macOS and Windows only.
+        "workbuddy" => cfg!(any(target_os = "macos", windows)),
+        // Doubao CLI ships for Apple silicon, 64-bit Windows and 64-bit Linux.
+        "doubao" => cfg!(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(windows, target_arch = "x86_64"),
+            all(target_os = "linux", target_arch = "x86_64"),
+        )),
+        _ => true,
+    }
+}
 
 pub const HARNESSES: &[Harness] = &[
     Harness {
         id: "claude",
         name: "Claude Code",
         bins: &["claude"],
-        local: None,
+        local: Some("{codync} agent-native claude {bin}"),
         registry: Some("claude-acp"),
         setup: "Install Claude Code and run `claude auth login`.",
         install: Some(Install::Scripts {
@@ -23,13 +40,13 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://claude.ai/install.ps1 | iex\"",
         }),
         login: Some("{bin} auth login"),
-        signed_in: Some(SignInCheck { args: "auth status", ok: claude_signed_in }),
+        signed_in: Some(SignInCheck::Cli { args: "auth status", ok: claude_signed_in }),
     },
     Harness {
         id: "codex",
         name: "Codex",
         bins: &["codex"],
-        local: None,
+        local: Some("{codync} agent-native codex {bin}"),
         registry: Some("codex-acp"),
         setup: "Install Codex CLI and run `codex login --device-auth`.",
         install: Some(Install::Scripts {
@@ -37,7 +54,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
         }),
         login: Some("{bin} login --device-auth"),
-        signed_in: Some(SignInCheck { args: "login status", ok: exit_ok }),
+        signed_in: Some(SignInCheck::Codex),
     },
     Harness {
         id: "cursor",
@@ -51,7 +68,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm 'https://cursor.com/install?win32=true' | iex\"",
         }),
         login: Some("NO_OPEN_BROWSER=1 {bin} login"),
-        signed_in: Some(SignInCheck { args: "status", ok: says_logged_in }),
+        signed_in: Some(SignInCheck::Cli { args: "status", ok: says_logged_in }),
     },
     Harness {
         id: "pi",
@@ -221,7 +238,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Kilo CLI (npm install -g @kilocode/cli) and run `kilo auth login`.",
         install: Some(Install::Npm("@kilocode/cli")),
         login: Some("{bin} auth login"),
-        signed_in: Some(SignInCheck { args: "profile --json", ok: exit_ok }),
+        signed_in: Some(SignInCheck::Cli { args: "profile --json", ok: exit_ok }),
     },
     Harness {
         id: "cline",
@@ -243,7 +260,7 @@ pub const HARNESSES: &[Harness] = &[
         setup: "Install Auggie (npm install -g @augmentcode/auggie) and run `auggie login`.",
         install: Some(Install::Npm("@augmentcode/auggie")),
         login: Some("{bin} login"),
-        signed_in: Some(SignInCheck { args: "account status", ok: exit_ok }),
+        signed_in: Some(SignInCheck::Cli { args: "account status", ok: exit_ok }),
     },
     Harness {
         id: "vibe",
@@ -307,7 +324,7 @@ pub const HARNESSES: &[Harness] = &[
             windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://qoder.com/install.ps1 | iex\"",
         }),
         login: Some("{bin} login"),
-        signed_in: Some(SignInCheck { args: "status -o json", ok: qoder_signed_in }),
+        signed_in: Some(SignInCheck::Cli { args: "status -o json", ok: qoder_signed_in }),
     },
     Harness {
         id: "codebuddy",
@@ -362,7 +379,7 @@ pub const HARNESSES: &[Harness] = &[
         id: "antigravity",
         name: "Google Antigravity",
         bins: &["agy"],
-        local: None,
+        local: Some("{bin} acp"),
         registry: Some("antigravity-acp"),
         setup: "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.",
         install: Some(Install::Scripts {
@@ -401,5 +418,17 @@ pub const HARNESSES: &[Harness] = &[
         }),
         login: Some("{bin} login"),
         signed_in: None,
+    },
+    Harness {
+        id: "doubao",
+        name: "Doubao",
+        bins: &["doubao"],
+        // `acp serve` is ACP v1 on stdio, added in 2.38. `--acp` is the same server.
+        local: Some("{bin} acp serve"),
+        registry: None,
+        setup: "Install Doubao CLI (npm install -g @bytedance/doubao-cli) and run `doubao login`.",
+        install: Some(Install::Npm("@bytedance/doubao-cli")),
+        login: Some("{bin} login"),
+        signed_in: Some(SignInCheck::Cli { args: "auth status", ok: exit_ok }),
     },
 ];

@@ -10,6 +10,8 @@ import json
 import os
 import sys
 
+from prompt_tags import check, unwrap
+
 
 def send(value):
     print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
@@ -36,7 +38,7 @@ for line in sys.stdin:
     elif method == "session/prompt":
         session = params["sessionId"]
         # The user's words come last, after any notice the host put before them.
-        text = params["prompt"][0]["text"]
+        text = unwrap(check(params["prompt"][0]["text"]))
         starts = [text.rfind(verb) for verb in ("WRITE ", "DELETE ", "READ ", "SHELL ") if verb in text]
         command = text[max(starts):] if starts else ""
         if command:

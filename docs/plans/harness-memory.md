@@ -1,10 +1,8 @@
 # Harness memory
 
-Status: the switch that keeps a harness's own memory on **beside** Codync's shipped in 2.19.0 (below). Giving a bot
-its harness's memory **instead of** Codync's is planned, not released. The owner (2026-10-19) wants users to choose
-freely between the two later; a host-side draft exists only on the owner's machine (branch `feat/harness-memory`,
-not pushed), so treat the design below as the spec. Current behavior:
-[context and memory](../features/context-and-memory.md).
+Status: the switch that keeps a harness's own memory on **beside** Codync's shipped in 2.19.0; turning Codync's
+off so the harness's is the bot's only memory (`codyncMemory`, data kept) shipped in 2.58.3. Current behavior:
+[context and memory](../features/context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory).
 
 ## Shipped: keep the harness's memory on (2.19.0)
 
@@ -22,33 +20,32 @@ not pushed), so treat the design below as the spec. Current behavior:
 - Wire, additive: bots carry `harnessMemory` (bool, `null` without a switch); `updateBot` takes it, and an edit
   to another harness turns it off (`own_memory::settle`).
 
-## Planned: the harness's memory instead of Codync's
+## Shipped: the harness's memory instead of Codync's (2.58.3)
 
-Some users will prefer the harness's memory alone, for example to share one memory between a bot and their own
-Claude Code sessions in the terminal. The choice adds an off switch for Codync's memory beside today's:
+For users who prefer the harness's memory alone (to share one memory between a bot and their own Claude Code
+sessions, say), "This bot" has a second switch, "Codync's memory" (`codyncMemory`), beside the harness's:
 
 | | Codync's memory (default) | The harness's memory only |
 |---|---|---|
 | Memory in the instructions and `<memory_update>` notices | Yes | None, including "About you" |
-| Memory tools | All | `search_history` only (the chat history is Codync's) |
+| Memory tools (the `memory` MCP server) | All | None; a stray call is refused |
 | Memory folders in `additionalDirectories` | Yes | No |
-| Dreaming and the daily time review | Yes | Skipped; its bookmark moves on |
-| Memory screen | As today | The switches, a line on what the bot uses, and the harness's notes read-only where Codync can read them |
+| Dreaming and the daily time review | Yes | Skipped |
+| Memory screen | As today | The same, read-only, with a line on what the bot uses |
 
-- **Offered only where the harness has a memory**, or the bot is left with none. A bot moved to a harness without
-  one goes back to Codync's.
-- **Turning Codync's memory off starts a fresh conversation**: the instructions and tools change, and resuming
-  would mix the two memories.
-- **Nothing is deleted.** Codync's memory files (`MEMORY.md` and the notes) stay; turning it back on brings them
-  back. Dreaming skips the time spent without it.
-- **What the detail text says the user gives up**: "About you" shared across bots, editing from the iPhone (only
-  Claude Code's notes are readable; Copilot's are in the cloud), the "forgotten stays forgotten" rule and the write
-  checks (passwords, keys, planted instructions), and memory that follows the bot to another agent.
+- **Offered only while the harness's memory is on** (`own_memory::settle` turns Codync's back on otherwise), so a
+  bot is never left with none; a bot moved to a harness without one goes back to Codync's.
+- **Switching restarts the agent** before its next turn (it resumes its session where it can) and tells the open
+  sessions what changed.
+- **Nothing is deleted.** Codync's memory files stay; turning it back on brings them back.
+- **Both on asks first.** Turning on whichever leaves both memories on asks in a dialog on every client (remembered
+  twice, they can disagree, both take context, Codync's edits don't reach the harness's); while both are on a line
+  under "Codync's memory" says so.
+- **"Remember things about you" holds for either.** With Codync's memory off the instructions still carry its
+  work-only line (`chat::memory::work_only`), so the harness's own memory is told the same.
 
-The draft (`chat::memory::on`, the `history`-only memory server, the skipped dreaming, the restart with a fresh
-session) was written as a one-or-the-other `MemoryOwner`; rebase it as a Codync on/off beside `harnessMemory`, then
-do the apps (iPhone, desktop, terminal, Android), the docs, a minor release and a
-Mac e2e.
+Not done from the first draft: keeping `search_history` alone (the whole server goes), a fresh conversation on the
+switch, and moving dreaming's bookmark past the time without it.
 
 ## Open questions
 

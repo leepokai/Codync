@@ -9,8 +9,9 @@ import Compare from "./components/compare";
 import Questions from "./components/questions";
 import Install from "./components/install";
 import { SiteFooter, SiteHeader } from "./components/site-chrome";
+import { canonical } from "./site";
 
-export const metadata: Metadata = { alternates: { canonical: "/" } };
+export const metadata: Metadata = { ...canonical("/") };
 
 export default function Home() {
   return (

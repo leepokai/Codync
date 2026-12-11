@@ -8,8 +8,10 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
 import { OptionBadge } from './DecisionCard'
+import { ToolMark } from './ToolMark'
+import { runMark, toolParams, toolTitle } from './tool-labels'
 
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -36,23 +38,15 @@ const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_on
 /** Allow before deny, once before always. */
 export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
-export function optionLabel(o: PermissionOption) {
-  switch (o.kind) {
-    case 'allow_once':
-      return trNow('Allow once')
-    case 'allow_always':
-      return trNow('Always allow')
-    case 'reject_once':
-      return trNow('Deny')
-    case 'reject_always':
-      return trNow('Never')
-    default:
-      return o.name
-  }
+/** How a request reads: the host's sentence for an MCP tool, else its own title as `requestName` reads it. */
+function requestWords(d: EntryData, tr: (s: string) => string): { name: string; source: string | null; literal: boolean } {
+  const title = toolTitle(d, tr)
+  return title ? { name: title, source: null, literal: false } : requestName(d.title ?? '')
 }
 
 /** Under what a thread put in the chat (its approval or choice card, a file, an artifact): that it comes from the bot's
  * work, and which task. Nothing for the chat's own. */
+
 export function ThreadLine({ entry }: { entry: Entry }) {
   const tr = useTr()
   const thread = entry.data.thread
@@ -83,16 +77,17 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   const where = fill(tr('Runs on {name}{path}'), { name: hostName, path: cwd })
+  const settledParams = toolParams(d) ?? requestParams(detail)
   // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
   if (!pending) {
     return (
       <div className="agent-inset">
-        <RequestLine icon={requestIcon(d.toolKind, d.title)} title={d.title ?? ''} end={outcome(entry)} expanded={open} onClick={() => setOpen((o) => !o)} />
+        <RequestLine data={d} end={outcome(entry)} expanded={open} onClick={() => setOpen((o) => !o)} />
         <Reveal show={open}>
           <VStack gap={6} className="request-detail">
             <Text size="caption" tone="tertiary">{where}</Text>
             {d.command ? <CodeBox text={d.command} /> : null}
-            {requestParams(detail) ? <ParamRows params={requestParams(detail) ?? []} clamp={false} /> : detail ? <CodeBox text={detail.slice(0, 2000)} /> : null}
+            {settledParams ? <ParamRows params={settledParams} clamp={false} /> : detail ? <CodeBox text={detail.slice(0, 2000)} /> : null}
             {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
             {result?.output || result?.diffs?.length ? (
               <VStack gap={6}>
@@ -106,8 +101,8 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
       </div>
     )
   }
-  const { name, source, literal } = requestName(d.title ?? '')
-  const params = requestParams(detail)
+  const { name, source, literal } = requestWords(d, tr)
+  const params = toolParams(d) ?? requestParams(detail)
   const shownParams = expanded ? params : params?.slice(0, 4)
   // Rows past the first four: counted on Details while folded, and Details stays so they fold back.
   const extraParams = Math.max(0, (params?.length ?? 0) - 4)
@@ -121,7 +116,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
         <VStack gap={8}>
           {/* What asks (its kind, or the server a tool comes from), then the request itself, then where it runs. */}
           <HStack gap={6}>
-            <Icon name={requestIcon(d.toolKind, d.title)} size={12} color="var(--secondary)" />
+            <ToolMark data={d} size={12} fallback={requestIcon(d.toolKind, d.title)} />
             <Text size="caption" tone="secondary" truncate grow>{source ?? permissionHeadline(d.toolKind)}</Text>
           </HStack>
           <VStack gap={2}>
@@ -160,7 +155,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
               onClick={() => respond(o.optionId)}
             >
               <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
-              <Text size="body" tone="text" className="decision-option-label">{optionLabel(o)}</Text>
+              <Text size="body" tone="text" className="decision-option-label">{permissionOptionLabel(o, trNow)}</Text>
             </button>
           ))}
         </VStack>
@@ -170,7 +165,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
 }
 
 /** Arguments as a quiet two-column list: the name, then its value (clamped to a few lines until opened). */
-function ParamRows({ params, clamp }: { params: [string, string][]; clamp: boolean }) {
+export function ParamRows({ params, clamp }: { params: [string, string][]; clamp: boolean }) {
   return (
     <dl className="param-rows">
       {params.map(([k, v]) => (
@@ -185,27 +180,7 @@ function ParamRows({ params, clamp }: { params: [string, string][]; clamp: boole
 
 function outcome(entry: Entry) {
   const d = entry.data
-  switch (d.status) {
-    case 'answered': {
-      const chosen = d.options?.find((o) => o.optionId === d.selected)
-      switch (chosen?.kind) {
-        case 'allow_once':
-          return trNow('Allowed once')
-        case 'allow_always':
-          return trNow('Always allowed')
-        case 'reject_once':
-          return trNow('Denied')
-        case 'reject_always':
-          return trNow('Never allowed')
-        default:
-          return chosen?.name ?? trNow('Answered')
-      }
-    }
-    case 'cancelled':
-      return trNow('Cancelled')
-    default:
-      return trNow('Expired')
-  }
+  return permissionOutcomeLabel(d.status, d.selected ?? undefined, d.options, trNow)
 }
 
 export function CodeBox({ text }: { text: string }) {
@@ -240,11 +215,12 @@ export function DiffView({ diff }: { diff: FileDiff }) {
 }
 
 /** A settled request as one quiet line: what kind it is, what it did (where it comes from in its tip), how it ended. */
-function RequestLine({ icon, title, end, expanded, onClick }: { icon: string; title: string; end: string; expanded: boolean; onClick: () => void }) {
-  const { name, source, literal } = requestName(title)
+function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: string; expanded: boolean; onClick: () => void }) {
+  const tr = useTr()
+  const { name, source, literal } = requestWords(data, tr)
   return (
     <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
-      <Icon name={icon} size={12} color="var(--secondary)" />
+      <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
       <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
@@ -259,12 +235,13 @@ function RequestLine({ icon, title, end, expanded, onClick }: { icon: string; ti
 export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: Entry) => React.ReactNode }) {
   const tr = useTr()
   const [open, setOpen] = useState(false)
+  const mark = runMark(entries)
   const icons = new Set(entries.map((e) => requestIcon(e.data.toolKind, e.data.title)))
-  const names = [...new Set(entries.map((e) => requestName(e.data.title ?? '').name))]
+  const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
   return (
     <div className="agent-inset">
       <button className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />
+        {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
         <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>

@@ -8,10 +8,11 @@ use ratatui::text::{Line, Span};
 use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
 use super::super::l10n::tr;
 use super::super::md::{truncate, width as w};
+use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
 use super::queue::queue_band;
 use super::set_cursor;
-use super::style::{avatar, rgb, spin, theme};
+use super::style::{rgb, spin, theme};
 use super::time::elapsed;
 use super::transcript::{Built, build_chat};
 
@@ -93,8 +94,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // The message it replies to, then attached files: a row each above the text.
     let quote = app.replying_to().map(Entry::quoted);
     let qh = u16::from(quote.is_some());
-    let files = app.draft_files();
-    let fh = u16::from(!files.is_empty());
+    let (files, uploaded) = (app.draft_files(), app.draft_uploaded());
+    let fh = u16::from(!files.is_empty() || !uploaded.is_empty());
     let box_top = r.bottom().saturating_sub(ch + qh + fh + 2);
     let typing = app.typing && app.overlays.is_empty();
     let rule = if typing { t.text } else { t.line };
@@ -117,7 +118,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if fh > 0 {
         let hint = if draft.text.is_empty() { "⌫ removes" } else { "" };
         let row = box_top + qh + 1;
-        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(hint)) + 6), &file_names(files), t.secondary);
+        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(hint)) + 6), &file_names(files, uploaded), t.secondary);
         rput(buf, r.right() - 1, row, hint, t.dim);
     }
     let comp_top = box_top + qh + fh;
@@ -151,18 +152,18 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         put(buf, r.x + 3, comp_top + 1, r.width.saturating_sub(4), &placeholder, t.dim);
         used = w(&placeholder);
     } else {
-        // The skills the draft names stand out (the apps' chips). Its lines hold its characters in order, new lines
-        // left out, so each one's place in the draft gives its style.
-        let skill: Vec<bool> = app
-            .skill_pieces(&draft.text, crate::market::Words::User)
+        // The commands the draft names stand out (the apps' capsules). Its lines hold its characters in order, new
+        // lines left out, so each one's place in the draft gives its style.
+        let capsule: Vec<bool> = app
+            .capsule_pieces(&draft.text, crate::market::Words::User)
             .into_iter()
-            .flat_map(|(skill, s)| s.chars().filter(|c| *c != '\n').map(move |_| skill))
+            .flat_map(|(capsule, s)| s.chars().filter(|c| *c != '\n').map(move |_| capsule))
             .collect();
         let mut at: usize = clines.iter().take(first).map(|l| l.chars().count()).sum();
         for (i, l) in clines.iter().skip(first).take(usize::from(ch)).enumerate() {
             let mut spans: Vec<Span> = Vec::new();
             for (k, c) in l.chars().enumerate() {
-                let style = if skill.get(at + k).copied().unwrap_or(false) { t.chip() } else { t.text };
+                let style = if capsule.get(at + k).copied().unwrap_or(false) { t.chip() } else { t.text };
                 match spans.last_mut() {
                     Some(last) if last.style == style => last.content.to_mut().push(c),
                     _ => spans.push(Span::styled(c.to_string(), style)),
@@ -350,7 +351,7 @@ fn command_menu(buf: &mut Buffer, body: Rect, app: &App) {
         let x = put(buf, body.x + 3, y, 26, &truncate(&format!("/{}", c.name), 26), name.patch(bg)) + 2;
         let hint = match (i == sel, c.action) {
             (false, _) => "",
-            (true, SlashAction::Skill | SlashAction::Agent) => "tab fills in",
+            (true, SlashAction::Skill | SlashAction::Agent { .. }) => "tab fills in",
             (true, _) => "↵ runs",
         };
         let rx = rput(buf, body.right() - 1, y, hint, t.dim.patch(bg));
@@ -410,10 +411,11 @@ pub(super) fn with_bg(lines: Vec<Line<'static>>, width: usize, bg: Style) -> Vec
 }
 
 /// The files going with the next message, as the row over a composer shows them.
-pub(super) fn file_names(files: &[std::path::PathBuf]) -> String {
-    let names: Vec<String> =
-        files.iter().map(|p| format!("▤ {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())).collect();
-    names.join("  ")
+/// The draft's files: those already on the computer (a recalled message's `uploaded`), then those dropped on it.
+pub(super) fn file_names(files: &[std::path::PathBuf], uploaded: &[serde_json::Value]) -> String {
+    let on_computer = uploaded.iter().map(|f| f["name"].as_str().unwrap_or_default().to_owned());
+    let dropped = files.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    on_computer.chain(dropped).map(|name| format!("▤ {name}")).collect::<Vec<_>>().join("  ")
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
 use super::entries::NOT_REMOVED;
-use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, thread_ids};
+use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev, write_kv};
 use crate::LockExt;
 use anyhow::Result;
@@ -20,7 +20,7 @@ fn parse_bot((id, cfg, rev, deleted, session_id, read_rev): RawBot) -> Option<Bo
     match serde_json::from_str(&cfg) {
         Ok(config) => Some(BotRow { config, rev, deleted, session_id, read_rev }),
         Err(error) => {
-            tracing::warn!(bot = %id, %error, "skipping unreadable bot config");
+            tracing::warn!(bot = %id, error = format!("{error:#}"), "skipping unreadable bot config");
             None
         }
     }
@@ -68,12 +68,12 @@ const UNSEEN: &str = "COALESCE(json_extract(data, '$.contentRev'), rev) > ?2";
 impl Store {
     /// The roster's rows: bots and groups, deleted ones included. Thread bots aren't among them (`thread_bots`).
     pub fn bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("NOT {}", thread_ids("id")))
+        self.bots_where(&format!("NOT {}", side_ids("id")))
     }
 
     /// The thread bots (`chat::work`), deleted ones left out.
     pub fn thread_bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("{} AND deleted = 0", thread_ids("id")))
+        self.bots_where(&format!("{} AND deleted = 0", side_ids("id")))
     }
 
     fn bots_where(&self, condition: &str) -> Result<Vec<BotRow>> {
@@ -128,17 +128,22 @@ impl Store {
     }
 
     /// Removes the row of bot `id`, deleted already, for good: a bot that comes back under the same id (a group reply
-    /// thread, `chat::group::thread`) is saved anew.
+    /// thread, `chat::group::chats`) is saved anew.
     pub fn purge_bot(&self, id: &str) -> Result<()> {
         self.db.locked().execute("DELETE FROM bots WHERE id = ?1 AND deleted = 1", [id])?;
         Ok(())
     }
 
+    /// Marks bot `id` deleted and drops what it kept, in one transaction: all of it or, on an error, none, so a
+    /// failed delete leaves the bot live (`Hub::delete_bot` stops its actor only after this).
     pub fn delete_bot(&self, id: &str) -> Result<i64> {
-        let c = self.db.locked();
+        let mut db = self.db.locked();
+        let c = db.transaction()?;
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
+        // A plan thread's plans (`chat::plan`).
+        c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
         // Its dreaming bookmark, notices' revisions and the record of its moved memory.
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("memory.*{id}*")])?;
@@ -154,21 +159,26 @@ impl Store {
             "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
             [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window and cache life
-        // (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, cache
+        // life and the session kept over a long card (`agent::bot::compaction`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5 OR k = ?6",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
+                format!("compaction.own.{id}"),
                 format!("cache.life.{id}"),
+                format!("compaction.longKept.{id}"),
             ],
         )?;
         // A thread's context use (`chat::work::context_use`).
         c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
+        // The versions of its folder its turns started from (`agent::versions::at_key`).
+        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
+        c.commit()?;
         Ok(rev)
     }
 
@@ -294,6 +304,27 @@ mod tests {
     }
 
     #[test]
+    fn a_delete_that_fails_changes_nothing() {
+        let s = temp_store();
+        let cfg: BotConfig =
+            serde_json::from_value(serde_json::json!({"id": "b1", "name": "b1", "backend": "claude", "cwd": "/tmp"}))
+                .unwrap();
+        s.save_bot(&cfg).unwrap();
+        s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &serde_json::json!({"text": "hi", "final": true}))
+            .unwrap();
+        s.kv_set("fallback.on.b1", "codex").unwrap();
+        // Its entries can't go (a busy DB, say), after the row was already marked deleted.
+        s.db.locked()
+            .execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'busy'); END")
+            .unwrap();
+        let rev = s.current_rev();
+        assert!(s.delete_bot("b1").is_err());
+        assert!(!s.bot("b1").unwrap().unwrap().deleted, "the bot stays live");
+        assert_eq!(s.kv_get("fallback.on.b1").as_deref(), Some("codex"), "and keeps what it had");
+        assert_eq!(s.current_rev(), rev, "no rev was taken");
+    }
+
+    #[test]
     fn rev_sync_and_unread() {
         let s = temp_store();
         let cfg = BotConfig {
@@ -321,6 +352,7 @@ mod tests {
             position: 0,
             hidden: false,
             plain: false,
+            plan: false,
             workflow: None,
             section: None,
             notify: None,
@@ -336,12 +368,23 @@ mod tests {
             created_by: None,
             shared_memory: None,
             harness_memory: false,
+            codync_memory: true,
+            remember_person: true,
+            dream_agent: None,
+            dream_model_rule: crate::store::DreamModelRule::Cheapest,
+            dream_models: std::collections::BTreeMap::new(),
+            dream_idle_minutes: None,
+            dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,
             max_threads: Some(3),
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
+            slow_near_limit_percent: 75,
+            pause_near_limit: false,
+            pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             created_at: 0,
         };
         // Several at once: each with its own rev, in order.
@@ -400,7 +443,14 @@ mod tests {
         s.kv_set("fallback.session.b1.codex", "s1").unwrap();
         s.kv_set("fallback.on.b1", "codex").unwrap();
         s.kv_set("fallback.on.b10", "codex").unwrap();
-        let compaction = ["compaction.b1.s1", "compaction.summary.b1.s1", "context.window.b1", "cache.life.b1"];
+        let compaction = [
+            "compaction.b1.s1",
+            "compaction.summary.b1.s1",
+            "context.window.b1",
+            "compaction.own.b1",
+            "cache.life.b1",
+            "compaction.longKept.b1",
+        ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }

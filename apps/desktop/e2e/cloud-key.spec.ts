@@ -8,7 +8,7 @@ import { attach, openPage } from './sandbox.ts'
 // `CODYNC_CLOUD_URL=<its url> npm run dev -- --cdp --cloud` (docs/guides/cloud-computer-testing.md).
 // CODYNC_E2E_BOAT_KEY, a key that cloud's Boat takes (the one in BOAT_API_KEY_FILE), adds saving,
 // replacing and removing it; CODYNC_E2E_INSTABOX_KEY (the one in INSTABOX_API_KEY_FILE) does the same for InstaBox.
-// Run with `--trace off`: a trace would keep the pasted keys.
+// Run with `--trace off`: a trace would keep the pasted keys. Skipped in CI: a provider outage would fail unrelated PRs.
 
 type Offer = { available?: boolean; cloudComputers?: unknown[]; providers?: { provider: string; credential: unknown }[] }
 type Bridge = { codync: { cloud: { request(m: string, p: string, b: unknown, s: boolean): Promise<{ ok: boolean; value?: unknown }> } } }
@@ -51,8 +51,9 @@ async function openNewComputer(page: Page) {
   }
 }
 
-/** Skips unless the cloud offers this account Codync Cloud and it has no cloud computer; then forgets its keys. */
+/** Skips in CI, and unless the cloud offers this account Codync Cloud and it has no cloud computer; then forgets its keys. */
 async function noComputers(page: Page, provider: string) {
+  test.skip(!!process.env.CI, 'Sends test keys to the real providers: not in CI.')
   const offer = await cloud(page, 'GET', 'v1/cloud-computers')
   const value = offer.value as Offer | undefined
   const listed = value?.providers?.some((p) => p.provider === provider)
@@ -67,9 +68,9 @@ test('Codync Cloud keeps a Boat key only once Boat takes it, from Boat in New cl
     const { newSheet, heading, providerRow, providerMenu, keySheet, back, create } = await openNewComputer(page)
     const boatRow = providerRow('Boat')
 
-    // No key: every provider on its logo tile with what it costs, and without a ⋯.
+    // No key: every provider on its logo tile with what it costs, and without a ⋯ (Boat, InstaBox and E2B).
     await expect(heading('New cloud computer')).toBeVisible()
-    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(2)
+    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(3)
     await expect(boatRow).toContainText('EU · From $20 a month')
     await expect(providerRow('InstaBox')).toContainText('US · Free plan available')
     await expect(newSheet.getByRole('button', { name: 'More' })).toHaveCount(0)

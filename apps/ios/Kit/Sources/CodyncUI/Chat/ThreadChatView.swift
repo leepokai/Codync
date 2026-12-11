@@ -18,6 +18,12 @@ public struct ThreadTarget {
     }
 }
 
+/// A thread pushed over a chat: a plan thread of the chat's bot, or a task of a group member's (`botId`).
+struct PushedThread: Hashable {
+    var botId: String
+    var task: WorkTask
+}
+
 extension View {
     /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
     /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
@@ -79,7 +85,10 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
 /// copy, Drop). Under it:
 /// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
-/// another bot's request, why it is read only, and Stop while it runs.
+/// another bot's request, why it is read only, and Stop while it runs. A plan thread (`WorkTask.isPlan`) says
+/// `Planning · read only` under its title, has its plan in the capsule (`v3`, the sheet `PlanSheet`), the chat's last
+/// messages it opened with folded over its topic, and its start card in its own transcript; under the bar a plan lists
+/// the threads started from it, and a thread started from a plan names it, each a tap away.
 struct ThreadChatView: View {
     let botId: String
     /// The task as its row had it; the bot's own copy is shown while it carries one.
@@ -92,6 +101,8 @@ struct ThreadChatView: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var confirmingStop = false
+    /// The message of the user's a rewind waits to be confirmed for.
+    @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
     @State private var renaming: ThreadRename?
@@ -99,6 +110,12 @@ struct ThreadChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var following = true
     @State private var toldOpen = false
+    /// "From the chat", over a plan thread's topic.
+    @State private var contextOpen = false
+    /// The plan shown in its sheet.
+    @State private var plan: PlanTarget?
+    /// A thread a plan link pushed over this one.
+    @State private var linked: WorkTask?
     @State private var details: DetailsRequest?
     @State private var artifact: ArtifactTarget?
     @State private var botChat: BotChatTarget?
@@ -125,6 +142,7 @@ struct ThreadChatView: View {
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
+            .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
@@ -140,13 +158,24 @@ struct ThreadChatView: View {
             }
             // Seen while on screen, as a chat is read: its white or red dot goes on every device.
             .readingConversation(task.thread)
-            // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
-            .task(id: task.status == .needsYou) { if task.status == .needsYou { _ = await model.card(for: task, in: botId) } }
+            .readsInstalledSkills()
+            // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it. A
+            // plan's start card is in its own transcript.
+            .task(id: task.status == .needsYou) { if task.status == .needsYou, !task.isPlan { _ = await model.card(for: task, in: botId) } }
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
+            // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
+            // `threadChat` gives it), and the tab bar stays hidden.
+            .navigationDestination(item: $linked) {
+                ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails)
+                    .environment(model)
+                    .toolbar(.hidden, for: .tabBar)
+            }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $botChat) { BotConversationView(botId: botId, peerId: $0.id) }
@@ -185,6 +214,9 @@ struct ThreadChatView: View {
             Button(L10n.tr(quick.title), systemImage: quick.symbol) { act(quick, on: task) }
                 .disabled(model.isOffline)
                 .accessibilityIdentifier("thread-quick-action")
+        }
+        if task.isPlan, let doc = task.planDoc {
+            PlanButton(doc: doc) { plan = PlanTarget(taskId: task.id) }
         }
         if let plan = task.plan {
             Button { showingUsage = true } label: { UsageRing(plan: plan) }
@@ -233,13 +265,36 @@ struct ThreadChatView: View {
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                // Where it works sits in the composer's row; a thread without one says it here.
-                ThreadStatusLine(task: task, showsWhere: !takesMessages(task))
+                if task.isPlan {
+                    PlanReadOnlyLine(task: task)
+                } else {
+                    // Where it works sits in the composer's row; a thread without one says it here.
+                    ThreadStatusLine(task: task, showsWhere: !takesMessages(task))
+                }
             }
         }
     }
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
+
+    /// Under the bar: a plan's working threads, or the plan a working thread started from.
+    @ViewBuilder private func planLinks(_ task: WorkTask) -> some View {
+        let links = model.planLinks(task, of: botId)
+        if !links.isEmpty {
+            PlanLinkLines(links: links) { task in
+                // Pushed over this thread, so Back returns here.
+                Analytics.shared.capture(.planLinkOpened(task.isPlan ? .plan : .working, stacked: true))
+                linked = task
+            }
+                .background(Palette.background)
+                .transition(.opacity)
+        }
+    }
+
+    /// One of the user's own messages in a thread they can write to, on a computer that rewinds.
+    private func rewindable(_ e: Entry) -> Bool {
+        e.botId != botId && e.isRewindable && takesMessages(current) && model.rewinds && model.mismatch == nil
+    }
 
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
@@ -254,7 +309,7 @@ struct ThreadChatView: View {
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
         if live, !model.isOffline, let bot {
-            rows.append(ConversationRow("working") {
+            rows.append(ConversationRow("working", isStatus: true) {
                 WorkingIndicator(bot: working(bot, task), steps: steps)
                     .id(task.startedAt)
                     .padding(.top, 6)
@@ -263,11 +318,12 @@ struct ThreadChatView: View {
         return rows
     }
 
-    /// The bot as the working line reads it, with the thread's own activity and time.
+    /// The bot as the working line reads it, with the thread's own activity (what it does between turns, when its
+    /// host says) and time.
     private func working(_ bot: Bot, _ task: WorkTask) -> Bot {
         var bot = bot
         bot.status = task.status == .needsYou ? "needsYou" : "working"
-        bot.activity = task.activity
+        bot.activity = task.phaseWords ?? task.activity
         bot.startedAt = task.startedAt
         return bot
     }
@@ -283,6 +339,9 @@ struct ThreadChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, 12)
+        case .routineRuns:
+            // Routine lines are written in the bot's chat alone.
+            EmptyView()
         case .entry(let e, let groupStart):
             if e.id == told?.id {
                 ToldFold(entry: e, isExpanded: $toldOpen)
@@ -293,9 +352,17 @@ struct ThreadChatView: View {
                     .overlay(alignment: .leading) { Capsule().fill(Palette.tertiary).frame(width: 2) }
                     .padding(.vertical, 8)
             } else {
-                // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-                ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
-                        openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) })
+                VStack(spacing: 0) {
+                    // A plan thread opened from the chat: the messages it opened with, folded over its topic.
+                    if let context = e.data.planContext, !context.isEmpty {
+                        PlanContextFold(text: context, isExpanded: $contextOpen)
+                    }
+                    // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
+                    ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
+                            rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
+                            openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
+                            openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
+                }
             }
         }
     }
@@ -379,6 +446,9 @@ private struct ThreadStatusLine: View {
             .accessibilityIdentifier("thread-status")
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
+            }
+            if let group = task.groupLine() {
+                Text(group).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
             if showsWhere { WhereCopy(task: task) }
         }
@@ -469,11 +539,19 @@ private struct ToldText: View {
     let entry: Entry
 
     var body: some View {
-        Text(entry.data.text ?? "")
-            .font(.subheadline)
-            .foregroundStyle(Palette.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            // Another thread's message says whose it is above its words.
+            if let sender = entry.data.fromThread {
+                Label(L10n.fill(L10n.tr("From thread {name}"), ["name": sender.title]), systemImage: "arrow.turn.down.right")
+                    .font(.caption)
+                    .foregroundStyle(Palette.tertiary)
+            }
+            Text(entry.data.text ?? "")
+                .font(.subheadline)
+                .foregroundStyle(Palette.secondary)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

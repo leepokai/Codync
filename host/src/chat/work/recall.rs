@@ -24,10 +24,10 @@ pub(super) fn call(hub: &Hub, bot: &str, args: &Value) -> Result<Value> {
     let now = now_ms();
     all.retain(|i| i.ended_at.is_none_or(|at| tasks::within_past(at, now)));
     all.extend(super::archive::recent(&hub.store, bot, now - tasks::PAST_MS, tasks::PAST_MOST));
-    // The user's own threads are theirs: the bot doesn't look back at them (`tasks::seen_by_bot`).
-    all.retain(|i| !i.source.is_user());
+    // The user's own threads are theirs: the bot doesn't look back at them, plan threads aside (`Task::seen_by_bot`).
+    all.retain(Task::seen_by_bot);
     let (by, recalled) = if let Some(id) = text("task") {
-        ("task", one(&hub.store, &all, id, args["before"].as_i64().unwrap_or(i64::MAX)))
+        ("task", one(hub, &all, id, args["before"].as_i64().unwrap_or(i64::MAX)))
     } else {
         let query = text("query");
         (if query.is_some() { "query" } else { "latest" }, Ok(list(&all, query)))
@@ -42,22 +42,27 @@ pub(super) fn call(hub: &Hub, bot: &str, args: &Value) -> Result<Value> {
     recalled
 }
 
-/// Task `id` of `all` in full, with the page of its thread's steps before the seq `before`.
-fn one(store: &Store, all: &[Task], id: &str, before: i64) -> Result<Value> {
+/// Task `id` of `all` in full, with the page of its thread's steps before the seq `before`, and, while it works, its
+/// thread's phase (`phase`, `awaiting`, `next`), as `work_status` shows it.
+fn one(hub: &Hub, all: &[Task], id: &str, before: i64) -> Result<Value> {
     let task = all.iter().find(|i| i.id == id);
     let task = task.ok_or_else(|| anyhow!("no task {id} in the last 30 days: recall_task with query finds one"))?;
     let followed_by: Vec<&str> = all.iter().filter(|i| i.after.as_deref() == Some(id)).map(|i| i.id.as_str()).collect();
     let (steps, earlier) = match &task.thread {
-        Some(thread) => steps(store, thread, before)?,
+        Some(thread) => steps(&hub.store, thread, before)?,
         None => (Vec::new(), None),
     };
-    Ok(json!({
+    let mut found = json!({
         "taskId": task.id, "title": task.title, "status": task.status, "brief": task.brief,
         "usersWords": task.words, "usersNotes": task.notes, "chatPassedOn": task.relayed, "result": task.result,
         "after": task.after, "followedBy": followed_by, "created": local_time(task.created_at),
         "started": task.started_at.map(local_time), "ended": task.ended_at.map(local_time), "steps": steps,
         "earlierSteps": earlier,
-    }))
+    });
+    if let Some(phase) = super::phase::of(hub, task) {
+        phase.put(&mut found);
+    }
+    Ok(found)
 }
 
 /// The tasks of `all` whose title, brief or result has `query` (any case), all of them without one: what still runs

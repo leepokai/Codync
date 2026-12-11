@@ -1,13 +1,16 @@
 import Foundation
 import MetricKit
 
-/// Crashes as `$exception` events for PostHog Error Tracking. MetricKit hands the app its own
-/// crash reports on the next launch; each becomes one event with the exception and signal names
-/// and code addresses, never a message, reason or memory detail.
+/// Crashes and hangs as `$exception` events for PostHog Error Tracking. MetricKit hands the app its own
+/// crash reports on the next launch, and a hang's as soon as it ends (iOS 15+); each becomes one event with the
+/// exception and signal names (`AppHang` and how long for a hang) and code addresses, never a message, reason or
+/// memory detail.
 public final class CrashReports: NSObject, MXMetricManagerSubscriber, Sendable {
     public static let shared = CrashReports()
     /// A SwiftUI update alone runs dozens of frames deep: fewer would cut off the app's own.
     private static let maxFrames = 200
+    /// When this launch began (`shared` is made at launch): a hang reported from after it happened in this session.
+    private let launched = Date()
 
     /// Subscribes once, at app launch (widgets and the notification extension never do).
     public func start() {
@@ -15,29 +18,53 @@ public final class CrashReports: NSObject, MXMetricManagerSubscriber, Sendable {
     }
 
     public func didReceive(_ payloads: [MXDiagnosticPayload]) {
-        let events = payloads.flatMap { $0.crashDiagnostics ?? [] }.map {
+        let crashes = payloads.flatMap { $0.crashDiagnostics ?? [] }.map {
             Self.properties(callStack: $0.callStackTree.jsonRepresentation(), exceptionType: $0.exceptionType?.intValue,
                             signal: $0.signal?.intValue, appVersion: $0.applicationVersion)
         }
-        guard !events.isEmpty else { return }
+        let lastLaunch = crashes + Self.hangs(payloads.filter { $0.timeStampBegin < launched })
+        let current = Self.hangs(payloads.filter { $0.timeStampBegin >= launched })
+        guard !lastLaunch.isEmpty || !current.isEmpty else { return }
         Task { @MainActor in
-            events.forEach { Analytics.shared.recordCrash($0) }
+            lastLaunch.forEach { Analytics.shared.recordCrash($0) }
+            current.forEach { Analytics.shared.record("$exception", $0) }
             Analytics.shared.flush()
+        }
+    }
+
+    /// A main thread that stopped answering (the folder picker's endless relayout in 2.57.2): the stack says where.
+    private static func hangs(_ payloads: [MXDiagnosticPayload]) -> [[String: Analytics.Value]] {
+        payloads.flatMap { $0.hangDiagnostics ?? [] }.map {
+            hangProperties(callStack: $0.callStackTree.jsonRepresentation(),
+                           seconds: $0.hangDuration.converted(to: .seconds).value, appVersion: $0.applicationVersion)
         }
     }
 
     /// The `$exception` properties for one crash.
     static func properties(callStack: Data, exceptionType: Int?, signal: Int?, appVersion: String) -> [String: Analytics.Value] {
+        exception(type: exceptionType.flatMap { machExceptions[$0] } ?? "Crash", value: signal.flatMap { signals[$0] } ?? "",
+                  level: "fatal", callStack: callStack, appVersion: appVersion)
+    }
+
+    /// The `$exception` properties for one hang: type `AppHang`, and how long it lasted in whole seconds.
+    static func hangProperties(callStack: Data, seconds: Double, appVersion: String) -> [String: Analytics.Value] {
+        var properties = exception(type: "AppHang", value: "", level: "error", callStack: callStack, appVersion: appVersion)
+        properties["hang_seconds"] = .int(Int(seconds.rounded()))
+        return properties
+    }
+
+    private static func exception(type: String, value: String, level: String, callStack: Data,
+                                  appVersion: String) -> [String: Analytics.Value] {
         let (frames, images, problem) = stack(callStack)
         let exception: [String: Analytics.Value] = [
-            "type": .string(exceptionType.flatMap { machExceptions[$0] } ?? "Crash"),
-            "value": .string(signal.flatMap { signals[$0] } ?? ""),
+            "type": .string(type),
+            "value": .string(value),
             "mechanism": .object(["type": .string("metrickit"), "handled": .bool(false), "synthetic": .bool(false)]),
             "stacktrace": .object(["type": .string("raw"), "frames": .array(frames)]),
         ]
         var properties: [String: Analytics.Value] = [
             "$exception_list": .array([.object(exception)]),
-            "$exception_level": .string("fatal"),
+            "$exception_level": .string(level),
             "process": .string("ios"),
             "app_version": .string(appVersion),
         ]

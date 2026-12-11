@@ -7,7 +7,9 @@ import { undoOnFailure } from '../lib/undo-on-failure'
 import { BotMirror, type Connection } from './bot-mirror'
 import { Artifacts } from './artifacts'
 import type { CallCue } from '@shared/calls'
-import type { RelayAbsence } from '@shared/ipc'
+import type { RelayAbsence, VersionRefusal } from '@shared/ipc'
+import { refusalMismatch } from '@shared/compat'
+import { analytics } from './analytics'
 import { trNow } from '../lib/tr-now.ts'
 
 const REFRESH_TIMEOUT = 20_000
@@ -70,7 +72,7 @@ export class BotSync extends BotMirror {
 
   retire() {
     this.retired = true
-    this.composerDrafts.retire()
+    this.retireDrafts()
     this.stopTransport()
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.onRosterChanged = null
@@ -91,7 +93,7 @@ export class BotSync extends BotMirror {
     this.stopTransport()
     if (this.connection.kind !== 'online') this.setConnection({ kind: 'connecting' })
     const transport = this.makeTransport()
-    this.client = new HostClient(transport, this.hostVersion?.version)
+    this.client = new HostClient(transport)
     this.hostRoute = transport.route ?? null
     // The relay says at once when the computer is away or on its way; a waiting call only says so when it gives up.
     this.closePresence = transport.onPresence?.((p) => this.setConnection(p === 'online' ? { kind: 'connecting' } : absent(p))) ?? null
@@ -178,17 +180,19 @@ export class BotSync extends BotMirror {
     const loop = ++this.eventsLoop
     let backoff = 1000
     const alive = () => loop === this.eventsLoop && !this.retired
+    /** A version mismatch shows its notice (the computer counts as reached) and is checked again until it's gone. */
+    const recheck = async () => {
+      this.finishRefresh?.()
+      this.setConnection({ kind: 'online' })
+      await sleep(this.hostUpdateOffer.kind === 'updating' ? UPDATE_RECHECK : MISMATCH_RECHECK)
+      void attempt()
+    }
     const attempt = async () => {
       if (!alive()) return
       try {
         await this.refreshHello(client, loop)
         if (!alive()) return
-        if (this.mismatch) {
-          this.finishRefresh?.()
-          this.setConnection({ kind: 'online' })
-          await sleep(this.hostUpdateOffer.kind === 'updating' ? UPDATE_RECHECK : MISMATCH_RECHECK)
-          return void attempt()
-        }
+        if (this.mismatch) return void await recheck()
         if (this.isLoopback) {
           try {
             this.accessRequests = (await client.call<{ requests: AccessRequest[] }>('accessRequests')).requests
@@ -236,6 +240,10 @@ export class BotSync extends BotMirror {
         })
       } catch (error) {
         if (!alive()) return
+        if (error instanceof HostError && error.versionRefusal) {
+          this.noteVersionRefusal(error.versionRefusal)
+          return void await recheck()
+        }
         const message = error instanceof Error ? error.message : String(error)
         this.finishRefresh?.(new Error(message))
         this.setConnection(error instanceof HostError && error.presence ? absent(error.presence) : { kind: 'offline', message })
@@ -278,7 +286,16 @@ export class BotSync extends BotMirror {
     this.cacheStamp = stamp
   }
 
+  /** The channel's handshake turned down for a version: the notice says which side to update (once reported per side). */
+  private noteVersionRefusal(refusal: VersionRefusal) {
+    const mismatch = refusalMismatch(this.appVersion, refusal, this.hostVersion?.version ?? null)
+    if (mismatch.kind !== this.versionRefused?.kind) analytics.track({ event: 'channel_version_refused', needs: mismatch.kind === 'updateApp' ? 'app' : 'host' })
+    this.versionRefused = mismatch
+    this.changed()
+  }
+
   private noteHostVersion(next: { version: string; minApp?: string | null }) {
+    this.versionRefused = null
     if (this.hostVersion && this.hostVersion.version !== next.version) {
       // Another host: its update is done, and what the last one sent no longer says anything.
       this.rewound = false
@@ -318,7 +335,7 @@ export class BotSync extends BotMirror {
         for (const task of event.bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
         break
       case 'botDeleted':
-        this.composerDrafts.removeBot(event.id)
+        this.forgetDrafts(event.id)
         this.bots.delete(event.id)
         this.entries.delete(event.id)
         this.floors.delete(event.id)
@@ -419,7 +436,7 @@ export class BotSync extends BotMirror {
   private resetMirror() {
     this.iconsRevision = -1
     this.applyIcons({})
-    this.composerDrafts.clear()
+    this.clearDrafts()
     this.bots = new Map()
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-'))
     this.selection = null
@@ -430,6 +447,7 @@ export class BotSync extends BotMirror {
     this.floors = new Map()
     this.screen = null
     this.refetched = null
+    this.olderThreads.forget()
     this.saveCache()
   }
 

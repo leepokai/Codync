@@ -20,6 +20,7 @@ import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
 import { pendingCards, type ThreadModel, type ThreadSetup } from '@shared/work'
+import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
 import { readSharedFile } from '../../shared/files.ts'
@@ -34,7 +35,9 @@ import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { BotSync, sleep } from './bot-sync'
-import { filesToResend, type OutgoingFile } from './outgoing-files.ts'
+import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
+import { canRecall, refusalText, type RecallAnswer } from '@shared/recall'
+import { refilled } from '@shared/rewind'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -47,6 +50,9 @@ export interface SendOptions {
   /** The voice call it was said in. */
   call?: string | null
 }
+
+/** What became of the bot's folder in a rewind (`rewind`'s `folder`). */
+export type RewindFolder = 'kept' | 'restored' | 'unavailable' | 'failed'
 
 /** A thread, as the computer is asked about it: the bot and its task, never the thread's own id. */
 export interface ThreadRef {
@@ -92,7 +98,7 @@ export class BotStore extends BotSync {
     if (call) data.call = call
     if (replyTo) data.replyTo = replyTo
     if (files.length) {
-      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: f.data.length }))
+      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
       this.outgoingFiles.set(nonce, files)
     }
     this.upsert({
@@ -186,8 +192,9 @@ export class BotStore extends BotSync {
     }
   }
 
-  stop(botId: string) {
-    this.perform((c) => c.call('stop', { botId }), true)
+  /** `doubleEsc`: the user pressed Esc twice in the chat (`useDoubleEsc`), which analytics tells from a press on Stop. */
+  stop(botId: string, via?: 'doubleEsc') {
+    this.perform((c) => c.call('stop', via ? { botId, via } : { botId }), true)
   }
 
   /** Back to the head of the chain from a fallback: the bot's own agent, or with `taskId` that thread's; now if it's
@@ -207,9 +214,29 @@ export class BotStore extends BotSync {
     this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
   }
 
-  /** The bot's agent starts over with a fresh context; the chat stays. */
-  newSession(botId: string) {
-    this.perform((c) => c.call('newSession', { botId }))
+  /** What rewinding to `entry` offers (`rewindPoint`): whether the bot's folder can go back too. One in a `thread` is
+   *  named by its bot and task. */
+  async rewindPoint(entry: Entry, thread?: ThreadRef): Promise<{ folder: boolean }> {
+    const client = await this.ready()
+    return client.call<{ folder: boolean }>('rewindPoint', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id })
+  }
+
+  /** Takes the chat back to the user's `entry` (`rewind`): the computer's updates take it and what followed it out of
+   *  every client, and its text goes back to the message box (`draftKey`). With `folder`, the bot's folder goes back
+   *  too; when it couldn't, the dialog says so. */
+  rewind(entry: Entry, { folder, thread, draftKey }: { folder: boolean; thread?: ThreadRef; draftKey: string }): Promise<boolean> {
+    return this.perform(async (c) => {
+      const res = await c.call<{ text: string; folder: RewindFolder }>('rewind', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id, folder })
+      this.composerDrafts.set(draftKey, refilled(res.text, this.composerDrafts.get(draftKey)))
+      if (res.folder === 'unavailable') this.lastError = "The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is."
+      else if (res.folder === 'failed') this.lastError = "The chat was rewound, but the bot's folder couldn't go back."
+      this.changed()
+    })
+  }
+
+  /** The bot's agent starts over (`via`: the bot's menu, or `/new` typed in its chat); the chat gets its divider. */
+  newSession(botId: string, via: 'menu' | 'command' = 'menu') {
+    this.perform((c) => c.call('newSession', { botId, via }))
   }
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */
@@ -288,6 +315,11 @@ export class BotStore extends BotSync {
   /** A new thread can name its place in a git project here (`startThread` with `setup.place`). */
   get startsThreadsInPlace() {
     return this.hello?.threadPlace === true
+  }
+
+  /** Plan threads here: `/plan`, the + menu's Plan, `readPlan`. */
+  get hasPlanThreads() {
+    return this.hello?.planThreads === true
   }
 
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
@@ -423,6 +455,7 @@ export class BotStore extends BotSync {
     if (this.hello?.threadKeepDays === undefined || this.connection.kind !== 'online') return
     this.olderThreads
       .loadNext(async (before) => (await this.ready()).call('olderThreads', before === undefined ? {} : { before }))
+      .then(() => this.scheduleSave())
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
@@ -490,8 +523,8 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Presses one of a choice card's options (`request_decision`): the choice is the bot's answer and the user's
-   *  next message, both from the computer. */
+  /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
+   *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
     this.answer(entry, option, async (c) => {
       await c.call('respondDecision', { entryId: entry.id, option })
@@ -504,6 +537,49 @@ export class BotStore extends BotSync {
    *  `thread` is named by its bot and task, never by its own id. */
   steer(entry: Entry, thread?: ThreadRef) {
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
+  }
+
+  /** Edit on a queued message (`recallQueued`): once the computer takes it out of the queue, its words go to the message
+   *  box `draftKey` before what was there, its files with the box's (still on the computer, sent again by id), and
+   *  what was pasted goes with the next send. Its quote comes back for the caller (`restoreReply`). Too late (the
+   *  agent has it) or gone, the box stays and the reason shows. Its row's buttons wait meanwhile. */
+  recallQueued(entry: Entry, { thread, draftKey, via = 'button', restoreReply }: {
+    thread?: ThreadRef; draftKey: string; via?: 'button' | 'key'; restoreReply?: (quote: ReplyQuote) => void
+  }) {
+    const draftMerged = !!this.composerDrafts.get(draftKey).trim() || this.draftFiles.get(draftKey).length > 0
+    this.answer(entry, 'edit', async (c) => {
+      const res = await c.call<RecallAnswer>('recallQueued', {
+        botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id, via, draftMerged,
+      })
+      if (res.refused) {
+        this.lastError = trNow(refusalText(res.refused))
+        return
+      }
+      const text = refilled(res.text ?? '', this.composerDrafts.get(draftKey))
+      this.composerDrafts.set(draftKey, text)
+      const back: OutgoingFile[] = (res.attachments ?? []).map((a) => ({
+        id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
+      }))
+      if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
+      if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+      if (res.replyTo && !thread) restoreReply?.(res.replyTo)
+      this.lastRecall = { draftKey, at: Date.now(), text, via }
+    })
+  }
+
+  /** ↑ in a box: `last`, the last message queued there, comes back to edit; false when none waits, the host can't or
+   *  it is already on its way. */
+  recallLast(last: Entry | undefined, opts: { thread?: ThreadRef; draftKey: string; restoreReply?: (quote: ReplyQuote) => void }): boolean {
+    if (!last || !canRecall(this.hostVersion?.version) || this.answering.has(last.id) || last.data.steering) return false
+    this.recallQueued(last, { ...opts, via: 'key' })
+    return true
+  }
+
+  /** What was pasted into recalled messages now in draft `key`, taken for its next send. */
+  takeRecalledPasted(key: string): string[] {
+    const pasted = this.recalledPasted.get(key) ?? []
+    this.recalledPasted.delete(key)
+    return pasted
   }
 
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
@@ -531,7 +607,7 @@ export class BotStore extends BotSync {
     }
     const data: Entry['data'] = { text: trimmed, status: 'sending', clientNonce: nonce }
     if (files.length) {
-      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: f.data.length }))
+      data.attachments = files.map((f) => ({ id: f.id, name: f.name, size: fileSize(f) }))
       this.outgoingFiles.set(nonce, files)
     }
     const local: Entry = {
@@ -596,7 +672,7 @@ export class BotStore extends BotSync {
     if (runId) this.answer(entry, 'retry', (c) => c.call('retryRoutineRun', { botId: entry.botId, runId }))
   }
 
-  /** Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+  /** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
   continueChain(entry: Entry) {
     this.answer(entry, 'continue', (c) => c.call('continueChain', { entryId: entry.id }))
   }
@@ -634,6 +710,11 @@ export class BotStore extends BotSync {
   /** Whether the bot's harness keeps its own memory on beside Codync's. */
   setHarnessMemory(bot: Bot, harnessMemory: boolean) {
     this.patchBot(bot, { harnessMemory })
+  }
+
+  /** A memory setting of the bot's: Codync's own memory, remembering the person, or how dreaming runs. */
+  setMemorySetting(bot: Bot, patch: Pick<Partial<BotDraft>, 'codyncMemory' | 'rememberPerson' | 'dreamAgent' | 'dreamModelRule' | 'dreamModels' | 'dreamIdleMinutes' | 'dreamBatch'>) {
+    this.patchBot(bot, patch)
   }
 
   /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
@@ -691,7 +772,7 @@ export class BotStore extends BotSync {
   }
 
   delete(bot: Bot) {
-    this.composerDrafts.removeBot(bot.id)
+    this.forgetDrafts(bot.id)
     this.bots.delete(bot.id)
     this.entries.delete(bot.id)
     this.onRosterChanged?.()
@@ -741,9 +822,15 @@ export class BotStore extends BotSync {
     return entries
   }
 
+  /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */
+  async readPlan(botId: string, taskId: string, version?: number): Promise<PlanText> {
+    const raw = await (await this.ready()).call('readPlan', { botId, taskId, ...(version === undefined ? {} : { version }) })
+    return normalizePlanText(raw)
+  }
+
   /** Stops one working task of the bot's box, or all of them without `taskId`. */
-  stopWork(botId: string, taskId?: string) {
-    this.perform((c) => c.call('stopWork', taskId ? { botId, taskId } : { botId }))
+  stopWork(botId: string, taskId?: string, via?: 'doubleEsc') {
+    this.perform((c) => c.call('stopWork', { botId, ...(taskId ? { taskId } : {}), ...(via ? { via } : {}) }))
   }
 
   /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
@@ -816,6 +903,22 @@ export class BotStore extends BotSync {
     if (!client) throw new Error("Couldn't load what this agent brings.")
     const value = await client.call<{ skills?: AgentGearItem[]; connectors?: AgentGearItem[]; rules?: AgentGearItem[]; plugins?: AgentGearItem[] }>('agentGear', { backend })
     return { skills: value.skills ?? [], connectors: value.connectors ?? [], rules: value.rules ?? [], plugins: value.plugins ?? [] }
+  }
+
+  private mcpCache = new Map<string, AgentMcp>()
+
+  /** The last `agentMcp` answer for a login ('' = the default one), so reopening the card shows it at once. */
+  cachedMcp(backend: string, loginProfile: string): AgentMcp | undefined {
+    return this.mcpCache.get(`${backend}\n${loginProfile}`)
+  }
+
+  /** The MCP servers `backend` has on one login (the host reads them with the agent itself: slow the first time, then cached there). */
+  async agentMcp(backend: string, loginProfile: string, refresh = false): Promise<AgentMcp> {
+    const client = this.client
+    if (!client) throw new Error("Couldn't load this login's connectors.")
+    const value = await client.call<AgentMcp>('agentMcp', { backend, loginProfile: loginProfile || null, refresh }, 150_000)
+    this.mcpCache.set(`${backend}\n${loginProfile}`, value)
+    return value
   }
 
   async save(draft: BotDraft) {
@@ -961,6 +1064,11 @@ const attachmentCache = new Map<string, Uint8Array>()
 async function uploadFiles(client: HostClient, botId: string, files: OutgoingFile[], taskId?: string): Promise<string[]> {
   const ids: string[] = []
   for (const file of files) {
+    // A recalled message's file is on the computer already.
+    if (file.uploaded) {
+      ids.push(file.id)
+      continue
+    }
     const id = crypto.randomUUID()
     await client.upload(botId, id, file.name, file.data, taskId)
     cacheAttachment(id, file.data)
@@ -980,4 +1088,20 @@ export interface AgentGearItem {
   name: string
   description?: string
   detail?: string
+}
+
+/** One MCP server an agent has on a login (`agentMcp`): `account` ones come with the login, `shared` ones from the computer's setup. */
+export interface AgentMcpServer {
+  name: string
+  group: 'account' | 'shared'
+  state: 'connected' | 'needsAuth' | 'failed' | 'unchecked' | 'disabled'
+  detail: string
+  reason?: string
+}
+
+export interface AgentMcp {
+  supported: boolean
+  /** Epoch milliseconds. */
+  checkedAt: number
+  servers: AgentMcpServer[]
 }

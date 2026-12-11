@@ -4,6 +4,7 @@ use crate::tui::app::setups::setup_status;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
 
 use crate::tui::l10n::{fill, tr};
 use serde_json::Value;
@@ -15,6 +16,7 @@ mod gear_view;
 mod library_view;
 mod login_keys_view;
 mod market_view;
+mod memory_import_view;
 mod memory_view;
 pub use all_work_view::draw as all_work;
 pub use computer_view::draw as computer;
@@ -26,8 +28,8 @@ pub use market_view::draw as market;
 pub use memory_view::draw as memory;
 
 use super::app::{App, Editor};
-use super::manage::{AgentSetup, Fields, Page, RoutineField, RoutineForm, SetupRow, Submit};
-use super::md::truncate;
+use super::manage::{AgentSetup, DetailRow, Fields, Page, RoutineField, RoutineForm, SetupRow, Submit};
+use super::md::{truncate, wrap};
 use super::view::{
     centered, composer_lines, frame_box, hline, input_line, put, restyle, rput, set_cursor, theme, u, window,
 };
@@ -63,6 +65,35 @@ fn footer(buf: &mut Buffer, inner: Rect, error: Option<&str>, keys: &str) {
     }
     let keys = tr(keys);
     put(buf, inner.x, by, inner.width, keys.as_ref(), t.dim.patch(t.panel));
+}
+
+/// What a row outside the thread limit is, in the apps' words.
+const OUTSIDE: &str =
+    "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.";
+
+/// Over the keys, what the ⓘ of a picked row outside the thread limit means, on up to two lines. Returns where the
+/// page's rows end: the note's top, or the free line over the keys.
+fn outside_note(buf: &mut Buffer, inner: Rect, picked: Option<&DetailRow<'_>>) -> u16 {
+    let keys = inner.bottom() - 1;
+    if !picked.is_some_and(DetailRow::outside) {
+        return keys - 1;
+    }
+    let t = theme();
+    let width = usize::from(inner.width);
+    let note = format!("ⓘ {}: {}", tr("Outside the limit"), tr(OUTSIDE));
+    let mut lines: Vec<String> = wrap(&[Span::raw(note)], width, &[], &[])
+        .iter()
+        .map(|line| line.spans.iter().map(|span| span.content.as_ref()).collect())
+        .collect();
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(truncate(&rest, width));
+    }
+    let top = keys - u(lines.len());
+    for (y, line) in (top..).zip(&lines) {
+        put(buf, inner.x, y, inner.width, line, t.secondary.patch(t.panel));
+    }
+    top
 }
 
 fn name_of(app: &App, bot: &str) -> String {

@@ -32,7 +32,7 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
   return (
     <div ref={back} tabIndex={-1} className="artifact-layer fade-in" onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
-      // prevents this one (`useEscape`), and typing fields keep Escape for themselves.
+      // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
@@ -67,8 +67,9 @@ export function ArtifactView({ botId, artifactId, close }: { botId: string; arti
       </div>
       <div className="composer-dock">
         {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
-        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`); an artifact
-            published without one (in a group chat or for another bot) has nothing to reply to. */}
+        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
+            even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
+            to reply to. */}
         {artifact?.entryId ? <Composer botId={botId} about={artifact} /> : null}
       </div>
     </div>

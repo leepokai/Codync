@@ -11,7 +11,8 @@ import { Timer } from './WorkingIndicator'
  * What the bot does, on its Details: **Threads** and **Event box** (`LiveWork`: what it works on now and what
  * waits), then `children` (what it does later and on a schedule), then **Recent** (tasks that ended in the last
  * day: Try again for one that didn't finish, unless another bot asked for it; Drop). A section with no task is left out. A row of a task a thread has
- * or had opens its thread in the inspector (`openThread`); one that needs the user opens the chat at its card (`openCard`).
+ * or had opens its thread in the inspector (`openThread`), one that needs the user too (its card shows there); one that
+ * needs the user without a thread opens the chat at its card (`openCard`).
  * `openSettings` shows the bot's Settings.
  */
 export function WorkTimeline({ bot, openCard, openThread, openSettings, children }: { bot: Bot; openCard: (taskId: string) => void; openThread: (taskId: string) => void; openSettings: () => void; children: ReactNode }) {

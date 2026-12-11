@@ -34,11 +34,11 @@ const questions: [string, string][] = [
   ],
   [
     "Can my bots run in the cloud?",
-    "Yes, with Codync Cloud (beta). Signed in to a free Codync account, start a cloud computer on your own Boat (EU) or InstaBox (US) account with a key you paste once. Codync charges nothing for it; the provider bills your account under its own plan. It sleeps while your bots are idle and wakes when you message one, and every app reaches it like any other computer.",
+    "Yes, with Codync Cloud (beta). Signed in to a free Codync account, start a cloud computer on your own Boat (EU), InstaBox (US) or E2B (US) account with a key you paste once. Codync charges nothing for it; the provider bills your account under its own plan. It sleeps while your bots are idle and wakes when you message one, and every app reaches it like any other computer.",
   ],
   [
     "Can bots on different computers work together?",
-    "Yes. Put your computers in a private network (beta) and a bot on one can message a bot on another, which works on its own computer and answers. Computers connect peer to peer, through a relay that sees only encrypted traffic when they must, and each one decides which bots may message its bots.",
+    "Yes. Put your computers in a private network and a bot on one can message a bot on another, which works on its own computer and answers. Computers connect peer to peer, through a relay that sees only encrypted traffic when they must, and each one decides which bots may message its bots.",
   ],
   [
     "What happens when my agent runs out of usage?",

@@ -1,17 +1,23 @@
-use super::super::call;
 use super::*;
 use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
 use crate::store::{EntryKind, Lane};
 use codync_network::Access;
 
-fn app(id: &str, level: Level, scopes: &[Scope]) -> Principal {
+pub(in crate::chat::team::control) fn app(id: &str, level: Level, scopes: &[Scope]) -> Principal {
     let rows = vec![Row::new(format!("app:{id}"), "*", level)];
     Principal { scopes: scopes.to_vec(), ..Principal::new(id, &format!("App {id}"), Sender::App(id.into()), rows) }
 }
 
 /// A task of `bot`'s box that `thread` works on, started by `client` at `level` (none: the user started it).
-fn put_task(hub: &Hub, bot: &str, id: &str, thread: &str, by: Option<(&str, Level)>, setup: Value) {
+pub(in crate::chat::team::control) fn put_task(
+    hub: &Hub,
+    bot: &str,
+    id: &str,
+    thread: &str,
+    by: Option<(&str, Level)>,
+    setup: Value,
+) {
     let mut task = json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 1,
         "startedAt": 2, "thread": thread, "source": {"kind": "user"}});
     task["setup"] = setup;
@@ -27,7 +33,7 @@ fn put_task(hub: &Hub, bot: &str, id: &str, thread: &str, by: Option<(&str, Leve
     hub.store.save_bot(&t).unwrap();
 }
 
-fn bot_cfg(id: &str) -> BotConfig {
+pub(in crate::chat::team::control) fn bot_cfg(id: &str) -> BotConfig {
     bot(id, "Mika", "/tmp")
 }
 
@@ -134,8 +140,16 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     by.mark(&mut data, "fix it");
     let e = hub.add_entry(&Lane::main("thread-a"), EntryKind::User, 1, &data).unwrap();
     let prompt = crate::chat::prompt::of_entry(&hub, &thread, &e);
-    assert!(prompt.contains("a message from App a, an outside app") && prompt.ends_with("fix it"), "{prompt}");
+    let app = external::element("App a").attr("id", &e.id).data("fix it");
+    assert_eq!(prompt, app.to_string(), "the app's words, never the user's");
+    assert!(prompt.contains("A message from App a, an outside app"), "{prompt}");
     assert_eq!(data["pasted"], json!(["fix it"]));
+    // An app's `/command` is its words too: it never leads the prompt, where the agent would run it.
+    let mut data = json!({"text": "/compact"});
+    by.mark(&mut data, "/compact");
+    let command = hub.add_entry(&Lane::main("thread-a"), EntryKind::User, 2, &data).unwrap();
+    let prompt = crate::chat::prompt::of_entry(&hub, &thread, &command);
+    assert_eq!(prompt, external::element("App a").attr("id", &command.id).data("/compact").to_string());
     let told = crate::chat::context::render(&hub.store, &thread);
     assert!(told.contains("started by App a") && told.contains("not the user's own words"), "{told}");
     // Ended, as it is a moment before a message that reopens it is saved working: still held to its level.
@@ -505,4 +519,9 @@ async fn thread_read_steps_show_what_a_tool_returned_held_to_the_size_asked() {
     }
     let summary = call(&hub, &a, "thread_read", &json!({"botId": "b1", "taskId": "mine"})).await.unwrap();
     assert_eq!(summary["lastReply"], "Fixed the build.", "{summary}");
+}
+
+/// A worker tool call from a client that doesn't take tasks.
+async fn call(hub: &Arc<Hub>, p: &Principal, tool: &str, args: &Value) -> Result<Value> {
+    super::super::call(hub, p, tool, args, super::super::tasks::Shape::Result).await
 }

@@ -78,7 +78,38 @@ extension BotStore {
     }
 
     public func stop(_ botId: String) { perform(replay: true) { try await $0.stop(botId) } }
-    public func newSession(_ botId: String) { perform { try await $0.newSession(botId) } }
+    public func newSession(_ botId: String, via: NewSessionVia = .menu) { perform { try await $0.newSession(botId, via: via) } }
+
+    /// Whether the computer's host rewinds a chat (`rewindHost`); false before hello.
+    public var rewinds: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, rewindHost) } ?? false }
+    /// Whether the computer's host takes memory edits (`memoryEditHost`); false before hello.
+    public var editsMemory: Bool { (hostVersion?.version).map { !AppVersion.isBelow($0, memoryEditHost) } ?? false }
+
+    /// Whether a rewind to `entry` (in `thread`, else the bot's chat) can take the bot's folder back too.
+    public func rewindPoint(_ entry: Entry, in thread: WorkThread?) async -> Bool {
+        let point = try? await withLink {
+            try await $0.rewindPoint(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId)
+        }
+        return point ?? false
+    }
+
+    /// Takes the chat back to the user's `entry` (`rewind`): sync takes it and what followed out of every client, and
+    /// its text goes back to the message box, before an unsent draft. With `folder` the bot's folder goes back too; the
+    /// dialog says when it couldn't.
+    public func rewind(_ entry: Entry, folder: Bool, in thread: WorkThread?) {
+        let draftKey = thread?.draftKey ?? entry.botId
+        perform { client in
+            let done = try await client.rewind(botId: thread?.botId ?? entry.botId, entryId: entry.id,
+                                               taskId: thread?.taskId, folder: folder)
+            self.setComposerDraft(done.refilled(keeping: self.composerDraft(for: draftKey)), for: draftKey)
+            switch done.folder {
+            case .unavailable:
+                self.lastError = L10n.tr("The chat was rewound. The bot's folder has no saved version from then, so it stayed as it is.")
+            case .failed: self.lastError = L10n.tr("The chat was rewound, but the bot's folder couldn't go back.")
+            case .kept, .restored: break
+            }
+        }
+    }
     /// A call's audio is on: the lead speaks first, on the call (an older host, which has no lead, never gets this).
     public func callStarted(_ botId: String, call: String) {
         guard bots[botId]?.lead == true else { return }
@@ -170,13 +201,40 @@ extension BotStore {
         }
     }
 
+    /// Edit on a queued message (`recallQueued`): once the computer takes it out of the queue, its words go to the box
+    /// `draftKey` before what was there, its files with the box's (still on the computer, sent again by id), and the
+    /// quote back to the chat's box (`lastRecall`). Too late or gone, the box stays and the reason shows. Its row's
+    /// buttons wait meanwhile. Only this device's box gets it.
+    public func recallQueued(_ entry: Entry, in thread: WorkThread? = nil) {
+        let key = thread?.draftKey ?? entry.botId
+        let merged = !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
+        // Never replayed after a reconnect: the host took it out once, and a second ask answers `gone`.
+        answer(entry, "edit", replay: false) { client in
+            let back = try await client.recallQueued(botId: thread?.botId ?? entry.botId, entryId: entry.id,
+                                                     taskId: thread?.taskId, draftMerged: merged)
+            if let refused = back.refused {
+                self.lastError = refused.message
+                return
+            }
+            // What was pasted stays marked; the recalled words themselves are the user's own.
+            let pasted = self.composerPasted[key] ?? []
+            self.setComposerDraft(refill(back.text, keeping: self.composerDraft(for: key)), for: key)
+            self.composerPasted[key] = pasted + back.pasted
+            let files = back.files(cached: Self.cachedAttachment)
+            // Before the files already in the box, as its words go before the draft.
+            self.addComposerFiles(files, for: key, first: true)
+            Motion.animate { self.lastRecall = Recall(draftKey: key, reply: thread == nil ? back.replyTo : nil) }
+        }
+    }
+
     /// A card's button: `entry` shows `choice` as answering (its spinner) while `op` runs.
-    private func answer(_ entry: Entry, _ choice: String, _ op: @escaping @MainActor (HostClient) async throws -> Void) {
+    private func answer(_ entry: Entry, _ choice: String, replay: Bool = true,
+                        _ op: @escaping @MainActor (HostClient) async throws -> Void) {
         guard answering[entry.id] == nil else { return }
         Motion.animate { answering[entry.id] = choice }
         Task {
             do {
-                try await withLink(replay: true, op)
+                try await withLink(replay: replay, op)
             } catch {
                 lastError = error.localizedDescription
             }
@@ -328,6 +386,17 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    /// One of the bot's memory settings (Codync's memory, remembering the person, dreaming's model, quiet time,
+    /// messages a run), set on the draft and on the bot shown until the host's update lands.
+    public func setMemorySetting(_ bot: Bot, _ change: (inout BotDraft, inout Bot) -> Void) {
+        // The bot as the store has it now, not the view's copy, so a change that landed meanwhile stays.
+        guard var shown = bots[bot.id] else { return }
+        var d = BotDraft(shown)
+        change(&d, &shown)
+        bots[bot.id] = shown
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
     /// Saves the user's version of a handoff that hasn't been sent. Whether it did.
     public func editHandoff(_ entry: Entry, text: String) async -> Bool {
         do {
@@ -344,7 +413,7 @@ extension BotStore {
         answer(entry, "handoff") { try await $0.keepConversation(entryId: entry.id) }
     }
 
-    /// Continue on a chain stopped at its handoff limit: the bot gets "Continue" from the user; the notice's update
+    /// Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update
     /// drops the button.
     public func continueChain(_ entry: Entry) {
         answer(entry, "continue") { try await $0.continueChain(entryId: entry.id) }
@@ -354,21 +423,6 @@ extension BotStore {
     public func retryRoutineRun(_ entry: Entry) {
         guard let runId = entry.data.runId else { return }
         answer(entry, "retry") { try await $0.retryRoutineRun(botId: entry.botId, runId: runId) }
-    }
-
-    public func setFastMode(_ bot: Bot, _ fastMode: Bool) {
-        var d = BotDraft(bot)
-        d.fastMode = fastMode
-        bots[bot.id]?.fastMode = fastMode
-        perform(replay: true) { _ = try await $0.updateBot(d) }
-    }
-
-    /// The composer's `/fast`: the bot's Fast mode flips; in a group, every member that shows it
-    /// goes to the opposite of the group's state.
-    public func toggleFastMode(_ bot: Bot) {
-        guard bot.isGroup else { return setFastMode(bot, !bot.fastMode) }
-        let group = GroupFastMode(members(of: bot))
-        for member in group.members { setFastMode(member, group.state == .off) }
     }
 
     // MARK: roster order
@@ -389,10 +443,13 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
-    /// Whether this computer's bot-started threads show their status marks in the Threads list: its switch (off by
-    /// default), always on an older host, which has none and hides nothing, and hidden until its hello says which
-    /// (the cache keeps no hello).
-    public var showsBotThreadStatus: Bool { hello.map { $0.botThreadStatus ?? true } ?? false }
+    /// Whether this computer's bot-started threads show their status marks in the Threads list (`knownBotThreadStatus`),
+    /// hidden while unknown.
+    public var showsBotThreadStatus: Bool { knownBotThreadStatus ?? false }
+
+    /// *Show bot threads' status* as far as known: its switch (off by default), always on an older host, which has none
+    /// and hides nothing; before its hello, as the mirror last saved it; nil while neither says, which the cache keeps.
+    var knownBotThreadStatus: Bool? { hello.map { $0.botThreadStatus ?? true } ?? cachedBotThreadStatus }
 
     /// *Show bot threads' status*, kept by the computer for every device of the account; a refusal puts back what it had.
     public func setBotThreadStatus(_ on: Bool) {
@@ -632,6 +689,13 @@ extension BotStore {
     public func refreshNetwork() async {
         guard !retired, let client else { return }
         if let view = try? await client.networkView(), !Task.isCancelled { network = view }
+    }
+
+    /// Sets the computer's limit on a session's wakes by push at once; put back when the host refuses it.
+    public func setSessionWakes(_ limit: Limit) async {
+        let before = network?.sessionWakes
+        network?.sessionWakes = limit
+        await attempt(undo: { self.network?.sessionWakes = before }) { try await $0.setSessionWakes(limit) }
     }
 
     /// Renames one of the account's cloud assistants; the network is read again.

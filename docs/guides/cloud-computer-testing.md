@@ -2,12 +2,12 @@
 
 Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat or
 InstaBox; [plan](../plans/codync-cloud.md)).
-Testing it touches real machines, a cloud Worker and accounts, so it runs on two levels, like the rest of the
+Testing it touches real machines, a `cloud/` Cloudflare Worker and accounts, so it runs on two levels, like the rest of the
 project ([Dev app isolation](dev-app.md)):
 
 | Level | What it is for | Cloud | Accounts | Apps | Machines |
 |---|---|---|---|---|---|
-| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat or InstaBox, named `codync-e2e-…`, deleted at the end of every run |
+| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat, InstaBox or E2B, named `codync-e2e-…`, deleted at the end of every run |
 | **Dev** (persistent) | the remote side as it is on `dev`, always on | `dev-api.codync.dev` | real dev accounts (Codync Dev) | Codync Dev on a physical iPhone, Android and the shared desktop Codync Dev | Boat, named `codync-dev-…`, kept |
 
 Production uses neither: its sealing keys, machines and accounts are separate.
@@ -29,7 +29,7 @@ Everything a run creates is its own and goes away with it:
   timed out in its machine's first boot and the other in a wake, and each passed alone.
 - **Reaching this computer**: a machine reaches the local cloud and a small file server through
   `boat forward --reverse`, at its own `127.0.0.1` with the same port numbers, so the host signs the same
-  authority the Worker checks. A sleep of several minutes ends the tunnel, so it is opened again each time the
+  authority the Cloudflare Worker checks. A sleep of several minutes ends the tunnel, so it is opened again each time the
   machine comes up.
 - **The host under test**: `CLOUD_HOST_BINARY_URL` makes the machine's first boot install that build instead of
   the release (the real first-boot path: claim ticket, service, claim), and `CLOUD_HOST_ENV` gives its service
@@ -75,9 +75,18 @@ never billed, 4 vCPU/8 GiB, pauses after 30 idle minutes). Its machines can't be
 (InstaBox's SSH forwards one way only), so `INSTABOX_API_KEY_FILE=~/.codync-e2e/instabox-key npm run cloud:stack`
 also opens a Cloudflare quick tunnel to the local cloud (`cloudflared`, run with an empty config so a
 `~/.cloudflared/config.yml` of another tunnel can't answer for it) and gives the hosts its `https://….trycloudflare.com`
-URL: the Worker sees that host, which is the one the host signs. They boot `CODYNC_HOST_LINUX_BIN` through a second
+URL: the Cloudflare Worker sees that host, which is the one the host signs. They boot `CODYNC_HOST_LINUX_BIN` through a second
 tunnel to the file server (x86_64, built on an InstaBox machine: its template has Rust), else the released host. This Mac's resolver may cache the new tunnel name as missing for a minute; the machines resolve
 it at once. The scripted run (`npm run e2e:cloud`) is Boat's only.
+
+### E2B
+
+`E2B_API_KEY_FILE=~/.codync-e2e/e2b-key npm run cloud:stack` adds E2B: its sandboxes reach the local cloud through the
+same quick tunnel as InstaBox's, and `cloud:stack` deletes only the test sandboxes it made (`codync-e2e-…` in their
+metadata), never the account's others. E2B sandboxes are x86_64: `cargo zigbuild --release --target
+x86_64-unknown-linux-gnu.2.31` (with `CODYNC_ENV=main`) on the Mac builds a `CODYNC_HOST_LINUX_BIN` for both. Adding a
+machine already in the account (*Existing on …* in New cloud computer) lists every InstaBox machine of the key's
+workspace, the dev cloud's `codync-dev-…` too: add only a machine of your own test.
 
 ### The keeper and the agents' user
 
@@ -87,7 +96,7 @@ Check on the machine (InstaBox `exec` and `boat exec` run as `user`, so test the
 `sudo -u codync-agent …`): `systemctl is-active codync-keeper`; as `codync-agent`, `sudo -n true` asks for a password,
 `id` shows no group but its own, `ls /var/lib/codync-keeper` and (Boat) `cat /opt/ascii-agent/.env` are refused, and
 `/proc/<host pid>/environ` is refused (the host is non-dumpable); the keeper's socket `/run/codync-keeper/keeper.sock`
-answers `{"op":"status"}` with `"unlocked": true` once the claim named it (the Worker's `GET /v1/keeper/vault-key`); a
+answers `{"op":"status"}` with `"unlocked": true` once the claim named it (the Cloudflare Worker's `GET /v1/keeper/vault-key`); a
 key saved from an app (voice, an agent's API key, a connector's header) is in the keeper, not in `~/.codync`, and an
 agent gets only a `http://127.0.0.1:19230/t/…` URL for it. Machines set up before the keeper have none: delete and
 recreate them.
@@ -148,7 +157,7 @@ devices. Its cloud computers stay, so sleep, wake and updates are seen over days
 Setup (once, then kept up with `dev`):
 
 1. Apply `cloud/migrations/0007_cloud_machines.sql`, `0008_app_versions.sql` and `0009_cloud_credentials.sql` to `codync-dev` (note the restore
-   point; [deployment procedure](environments-and-deployment.md#deployment-procedure)) before deploying Worker code
+   point; [deployment procedure](environments-and-deployment.md#deployment-procedure)) before deploying Cloudflare Worker code
    that reads them: `/v1/computers` joins `cloud_machines`.
 2. Secret on `--env dev`: `CLOUD_SECRET_KEYS` (its own, never production's); with it, every signed-in dev account
    gets Codync Cloud. Each dev account pastes its own provider key in the app.

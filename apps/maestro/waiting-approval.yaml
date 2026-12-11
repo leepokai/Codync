@@ -1,6 +1,7 @@
 # A bot waiting on an approval card keeps the card in its row's badge until it's answered (#366): opening the chat and
 # Mark as read leave it counted. Both phones, already paired to the isolated dev host, in English.
 # Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fake_agent.py). No production endpoint or clearState.
+#   node tools/maestro-run.mjs --tags permission   (passes -e FAKE_AGENT="$PWD/host/tests/fake_agent.py")
 appId: com.pokai.Codync.ios.dev
 tags:
   - permission
@@ -37,8 +38,9 @@ onFlowComplete:
 - assertVisible: ".*1 unread.*"
 # Answered, with the reply read in its open chat, it leaves the badge.
 - tapOn: "${output.bot.name}.*"
-- tapOn: "Deny"
-- assertVisible: "Denied"
+- tapOn: "Reject"
+- assertNotVisible: "Allow"
+- assertVisible: "Reject"
 - extendedWaitUntil:
     visible: "Done: .*"
     timeout: 20000

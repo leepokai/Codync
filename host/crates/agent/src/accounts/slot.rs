@@ -2,6 +2,9 @@
 //! MCP servers, settings and sessions live in the same folder, and an agent started on an empty one loses them
 //! without a word. Folders are linked, so both sides see one copy; files the agent rewrites by rename (which
 //! replaces a link) are copied before each start.
+//!
+//! Claude Code's global `CLAUDE.md` is linked too, and kept out of its project lookup: a folder under the user's
+//! home finds `~/.claude/CLAUDE.md` on the way up and would load it a second time, as project instructions.
 
 use crate::accounts::Error;
 use crate::accounts::identity::read_json;
@@ -44,7 +47,9 @@ const CLAUDE_SETUP: [&str; 6] = ["skills", "agents", "commands", "plugins", "rul
 /// The folders a session is stored in: always linked, so a bot moved to another account picks its conversation up.
 const CLAUDE_SESSIONS: [&str; 8] =
     ["projects", "file-history", "shell-snapshots", "session-env", "todos", "plans", "tasks", "paste-cache"];
-const CLAUDE_FILES: [&str; 2] = ["CLAUDE.md", "keybindings.json"];
+const CLAUDE_KEYBINDINGS: &str = "keybindings.json";
+/// The user's global instructions: linked, so an edit shows at once (a copy where Windows can't link a file).
+const CLAUDE_RULES: &str = "CLAUDE.md";
 /// Settings that choose a login: an account keeps its own.
 const CLAUDE_LOGIN_SETTINGS: [&str; 3] = ["apiKeyHelper", "forceLoginMethod", "forceLoginOrgUUID"];
 pub(crate) const CLAUDE_LOGIN_ENV: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
@@ -70,10 +75,9 @@ pub(crate) fn share(shared: Shared, user_home: &Path, home: &Path, slot: &Path) 
             for name in CLAUDE_SESSIONS {
                 link_shared(&home.join(name), &slot.join(name))?;
             }
-            for name in CLAUDE_FILES {
-                copy(&home.join(name), &slot.join(name))?;
-            }
-            claude_settings(&home.join("settings.json"), &slot.join("settings.json"))?;
+            copy(&home.join(CLAUDE_KEYBINDINGS), &slot.join(CLAUDE_KEYBINDINGS))?;
+            relink(&home.join(CLAUDE_RULES), &slot.join(CLAUDE_RULES))?;
+            claude_settings(&home.join("settings.json"), &home.join(CLAUDE_RULES), &slot.join("settings.json"))?;
             // Without `CLAUDE_CONFIG_DIR` Claude Code keeps this file beside its folder, with it inside.
             claude_mcp_servers(&user_home.join(".claude.json"), &slot.join(".claude.json"))
         }
@@ -120,7 +124,29 @@ fn link(source: &Path, target: &Path) -> Result {
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(failed("reading", target)(e)),
     }
-    make_link(source, target, meta.is_dir()).map_err(failed("linking", target))
+    match make_link(source, target, meta.is_dir()) {
+        // Another start linked it meanwhile.
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+        made => made.map_err(failed("linking", target)),
+    }
+}
+
+/// [`link`], replacing a file of the slot's own (a copy made before this was linked) or a link elsewhere. When the
+/// user has no such file, the slot's own stays.
+fn relink(source: &Path, target: &Path) -> Result {
+    if !source.exists() || fs::read_link(target).is_ok_and(|to| to == source) {
+        return Ok(());
+    }
+    match fs::symlink_metadata(target) {
+        // Windows links a file only with a privilege: a copy is refreshed in place, never removed first.
+        Ok(existing) if cfg!(windows) && existing.is_file() => return copy(source, target),
+        // Another start may have replaced it already.
+        Ok(existing) if !existing.is_dir() => fs::remove_file(target)
+            .or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) })
+            .map_err(failed("replacing", target))?,
+        _ => {}
+    }
+    link(source, target)
 }
 
 #[cfg(unix)]
@@ -172,11 +198,39 @@ fn read_object(path: &Path) -> Option<Value> {
     read_json(path).filter(Value::is_object)
 }
 
-/// The user's settings, without the ones that would sign the account in as someone else.
-fn claude_settings(source: &Path, target: &Path) -> Result {
-    let Some(mut settings) = read_object(source) else { return Ok(()) };
-    without_login(&mut settings);
+/// The user's settings, without the ones that would sign the account in as someone else (the slot's own when the
+/// user has none), and with the user's `rules` kept from loading again as a project's: the slot's own `CLAUDE.md`
+/// already loads them as the user's. A link alone does it (Claude Code skips a file it already read under another
+/// path), but not a copy, which is what Windows makes without the privilege to link a file.
+fn claude_settings(source: &Path, rules: &Path, target: &Path) -> Result {
+    let settings = if source.exists() {
+        settings_at(source).map(|mut settings| {
+            without_login(&mut settings);
+            settings
+        })
+    } else {
+        settings_at(target)
+    };
+    // Unreadable: the slot keeps what it had.
+    let Some(mut settings) = settings else { return Ok(()) };
+    exclude(&mut settings, rules);
     write_if_changed(target, &pretty(&settings))
+}
+
+/// A settings file's object: empty when there is none, `None` when it can't be read.
+fn settings_at(path: &Path) -> Option<Value> {
+    read_object(path).or_else(|| (!path.exists()).then(|| Value::Object(serde_json::Map::new())))
+}
+
+/// Adds `file` to `claudeMdExcludes`, after the user's own.
+fn exclude(settings: &mut Value, file: &Path) {
+    let file = Value::String(file.to_string_lossy().into_owned());
+    let excludes = &mut settings["claudeMdExcludes"];
+    match excludes.as_array_mut() {
+        Some(list) if list.contains(&file) => {}
+        Some(list) => list.push(file),
+        None => *excludes = Value::Array(vec![file]),
+    }
 }
 
 fn without_login(settings: &mut Value) {
@@ -261,13 +315,76 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(slot.join("skills/review/SKILL.md")).expect("linked"), "# Review");
         fs::write(slot.join("projects/session.jsonl"), "{}").expect("a session written on the account");
         assert!(home.join("projects/session.jsonl").exists(), "the user's own login finds it");
-        assert_eq!(fs::read_to_string(slot.join("CLAUDE.md")).expect("copied"), "Be brief.");
+        assert_eq!(fs::read_to_string(slot.join("CLAUDE.md")).expect("linked"), "Be brief.");
         assert!(!slot.join(".credentials.json").exists());
         let settings = read_object(&slot.join("settings.json")).expect("settings");
-        assert_eq!(settings, json!({"model": "opus", "env": {"EDITOR": "vi"}}));
+        let rules = home.join("CLAUDE.md").to_string_lossy().into_owned();
+        assert_eq!(settings, json!({"model": "opus", "env": {"EDITOR": "vi"}, "claudeMdExcludes": [rules]}));
         let state = read_object(&slot.join(".claude.json")).expect("state");
         assert_eq!(state["mcpServers"]["docs"]["command"], "docs");
         assert_eq!(state["oauthAccount"]["emailAddress"], "work@example.com", "the account stays signed in as itself");
+    }
+
+    #[test]
+    fn the_global_rules_follow_the_users_file_and_load_once() {
+        let (root, home, slot) = home();
+        fs::write(home.join("CLAUDE.md"), "Be brief.").expect("rules");
+        fs::write(home.join("settings.json"), json!({"claudeMdExcludes": ["/work/CLAUDE.md"]}).to_string())
+            .expect("settings");
+        fs::create_dir_all(&slot).expect("slot");
+        fs::write(slot.join("CLAUDE.md"), "Be brief.").expect("a copy from before it was linked");
+
+        share(Shared::Claude, &root, &home, &slot).expect("share");
+        share(Shared::Claude, &root, &home, &slot).expect("share again");
+
+        fs::write(home.join("CLAUDE.md"), "Be thorough.").expect("the user edits their rules");
+        if cfg!(unix) {
+            assert_eq!(fs::read_to_string(slot.join("CLAUDE.md")).expect("linked"), "Be thorough.", "seen at once");
+        }
+        // Windows keeps a copy where it was one already, refreshed on the next start.
+        share(Shared::Claude, &root, &home, &slot).expect("the next start");
+        assert_eq!(fs::read_to_string(slot.join("CLAUDE.md")).expect("rules"), "Be thorough.");
+        let settings = read_object(&slot.join("settings.json")).expect("settings");
+        let rules = home.join("CLAUDE.md").to_string_lossy().into_owned();
+        assert_eq!(settings["claudeMdExcludes"], json!(["/work/CLAUDE.md", rules]), "the user's own stay, once each");
+    }
+
+    #[test]
+    fn without_the_users_files_the_slot_keeps_its_own() {
+        let (root, home, slot) = home();
+        fs::create_dir_all(&slot).expect("slot");
+        fs::write(slot.join("CLAUDE.md"), "Remember the account.").expect("the slot's own rules");
+        fs::write(slot.join("settings.json"), json!({"model": "sonnet", "apiKeyHelper": "key.sh"}).to_string())
+            .expect("the slot's own settings");
+
+        share(Shared::Claude, &root, &home, &slot).expect("share");
+
+        assert_eq!(fs::read_to_string(slot.join("CLAUDE.md")).expect("kept"), "Remember the account.");
+        let rules = home.join("CLAUDE.md").to_string_lossy().into_owned();
+        let settings = read_object(&slot.join("settings.json")).expect("settings");
+        assert_eq!(settings, json!({"model": "sonnet", "apiKeyHelper": "key.sh", "claudeMdExcludes": [rules]}));
+    }
+
+    #[test]
+    fn unreadable_user_settings_leave_the_slots_as_they_were() {
+        let (root, home, slot) = home();
+        fs::write(home.join("settings.json"), "{ not json").expect("broken settings");
+        fs::create_dir_all(&slot).expect("slot");
+        fs::write(slot.join("settings.json"), "{\"model\": \"opus\"}").expect("the slot's settings");
+        share(Shared::Claude, &root, &home, &slot).expect("share");
+        assert_eq!(fs::read_to_string(slot.join("settings.json")).expect("kept"), "{\"model\": \"opus\"}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn global_rules_linked_elsewhere_are_linked_to_the_users() {
+        let (root, home, slot) = home();
+        fs::write(home.join("CLAUDE.md"), "Be brief.").expect("rules");
+        fs::write(root.join("other.md"), "Other.").expect("another file");
+        fs::create_dir_all(&slot).expect("slot");
+        std::os::unix::fs::symlink(root.join("other.md"), slot.join("CLAUDE.md")).expect("a link elsewhere");
+        share(Shared::Claude, &root, &home, &slot).expect("share");
+        assert_eq!(fs::read_link(slot.join("CLAUDE.md")).expect("a link"), home.join("CLAUDE.md"));
     }
 
     #[test]
@@ -301,7 +418,11 @@ pub(crate) mod tests {
         let (home, slot) = (root.join(".gemini"), root.join("slot"));
         fs::create_dir_all(home.join("skills")).expect("skills");
         fs::create_dir_all(home.join("antigravity-acp/conversations")).expect("conversations");
-        fs::write(home.join("antigravity-acp/acp_token.json"), "secret").expect("login");
+        fs::create_dir_all(home.join("antigravity-acp/cache")).expect("cache");
+        fs::write(home.join("antigravity-acp/acp_token.json"), "secret").expect("legacy login");
+        fs::write(home.join("antigravity-acp/antigravity-oauth-token"), "secret").expect("agy login");
+        fs::write(home.join("antigravity-acp/cache/acp-auth-state.json"), r#"{"methodId":"oauth-personal"}"#)
+            .expect("auth state");
         fs::write(home.join("antigravity-acp/settings.json"), "{}").expect("which sign-in");
         share(Shared::Antigravity, &root, &home, &slot).expect("share");
         assert!(shares(&slot.join("skills"), &home.join("skills")));
@@ -310,7 +431,12 @@ pub(crate) mod tests {
         let theirs = home.join("antigravity-acp");
         assert!(shares(&server.join("conversations"), &theirs.join("conversations")));
         assert!(shares(&server.join("brain"), &theirs.join("brain")));
-        assert!(!server.join("acp_token.json").exists() && !server.join("settings.json").exists());
+        assert!(
+            !server.join("acp_token.json").exists()
+                && !server.join("antigravity-oauth-token").exists()
+                && !server.join("cache/acp-auth-state.json").exists()
+                && !server.join("settings.json").exists()
+        );
     }
 
     #[test]

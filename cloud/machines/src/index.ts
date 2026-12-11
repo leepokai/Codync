@@ -2,11 +2,13 @@
 // The library decides and describes; the caller sends the requests and keeps the state.
 
 import { boat } from "./boat";
+import { e2b } from "./e2b";
 import { instabox } from "./instabox";
 import type { Driver, ProviderId } from "./types";
 
+export { connectMessages } from "./connect";
 export * from "./types";
-export { boat, instabox };
+export { boat, e2b, instabox };
 
 /** Every provider's driver, by its id. */
-export const drivers: Record<ProviderId, Driver> = { boat, instabox };
+export const drivers: Record<ProviderId, Driver> = { boat, instabox, e2b };

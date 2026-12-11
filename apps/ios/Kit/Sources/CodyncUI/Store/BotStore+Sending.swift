@@ -35,10 +35,12 @@ extension BotStore {
         storage.composerDrafts[computer.id] = composerDrafts.isEmpty ? nil : composerDrafts
     }
 
-    /// The chat's draft, and the drafts of its artifacts (`artifactDraftKey`).
+    /// The chat's draft, and the drafts of its artifacts (`artifactDraftKey`) and threads, files included.
     func removeComposerDrafts(for botId: String) {
-        composerDrafts = composerDrafts.filter { $0.key != botId && !$0.key.hasPrefix("\(botId)/") }
+        let gone = { (key: String) in key == botId || key.hasPrefix("\(botId)/") }
+        composerDrafts = composerDrafts.filter { !gone($0.key) }
         persistComposerDrafts()
+        removeComposerFiles(where: gone)
     }
 
     /// An artifact viewer's message box keeps its own draft, apart from the chat's.
@@ -47,11 +49,13 @@ extension BotStore {
     /// Transfer to the outbox now; an eventual acknowledgement must not erase a newer draft.
     /// `draft`: whose draft it is (the chat's when nil). `replyTo`: the chat message it quotes. `thread`: the task's
     /// thread it goes to instead of the chat.
+    /// The draft's files go with it.
     @discardableResult
     func sendComposerDraft(to botId: String, draft key: String? = nil, replyTo: ReplyQuote? = nil,
-                           files: [OutgoingFile] = [], thread: WorkThread? = nil) -> Bool {
+                           thread: WorkThread? = nil) -> Bool {
         let key = key ?? botId
         let text = composerDraft(for: key)
+        let files = composerFiles(for: key)
         guard !retired, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return false }
         let pasted = composerPasted[key] ?? []
         if let thread {
@@ -60,6 +64,7 @@ extension BotStore {
             send(text, to: botId, replyTo: replyTo, nonce: UUID().uuidString, files: files, pasted: pasted)
         }
         setComposerDraft("", for: key)
+        removeComposerFiles { $0 == key }
         return true
     }
 
@@ -84,7 +89,7 @@ extension BotStore {
         // Shown at once; the computer's own quote replaces it.
         data.replyTo = replyTo
         if !files.isEmpty {
-            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: Int64($0.data.count)) }
+            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
             outgoingFiles[nonce] = files
         }
         let local = Entry(
@@ -265,7 +270,8 @@ extension BotStore {
     func uploadOutgoing(_ nonce: String, botId: String, taskId: String? = nil, with client: HostClient) async throws -> [String]? {
         guard let files = outgoingFiles[nonce] else { return nil }
         let ids = try await client.upload(botId: botId, taskId: taskId, files: files)
-        for (id, file) in zip(ids, files) { Self.cacheAttachment(id, file.data) }
+        // A recalled message's file stayed on the computer: this device may not have its bytes.
+        for (id, file) in zip(ids, files) where !file.uploaded { Self.cacheAttachment(id, file.data) }
         return ids
     }
 
@@ -284,7 +290,7 @@ extension BotStore {
         guard let text = entry.data.text, !text.isEmpty || !files.isEmpty else { return }
         entries[entry.botId]?.removeAll { $0.id == entry.id }
         // The same clientNonce: if the computer got it after all, it won't run twice (the host
-        // skips a nonce it has). Every seal still takes a fresh ephemeral key (§6.4).
+        // skips a nonce it has). Every seal still takes a fresh encapsulation (§6.4).
         send(text, to: entry.botId, replyTo: entry.data.replyTo, nonce: entry.data.clientNonce ?? UUID().uuidString,
              files: files, pasted: entry.data.pasted ?? [], call: entry.data.call)
     }
@@ -305,6 +311,11 @@ extension BotStore {
         guard let client = live, let data = try? await FileDownload().data(client: client, entryId: entryId, file: file) else { return nil }
         Self.cacheAttachment(file.id, data)
         return data
+    }
+
+    /// A sent file's bytes when this device has them (it sent or showed the file), without asking the computer.
+    static func cachedAttachment(_ id: String) -> Data? {
+        attachmentCache(id).flatMap { try? Data(contentsOf: $0) }
     }
 
     private static func attachmentCache(_ id: String) -> URL? {

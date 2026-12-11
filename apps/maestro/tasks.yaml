@@ -6,8 +6,8 @@
 # once. A thread's approval card is in the chat and says which task it comes from (`Work · <title>`); its row on the
 # Threads tab opens the thread, where the card is answered, and its report comes back as the bot's message. A routine's
 # run opens read only, with Stop. The sign-in card of an agent the thread needs signing in to is in the chat too, its
-# row in the details names the agent and leads to it, and the task goes on once a turn of that agent ends well (it
-# is signed in). A stopped task is tried again from Recent, and Threads at once in Settings moves the ceiling. A row
+# row in the details names the agent and opens its thread, which shows the card, and the task goes on once a turn of
+# that agent ends well (it is signed in). A stopped task is tried again from Recent, and Threads at once in Settings moves the ceiling. A row
 # reads as one element on iPhone
 # (its number, title and line together) and as separate texts on Android, hence the `.*` around titles. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so
@@ -80,7 +80,13 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-- assertVisible: "Details"
+# The thread's details are in its header's ⋯ menu (thread-header.yaml walks the rest of that menu).
+- tapOn:
+    id: "thread-more"
+- extendedWaitUntil:
+    visible: "Details"
+    timeout: 10000
+- runFlow: subflows/close-menu.yaml
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"
@@ -159,10 +165,11 @@ onFlowComplete:
     notVisible: "also the docs"
     timeout: 10000
 # Back returns to Details, and on iPhone so does a swipe to the right anywhere on the thread.
-# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above.
+# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above
+# the composer (the unfolded brief can scroll "What it was told" out of sight).
 - tapOn:
     text: "Back"
-    above: "What it was told"
+    above: "Message this thread"
 - extendedWaitUntil:
     visible: "Threads"
     timeout: 10000
@@ -285,6 +292,7 @@ onFlowComplete:
     element: "Details"
     direction: UP
     timeout: 60000
+    waitToSettleTimeoutMs: 300
 - tapOn: "Details"
 - extendedWaitUntil:
     visible: "1 / 2"
@@ -316,10 +324,10 @@ onFlowComplete:
     visible: "Message this thread"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Allow once"
+    visible: "Allow"
     timeout: 10000
 - takeScreenshot: tasks-thread-card
-- tapOn: "Allow once"
+- tapOn: "Allow"
 - runFlow: subflows/thread-back.yaml
 # Its report comes back as the bot's message.
 - runFlow: subflows/bot-list.yaml
@@ -376,7 +384,8 @@ onFlowComplete:
 - runFlow: subflows/thread-back.yaml
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
-# A task whose agent needs signing in asks in the chat too, and its row says which agent and leads to the card.
+# A task whose agent needs signing in asks in the chat too, and its row says which agent and opens its thread, which
+# shows the card.
 - runScript:
     file: tasks.js
     env:
@@ -390,9 +399,16 @@ onFlowComplete:
 - assertVisible: ".*Needs Kimi Code sign-in.*"
 - tapOn: ".*Log in.*"
 - extendedWaitUntil:
-    visible: "Work · Log in"
+    visible: "Message this thread"
     timeout: 10000
 - assertNotVisible: "Threads"
+- assertVisible: ".*Kimi Code.*"
+- takeScreenshot: tasks-sign-in-thread
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Threads"
+    timeout: 10000
+- tapOn: "Close details"
 # A turn of the agent that ends well says it is signed in: the task goes on in its thread and reports.
 - runScript:
     file: tasks.js

@@ -49,7 +49,7 @@ struct DecisionCard: View {
                 }
                 .padding(.horizontal, -8)
             } else {
-                Text(d.decisionStatus == .answered ? (d.selected ?? L10n.tr("Answered")) : L10n.tr("No answer — the bot moved on"))
+                Text(d.decisionOutcome)
                     .font(.caption.weight(.medium)).foregroundStyle(Palette.secondary)
                     .accessibilityIdentifier("decision-outcome")
             }

@@ -52,12 +52,18 @@ data class Entry(
     val isQueued: Boolean get() = kind == "user" && status == "queued"
     /** A queued message the user took back (`unqueue`): the app's state leaves it out (`withRemovals`). */
     val isRemoved: Boolean get() = data["removed"]?.jsonPrimitive?.booleanOrNull == true
+    /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
+    val isSteering: Boolean get() = data["steering"]?.jsonPrimitive?.booleanOrNull == true
     /** Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
      *  summary keeps the same conversation going, and a kept handoff changed nothing. */
     val isChat: Boolean get() = kind in listOf("user", "permission") ||
         kind == "notice" && "memory" !in data && "memoryFile" !in data && "compaction" !in data &&
             (data["handoff"] as? JsonObject)?.text("status") != "kept" ||
         kind == "agent" && data["final"]?.jsonPrimitive?.booleanOrNull == true
+    /** The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+     *  and "Created routine" (no `runId`) name a routine too. */
+    val routineRun: String? get() = data.text("routineId")
+        .takeIf { kind == "notice" && "runId" in data && "retry" !in data && data.text("style") != "error" }
     /** A step the working indicator unfolds: thinking, narration, a tool call or a plan; never the bot's bookkeeping,
      *  nor a call the host didn't flag (one older than 2.25.0 flags none). */
     val isWorkingStep: Boolean get() = when (kind) {
@@ -91,8 +97,7 @@ data class Entry(
             text.trim().trim('"', '.', '*').lowercase().let { it.isEmpty() || it == "(pass)" || it == "pass" }
 
         fun decode(value: JsonObject): Entry {
-            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
-            val entry = WireJson.decodeFromJsonElement<Entry>(value).threadNamed()
+            val entry = WireJson.decodeFromJsonElement<Entry>(value)
             require(entry.id.isNotBlank() && entry.botId.isNotBlank() && entry.kind.isNotBlank() && entry.seq >= 0 && entry.rev >= 0) {
                 "The computer sent an invalid conversation update."
             }
@@ -186,8 +191,13 @@ data class PendingSend(
     }
 }
 
+/** A file a message goes out with: a copy on this phone ([path]), or one already on the computer under the upload id
+ *  [upload] (a recalled queued message's, `recallQueued`), which is sent again by that id and has no copy here. */
 @Serializable
-data class OutgoingFile(val path: String, val name: String, val size: Long)
+data class OutgoingFile(val path: String, val name: String, val size: Long, val upload: String? = null) {
+    /** What tells it apart from the draft's other files: its copy, or its upload id. */
+    val key: String get() = upload ?: path
+}
 
 sealed interface MirrorEvent {
     data class Icons(val icons: Map<String, CustomIcon>, val revision: Long = 0) : MirrorEvent
@@ -248,8 +258,7 @@ sealed interface MirrorEvent {
             "bot" -> BotChanged(HostClient.decode(value.getValue("bot").jsonObject))
             "entry" -> EntryChanged(Entry.decode(value.getValue("entry").jsonObject))
             // One this app can't read is passed over: the catch-up carries none, and the thread's page fetches them again.
-            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0 (`taskEntry`, [threadOfEntryEvent]).
-            "threadEntry", "taskEntry" -> runCatching { ThreadEntryChanged(requireNotNull(value.threadOfEntryEvent()), Entry.decode(value.getValue("entry").jsonObject)) }
+            "threadEntry" -> runCatching { ThreadEntryChanged(requireNotNull(value.text("thread")), Entry.decode(value.getValue("entry").jsonObject)) }
                 .getOrDefault(Ignored)
             "usage" -> Usage(value.getValue("usage").jsonObject)
             "screen" -> Screen(value.getValue("screen").jsonObject)

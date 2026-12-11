@@ -37,6 +37,21 @@ import Testing
         #expect(account.adopt(from: local) == nil, "nothing left to move")
     }
 
+    /// The X25519 push key from before X-Wing is deleted, never turned into the new one (§3.2).
+    @Test func theClassicalPushKeyMakesWayForAnXWingOne() throws {
+        let (local, account, suite) = contexts()
+        defer { account.erase(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let classical = Data(repeating: 1, count: 32)
+        try Keychain.add(classical, service: DeviceIdentity.classicalPushService, account: account.id)
+        let identity = try DeviceIdentity.load(context: account)
+        #expect(try Keychain.read(service: DeviceIdentity.classicalPushService, account: account.id) == nil)
+        let seed = try #require(try Keychain.read(service: DeviceIdentity.pushService, account: account.id))
+        #expect(seed.count == 32 && seed != classical)
+        #expect(Data(base64URL: identity.pushKey)?.count == RelayCrypto.kemPublicCount)
+        #expect(try DeviceIdentity.load(context: account).pushKey == identity.pushKey, "loaded again, the same key")
+        #expect(!DeviceIdentity.exists(context: local))
+    }
+
     @Test func aUsedAccountContextKeepsItsKeyAndListsTheComputers() throws {
         let (local, account, suite) = contexts()
         defer { account.erase(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

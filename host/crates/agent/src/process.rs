@@ -3,7 +3,7 @@
 #[cfg(unix)]
 use super::process_unix::{Tree, end_groups, in_session};
 #[cfg(unix)]
-pub use super::process_unix::{list_processes, session};
+pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -154,7 +154,7 @@ impl Process {
                     }
                     Ok(false) => {}
                     Err(error) => {
-                        tracing::warn!(%error, "couldn't observe agent process exit");
+                        tracing::warn!(error = format!("{error:#}"), "couldn't observe agent process exit");
                         process.kill().await;
                         let _ = ended.send(());
                         break;
@@ -340,14 +340,17 @@ impl Process {
             }
         }
         if let Err(error) = self.tree.terminate() {
-            tracing::warn!(%error, "couldn't terminate a program's descendants");
+            tracing::warn!(error = format!("{error:#}"), "couldn't terminate a program's descendants");
         }
         let result = tokio::time::timeout(REAP_TIMEOUT, self.child.kill()).await;
         match result {
             Ok(Ok(())) => {}
             Ok(Err(error)) if error.kind() == std::io::ErrorKind::InvalidInput => {}
-            Ok(Err(error)) => tracing::warn!(%error, "couldn't reap a program's process"),
-            Err(error) => tracing::warn!(%error, "a program's process did not exit before the cleanup deadline"),
+            Ok(Err(error)) => tracing::warn!(error = format!("{error:#}"), "couldn't reap a program's process"),
+            Err(error) => tracing::warn!(
+                error = format!("{error:#}"),
+                "a program's process did not exit before the cleanup deadline"
+            ),
         }
     }
 }
@@ -452,5 +455,53 @@ mod tests {
         process.stop_within(Duration::from_secs(5)).await;
         assert!(done.exists(), "the server was killed before its grace ran out");
         let _ = std::fs::remove_file(done);
+    }
+
+    /// Like Codex: a command started before the turn (`kept`) and one started through a wrapper during it, each in a
+    /// session of its own, and an MCP server in the leader's. A stop ends only the turn's command.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stop_ends_only_the_commands_its_turn_started_in_sessions_of_their_own() {
+        let dir = std::env::temp_dir().join(format!("codync-sessions-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).expect("temp dir");
+        let script = r#"
+            use POSIX "setsid"; my ($dir) = @ARGV;
+            sub touch { open my $f, ">", "$dir/$_[0]" }
+            if (!fork) { setsid; touch("kept.$$"); sleep 30; exit }
+            my $w = fork; if (!$w) { my $c = fork; if (!$c) { setsid; touch("started"); sleep 30; exit } waitpid $c, 0; touch("ended"); exit }
+            if (!fork) { sleep 30; exit }
+            while ((my $p = wait) > 0) { touch("lost") if $p != $w }
+        "#;
+        let mut command = tokio::process::Command::new("perl");
+        command.args(["-e", script]).arg(&dir).stdin(std::process::Stdio::null());
+        own_tree(&mut command);
+        let child = command.spawn().expect("perl runs");
+        let leader = child.id().expect("running");
+        let mut process = Process::new(child).expect("owns its tree");
+        let file = |name: &str| dir.join(name).exists();
+        let wait_for = async |done: &dyn Fn() -> bool| {
+            for _ in 0..100 {
+                if done() {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            false
+        };
+        let started = || std::fs::read_dir(&dir).is_ok_and(|entries| entries.count() == 2);
+        assert!(wait_for(&started).await, "both commands started");
+        let kept: Vec<libc::pid_t> = std::fs::read_dir(&dir)
+            .expect("temp dir")
+            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_prefix("kept.")?.parse().ok())
+            .collect();
+
+        end_sessions_under(leader, &kept).await.expect("ps runs");
+        assert!(wait_for(&|| file("ended")).await, "the turn's command still runs");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!file("lost"), "the earlier command or the MCP server was ended");
+
+        end_sessions_under(leader, &[]).await.expect("ps runs");
+        process.kill().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

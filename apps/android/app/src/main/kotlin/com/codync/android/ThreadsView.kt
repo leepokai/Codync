@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,8 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,10 +58,12 @@ import com.codync.android.core.ThreadGrouping
 import com.codync.android.core.ThreadMark
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.ThreadRow
+import com.codync.android.core.TaskKind
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.fill
 import com.codync.android.core.folded
+import com.codync.android.core.foldedPlans
 import com.codync.android.core.mark
 import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
@@ -102,7 +108,7 @@ internal data class ThreadRef(val computerId: String, val botId: String, val tas
 internal data object NewThreadRoute : ThreadsRoute
 
 /**
- * The Threads tab, the desktop's Threads list: every task of [roster]'s bots, what needs the user first, then the groups the
+ * The Threads tab, the desktop's Threads list: every task of [roster]'s bots, what needs the user first, then the plans, then the groups the
  * list's options make (folders and routines' runs, a group per bot, or one per computer), then the rest under Recent,
  * newest first, the last of it on demand. A row is a thread's title and one mark for how it stands; a group's heading folds
  * it (on this device). Tapping a row a thread has or had pushes its thread chat over the list ([open], which [openThread]
@@ -117,15 +123,21 @@ internal data object NewThreadRoute : ThreadsRoute
     val plain = plainComputer(shown)
     // A thread that starts once its page was left opens nowhere.
     val current by rememberUpdatedState(open)
-    NavStack(listOfNotNull<Any>(ThreadsPage, open), key = {
+    // The threads a thread's plan links opened over it (iOS pushes them the same way): Back returns to the one before.
+    var linked by remember(open) { mutableStateOf(emptyList<ThreadRef>()) }
+    val back = { if (linked.isEmpty()) openThread(null) else linked = linked.dropLast(1) }
+    NavStack(listOfNotNull<Any>(ThreadsPage, open) + linked, key = {
         when (it) {
             is ThreadRef -> "${it.computerId}/${it.botId}/${it.taskId}"
             NewThreadRoute -> "new"
             else -> "threads"
         }
-    }, pop = { openThread(null) }) { page ->
+    }, pop = back) { page ->
         when (page) {
-            is ThreadRef -> ThreadPage(page, roster, accounts) { openThread(null) }
+            is ThreadRef -> ThreadPage(page, roster, accounts, openLinked = { bot, task ->
+                val stack = listOfNotNull(open as? ThreadRef) + linked
+                linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
+            }, back = back)
             NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
             else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
         }
@@ -135,7 +147,7 @@ internal data object NewThreadRoute : ThreadsRoute
 private data object ThreadsPage
 
 /** A thread chat pushed over the list, with its bot's details over it on demand (the desktop's panel). */
-@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, back: () -> Unit) {
+@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, openLinked: (Bot, String) -> Unit, back: () -> Unit) {
     val of = roster.firstOrNull { it.state.computer.id == ref.computerId && it.bot.id == ref.botId }
     val store = accounts.store(ref.computerId)
     // Its computer or bot gone meanwhile: nothing to show.
@@ -148,7 +160,7 @@ private data object ThreadsPage
     LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
@@ -180,9 +192,9 @@ private data object ThreadsPage
         // Beside the grouping: how the rows of each group are ordered.
         layoutOption("Sort by last active", byActivity, divider = true) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
     ) + botStatusOption(shown, accounts)
-    val botStatus = { of: WorkingBot -> showsBotThreadStatus(of.state.hello) }
+    val botStatus = { of: WorkingBot -> of.state.showsBotThreadStatus }
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byActivity, botStatus)
-    val line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit = { row, label, indent -> ThreadLine(row, label, indent, accounts, { question = it }, { naming = it }, openThread) }
+    val line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit = { row, label, indent, planMark -> ThreadLine(row, label, indent, planMark, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     OlderThreadsPaging(roster, accounts, scroll, more)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
@@ -212,23 +224,23 @@ private data object ThreadsPage
             // Grouped by status, each heading also counts its threads.
             val counted = grouping == ThreadGrouping.Status
             if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you", sections.needsYou.size.takeIf { counted }) {
-                for (row in sections.needsYou) line(row, row.task.title, 0.dp)
+                for (row in sections.needsYou) line(row, row.task.title, 0.dp, true)
             }
             for ((group, rows) in sections.byStatus) ThreadSection(group.title(bots = false), rows.size) {
-                for (row in rows) line(row, row.task.title, 0.dp)
+                for (row in rows) line(row, row.task.title, 0.dp, true)
             }
             for (kind in ThreadGroupKind.entries) {
                 val mine = sections.groups.filter { it.kind == kind }
                 if (mine.isNotEmpty()) ThreadSection(kindTitle(kind)) {
-                    for (group in mine) ThreadGroupRows(group, group.key in folded, line) {
-                        folded = if (group.key in folded) folded - group.key else folded + group.key
+                    for (group in mine) ThreadGroupRows(group, folded, line) { key ->
+                        folded = if (key in folded) folded - key else folded + key
                         ThreadsLayout.setFolded(context, folded)
                     }
                 }
             }
             if (sections.recent.isNotEmpty()) ThreadSection("Recent") {
                 val shown = if (more) sections.recent else sections.recent.take(SHOWN_RECENT)
-                for (row in shown) line(row, row.task.title, 0.dp)
+                for (row in shown) line(row, row.task.title, 0.dp, true)
                 if (sections.recent.size > shown.size) Text(tr("Show more"), Modifier.fillMaxWidth().plainButton { more = true }.padding(vertical = 10.dp),
                     style = Type.body, color = Palette.tertiary)
             }
@@ -245,7 +257,7 @@ private data object ThreadsPage
 @Composable private fun OlderThreadsPaging(roster: List<WorkingBot>, accounts: AccountStore, scroll: ScrollState, showingAll: Boolean) {
     val active = LocalTabShown.current
     val states = roster.map { it.state }.distinctBy { it.computer.id }
-    val unread = if (active) states.filter { it.olderThreads == null && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }
+    val unread = if (active) states.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }
         .map { it.computer.id } else emptyList()
     LaunchedEffect(unread) { unread.forEach { accounts.store(it)?.loadOlderThreads() } }
     val paged by rememberUpdatedState(states.filter { it.olderThreads?.more == true }.map { it.computer.id })
@@ -258,13 +270,13 @@ private data object ThreadsPage
 }
 
 /** Search's threads, flat and newest first, as the list draws its rows. */
-@Composable private fun ThreadSearchResults(rows: List<ThreadRow<WorkingBot>>, topInset: Dp, bottomInset: Dp, line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit) {
+@Composable private fun ThreadSearchResults(rows: List<ThreadRow<WorkingBot>>, topInset: Dp, bottomInset: Dp, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit) {
     if (rows.isEmpty()) {
         EmptyState("magnifyingglass", "No results", Modifier.fillMaxSize())
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = topInset + 8.dp, bottom = bottomInset)) {
-        for (row in rows) line(row, row.task.title, 0.dp)
+        for (row in rows) line(row, row.task.title, 0.dp, true)
     }
 }
 
@@ -300,7 +312,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 private fun botStatusOption(shown: List<AppState>, accounts: AccountStore): List<MenuItem> {
     val keepers = shown.filter { it.actualConnection is LinkState.Ready && botThreadStatus(it.hello) != null }
     if (keepers.isEmpty()) return emptyList()
-    val on = keepers.all { showsBotThreadStatus(it.hello) }
+    val on = keepers.all { it.showsBotThreadStatus }
     return listOf(MenuItem("Show bot threads' status", selected = on, divider = true, keepsOpen = true,
         detail = "Working, needs-you and failed marks on threads your bots started") {
         keepers.forEach { accounts.store(it.computer.id)?.setBotThreadStatus(!on) }
@@ -316,13 +328,14 @@ private object HeadingMarkReport {
         // Counted only once its computer's hello says whether bot threads' status shows.
         if (reported || !coral || from.of.state.hello == null) return
         reported = true
-        Analytics.capture(AnalyticsEvent.ThreadsHeadingMark(from.task.origin ?: ThreadOrigin.Bot, showsBotThreadStatus(from.of.state.hello)))
+        Analytics.capture(AnalyticsEvent.ThreadsHeadingMark(from.task.origin ?: ThreadOrigin.Bot, from.of.state.showsBotThreadStatus))
     }
 }
 
 /** A group's heading, which folds its rows; folded, it still shows the highest dot of the user's threads in it, else the highest status its rows show. A routine's runs read by when they started. */
-@Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, folded: Boolean, line: @Composable (ThreadRow<WorkingBot>, String, Dp) -> Unit,
-    toggle: () -> Unit) {
+@Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, foldedKeys: Set<String>, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit,
+    toggle: (String) -> Unit) {
+    val folded = group.key in foldedKeys
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val first = group.rows.first().of
     // The box of threads without a bot is no bot: its group says so.
@@ -331,7 +344,7 @@ private object HeadingMarkReport {
     val heading = if (folded) group.folded else null
     LaunchedEffect(heading?.mark) { heading?.let { HeadingMarkReport.report(it.mark, it.from) } }
     // UI tests find the heading's mark by the heading.
-    Row(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { testTagsAsResourceId = true }
+    Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.key) }).semantics { testTagsAsResourceId = true }
         .testTag(heading?.let { "heading-${it.mark.accessibilityId}" } ?: "heading").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (group.kind) {
@@ -347,17 +360,37 @@ private object HeadingMarkReport {
     }
     if (folded) return
     val translate = translator()
-    for (row in group.rows) line(row,
-        if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title,
-        26.dp)
+    val named = { row: ThreadRow<WorkingBot> ->
+        if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
+    }
+    // Its plans first, apart above its other threads under a small Plans heading; their rows unmarked there.
+    val plans = group.plans
+    if (plans.isNotEmpty()) {
+        val plansFolded = group.plansKey in foldedKeys
+        val plansState = tr(if (plansFolded) "Collapsed" else "Expanded")
+        val plansTurn by animateFloatAsState(if (plansFolded) -90f else 0f, Motion.layout(), label = "PlansChevron")
+        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = 26.dp, top = 2.dp, bottom = 2.dp)
+            .semantics { heading(); stateDescription = plansState },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(tr("Plans"), style = Type.caption, color = Palette.tertiary)
+            // Folded, it still says what is new in its plans, as a folded group's heading does.
+            if (plansFolded) group.foldedPlans?.let { ThreadMarkView(it.mark) }
+            Symbol("chevron.down", Modifier.rotate(plansTurn), size = 9.dp, tint = Palette.tertiary)
+        }
+        if (!plansFolded) for (row in plans) line(row, named(row), 26.dp, false)
+        // A small gap sets its other threads apart below.
+        if (group.threads.isNotEmpty()) Spacer(Modifier.height(8.dp))
+    }
+    for (row in group.threads) line(row, named(row), 26.dp, true)
 }
 
 /**
- * One thread: its title ([label], [indent]ed under a group's heading) and its one mark at the end ([mark]: none for one a bot started
+ * One thread: its title ([label], [indent]ed under a group's heading; a plan's clipboard first unless [planMark] is off, under a
+ * group's Plans heading) and its one mark at the end ([mark]: none for one a bot started
  * unless its computer shows bot threads' status). Stop and Cut in [ask] first, Rename
  * asks for the name ([name]); its thread chat opens over the list ([openThread]).
  */
-@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
+@Composable private fun ThreadLine(row: ThreadRow<WorkingBot>, label: String, indent: Dp, planMark: Boolean, accounts: AccountStore, ask: (WorkQuestion) -> Unit,
     name: (Naming) -> Unit, openThread: (ThreadRef) -> Unit) {
     val (of, task) = row
     val store = accounts.store(of.state.computer.id) ?: return
@@ -374,7 +407,7 @@ private object HeadingMarkReport {
             else -> store.openDetails(bot.id)
         }
     }
-    val openChat = { if (task.status == WorkStatus.NeedsYou) store.openCard(bot.id, task) else store.openBot(bot.id) }
+    val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
         StatusAction(fill("Switch back to {agent}", "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }
@@ -389,6 +422,10 @@ private object HeadingMarkReport {
         // The coding agent it runs on; its place kept without one, so titles line up.
         Box(Modifier.size(16.dp)) { task.agentOf(bot)?.let { AgentIcon(agentRegistry(of.state, it), 16.dp) } }
         task.fallback?.let { FallbackMark(it.headBack) }
+        if (task.kind == TaskKind.Plan && planMark) {
+            val plan = tr("Plan")
+            Symbol("list.bullet.clipboard", Modifier.semantics { contentDescription = plan }, size = 13.dp, tint = Palette.secondary)
+        }
         Text(label, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         task.pr?.let { PullRowMark(it) }
         row.mark?.let { ThreadMarkView(it) }

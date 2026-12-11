@@ -72,7 +72,8 @@ pub(super) fn point(
 ) -> store::Result<(Vec<String>, Vec<String>)> {
     let bot = snapshot.layer_bot(layer.shared);
     let passes = |lines: &[String]| {
-        files::check_change(bot, files::MAIN, layer.content.as_deref(), &super::edits::joined(lines), false).is_ok()
+        files::check_change(bot, files::MAIN, layer.content.as_deref(), &super::edits::joined(lines), false, true)
+            .is_ok()
     };
     let forgotten = |text: &str| store::forgotten(conn, bot, text);
     let (mut removed, mut added) = (Vec::new(), Vec::new());
@@ -99,7 +100,8 @@ pub(super) fn point(
         };
         let Some(text) = summary.map(|s| pointer(s, note)) else { continue };
         let old = unmarked(&lines[at]);
-        if old == text || snapshot.fact(layer.shared, old).is_some_and(|f| f.author.is_users()) || forgotten(&text)? {
+        if old == text || snapshot.fact(layer.shared, old).is_some_and(|f| f.author.wants_quote()) || forgotten(&text)?
+        {
             continue;
         }
         let was = std::mem::replace(&mut lines[at], format!("- {text}"));
@@ -130,6 +132,19 @@ pub(super) fn audit(
     kept: &mut Plan,
     rejected: &mut Vec<String>,
 ) {
+    // A note about the user belongs to the shared layer, wherever the model put it.
+    let mut appends = appends;
+    for append in &mut appends {
+        let about_you = files::about_you(&append.file);
+        if append.description.trim().is_empty()
+            && about_you
+            && let Some(own) = snapshot.note(false, &append.file).and_then(|n| n.description.clone())
+        {
+            // A note from before the bot's own memory kept only the work moves over with its description.
+            append.description = own;
+        }
+        append.shared = snapshot.shared && (append.shared || about_you);
+    }
     // A plan may describe a new note once: every line it sends there shares that description.
     let mut described: BTreeMap<(bool, String), String> = BTreeMap::new();
     let named = appends.iter().map(|a| (a.shared, &a.file, &a.description));
@@ -146,9 +161,10 @@ pub(super) fn audit(
         }
     };
     for mut append in appends {
-        append.shared &= snapshot.shared;
         describe(append.shared, &append.file, &mut append.description);
-        let verdict = target(snapshot, append.shared, &append.file, &append.description)
+        let verdict = files::person_allows(snapshot.person, append.shared)
+            .map_err(check::Refusal::message)
+            .and_then(|()| target(snapshot, append.shared, &append.file, &append.description))
             .and_then(|()| text(&append.text))
             .and_then(|()| cite(messages, &append.quote, &append.message).map(drop));
         match verdict {
@@ -186,6 +202,10 @@ pub(super) fn audit(
 fn target(snapshot: &Snapshot, shared: bool, file: &str, description: &str) -> Result<(), &'static str> {
     if !files::valid_name(file) || file == files::MAIN {
         return Err("the file name isn't lowercase-with-dashes.md, in up to three topic folders");
+    }
+    // Only when the bot has no shared layer: the caller moves an about-you append there otherwise.
+    if !shared && files::about_you(file) {
+        return Err(check::Refusal::AboutYou.message());
     }
     if snapshot.note(shared, file).is_none() && (description.trim().is_empty() || check::content(description).is_err())
     {
@@ -229,7 +249,21 @@ pub(super) fn edits(conn: &Connection, snapshot: &Snapshot, plan: &Plan, message
         let note = notes.entry(key).or_insert_with(|| (append.description.trim().to_owned(), Vec::new()));
         note.1.push(text.to_owned());
     }
+    // A move stands on MEMORY.md as the run saw it: changed since (a line the user took out, say), MEMORY.md
+    // wouldn't lose the line, so its note doesn't take it either. Indexed by `shared`.
+    let mut changed = [false; 2];
+    for shared in [false, true] {
+        let seen = snapshot.layer(shared).and_then(|l| l.content.as_deref());
+        changed[usize::from(shared)] =
+            files::current(conn, snapshot.layer_bot(shared), files::MAIN)?.as_deref() != seen;
+    }
+    let mut taken: Vec<&MoveOut> = Vec::new();
     for moved in &plan.move_out {
+        if changed[usize::from(moved.shared)] {
+            out.rejected.push(format!("move \"{}\": {} changed meanwhile", moved.line, files::MAIN));
+            continue;
+        }
+        taken.push(moved);
         let key = (snapshot.layer_bot(moved.shared).map(str::to_owned), moved.file.clone());
         let note = notes.entry(key).or_insert_with(|| (moved.description.trim().to_owned(), Vec::new()));
         note.1.push(unmarked(&moved.line).to_owned());
@@ -245,10 +279,10 @@ pub(super) fn edits(conn: &Connection, snapshot: &Snapshot, plan: &Plan, message
             after.push_str(&line);
             after.push('\n');
         }
-        match files::check_change(bot.as_deref(), &name, before.as_deref(), &after, false) {
+        match files::check_change(bot.as_deref(), &name, before.as_deref(), &after, false, true) {
             Ok(()) => {
-                let into = |m: &&MoveOut| snapshot.layer_bot(m.shared) == bot.as_deref() && m.file == name;
-                out.moved.extend(plan.move_out.iter().filter(into).cloned());
+                let into = |m: &MoveOut| snapshot.layer_bot(m.shared) == bot.as_deref() && m.file == name;
+                out.moved.extend(taken.iter().filter(|m| into(m)).map(|&m| m.clone()));
                 out.files.push(Edit { bot, name, before, after });
             }
             Err(refusal) => out.rejected.push(format!("note {name}: {refusal}")),

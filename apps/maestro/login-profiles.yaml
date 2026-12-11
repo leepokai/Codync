@@ -72,6 +72,12 @@ onFlowComplete:
       # Searching keeps it at the end of a short list.
       - tapOn: "Search agents"
       - inputText: ${output.profiles.home}
+      # On iOS hideKeyboard alone can't close the keyboard here; Return does (the field has no submit action).
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - pressKey: Enter
       - hideKeyboard
       - tapOn: "Add login profile…"
       - scrollUntilVisible:

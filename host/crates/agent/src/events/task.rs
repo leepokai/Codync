@@ -1,4 +1,4 @@
-//! Work an agent runs apart from its turn, as claude-agent-acp reports it (`async_task_spawned`,
+//! Work an agent runs apart from its turn, as Claude's adapter reports it (`async_task_spawned`,
 //! `async_task_progress`, `async_task_state_update`) to a client that asked for it
 //! ([`background_tasks_meta`](crate::acp::claude::background_tasks_meta)): a command or a workflow it started in
 //! the background, a monitor, and a turn it began by itself (to answer what such work said when it ended).
@@ -48,6 +48,20 @@ pub enum TaskEnd {
     Failed,
     /// Stopped by the user or the agent. The agent hears nothing of it, so no turn of its own follows.
     Stopped,
+    /// Gone without an end: the agent no longer lists it, or its process exited. No turn of its own follows.
+    Lost,
+}
+
+impl TaskEnd {
+    /// Its word in an `async_task_state_update` (read back by [`Task::parse`]).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+            Self::Lost => "lost",
+        }
+    }
 }
 
 impl Task {
@@ -67,6 +81,7 @@ impl Task {
                 "completed" => TaskEnd::Completed,
                 "failed" => TaskEnd::Failed,
                 "stopped" => TaskEnd::Stopped,
+                "lost" => TaskEnd::Lost,
                 _ => return None,
             }),
             _ => return None,

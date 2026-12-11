@@ -9,13 +9,23 @@ public struct RosterSection: Sendable {
     public let dot: NotificationDot?
     public let folded: Bool
 
+    public init(name: String, count: Int, dot: NotificationDot?, folded: Bool) {
+        self.name = name
+        self.count = count
+        self.dot = dot
+        self.folded = folded
+    }
+
     /// Section names as the roster lists them: the way the user's language sorts ("İş" in Turkish),
     /// "work" before "Work", digits one by one ("Sprint 10" before "Sprint 2"), as every client does.
     public static func sorted(_ names: some Sequence<String>) -> [String] {
-        names.sorted {
-            let order = $0.localizedCompare($1)
-            return order == .orderedSame ? $0 < $1 : order == .orderedAscending
-        }
+        names.sorted(by: inOrder)
+    }
+
+    /// Whether `a` comes before `b` in that order; the same comparison sorts bot names (`HiddenRoster`).
+    public static func inOrder(_ a: String, _ b: String) -> Bool {
+        let order = a.localizedCompare(b)
+        return order == .orderedSame ? a < b : order == .orderedAscending
     }
 
     /// The section a typed name names: trimmed, nil when nothing but whitespace or control

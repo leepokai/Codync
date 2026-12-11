@@ -1,4 +1,4 @@
-import type { SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
@@ -44,6 +44,17 @@ export interface CallError {
   message: string
   /** An account computer that isn't connected to the relay. */
   presence?: RelayAbsence
+  /** The computer turned this app's channel handshake down (`reject unsupportedVersion`, remote-relay.md §6.2). */
+  versionRefusal?: VersionRefusal
+}
+
+/**
+ * What a computer said turning this app's channel handshake down: its version and the oldest app it takes (hosts
+ * from 2.58.1), or nothing (a host before 2.58.1, which has no X-Wing: it needs updating).
+ */
+export interface VersionRefusal {
+  version: string | null
+  minApp: string | null
 }
 
 /** A menu image as PNG data URLs drawn for 1x and 2x screens; each screen shows its own. */
@@ -287,6 +298,8 @@ export interface CodyncBridge {
     openBot(ref: string): void
     newBot(): void
     openApp(): void
+    /** An analytics event from the island window, sent on through the host. */
+    track(event: AnalyticsEvent): void
   }
   /** The Codync cloud's `/v1` API with the signed-in session (and the device key for `signed`). */
   cloud: {

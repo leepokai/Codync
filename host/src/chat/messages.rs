@@ -25,10 +25,15 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     if typed && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
         data["side"] = true.into();
     }
+    // `/plan <topic>` opens a plan thread (`chat::work::plan`): like `/side`, never a turn of the bot's own.
+    if typed && !cfg.is_group() && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some() {
+        data["plan"] = true.into();
+    }
+    let aside = data["side"] == true || data["plan"] == true;
     // A group has no agent of its own to queue behind: its message is simply sent.
-    data["status"] = (if cfg.is_group() || data["side"] == true { "sent" } else { "queued" }).into();
+    data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
     // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
-    let turn = if data["side"] == true { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
+    let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
     let e = hub
         .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
         .ok_or_else(|| anyhow!("couldn't save the message"))?;
@@ -37,7 +42,7 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     if !cfg.is_thread()
         && let Err(error) = hub.mark_read(&cfg.id)
     {
-        tracing::warn!(%error, bot = %cfg.id, "couldn't mark bot read after send");
+        tracing::warn!(error = format!("{error:#}"), bot = %cfg.id, "couldn't mark bot read after send");
     }
     Ok(e)
 }
@@ -47,6 +52,10 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
     if e.data["side"] == true {
         crate::chat::side::handle(hub, cfg, e);
+        return Ok(());
+    }
+    if e.data["plan"] == true {
+        crate::chat::work::plan::handle_command(hub, cfg, e);
         return Ok(());
     }
     report_skills(hub, cfg, e);
@@ -62,23 +71,29 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     Ok(())
 }
 
-/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on.
+/// `skill_command_sent` for a user's message that names skills the bot (a group: any of its members) has on, or its
+/// agent's own skills later in the text (a warning too when one's file is gone).
 fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
-    if let Some((place, skills)) = skill_usage(hub, cfg, &e.data) {
-        crate::analytics::skill_command_sent(hub, place, skills);
+    if let Some(asked) = skill_usage(hub, cfg, &e.data) {
+        if asked.agent_skills_missing > 0 {
+            tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
+        }
+        crate::analytics::skill_command_sent(hub, asked);
     }
 }
 
-fn skill_usage(hub: &Hub, cfg: &BotConfig, data: &Value) -> Option<(crate::market::SkillPlace, usize)> {
+fn skill_usage(hub: &Hub, cfg: &BotConfig, data: &Value) -> Option<crate::market::SkillsAsked> {
     if data["from"] == "host" {
         return None;
     }
-    let enabled = if cfg.is_group() {
-        crate::chat::group::members_skills(hub, cfg).into()
+    let text = data["text"].as_str()?;
+    let (enabled, agent) = if cfg.is_group() {
+        (crate::chat::group::members_skills(hub, cfg).into(), crate::agent::bot::NamedSkills::default())
     } else {
-        crate::chat::context::enabled_skills(&hub.store, cfg)
+        (crate::chat::context::enabled_skills(&hub.store, cfg), crate::agent::bot::agent_skills(hub, cfg, text))
     };
-    crate::market::asked_skills(&enabled, data["text"].as_str()?, crate::market::Words::of(data))
+    let skills = crate::market::Askable { enabled: &enabled, agent: &agent.found };
+    crate::market::asked_skills(skills, &agent.gone, text, crate::market::Words::of(data))
 }
 
 #[cfg(test)]
@@ -95,10 +110,9 @@ mod tests {
         hub.store.save_bot(&owner).unwrap();
         let mut thread = bot("thread", "Thread", "/tmp");
         thread.thread_of = Some(owner.id.clone());
-        assert!(matches!(
-            skill_usage(&hub, &thread, &json!({"text":"use /deploy now"})),
-            Some((crate::market::SkillPlace::Text, 1))
-        ));
+        let usage = skill_usage(&hub, &thread, &json!({"text":"use /deploy now"})).unwrap();
+        assert_eq!((usage.skills, usage.agent_skills, usage.agent_skills_missing), (1, 0, 0));
+        assert_eq!(json!(usage.place), "text");
         assert!(skill_usage(&hub, &thread, &json!({"text":"/other"})).is_none());
         assert!(skill_usage(&hub, &thread, &json!({"text":"/deploy", "from":"host"})).is_none());
     }

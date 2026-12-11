@@ -21,7 +21,12 @@ pub struct Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        super::stop(&mut self.child);
+        // A host whose agents run under shims leaves them running as it stops; killed, it leaves none behind.
+        if self.env.iter().any(|(k, v)| k == "CODYNC_AGENT_SHIMS" && v == "on") {
+            self.crash();
+        } else {
+            super::stop(&mut self.child);
+        }
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }
@@ -165,12 +170,6 @@ impl Host {
         let command = super::fixture_command(fixture, args);
         let bot = json!({"name": name, "backend": "custom", "command": command, "connectors": [], "notify": false});
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
-    }
-
-    /// From here `bot` takes its routine runs and other bots' requests as turns in its chat, not as tasks in its
-    /// box: it manages the team, which a thread can't.
-    pub async fn works_in_chat(&self, bot: &str) {
-        self.call("updateBot", json!({"id": bot, "manageTeam": true})).await;
     }
 
     /// Sends `text` and waits for the bot's reply.

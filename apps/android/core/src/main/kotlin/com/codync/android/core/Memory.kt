@@ -2,7 +2,7 @@ package com.codync.android.core
 
 import kotlinx.serialization.Serializable
 
-// A bot's memory as its screen shows it, read-only (iOS `Memory.swift`, `MemoryFiles.swift`): the user changes it by telling the bot.
+// A bot's memory as its screen shows it (iOS `Memory.swift`, `MemoryFiles.swift`): the user edits it there, or tells the bot.
 
 /** One line of a layer's `MEMORY.md`. */
 @Serializable data class MemoryEntry(
@@ -17,6 +17,8 @@ import kotlinx.serialization.Serializable
     val authorBot: String? = null,
     val pinned: Boolean = false,
     val updatedAt: Long = 0,
+    /** The message it was learned from, while the chat still has it. */
+    val source: MemorySource? = null,
 ) {
     val archived: Boolean get() = state == "archived"
 }
@@ -31,18 +33,22 @@ import kotlinx.serialization.Serializable
     @Serializable data class FileNote(val name: String, val shared: Boolean = false, val version: Long = 0)
 }
 
+/** Dreaming's last failure, until a run goes through: when, why, and how many runs in a row failed. */
+@Serializable data class DreamFailure(val at: Long, val error: String = "", val failures: Int = 0)
+
 /** A long-form memory note: a Markdown file on one topic, as the host last recorded it. */
 @Serializable data class MemoryFile(val bot: String? = null, val name: String, val description: String? = null, val tokens: Int = 0,
-    val deleted: Boolean = false, val updatedAt: Long = 0)
+    val deleted: Boolean = false, val updatedAt: Long = 0, val hash: String? = null)
 
 /** One layer's folder of notes, and where it is on the computer. */
 @Serializable data class MemoryFolder(val files: List<MemoryFile> = emptyList(), val folder: String = "")
 
-/** Both layers' notes, with the caps the host marks: tokens per note, notes per folder. */
-@Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0, val folderCap: Int = 0)
+/** Both layers' notes, with the cap the host marks: tokens per note. */
+@Serializable data class MemoryFiles(val yours: MemoryFolder = MemoryFolder(), val bot: MemoryFolder = MemoryFolder(), val cap: Int = 0)
 
-/** A note as it is on disk now; [content] null when it's gone. */
-@Serializable data class MemoryFileDetail(val file: String, val shared: Boolean = false, val content: String? = null, val path: String = "")
+/** A note as it is on disk now ([content] null when it's gone), split for its editor, with its recent versions. */
+@Serializable data class MemoryFileDetail(val file: String, val shared: Boolean = false, val content: String? = null, val path: String = "",
+    val description: String? = null, val body: String? = null, val hash: String? = null, val versions: List<MemoryVersion> = emptyList())
 
 /** A bot's memory (`memory`): what all bots share about the user, what this one learned, its dreams and its harness's own notes. */
 @Serializable data class BotMemory(
@@ -51,7 +57,9 @@ import kotlinx.serialization.Serializable
     val yours: MemoryLayer,
     val bot: MemoryLayer,
     val dreams: List<DreamRun>,
-    /** Claude Code's own notes for the bot's project folder, read-only. */
+    /** Set while dreaming keeps failing; an older host never sends it. */
+    val dreamFailure: DreamFailure? = null,
+    /** Claude Code's own notes for the bot's project folder, read-only here. */
     val projectMemory: Project? = null,
     val files: MemoryFiles? = null,
 ) {

@@ -50,7 +50,8 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
 /**
  * Models come from the selected computer's agent, never a bundled list (iOS `AgentModelPicker`).
  * The selected model's settings follow it; Fast mode is its own row while the agent offers it, and the permission control
- * ([ModeMenu], the bot's [mode]) sits at the bottom right where [setMode] is given. Without [setFast] (a fallback's model),
+ * ([ModeMenu], the bot's [mode]) sits at the bottom right where [setMode] is given, with when the chat is summarized
+ * ([compaction]) in the middle of that row ([PanelMenus]). Without [setFast] (a fallback's model),
  * the bot's own session and Fast mode don't apply, so neither shows. The agent is picked as one of its
  * logins ([agents]); with [store], the list ends on "Add login profile…" for an agent that has login profiles. The
  * [suggested] logins (a fallback's: the bot's own agent's other ones) come first, labelled Suggested, with an ⓘ saying why.
@@ -58,7 +59,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
 @Composable internal fun AgentModelPicker(state: AppState, load: ModelLoad, backend: String, selection: String?,
     options: Map<String, String>, fastMode: Boolean, bot: Bot?, choose: (String?, Map<String, String>) -> Unit, setFast: ((Boolean) -> Unit)?,
     agents: List<LoginSeat> = emptyList(), chooseAgent: ((Login) -> Unit)? = null,
-    mode: String? = null, setMode: ((String) -> Unit)? = null, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
+    mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
     agentDetails: @Composable () -> Unit = {}) {
     val models = rememberModelCatalog(state, load, backend, loginProfile)
     val catalog = models.catalog
@@ -156,11 +157,11 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
             selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
             models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
             if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
-            if (setMode != null) ModeMenu(mode, catalog, setMode)
+            PanelMenus(compaction, mode, catalog, setMode)
             if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
         }
     }
-    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true) }
+    if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = loginProfile.orEmpty()) }
     CodyncDialog("Another login", aboutSuggested, { aboutSuggested = false }, ABOUT_SUGGESTED, cancel = "OK") { emptyList() }
 }
 

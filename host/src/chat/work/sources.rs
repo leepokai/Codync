@@ -18,13 +18,6 @@ use codync_network::Access;
 use serde_json::json;
 use std::sync::Arc;
 
-/// Whether `cfg`'s routine runs and the requests other bots send it are tasks in its box. A bot that uses the
-/// computer or manages the team still keeps them as turns in its chat, as before its threads got both (under the
-/// computer and team locks); moving them to the box, and deleting the chat's run and request turns, is its own change.
-pub fn boxed(cfg: &BotConfig) -> bool {
-    !(cfg.is_thread() || cfg.is_group() || cfg.computer || cfg.manage_team)
-}
-
 /// Where the task thread `cfg` works on came from; the bot's own for anything that isn't a thread.
 pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
     if !cfg.is_thread() {
@@ -128,7 +121,7 @@ pub(super) fn add_thread_by(
         if let Some(workflow) = &setup.workflow {
             ensure!(crate::workflows::exists(&hub.store, workflow)?, "unknown workflow");
         }
-        // As its thread will run it (`dispatch`): in Advisor mode on the threads' agent.
+        // As its thread will run it (`dispatch`): with Thread settings on on the threads' agent.
         let run = setup.over(&crate::agent::fallback::threads(cfg));
         let login = crate::agent::login_profiles::of_bot(&hub.store, &run.backend, &run);
         ensure!(run.login_profile.as_deref() == login, "unknown login profile");
@@ -252,9 +245,6 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
                 hub.routines.complete(hub, run, routines::Status::Failed, Some(detail), None, &ran)?;
                 return Ok(Begin::Gone);
             }
-            if let Err(error) = hub.routines.mark_started(&hub.store, run) {
-                tracing::warn!(run, error = format!("{error:#}"), "couldn't mark a routine run started");
-            }
             task.brief = prepared.prompt;
             task.setup.cwd = prepared.folder;
         }
@@ -266,8 +256,7 @@ pub(super) fn begin(hub: &Hub, bot: &str, task: &mut Task) -> Result<Begin> {
     Ok(Begin::Go)
 }
 
-/// `thread` took a routine run: when the routine's time limit passes it is stopped and the run fails, as a run in
-/// the chat did.
+/// `thread` took a routine run: when the routine's time limit passes it is stopped and the run fails.
 pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
     let Source::Routine { run, .. } = &task.source else { return };
     // Unit tests drive the dispatcher without a runtime.
@@ -296,8 +285,7 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
 /// may be on a task that followed the run by now, which the limit isn't for.
 fn time_out(tasks: &mut [Task], task: &str, thread: &str) -> Option<Task> {
     let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working);
-    let timed_out = super::Outcome::Failed(Failure::TimedOut, routines::TIMED_OUT.into());
-    works.then(|| end(tasks, thread, timed_out)).flatten()
+    works.then(|| end(tasks, thread, super::Outcome::timed_out())).flatten()
 }
 
 /// Thread `cfg` resumes the turn a host restart cut off: a routine run's time limit counts again from here.
@@ -450,14 +438,31 @@ mod tests {
         assert_eq!(early[1].status, Status::Working);
     }
 
+    #[tokio::test]
+    async fn a_run_an_older_host_left_running_in_the_chat_is_interrupted_at_host_start() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let routine = json!({"id": "r", "botId": "b1", "name": "Check", "instruction": "x", "triggers": [],
+            "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
+        let run = json!({"id": "run", "routineId": "r", "botId": "b1", "status": "recovering", "createdAt": 0,
+            "finishedAt": null, "detail": null, "event": null, "deliveryId": null});
+        let state = json!({"routines": [routine], "runs": [run]});
+        hub.store.kv_set("routines.v1", &state.to_string()).expect("saved");
+        hub.routines.restore(&hub.store).expect("restored");
+
+        // No task in the box holds it.
+        settle_runs(&hub);
+        let state: serde_json::Value =
+            serde_json::from_str(&hub.store.kv_read("routines.v1").expect("read").expect("state")).expect("json");
+        assert_eq!(
+            (&state["runs"][0]["status"], &state["runs"][0]["detail"]),
+            (&json!("interrupted"), &json!(super::super::CUT_OFF))
+        );
+    }
+
     #[test]
-    fn a_bot_with_the_computer_or_the_team_keeps_runs_and_requests_in_its_chat() {
+    fn a_bots_own_work_is_its_source_outside_a_thread() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         let plain = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
-        assert!(boxed(&plain));
-        assert!(!boxed(&BotConfig { computer: true, ..plain.clone() }));
-        assert!(!boxed(&BotConfig { manage_team: true, ..plain.clone() }));
-        assert!(!boxed(&BotConfig { thread_of: Some("b1".into()), ..plain.clone() }));
         assert_eq!(source_of(&store, &plain), Source::Bot);
     }
 }

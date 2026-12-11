@@ -2,6 +2,7 @@
 # launch argument below; set the Android app's locale first with
 # `adb shell cmd locale set-app-locales com.pokai.Codync.android.dev --locales zh-CN` (`--locales ""` resets it).
 # Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fake_agent.py). No production endpoint or clearState.
+#   node tools/maestro-run.mjs --tags permission   (passes -e FAKE_AGENT="$PWD/host/tests/fake_agent.py")
 appId: com.pokai.Codync.ios.dev
 tags:
   - permission
@@ -35,11 +36,14 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "想要修改文件"
     timeout: 20000
-# What the agent wrote stays as it wrote it; Codync's own words follow the app language.
+# What the agent wrote stays as it wrote it, its answers included; Codync's own words follow the app language.
 - assertVisible: "Edit a.txt"
 - assertVisible: ".*运行于.*"
-- assertVisible: "允许一次"
-- assertVisible: "始终允许"
-- tapOn: "拒绝"
-- assertVisible: "已拒绝"
+- assertVisible: "Allow"
+- assertVisible: "Always"
 - assertNotVisible: "允许一次"
+- tapOn: "Reject"
+# Settled (the options gone), the card shows the answer picked, in the agent's words.
+- assertNotVisible: "Allow"
+- assertVisible: "Reject"
+- assertNotVisible: "已拒绝"

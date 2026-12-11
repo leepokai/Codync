@@ -36,7 +36,7 @@ async fn a_resume_setup_deadline_during_mode_selection_closes_its_session() {
 }
 
 #[tokio::test]
-async fn a_rejected_routine_model_closes_its_session_and_keeps_the_agent() {
+async fn a_rejected_routine_model_releases_its_reopened_session() {
     resume_setup_failure("close-ack").await;
 }
 
@@ -80,7 +80,7 @@ async fn a_reopened_chat_closes_on_mode_timeout_and_sets_the_mode_once_on_retry(
 async fn resume_setup_failure(stage: &str) {
     let mut host = Host::start().await;
     let name = "resume-deadline";
-    let bot = host.chat_run_bot(name).await;
+    let bot = host.stable_bot(name).await;
     if stage == "mode" {
         std::fs::write(common::folder(&host.home, name).join("fixture-modes"), "")
             .expect("enable approval modes in the routine fixture");
@@ -90,7 +90,8 @@ async fn resume_setup_failure(stage: &str) {
     }
     host.send(&bot, "MAIN_BEFORE_RESUME").await;
     let chat = host.wait_event(name, "finished", "MAIN_BEFORE_RESUME").await;
-    let id = host.save(&bot, "resume-deadline", "BLOCK[resume-deadline]", json!([{"type":"webhook"}]), 4).await;
+    let limit = if stage == "close" { 30 } else { 4 };
+    let id = host.save(&bot, "resume-deadline", "BLOCK[resume-deadline]", json!([{"type":"webhook"}]), limit).await;
     host.call("runRoutine", json!({"botId":bot,"id":id})).await;
     let started = host.wait_event(name, "started", "BLOCK[resume-deadline]").await;
     let running = host.wait_status(&bot, &id, "running").await;
@@ -123,7 +124,7 @@ async fn resume_setup_failure(stage: &str) {
     assert_eq!(failed["id"], running["id"]);
     let detail = failed["detail"].as_str().expect("the failed routine has a detail");
     let setup_deadline = matches!(stage, "model" | "mode");
-    let expected = if setup_deadline { "routine session setup timed out" } else { "Fixture rejected the model" };
+    let expected = if setup_deadline { "time limit" } else { "Fixture rejected the model" };
     assert!(detail.contains(expected), "{failed}");
     assert_eq!(failed["retryAt"].is_number(), !setup_deadline, "only a setup timeout should suppress retry: {failed}");
     assert!(elapsed < Duration::from_secs(15), "{elapsed:?}: {failed}");
@@ -138,11 +139,12 @@ async fn resume_setup_failure(stage: &str) {
         "resume setup {stage}: routine {session} on PID {}, {detail} after {elapsed:.2?}, next chat {} on PID {} held {}",
         resumed["pid"], next["session"], next["pid"], next["held"]
     );
-    assert_eq!(next["pid"] != resumed["pid"], retired);
+    assert_ne!(next["pid"], resumed["pid"], "the owner chat runs in its own actor");
     assert_eq!(next["held"], json!([next["session"]]));
     if retired {
-        let exited = host.wait_event(name, "exit", "").await;
-        assert_eq!(exited["pid"], resumed["pid"]);
-        eprintln!("expired resume process {} exited with ACP input closed", exited["pid"]);
+        common::eventually("the rejected session’s agent to exit", Duration::from_secs(15), async || {
+            host.agent_events(name).iter().any(|e| e["event"] == "exit" && e["pid"] == resumed["pid"])
+        })
+        .await;
     }
 }

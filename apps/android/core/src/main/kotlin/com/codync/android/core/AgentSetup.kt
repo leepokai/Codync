@@ -17,6 +17,8 @@ import kotlinx.serialization.json.*
     val available: Boolean = false, val description: String? = null, val installHint: String = "",
     val signedIn: Boolean? = null, val canInstall: Boolean = false, val curated: Boolean = false,
     val registry: String? = null, val node: String? = null,
+    /** Its cheapest model, an alias the agent moves to its newest release (Claude's `haiku`); null where it has none. */
+    val cheapest: String? = null,
     /** Its login profiles beside the default one (null from older hosts: the feature hides). */
     val loginProfiles: List<LoginProfile>? = null,
     /** The default login profile: the login the computer already has, as the user named it and who it signs in. */
@@ -27,7 +29,9 @@ import kotlinx.serialization.json.*
      */
     val loginProfileSignIn: String? = null,
     /** The variable names its API key usually goes in, to start an API key profile's form with. */
-    val loginKeys: List<String> = emptyList()) {
+    val loginKeys: List<String> = emptyList(),
+    /** True when the host lists this agent's MCP servers per login (`agentMcp`). False on older hosts. */
+    val agentMcp: Boolean = false) {
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"
     /** Its login profiles sign in through the agent, in a browser on the computer: no terminal opens. */

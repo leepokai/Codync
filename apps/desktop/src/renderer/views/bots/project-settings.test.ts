@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeBot, type ProjectSettings } from '../../../shared/models.ts'
-import { activeFilter, answerLine, fileName, offerOf, offersFilter, projectFileGroups, serverLines, statusLabel } from './project-settings.ts'
+import { activeFilter, answerLine, fileName, offerOf, offersFilter, projectFileGroups, serverLines, statusLabel, statusSummary } from './project-settings.ts'
 
 const botWith = (projectSettings: ProjectSettings | null) =>
   normalizeBot({ id: 'b', backend: 'claude', projects: ['/code/app'], projectSettings })
@@ -68,6 +68,9 @@ test('files group by agent, then category in a fixed order, with a summary and a
   ])
   assert.deepEqual(groups[2].summary, [{ phrase: '{count} linked', count: 3 }, { phrase: '{count} not used', count: 1 }])
   assert.deepEqual(groups[4].summary, [{ phrase: '{count} not trusted', count: 1 }])
+  // A folded agent sums up all its files, the same way.
+  assert.deepEqual(statusSummary(groups.filter((g) => g.agent === 'claude').flatMap((g) => g.files)),
+    [{ phrase: '{count} linked', count: 5 }, { phrase: '{count} not used', count: 1 }])
   assert.equal(fileName(groups[2].files[0]), 'animate')
   assert.equal(fileName(groups[5].files[0]), 'opencode.json', 'an older host: the path')
   assert.equal(offersFilter(longProject), true)

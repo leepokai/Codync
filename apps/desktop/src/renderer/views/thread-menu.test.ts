@@ -36,6 +36,11 @@ test('one that needs the user is answered in the chat', () => {
   assert.deepEqual(menu(bot([asking]), asking).titles.slice(0, 2), ['Open thread', 'Answer in chat'])
 })
 
+test('one that needs the user only until a usage limit resets has no card in the chat: it just opens the chat', () => {
+  const resting = task('r', 'needsYou', { thread: 'th', wait: { kind: 'limitReset', ahead: 0 } })
+  assert.deepEqual(menu(bot([resting]), resting).titles.slice(0, 2), ['Open thread', 'Open chat'])
+})
+
 test('a waiting one goes first, or cuts in when it is first and every place is taken, and can be dropped', () => {
   const working = task('w', 'working')
   const first = task('q1', 'waiting')

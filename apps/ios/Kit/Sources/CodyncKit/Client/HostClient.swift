@@ -63,16 +63,13 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
-        // Advisor mode off, on a host that has it; an older one gets neither key.
+        // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
 }
 
 public struct HostClient: Sendable {
     public let transport: any HostTransport
-    /// The host's version once its hello said it: which name a thread's transcript is asked for under
-    /// (`HostClient+OldHosts.swift`).
-    public var hostVersion: String?
 
     public init(transport: any HostTransport) {
         self.transport = transport
@@ -82,9 +79,7 @@ public struct HostClient: Sendable {
     static let encoder = JSONEncoder()
 
     public func call<T: Decodable>(_ method: String, _ body: some Encodable = Empty(), timeout: TimeInterval = 20) async throws -> T {
-        // Hosts before 2.51.0: goes when minHost reaches 2.51.0.
-        let request = OldHostWire.request(method, try Self.encoder.encode(body), speaksThreads: speaksThreads)
-        let data = try await transport.call(request.method, body: request.body, timeout: timeout)
+        let data = try await transport.call(method, body: try Self.encoder.encode(body), timeout: timeout)
         return try Self.decoder.decode(T.self, from: data)
     }
 
@@ -156,12 +151,10 @@ public struct HostClient: Sendable {
             return (try? d.decode(BotWrap.self, from: data)).map { .bot($0.bot) } ?? .undecodable(type: "bot")
         case "entry":
             return (try? d.decode(EntryWrap.self, from: data)).map { .entry($0.entry) } ?? .undecodable(type: "entry")
-        // Hosts before 2.51.0 (`taskEntry`, `task`): goes when minHost reaches 2.51.0.
-        case "threadEntry", "taskEntry":
+        case "threadEntry":
             // Not worth a rewind: the thread's page reads its transcript again.
-            struct ThreadEntryWrap: Decodable { var thread: String?; var task: String?; var entry: Entry }
-            guard let wrap = try? d.decode(ThreadEntryWrap.self, from: data), let thread = wrap.thread ?? wrap.task else { return nil }
-            return .threadEntry(thread: thread, wrap.entry)
+            struct ThreadEntryWrap: Decodable { var thread: String; var entry: Entry }
+            return (try? d.decode(ThreadEntryWrap.self, from: data)).map { .threadEntry(thread: $0.thread, $0.entry) }
         case "usage":
             return (try? d.decode(UsageWrap.self, from: data)).map { .usage($0.usage) }
         case "screen":
@@ -217,6 +210,11 @@ public extension HostClient {
     func networkView() async throws -> NetworkView { try await call("networkView") }
 
     /// Gives one of the account's cloud assistants the address `name` makes, on every computer. A name, not access.
+    /// The computer's limit on a session's wakes by push (`setSessionWakes`).
+    func setSessionWakes(_ limit: Limit) async throws {
+        let _: Empty = try await call("setSessionWakes", limit)
+    }
+
     func renameAssistant(clientId: String, name: String) async throws {
         let _: Empty = try await call("renameAssistant", ["clientId": clientId, "name": name])
     }
@@ -349,6 +347,13 @@ public extension HostClient {
         return (res.botId, res.taskId)
     }
 
+    /// Plan task `taskId`'s plan: the latest, or `version`, with every version listed. Before its first save the host
+    /// refuses with "no plan saved yet" (`PlanText.isNoPlanYet`).
+    func readPlan(botId: String, taskId: String, version: Int? = nil) async throws -> PlanText {
+        struct Req: Encodable { var botId: String; var taskId: String; var version: Int? }
+        return try await call("readPlan", Req(botId: botId, taskId: taskId, version: version))
+    }
+
     /// Puts `botId`'s task `taskId` on `model`, and with `login` on that agent and login: its thread runs on it from its
     /// next turn, its bot's setup stays.
     /// `botId`'s task `taskId` drops the agent, login and model picked for it and runs on its bot's again.
@@ -422,6 +427,11 @@ public extension HostClient {
         var ids: [String] = []
         var done = 0
         for file in files {
+            // A recalled message's file is on the computer already.
+            if file.uploaded {
+                ids.append(file.id.uuidString.lowercased())
+                continue
+            }
             let id = UUID().uuidString
             let before = done
             try await upload(botId: botId, taskId: taskId, id: id, name: file.name, data: file.data) { sent(before + $0) }
@@ -553,9 +563,25 @@ public extension HostClient {
         let _: Empty = try await call("stop", ["botId": botId])
     }
 
-    /// The bot's agent starts over with a fresh context; the chat stays.
-    func newSession(_ botId: String) async throws {
-        let _: Empty = try await call("newSession", ["botId": botId])
+    /// Whether a rewind to the user's message `entryId` can take the bot's folder back too (host 2.57.2). `taskId`: the
+    /// bot's task whose thread the message is in.
+    func rewindPoint(botId: String, entryId: String, taskId: String? = nil) async throws -> Bool {
+        struct Res: Decodable { var folder: Bool }
+        let res: Res = try await call("rewindPoint", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+        return res.folder
+    }
+
+    /// Takes the chat back to the user's message `entryId` (host 2.57.2): it and what followed leave every client
+    /// through sync; the message's text comes back for the message box. `folder`: the bot's folder goes back too.
+    func rewind(botId: String, entryId: String, taskId: String? = nil, folder: Bool) async throws -> Rewound {
+        struct Body: Encodable { var botId: String; var entryId: String; var taskId: String?; var folder: Bool }
+        return try await call("rewind", Body(botId: botId, entryId: entryId, taskId: taskId, folder: folder))
+    }
+
+    /// The bot's agent starts over with a fresh context; the chat stays, with a *New session* divider. `via`: where the
+    /// user started it, for analytics.
+    func newSession(_ botId: String, via: NewSessionVia) async throws {
+        let _: Empty = try await call("newSession", ["botId": botId, "via": via.rawValue])
     }
 
     /// A queued message, now: into the running turn when the agent can take it, else as the next one (host 2.39.0).
@@ -567,6 +593,13 @@ public extension HostClient {
     /// A queued message taken back: it never goes out (host 2.39.0).
     func unqueue(botId: String, entryId: String, taskId: String? = nil) async throws {
         let _: Empty = try await call("unqueue", QueuedMessage(botId: botId, entryId: entryId, taskId: taskId))
+    }
+
+    /// Edit on a queued message: back for the message box with its files still on the computer, unless the agent has
+    /// it (`refused`) (host 2.59.1). `via` and `draftMerged` are for analytics only.
+    func recallQueued(botId: String, entryId: String, taskId: String? = nil, draftMerged: Bool) async throws -> RecallAnswer {
+        struct Body: Encodable { var botId, entryId: String; var taskId: String?; var via = "button"; var draftMerged: Bool }
+        return try await call("recallQueued", Body(botId: botId, entryId: entryId, taskId: taskId, draftMerged: draftMerged))
     }
 
     private struct QueuedMessage: Encodable {

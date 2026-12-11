@@ -1,5 +1,5 @@
-import { useRef, type ReactNode } from 'react'
-import { IconButton } from '../components/Controls'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { IconButton, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { NotificationDot } from '../components/NotificationDot'
 import type { Dot } from '@shared/dot'
@@ -29,10 +29,14 @@ interface Props {
   openScreen?: () => void
   /** This computer's workflows, beside Extensions. */
   openWorkflows?: () => void
+  /** Reconnect now, while it reads Offline (`computerReconnect`). */
+  reconnect?: () => void
+  /** An attempt to reach it is under way. */
+  connecting: boolean
   children: ReactNode
 }
 
-export function ComputerRosterSection({ store, collapsed, dot, previous, next, lifted, drag, toggle, move, openExtensions, openScreen, openWorkflows, children }: Props) {
+export function ComputerRosterSection({ store, collapsed, dot, previous, next, lifted, drag, toggle, move, openExtensions, openScreen, openWorkflows, reconnect, connecting, children }: Props) {
   const tr = useTr()
   const section = useRef<HTMLElement>(null)
   const id = store.computer.id
@@ -53,6 +57,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
           }}>
           <ComputerHeadingLabel store={store} collapsed={collapsed} dot={collapsed ? dot : null} />
         </button>
+        <ReconnectAction reconnect={reconnect} connecting={connecting} />
         {openScreen ? <IconButton className="computer-roster-action" title="Screen" icon="display" size={24} onClick={openScreen} /> : null}
         {openWorkflows ? <IconButton className="computer-roster-action" title="Workflows" icon="flowchart" size={24} onClick={openWorkflows} /> : null}
         {openExtensions ? <IconButton className="computer-roster-action" title="Extensions" icon="square.grid.2x2" size={24} onClick={openExtensions} /> : null}
@@ -72,10 +77,21 @@ export function ComputerHeadingLabel({ store, collapsed, dot = null }: { store: 
       <ComputerBadge computer={store.computer} size={20} />
       <span className="computer-roster-label">
         <strong>{store.hostName}</strong>
-        <span className={`computer-roster-status ${store.isOffline && !store.isUpdating && !store.isAsleep ? 'warning' : ''}`}>{tr(store.connectionLabel)}</span>
+        <span className={`computer-roster-status ${store.isUnreachable ? 'warning' : ''}`}>{tr(store.connectionLabel)}</span>
       </span>
       {dot ? <NotificationDot dot={dot} /> : null}
       <span className={`computer-roster-chevron ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
     </>
   )
+}
+
+/** Offline: a Reconnect button; once pressed, a spinner while that attempt runs, then the button again if it failed. */
+function ReconnectAction({ reconnect, connecting }: { reconnect?: () => void; connecting: boolean }) {
+  const tr = useTr()
+  const [asked, setAsked] = useState(false)
+  // The attempt it asked for ended (online, or offline again).
+  useEffect(() => { if (!connecting) setAsked(false) }, [connecting])
+  if (asked && connecting) return <span className="computer-roster-action computer-roster-reconnecting" role="status" aria-label={tr('Reconnecting…')}><Spinner /></span>
+  if (!reconnect) return null
+  return <IconButton className="computer-roster-action" title="Reconnect" icon="arrow.clockwise" size={24} onClick={() => { setAsked(true); reconnect() }} />
 }

@@ -36,9 +36,9 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var fallbacks: [BotFallback]?
     /// The bot may set its own fallbacks. Nil from an older host.
     public var selfFallbacks: Bool?
-    /// Advisor mode: the agent its threads run on; nil while they run on the bot's own.
+    /// Thread settings: the agent its threads run on; nil while they run on the bot's own.
     public var threadAgent: BotFallback?
-    /// In Advisor mode, the threads' fallbacks. Nil from an older host: no Advisor mode there.
+    /// With Thread settings on, the threads' fallbacks. Nil from an older host: no Thread settings there.
     public var threadFallbacks: [BotFallback]?
     public var pinned: Bool
     /// The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it.
@@ -70,11 +70,30 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The harness keeps one memory for all its sessions that Codync can't turn off (Hermes Agent, Gemini CLI):
     /// every bot on it shares it. Nil from an older host.
     public var harnessMemoryShared: Bool?
+    /// Codync's own memory is on; off only beside the harness's own (`harnessMemory`). Nil from an older host.
+    public var codyncMemory: Bool?
+    /// The bot remembers things about the user as a person, not only the work. Nil from an older host.
+    public var rememberPerson: Bool?
+    /// The bot keeps what the user says about themselves, as its switch and its memories make it (only in the memory all
+    /// bots share, unless its harness's own is its only memory): the line under the switch. Nil from an older host.
+    public var rememberingPerson: Bool?
+    /// Dreaming's own agent, login and model; nil: the bot's own agent, on the model `dreamModelRule` picks.
+    public var dreamAgent: BotFallback?
+    /// Which model of the bot's agent dreaming runs on; nil from an older host.
+    public var dreamModelRule: DreamModelRule?
+    /// The model dreaming runs on for each agent id under Per agent.
+    public var dreamModels: [String: String]?
+    /// Quiet minutes before dreaming runs, and messages it reads a run; nil is the host's default (20, 15).
+    public var dreamIdleMinutes: Int?
+    public var dreamBatch: Int?
     /// When Codync summarizes its chat ahead of time. Nil where it doesn't (an agent it can't ask, a group, an
     /// older host): no setting to show.
     public var compaction: CompactionThreshold?
     /// The sizes `compaction` may take; nil until the agent has told its context window.
     public var compactionTokens: TokenRange?
+    /// Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside
+    /// Auto; nil when unknown.
+    public var agentCompactSize: Int?
     /// Moves whenever memory changes, so an open memory screen fetches it again.
     public var memoryRev: Int64?
     /// Created without a name: the host names it after its first few conversations.
@@ -104,12 +123,23 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var work: [WorkTask] = []
     /// The most threads it runs at once. Nil from an older host: no setting to show.
     public var maxThreads: ThreadLimit?
+    /// Its group chats that work now (or wait on the user in their group), oldest first: threads outside its
+    /// box and its seats. Empty from an older host.
+    public var groupChats: [GroupChat] = []
     /// Threads of its that work at once in one git repository each get a worktree. Nil from an older host: no
     /// setting to show.
     public var threadWorktrees: Bool?
-    /// Near its agent's usage limit (over 75% of a window) it runs one thread at a time; off, up to `maxThreads`. Nil
-    /// from an older host: no setting to show.
+    /// Usage limits (the bot's usage brakes, off by default). Near its agent's usage limit (past
+    /// `slowNearLimitPercent` of a window) it runs one thread at a time; off, up to `maxThreads`. Nil from an older
+    /// host: no setting to show.
     public var slowNearLimit: Bool?
+    public var slowNearLimitPercent: Int?
+    /// Work bots hand each other without the user pauses for a Continue once an agent is past `pauseNearLimitPercent`
+    /// of a window. Nil from an older host: no setting to show.
+    public var pauseNearLimit: Bool?
+    public var pauseNearLimitPercent: Int?
+    /// Its brakes on runaway work (`Limit.Key`), each off by default, by wire key. Nil from an older host: none shows.
+    public var limits: [String: Limit]?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
     public var gitRepo: Bool = false
     /// The user's folders it sends work to, the first its default; `cwd` is then always its own folder. Nil from an
@@ -167,10 +197,36 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     }
     /// Its band in the list: pinned bots, then the rest. Dragging stays inside a band.
     public var band: Int { pinned ? 0 : 1 }
+    /// `rememberingPerson`, or the switch from an older host that doesn't say.
+    public var remembersPerson: Bool { rememberingPerson ?? rememberPerson ?? true }
     /// Where it works, as a list shows it: its default project's name, else its own folder, or (an older host) its
     /// project folder's name.
     public var folderName: String {
         projects?.first?.folderName ?? (managedWorkspace ? L10n.tr("Own folder") : (cwd as NSString).lastPathComponent)
+    }
+}
+
+/// Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent.
+public enum DreamModelRule: String, Codable, Hashable, Sendable, CaseIterable {
+    case same, cheapest, perAgent
+}
+
+/// Dreaming's agent as an edit sends it: the bot's own (`null` on the wire), or one the user picked.
+public enum DreamAgent: Codable, Hashable, Sendable {
+    case followsBot
+    case fixed(BotFallback)
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        self = c.decodeNil() ? .followsBot : .fixed(try c.decode(BotFallback.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .followsBot: try c.encodeNil()
+        case .fixed(let step): try c.encode(step)
+        }
     }
 }
 
@@ -200,7 +256,7 @@ extension Bot {
         // A chain that doesn't decode stays unknown (nil), so saving the settings never sends an empty one.
         fallbacks = try? c.decodeIfPresent([BotFallback].self, forKey: .fallbacks)
         selfFallbacks = try? c.decodeIfPresent(Bool.self, forKey: .selfFallbacks)
-        // Advisor mode that doesn't decode stays unknown (nil), like a chain, so saving the settings never turns it off.
+        // Thread settings that doesn't decode stays unknown (nil), like a chain, so saving the settings never turns it off.
         do {
             threadAgent = try c.decodeIfPresent(BotFallback.self, forKey: .threadAgent)
             threadFallbacks = try c.decodeIfPresent([BotFallback].self, forKey: .threadFallbacks)
@@ -224,8 +280,17 @@ extension Bot {
         sharedMemory = try c.decodeIfPresent(Bool.self, forKey: .sharedMemory)
         harnessMemory = try c.decodeIfPresent(Bool.self, forKey: .harnessMemory)
         harnessMemoryShared = try c.decodeIfPresent(Bool.self, forKey: .harnessMemoryShared)
+        codyncMemory = try? c.decodeIfPresent(Bool.self, forKey: .codyncMemory)
+        rememberPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberPerson)
+        rememberingPerson = try? c.decodeIfPresent(Bool.self, forKey: .rememberingPerson)
+        dreamAgent = try? c.decodeIfPresent(BotFallback.self, forKey: .dreamAgent)
+        dreamModelRule = (try? c.decodeIfPresent(String.self, forKey: .dreamModelRule)).flatMap { $0 }.map { DreamModelRule(rawValue: $0) ?? .cheapest }
+        dreamModels = try? c.decodeIfPresent([String: String].self, forKey: .dreamModels)
+        dreamIdleMinutes = try? c.decodeIfPresent(Int.self, forKey: .dreamIdleMinutes)
+        dreamBatch = try? c.decodeIfPresent(Int.self, forKey: .dreamBatch)
         compaction = try c.decodeIfPresent(CompactionThreshold.self, forKey: .compaction)
         compactionTokens = try? c.decodeIfPresent(TokenRange.self, forKey: .compactionTokens)
+        agentCompactSize = try? c.decodeIfPresent(Int.self, forKey: .agentCompactSize)
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
         autoName = try c.decodeIfPresent(Bool.self, forKey: .autoName) ?? false
         plain = (try? c.decodeIfPresent(Bool.self, forKey: .plain)) ?? false
@@ -240,14 +305,18 @@ extension Bot {
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
         devServers = (try? c.decodeIfPresent([DevServer].self, forKey: .devServers)) ?? []
         work = (try? c.decodeIfPresent(WorkList.self, forKey: .work))?.tasks ?? []
-        // Hosts before 2.51.0 (`maxAgents`, `taskWorktrees`): goes when minHost reaches 2.51.0.
         // Null is no ceiling; no field, a host before the box.
         maxThreads = c.contains(.maxThreads) && (try? c.decodeNil(forKey: .maxThreads)) == true ? .unlimited
-            : ((try? c.decodeIfPresent(Int.self, forKey: .maxThreads)) ?? OldHostWire.value(Int.self, "maxAgents", from: decoder)).map {
+            : (try? c.decodeIfPresent(Int.self, forKey: .maxThreads)).map {
                 .count(min(max($0, Bot.maxThreadsRange.lowerBound), Bot.maxThreadsRange.upperBound))
             }
-        threadWorktrees = (try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)) ?? OldHostWire.value(Bool.self, "taskWorktrees", from: decoder)
+        groupChats = (try? c.decodeIfPresent(GroupChatList.self, forKey: .groupChats))?.threads ?? []
+        threadWorktrees = try? c.decodeIfPresent(Bool.self, forKey: .threadWorktrees)
         slowNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .slowNearLimit)
+        slowNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .slowNearLimitPercent)
+        pauseNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .pauseNearLimit)
+        pauseNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .pauseNearLimitPercent)
+        limits = Limit.decodeMap(try? c.decodeIfPresent([String: LenientLimit].self, forKey: .limits))
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)
         projectGitRepos = (try? c.decodeIfPresent([Bool].self, forKey: .projectGitRepos)) ?? []

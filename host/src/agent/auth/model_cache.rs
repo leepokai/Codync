@@ -34,7 +34,7 @@ fn read_agent(
     backend: String,
     login_profile: Option<String>,
 ) -> Pin<Box<dyn Future<Output = Result<Value>> + Send>> {
-    Box::pin(async move { models(&hub.store, &backend, login_profile.as_deref()).await })
+    Box::pin(async move { models(&hub, &backend, login_profile.as_deref()).await })
 }
 
 /// [`models`] for `backend` on `login_profile` as `wanted` takes it. No kept list waits for a read; a failed read
@@ -146,6 +146,11 @@ pub fn forget(store: &Store, backend: &str, login_profile: &str) {
     if let Err(e) = store.kv_delete(&key(backend, Some(login_profile))) {
         tracing::warn!(backend, error = format!("{e:#}"), "couldn't forget the model list");
     }
+}
+
+/// The list last read for `backend` on `login_profile`, without asking the agent.
+pub fn kept(store: &Store, backend: &str, login_profile: Option<&str>) -> Option<Value> {
+    Kept::read(store, backend, login_profile.filter(|s| !s.is_empty())).map(|k| k.list)
 }
 
 fn key(backend: &str, login_profile: Option<&str>) -> String {

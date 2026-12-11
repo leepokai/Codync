@@ -1,7 +1,7 @@
 import Foundation
 
 /// A login of a bot's chain: an agent on one of its login profiles, or (no login profile) on the login the computer already has.
-/// Two steps are the same when they run the same agent on the same login.
+/// Two steps on one login are the same when they run the same model (`BotFallback.sameStep`).
 public struct AgentLogin: Hashable, Sendable {
     public var backend: String
     public var loginProfile: String?
@@ -15,10 +15,10 @@ public struct AgentLogin: Hashable, Sendable {
 public extension BotFallback {
     var login: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
 
-    /// A step on `agent`: `own` (the step before it changed agent) when it's on that agent and its login isn't elsewhere in
-    /// the chain (`taken`), else the agent's first free login with its default model.
+    /// A step on `agent`: `own` (the step before it changed agent) when it's on that agent, else the agent's first login
+    /// the chain (`taken`) doesn't have (else its first: the user picks another model there) with its default model.
     static func on(_ agent: Backend, taken: [AgentLogin], own: BotFallback? = nil) -> BotFallback {
-        if let own, own.backend == agent.id, !taken.contains(own.login) { return own }
+        if let own, own.backend == agent.id { return own }
         return BotFallback(backend: agent.id, loginProfile: agent.freeLogins(taken: taken).first ?? nil)
     }
 }
@@ -78,11 +78,12 @@ public extension Bot {
 }
 
 public extension Backend {
-    /// The logins a new step can still take: the computer's own (nil, first) and the login profiles that are signed in,
-    /// without the ones the chain has.
+    /// The logins a step can run on: the computer's own (nil, first) and the login profiles that are signed in.
+    var stepLogins: [String?] { [nil] + (loginProfiles ?? []).filter(\.signedIn).map(\.id) }
+
+    /// The logins the chain (`taken`) doesn't have yet. A login it has comes again only on another model.
     func freeLogins(taken: [AgentLogin]) -> [String?] {
-        let all: [String?] = [nil] + (loginProfiles ?? []).filter(\.signedIn).map(\.id)
-        return all.filter { !taken.contains(AgentLogin(backend: id, loginProfile: $0)) }
+        stepLogins.filter { !taken.contains(AgentLogin(backend: id, loginProfile: $0)) }
     }
 
     /// The fallbacks the editor's + suggests first when this is the chain's own agent: its other signed-in logins the
@@ -99,10 +100,10 @@ public extension Backend {
         return loginProfileChoices(picked: on.backend == id ? on.loginProfile : nil).map(\.id)
     }
 
-    /// The logins `step` can pick on this agent: the free ones, and its own, even one that has signed out since.
-    func logins(for step: AgentLogin, taken: [AgentLogin]) -> [String?] {
-        let free = freeLogins(taken: taken)
-        return free.contains(step.loginProfile) ? free : free + [step.loginProfile]
+    /// The logins `step` can pick on this agent: every signed-in one (one the chain has, on another model), and its own,
+    /// even one that has signed out since.
+    func logins(for step: AgentLogin) -> [String?] {
+        stepLogins.contains(step.loginProfile) ? stepLogins : stepLogins + [step.loginProfile]
     }
 }
 
@@ -139,15 +140,5 @@ public extension Backend {
     private func loginName(_ profile: String?) -> String? {
         guard let profile else { return loginProfiles == nil ? nil : defaultLoginProfile?.name ?? L10n.tr("Default login profile") }
         return loginProfiles?.first { $0.id == profile }?.name ?? L10n.tr("New login profile")
-    }
-}
-
-public extension [Backend] {
-    /// The agents a step can use: each with a login the rest of the chain (`taken`) doesn't have, and the ones `keep` is on
-    /// while no other step has that login (a step keeps its own login, even one that has signed out since).
-    func usable(taken: [AgentLogin], keeping keep: [AgentLogin] = []) -> [Backend] {
-        filter { backend in
-            keep.contains { $0.backend == backend.id && !taken.contains($0) } || !backend.freeLogins(taken: taken).isEmpty
-        }
     }
 }

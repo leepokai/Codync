@@ -1,0 +1,262 @@
+//! Codync's own Claude Code adapter (`codync-host agent-native claude`) on lines a real Claude Code wrote
+//! (`fixtures/fake_claude.py` replays them), driven as the host drives a thread's agent: with background work
+//! reported as tasks (`asyncTasks`).
+
+#![cfg(unix)]
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+struct Adapter {
+    child: Child,
+    stdin: ChildStdin,
+    lines: mpsc::Receiver<Value>,
+    next: u64,
+}
+
+impl Adapter {
+    /// The adapter on Claude Code replaying `capture`, with `env` (`fake_claude.py`'s and the adapter's settings).
+    fn start(capture: &Path, env: &[(&str, &str)]) -> Self {
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_claude.py");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_codync-host"))
+            .args(["agent-native", "claude"])
+            .arg(fake)
+            .env("FAKE_CLAUDE_LINES", capture)
+            .envs(env.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the adapter starts");
+        let stdin = child.stdin.take().expect("piped");
+        let stdout = child.stdout.take().expect("piped");
+        let (tx, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Ok(value) = serde_json::from_str(&line)
+                    && tx.send(value).is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Self { child, stdin, lines, next: 0 }
+    }
+
+    fn send(&mut self, method: &str, params: &Value) -> u64 {
+        self.next += 1;
+        let line = json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params});
+        writeln!(self.stdin, "{line}").expect("the adapter reads");
+        self.next
+    }
+
+    fn notify(&mut self, method: &str, params: &Value) {
+        let line = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        writeln!(self.stdin, "{line}").expect("the adapter reads");
+    }
+
+    /// Lines until one matches `until` (included), within `within`.
+    fn read_until(&self, within: Duration, until: impl Fn(&Value) -> bool) -> Vec<Value> {
+        let mut seen = Vec::new();
+        loop {
+            let line =
+                self.lines.recv_timeout(within).unwrap_or_else(|_| panic!("nothing more within {within:?}: {seen:#?}"));
+            let done = until(&line);
+            seen.push(line);
+            if done {
+                return seen;
+            }
+        }
+    }
+
+    /// Lines for `within`.
+    fn read_for(&self, within: Duration) -> Vec<Value> {
+        let end = std::time::Instant::now() + within;
+        let mut seen = Vec::new();
+        while let Some(left) = end.checked_duration_since(std::time::Instant::now()) {
+            match self.lines.recv_timeout(left) {
+                Ok(line) => seen.push(line),
+                Err(_) => break,
+            }
+        }
+        seen
+    }
+
+    /// `initialize` asking for tasks, a session, and one prompt: every line up to the prompt's answer.
+    fn prompt(&mut self) -> Vec<Value> {
+        let (_, id) = self.send_prompt();
+        self.read_until(Duration::from_secs(10), |l| l["id"] == id)
+    }
+
+    /// `initialize` asking for tasks, a session, and one prompt sent: the session's id and the prompt's request id.
+    fn send_prompt(&mut self) -> (Value, u64) {
+        let air = json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}});
+        let id = self.send("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {"_meta": air}}));
+        self.read_until(Duration::from_secs(10), |l| l["id"] == id);
+        let cwd = std::env::temp_dir();
+        let id = self.send("session/new", &json!({"cwd": cwd, "mcpServers": []}));
+        let session = self.read_until(Duration::from_secs(10), |l| l["id"] == id).pop().expect("answered");
+        let session = session["result"]["sessionId"].clone();
+        let id =
+            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}));
+        (session, id)
+    }
+}
+
+impl Drop for Adapter {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+const UNHEARD: &str = "crates/agent/src/native/fixtures/claude-2.1.337-background-unheard.jsonl";
+const DROPPED: &str = "tests/fixtures/claude-background-dropped.jsonl";
+/// The unheard capture's lines up to its first `result`, before Claude's own turn begins.
+const UNHEARD_TO_RESULT: &str = "25";
+
+fn capture(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(name)
+}
+
+fn task_updates(lines: &[Value]) -> Vec<(String, String)> {
+    lines
+        .iter()
+        .map(|l| &l["params"]["update"])
+        .filter_map(|u| {
+            let what = u["taskType"].as_str().or(u["state"].as_str())?;
+            Some((u["asyncTaskId"].as_str()?.to_owned(), format!("{}:{what}", u["sessionUpdate"].as_str()?)))
+        })
+        .collect()
+}
+
+fn said(lines: &[Value]) -> String {
+    lines
+        .iter()
+        .map(|l| &l["params"]["update"])
+        .filter(|u| u["sessionUpdate"] == "agent_message_chunk")
+        .filter_map(|u| u["content"]["text"].as_str())
+        .collect()
+}
+
+/// Background work that ends after the model's last request began (Claude Code 2.1.337): the turn's last words
+/// ("started, will notify") were written without it, and Claude Code goes on with a turn of its own about it once the
+/// turn ends. That turn is announced before the prompt's answer, so the host takes it as part of the turn and its
+/// words, not the progress line, are the report.
+#[test]
+fn background_work_that_ends_unheard_holds_the_turn_for_claudes_own_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[]);
+    let turn = adapter.prompt();
+    let updates = task_updates(&turn);
+    let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
+    let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced before the answer: {updates:?}"));
+    assert!(!updates.iter().any(|(id, u)| *id == own && u.starts_with("async_task_state_update")), "{updates:?}");
+    assert_eq!(said(&turn), "STARTED, will notify");
+    let after = adapter.read_until(Duration::from_secs(10), |l| {
+        l["params"]["update"]["asyncTaskId"] == own.as_str() && l["params"]["update"]["state"] == "completed"
+    });
+    assert_eq!(said(&after), "REPORT after notification", "the own turn's words come before its end");
+    let spawned = task_updates(&after).into_iter().filter(|(_, u)| u == "async_task_spawned:turn").count();
+    assert_eq!(spawned, 0, "the turn that begins is the one announced");
+}
+
+/// Background work whose end the model heard within the turn: no turn of Claude's own follows, and none is announced.
+#[test]
+fn background_work_heard_within_the_turn_owes_no_turn() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter =
+        Adapter::start(&capture("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl"), &[]);
+    let mut lines = adapter.prompt();
+    lines.extend(adapter.read_for(Duration::from_secs(1)));
+    let updates = task_updates(&lines);
+    assert!(!updates.iter().any(|(_, u)| u == "async_task_spawned:turn"), "{updates:?}");
+    assert!(updates.iter().any(|(_, u)| u == "async_task_state_update:completed"), "{updates:?}");
+}
+
+/// #774: background work Claude Code drops without an end (it no longer lists it) ends as lost, so it doesn't stay
+/// listed and hold the thread in the background phase.
+#[test]
+fn background_work_claude_stops_listing_ends_as_lost() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(DROPPED), &[]);
+    let updates = task_updates(&adapter.prompt());
+    let started = updates.iter().find(|(_, u)| u == "async_task_spawned:shell").map(|(id, _)| id.clone());
+    let started = started.unwrap_or_else(|| panic!("the background command is reported: {updates:?}"));
+    assert!(updates.contains(&(started, "async_task_state_update:lost".into())), "{updates:?}");
+}
+
+/// The turn of its own Claude owes but never begins ends once its wait is over, with nothing more said.
+#[test]
+fn an_owed_turn_claude_never_begins_ends_after_its_wait() {
+    if common::python_missing() {
+        return;
+    }
+    let env = [("FAKE_CLAUDE_FIRST", UNHEARD_TO_RESULT), ("CODYNC_CLAUDE_OWN_TURN_START_SECS", "1")];
+    let mut adapter = Adapter::start(&capture(UNHEARD), &env);
+    let updates = task_updates(&adapter.prompt());
+    let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
+    let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
+    let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
+    assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:completed".into())));
+    assert_eq!(said(&after), "");
+}
+
+/// #774: Claude Code exiting ends the background work it still ran as lost, and a turn of its own it owed as failed.
+#[test]
+fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
+    if common::python_missing() {
+        return;
+    }
+    // The dropped capture up to its background command's start.
+    let mut adapter = Adapter::start(&capture(DROPPED), &[("FAKE_CLAUDE_FIRST", "12"), ("FAKE_CLAUDE_EXIT", "1")]);
+    let updates = task_updates(&adapter.prompt());
+    assert!(updates.contains(&("bdf785tf1".into(), "async_task_state_update:lost".into())), "{updates:?}");
+    let mut adapter =
+        Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_FIRST", UNHEARD_TO_RESULT), ("FAKE_CLAUDE_EXIT", "1")]);
+    let updates = task_updates(&adapter.prompt());
+    let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
+    let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
+    let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
+    assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
+}
+
+/// A Stop during the `UserPromptSubmit` hooks (Claude Code 2.1.339): the message is dropped without its echo, and the
+/// prompt answers `cancelled` at the interrupt's `result` instead of waiting for an echo until the host kills Claude.
+#[test]
+fn a_cancel_before_the_echo_answers_at_the_result() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_HOOK_DROP", "1")]);
+    let (session, id) = adapter.send_prompt();
+    // Past the prompt's start, so the cancel stops its turn rather than crossing with it.
+    assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
+    adapter.notify("session/cancel", &json!({"sessionId": session}));
+    let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
+}
+
+/// A Stop while Claude Code still has the message queued: the interrupt's answer lists it under `cancelled`, no turn
+/// begins and no `result` comes, so the prompt answers `cancelled` at the interrupt's answer.
+#[test]
+fn a_cancel_of_a_queued_message_answers_at_the_interrupt() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUEUED_DROP", "1")]);
+    let (session, id) = adapter.send_prompt();
+    assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
+    adapter.notify("session/cancel", &json!({"sessionId": session}));
+    let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
+}

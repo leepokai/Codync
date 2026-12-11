@@ -10,21 +10,21 @@ choice: [design](../design/codync-network.md#cloud-assistants).
 ## How it works
 
 ```
-ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
+ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare Worker)
                                      │  OAuth: Clerk issues a token for this URL, bound to the Codync account
                                      ▼
                          the account's computer's relay DO ──assistant.call──▶ codync-host
                                                           ◀─assistant.result──  (answers only if turned on)
 ```
 
-- **Sign-in**: Clerk is the authorization server; the Worker is only the protected resource. The connector's
+- **Sign-in**: Clerk is the authorization server; the Cloudflare Worker is only the protected resource. The connector's
   401 names its metadata (`/.well-known/oauth-protected-resource/mcp`), which points at Clerk. Clients register
   with a Client ID Metadata Document (CIMD: ChatGPT and Claude do); dynamic registration (DCR) stays off, the
-  MCP spec deprecates it. Tokens are JWTs with `aud` = the connector URL, and the Worker accepts no other
+  MCP spec deprecates it. Tokens are JWTs with `aud` = the connector URL, and the Cloudflare Worker accepts no other
   audience, so a token Clerk issued for something else never works here.
 - **Protocol**: Streamable HTTP with JSON answers and no sessions. Stateless clients (2026-07-28: version in each
   request's `_meta`, `server/discover`) and `initialize` clients (2025-03-26 to 2025-11-25) both work.
-- **Tools**: `list_computers`, `whoami` and `set_name` (from the account, answered by the Worker), and `list_bots`,
+- **Tools**: `list_computers`, `whoami` and `set_name` (from the account, answered by the Cloudflare Worker), and `list_bots`,
   `message_bot`, `check_inbox` and the deprecated `read_replies`, answered by the host (`list_bots` narrows by `query`
   and `kind`: `codync`, `claude-code`, `codex`, `terminal`, `other`). With several computers online, a listing asks
   each; a message needs `computer` then (also an answer, `replyTo`: it starts on the host that holds the letter).
@@ -34,9 +34,14 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud Worker)
 - **Worker tools**: the thread, routine and workflow tools of [MCP access](mcp-access.md) (`thread_launch`,
   `thread_wait`, …), as the app's row in the computer's [access rules](codync-network.md#access-rules) (`cloud:<clientId>`, else
   `cloud:*`; Auto once cloud assistants are on), only on bots that row opens. `assistant.call` carries the OAuth `client` id, kept in the host's audit log. `thread_wait` waits
-  at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Worker turns into "update
+  at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Cloudflare Worker turns into "update
   Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)
   ask every online computer when none is named; the rest need `computer`.
+- **Tasks**: a client that declares the MCP Tasks extension on a call gets a task for a queued `message_bot` (it
+  completes with the reply letter) and for the worker tools that start work. It follows the task with `tasks/get`, or
+  with `subscriptions/listen`, which streams `notifications/tasks` over SSE while the account's relay Durable Object
+  stays hibernatable, fed by `assistant.task` frames the host pushes when tasks change. Others keep `check_inbox`:
+  [MCP access: tasks](mcp-access.md#tasks).
 - **Host** (`host/src/chat/team/assistant.rs`): the assistant messages bots like a bot does
   (`Back::Assistant`): the bot's chat shows "Message from ChatGPT" (the app's label; a call from a cloud too old to say
   which app it is is refused) and the reply becomes a letter in that app's mailbox here (at most 16 requests running
@@ -60,7 +65,7 @@ never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
 
 - **Key**: the client id Clerk puts in the token, which for a CIMD client is its metadata document's URL (checked
   2026-11-29 with Claude Code's document: `https://claude.ai/oauth/claude-code-client-metadata`, the same for every
-  user). The Worker keys `assistant_clients` (D1) by account and that id.
+  user). The Cloudflare Worker keys `assistant_clients` (D1) by account and that id.
 - **Name**: from the URL's domain, never from what the client calls itself: `chatgpt.com`/`openai.com` →
   `chatgpt` ("ChatGPT"), `claude.ai`/`anthropic.com` → `claude`, `grok.com`/`x.ai` → `grok`, any other domain its first
   label (label: the domain; never a known app's bare name, so `chatgpt.example.dev` is `chatgpt-2`), a client registered
@@ -103,12 +108,12 @@ for being unseen.
 - **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
   `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
   alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s.
-- **Reading** (`check_inbox`): the Worker asks every online computer at once and merges
+- **Reading** (`check_inbox`): the Cloudflare Worker asks every online computer at once and merges
   `{computers: [{computer, count, letters, more, cursor}], cursor}`; `computer` narrows it. A computer whose Codync
   doesn't know the tool says "update Codync on <computer>" in its slot. At most 20 letters and 128 KiB per
   computer (`more` for the rest), `waitSecs` at most 8 (the relay's call allows 10).
 - **No lost mail** (`network/sessions/inbox.rs`): a read returns a `cursor`, and its letters stay until a later read
-  passes it back (the Worker joins every computer's into one; each host ignores the others'), or, for a read made
+  passes it back (the Cloudflare Worker joins every computer's into one; each host ignores the others'), or, for a read made
   without a cursor, until the next read (so a lost cursor-less read isn't recovered). Letters returned and never
   acknowledged count as unread again after a minute, come back once with the next read, marked `again`, and go a day
   after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
@@ -137,7 +142,7 @@ The cloud sees these calls in plain text, and a bot can run anything on its comp
   phones read (they show it in the network sheet and can't change it); the `network` event carries a change. The
   view's `assistantsAvailable` says whether the computer is in a Codync account: the terminal UI and the phones show
   the switch only then, as the desktop app does.
-- **Only the computer's own account.** The Worker routes a call only to computers the token's account owns, and
+- **Only the computer's own account.** The Cloudflare Worker routes a call only to computers the token's account owns, and
   the host checks the call's account against its owner again.
 - **Not on a private relay**: it has no accounts, so the host ignores `assistant.call` there.
 - Revoking: turn it off on the computer, or remove the connector's access in the Codync account (Clerk).
@@ -146,7 +151,7 @@ The cloud sees these calls in plain text, and a bot can run anything on its comp
 
 | Where | What |
 |---|---|
-| `cloud/wrangler.toml` | custom domains `mcp.codync.dev` (main) and `dev-mcp.codync.dev` (dev) on the same Worker; `ASSISTANT_LIMITER` 120 requests per account per minute |
+| `cloud/wrangler.toml` | custom domains `mcp.codync.dev` (main) and `dev-mcp.codync.dev` (dev) on the same Cloudflare Worker; `ASSISTANT_LIMITER` 120 requests per account per minute |
 | Clerk (each instance) | Agents → MCP server: the connector URL (`https://mcp.codync.dev/mcp`, dev `https://dev-mcp.codync.dev/mcp`) with public clients allowed. OAuth applications → Settings: CIMD on (any compatible client), DCR off, PKCE required, JWT access tokens with audience |
 | Cloudflare zone | the configuration rule "API hosts: no Browser Integrity Check" lists both MCP hosts: assistants' servers call without a browser user agent |
 
@@ -165,6 +170,8 @@ pass on both instances. A local check of a deployment:
   getting its answers, a bot that keeps its name; `host/src/network/sessions/inbox.rs`: cursors, redelivery, limits;
   `host/src/remote/assistants.rs`: the pulled list and its mailboxes; `host/tests/network_e2e.rs`: a computer
   called `cloud`.
+- `cloud/test/assistant.test.ts` (tasks): ids named for their computer, `tasks/get`/`update`/`cancel`, `-32021`, a
+  listen stream ended by a pushed completion.
 - End to end (dev, 2026-10-26): a scratch host claimed by the Clerk test user `cloud-e2e+clerk_test@example.com`
   (code `424242`), assistants on; an OAuth client run with the dev test client "Codync MCP e2e" (public, redirect
   `http://127.0.0.1:8976/callback`) signed in on Clerk's page, got an `at+jwt` for `https://dev-mcp.codync.dev/mcp`,
@@ -180,12 +187,12 @@ assistant: [plan](../plans/cloud-assistant-addresses.md).
 | Hosts before 2.28.0 don't answer (`assistant.call` is ignored, the call times out after 10 s) | the host side ships in 2.28.0 |
 | Only computers in the account that use the Codync relay; a private relay has no accounts | by design: the account is how the cloud knows whose computer it is |
 | No hidden bots or groups | the same visibility rule as `list_bots` for bots |
-| No callback when a reply is ready | MCP can't wake a hosted assistant; it calls `check_inbox` |
+| No callback when a reply is ready, except to a client that listens to its task | MCP can't wake a hosted assistant; it calls `check_inbox`, polls `tasks/get`, or holds a `subscriptions/listen` stream ([tasks](mcp-access.md#tasks)) |
 | Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([plan](../plans/cloud-assistant-addresses.md) §2) |
 | A bot on another computer can't write to an assistant | by design: a letter waits where it was written |
 | A session's letter to an assistant can be answered only until the host restarts | the link is kept in memory; persist it if that loses answers in practice |
-| 120 requests per account per minute (`ASSISTANT_LIMITER`) | Worker rate limit |
+| 120 requests per account per minute (`ASSISTANT_LIMITER`) | Cloudflare Worker rate limit |
 | Revoking: off on the computer is immediate; removing the connector or its grant in Clerk leaves an issued JWT valid until it expires (Clerk's `expires_in`, a day) | JWT access tokens are checked locally; opaque tokens (Clerk setting) would revoke at once at the cost of a Clerk call per request |
-| No self-hosted connector: it lives in Codync's cloud Worker | the only self-hosted path is running the whole `cloud/` Worker with your own Clerk and pointing the host at it with `CODYNC_CLOUD_URL` (no relay token); a lighter self-hosted connector needs its own OAuth server |
+| No self-hosted connector: it lives in Codync's `cloud/` Cloudflare Worker | the only self-hosted path is running the whole `cloud/` Cloudflare Worker with your own Clerk and pointing the host at it with `CODYNC_CLOUD_URL` (no relay token); a lighter self-hosted connector needs its own OAuth server |
 | Not end-to-end encrypted | a hosted assistant can't hold a device key; documented in Privacy |
 | Worker tools act at most at the computer's cloud level (Auto by default) and never answer approvals | [MCP access](mcp-access.md#levels) |

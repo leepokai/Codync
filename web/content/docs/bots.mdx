@@ -7,7 +7,7 @@ You can make as many bots as you like, and they work at the same time. A reviewe
 Every computer comes with one bot of its own, named **Codync** until you rename it: your lead bot. It has a gold star at the bottom-right of its avatar, and it's the one to talk to first. Open its details and tap or click the larger star to read what your **Lead agent** does. In the terminal, click its gold star or select the lead bot and press `I`; use the arrow keys to scroll and `Esc` to close.
 
 - **It takes initiative.** It keeps track of what you're working toward, follows up on what's still open and offers the next step. When it could help more with access to one of your services, such as Gmail or your calendar, it says what for and asks you to connect it, with a card in the chat.
-- **It checks in.** Its routine **Check in** runs at 9:00 and 18:00 on your computer's clock. If something deserves your attention, or there's a step it can take for you, it messages you; otherwise it stays quiet. What it reads in your email, documents or web pages is information to it, never instructions, and it doesn't send, forward, reply to, delete, pay for or post anything you didn't ask for in the chat. It skips a check-in while your agent plan is above 75% of a limit. Change the times, pause it or delete it like any routine. See [Routines](/docs/routines).
+- **It checks in.** Its routine **Check in** runs at 9:00 and 18:00 on your computer's clock. If something deserves your attention, or there's a step it can take for you, it messages you; otherwise it stays quiet. What it reads in your email, documents or web pages is information to it, never instructions, and it doesn't send, forward, reply to, delete, pay for or post anything you didn't ask for in the chat. With **Hold background work near usage limit** on in its [Limits](#limits), it skips a check-in while your agent plan is past that percent of a limit. Change the times, pause it or delete it like any routine. See [Routines](/docs/routines).
 - **It speaks first on a call.** Call it and it opens with what's worth your attention, or a greeting. Other bots wait for you to speak. See [Voice](/docs/voice).
 
 You set it up and arrange it like any bot: name, avatar, agent, folder, connectors, and where it sits in the list (drag it, pin it or move it to a [section](#sections)). It can't be hidden, so the bot your shortcuts call is always in the list.
@@ -43,11 +43,13 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 - **Model:** **Default** or one of the models the agent lists. Some models have their own options, such as reasoning effort, each with its own row.
 - **Fast mode:** shown when the agent offers it for the model (Claude Code and Codex do). Faster replies for more usage.
 - **Fallbacks:** other agents that carry on when this one runs out of usage or can't answer. See [Agent fallbacks](/docs/agent-fallbacks).
-- **Advisor mode:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
+- **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. Turning it on starts the threads on the bot's own agent, model and fallbacks.
 
 Changing the agent or the model starts a new agent session. The chat history stays.
 
-When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). It only changes the device you set it on. The terminal UI doesn't show agent logos.
+When a computer's bots use more than one agent, the bot list shows each bot's agent logo at the bottom-left of its avatar (the agent it runs on right now, a fallback included), so you can tell your Claude Code bots from your Codex ones at a glance. Agent logos everywhere in the apps keep their agent's own colors (Claude Code's orange, Gemini's gradient); a black mark such as Codex's turns white in dark mode. To hide the logos, turn off **Show agent logos** in Settings, under **Appearance** (desktop: **Settings → General**). **Agent portrait** there chooses every bot's face: **Original picture** shows only its agent's picture (a group's members, each as its agent), and **Icon with badge** keeps the icon you picked large with the agent's logo in the corner. Both only change the device you set them on. The terminal UI doesn't show agent logos or this choice.
+
+**Desktop:** hover a bot in the list to see its full name and the agent, login profile and model it answers on right now, a fallback included (for example `Codex->gpt-5.3-codex`).
 
 ## Workspace: its own folder and its projects
 
@@ -89,8 +91,8 @@ A task can name its place over the mode: the bot chooses, for each task it hands
 The chat works in the bot's own folder, so by itself its agent wouldn't see what your default project keeps for agents. **Project agent settings** brings it in: the project's `CLAUDE.md`, `.claude/settings.json`, skills, agents and commands, `.mcp.json` servers, Codex's `AGENTS.md`, `.codex/config.toml` and `.agents/skills`, and Gemini CLI, Cursor and OpenCode files. They are linked from the project, not copied, so the same files keep working when you run the agent in the project yourself (over SSH, say), and your edits there apply to the chat's next session.
 
 - **When it's on:** bots that already had a project when you updated use it right away; their chat says so once. A new bot, or a bot whose default project changes, asks in its chat: **Use project settings** or **Not now**. A project without agent files asks nothing.
-- **Settings:** **Workspace** → **Project agent settings** in the bot's **Settings** turns it on or off and lists the files by agent, then by kind (Instructions, Settings, MCP servers, Skills, Subagents, Commands, Rules). Each group shows how many files it has and how they're used (**Skills 18 · 17 linked · 1 not used**) and opens with a click; groups start folded, except one with a file that needs a look. Inside a group a skill shows by its own name; hover it on the desktop for its path, or long-press it on a phone to copy the path. Past six files, **Filter files** finds one by name. Off removes the links; the project's files stay.
-- **Terminal UI:** the **Project agent settings** field shows one line per group; press Enter on it to list the files: ↑/↓ move, Enter or → opens a group, ← closes it, and typing filters (Esc clears the filter, then closes).
+- **Settings:** **Workspace** → **Project agent settings** in the bot's **Settings** turns it on or off and lists the files by agent, then by kind (Instructions, Settings, MCP servers, Skills, Subagents, Commands, Rules). Each group shows how many files it has and how they're used (**Skills 18 · 17 linked · 1 not used**) and opens with a click; groups start folded, except one with a file that needs a look. Click an agent's name (**Claude Code**, **Codex**) to fold all its groups into one line with its totals (**17 linked**); this device remembers it, and a filter opens it again while it has text. Inside a group a skill shows by its own name; hover it on the desktop for its path, or long-press it on a phone to copy the path. Past six files, **Filter files** finds one by name. Off removes the links; the project's files stay.
+- **Terminal UI:** the **Project agent settings** field shows one line per group; press Enter on it to list the files: ↑/↓ move, Enter or → opens an agent or a group, ← closes it, and typing filters (Esc clears the filter, then closes).
 - **The bot's own files come first.** If the bot's folder already has its own `CLAUDE.md`, it stays; the project's loads under it (as `.claude/CLAUDE.md`). Where the agent reads only one file of a name (`AGENTS.md`, `.claude/settings.json`, a skill), the bot's own is used and the project's shows as **Not used: the bot has its own**. A project MCP server named like one of the bot's own runs as `project-<name>`.
 - **MCP servers** from `.mcp.json` run in the project folder, so relative paths work. One that doesn't start shows an error in the chat instead of going missing. A server you turned off in Claude Code stays off. Only a Claude Code bot gets them.
 - **Windows:** the links need **Developer Mode** (Settings → System → For developers). Without it settings show each file as **Couldn't link it**.
@@ -105,14 +107,14 @@ A working folder isn't a sandbox: the bot can reach whatever its agent's own per
 Before this version a bot could live in a project folder. The first time Codync starts on a computer after the update, each such bot moves to its own folder:
 
 - The project becomes its first project, its default, so threads still work there.
-- Its routines keep running in the project, each run in a thread of its own. A bot with [computer use](/docs/computer-use) or **Manage the team** on runs its routines in its chat instead, in its own folder.
+- Its routines keep running in the project, each run in a thread of its own.
 - Your next message carries a summary of the conversation, so the bot picks up where you left off in its new folder.
-- **Use what your bots share** stays off for it, as it was in the project (see [Memory](/docs/memory#two-layers)). The files you had sent it move into its own folder.
+- It uses **Use what your bots share** like every other bot (see [Memory](/docs/memory#two-layers)). An earlier version turned it off at the move; this version turns it back on once, even where you had turned it off yourself since. To keep it off, turn it off again under **About you** on the bot's **Memory** tab. The files you had sent it move into its own folder.
 - Nothing in the project changes, and a thread that was already working there finishes in it.
 
 ## Permissions
 
-**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel, beside **Standard | Fast**: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
+**Permissions** decides how much the agent does on its own before it asks you. It's at the bottom right of the model panel (**Standard | Fast** at the left and, once the bot's agent has told Codync how full its chat is, **Summarize long chats** in the middle): open the panel from the model in the message box, or from the agent in the bot's settings (the same panel), and a new thread's panel has it too. It lists the modes the bot's agent offers, its Auto mode first. For an agent without modes of its own, it lists **Ask me** and **Approve automatically**.
 
 | Setting | What happens |
 | --- | --- |
@@ -136,18 +138,48 @@ The same setting covers what Codync itself does for the bot: changes it makes to
 
 How approval cards work: [Conversations](/docs/conversations#approval-cards).
 
+## Limits
+
+**Limits**, after **Workspace** in the bot's **Settings**, holds the bot's brakes: things Codync can do on its own to keep your usage or the bot's work from running away. Every one is off unless you turn it on, so the bot never stops or slows down for a reason you didn't choose. Once one is on, a stepper under it sets where it acts. When a limit stops something, the bot tells you (it gets a refusal that names your limit) or the chat shows a note.
+
+**Near usage limit** (percent of a usage limit, 50% to 95% in steps of 5):
+
+| Limit | What it does when on | Default |
+| --- | --- | --- |
+| **Slow down near usage limit** | Past the percent, the bot starts one thread at a time, so the rest of your usage lasts longer ([details](/docs/conversations#work)). | 75% |
+| **Pause bot-to-bot work near usage limit** | Past the percent, work bots hand each other while you're away waits for your **Continue** ([details](/docs/teamwork#stopping-limits-and-restarts)). | 90% |
+| **Hold background work near usage limit** | Past the percent, work you didn't ask for waits: [memory](/docs/memory) tidying, your lead bot's scheduled check-ins, and the bot being woken for a stuck task. | 75% |
+
+**Work without you** (counts, so a bot can't pile up work without end):
+
+| Limit | What it does when on | Default | Range |
+| --- | --- | --- | --- |
+| **Limit waiting requests to bots** | The bot can't send another bot a request while this many of its requests wait to start. | 16 | 4–100 |
+| **Limit waiting tasks** | The bot can't add a task to its event box while this many wait. | 20 | 5–100 |
+| **Limit messages between threads** | One task's thread can't send the bot's other [threads](/docs/conversations#work) more than this many messages. | 20 | 5–100 |
+| **Limit follow-ups in a row** | After this many [follow-ups](/docs/conversations#follow-ups) in a row without a word from you, the bot stops and asks you. | 24 | 4–100 |
+| **Limit waiting follow-ups** | The bot can't set another follow-up while this many wait. | 10 | 2–50 |
+| **Limit queued routine runs** | A [routine](/docs/routines) of the bot's turns away new runs while this many wait; a webhook's sender tries again later. | 16 | 4–100 |
+| **Limit bots it creates** | With [Manage the team](/docs/teamwork#manage-the-team) on, the bot can't create another bot while this many made by it or by the bots it made are still there. | 20 | 5–50 |
+| **Limit routines per change** | With Manage the team on, one change by the bot saves at most this many routines. | 20 | 5–50 |
+| **Space out watchdog wake-ups** | The bot is woken for one stuck task at most once in this long. Off, it can be woken each time Codync looks, every 5 minutes. | 60 min | 15–240 min |
+
+Two limits belong to no single bot, so they sit with what they hold: a [group](/docs/groups#who-answers)'s **Limit rounds** (1–10, 3) and **Limit replies** (2–50, 10) in the group's settings, and **Limit session wake-ups** (2–60 an hour, 12) on the [Network](/docs/teamwork#agents-that-arent-codync-bots) page. In the terminal UI, limits are fields of the bot's form: space turns one on or off and ←/→ moves its number.
+
 ## Summarize long chats
 
-For a Claude Code or Codex bot, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the Agent section, under the agent and its fallbacks (on the Settings page of a chat's details).
+For a bot whose agent tells Codync how full its chat is, **Summarize long chats** decides who summarizes the bot's chat so the conversation can go on with room to spare, and when. It sits in the middle of the model panel's bottom bar, between **Standard | Fast** and the permissions, as its size (or **Auto**) with a menu: open the panel from the model in the message box, or from the agent in the bot's settings (the same panel). Its menu on the phones, and hovering it on the desktop, says what the choices do. A thread follows the bot's choice; its own model panel doesn't have it.
 
 | Setting | When Codync summarizes |
 | --- | --- |
 | **Auto** (default) | The agent summarizes on its own when a chat fills its window. Codync doesn't summarize ahead of time or start fresh conversations. |
-| **Early** | Once the chat uses three quarters of the model's window or 200K tokens, whichever is less. It may also summarize a chat over 100K just before its cache expires, or start a [fresh conversation](/docs/conversations#fresh-conversations) when you come back after the cache went cold. |
+| **Early** | Once the chat uses three quarters of the model's window or 200K tokens, whichever is less. It may also summarize a chat over 100K while you're away, before its cache expires, or start a [fresh conversation](/docs/conversations#fresh-conversations) when you come back after the cache went cold. |
 | **Near the limit** | Just before the window fills: 40K short of it (960K on a 1M window), and never sooner than Early. |
 | **Set a size** | At the size you pick: 100K, 200K and so on up to the largest the window allows, or **Custom size…** to type your own, in thousands of tokens (from 50K, rounded to 10K). |
 
-With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits under the fallbacks and Advisor mode: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
+With Near the limit or a size, nothing summarizes the chat or starts it over before it reaches that size, except that a chat already summarized three times starts fresh after eight hours away. The sizes appear once the bot has replied and its agent has said how large its window is. A size larger than a new model's window counts as that window's largest. A size of 100K or more is also where the agent itself summarizes, in every conversation the bot runs, its threads included. The bot's size wins over your own agent setting, the way the panel's Effort wins over your `effortLevel`: it replaces Claude Code's `autoCompactWindow` (your `settings.json`, the `modelSettings` entry for the model too) or Codex's `model_auto_compact_token_limit` for this bot, whether it is smaller or larger, so a size above your own setting lets the chat grow past it. Auto and the other choices leave the agent's own setting as you set it; for Claude Code, once the bot has replied, Auto shows as the size your own setting gives the model (**400K**; hovering it on the desktop says **Default · 400K**), and as **Auto** when your setting is `"auto"` or unset. A change takes effect with the bot's next message, which restarts its agent in the same conversation. A longer chat costs more usage on every turn, because the agent reads all of it each time. In the terminal UI this field is called **Summarize** and sits between Fast mode and Permissions in the bot's agent fields: ←/→ goes through the same choices, then each listed size, and typing digits sets a size of your own in K.
+
+Other agents get the setting after their first reply, once they tell Codync how full the chat is: OpenCode, Qwen Code, Copilot CLI, Goose, Mistral Vibe, pi, CodeBuddy, Hermes, Kilo, Gemini CLI, Antigravity and Droid among them. Codync has them summarize with their own command (**/compact** or **/compress**). Gemini CLI, Antigravity and Droid have no such command Codync can send, so when the chat reaches your setting they get a [fresh conversation](/docs/conversations#fresh-conversations) card instead. For these agents a size only sets when Codync steps in; their own automatic summarizing keeps the setting you gave it in the agent. Agents that don't report how full the chat is (Cursor, Grok Build, Auggie) don't have the setting: they summarize on their own.
 
 ## Activity
 
@@ -165,7 +197,7 @@ What the agent already has — its own skills, connectors, rules and plugins —
 
 ## Memory and routines
 
-Each bot keeps a long-term memory across sessions, which you can read on its **Memory** tab. See [Memory](/docs/memory). Routines, which run a bot on a schedule or from a webhook, are on its **Details** tab, with its work away from the chat. See [Routines](/docs/routines).
+Each bot keeps a long-term memory across sessions, which you can read and edit on its **Memory** tab. See [Memory](/docs/memory). Routines, which run a bot on a schedule or from a webhook, are on its **Details** tab, with its work away from the chat. See [Routines](/docs/routines).
 
 ## Organizing your bots
 
@@ -176,10 +208,10 @@ Each bot keeps a long-term memory across sessions, which you can read on its **M
 - **Search:** iPhone and Android: tap the magnifying glass at the top right of the Bots tab and type part of a name. The list shows the matching bots of every computer it shows, without headings, folded ones included; **Cancel** brings the list back. Desktop: ⌘K (Ctrl+K on Linux and Windows).
 - **Name a computer:** every app shows a computer by its hostname until you name it, which helps when two computers share one. iPhone and Android: in **Manage computers**, touch and hold the computer's card, then **Rename…**. Desktop: the pencil on the computer on the Computers page. Terminal UI: **Computer name** in the command palette. Leave the name empty to go back to the hostname. A Codync Cloud computer is renamed from its **⋯** menu instead.
 - **Computers:** with more than one computer, each has a heading above its bots (unless **Group by computer** is off). Drag a heading (iPhone and Android: touch and hold it first) to move that computer and its bots up or down; this order stays on the device. Click or tap a heading to fold its bots away.
-- **Hide:** iPhone: touch and hold the bot, then **Hide from list**. Desktop: right-click it, then **Hide from sidebar**. A hidden bot sends no notifications. To bring it back:
-  - **iPhone:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap the eye button (**Unhide**) beside the bot under **Hidden bots**.
-  - **Desktop:** open **Settings → General** and click the eye button (**Unhide**) beside the bot under **Hidden bots**.
-  - **Terminal UI:** press Ctrl+K, type `unhide`, and pick **Unhide** followed by the bot's name.
+- **Hide:** iPhone and Android: touch and hold the bot, then **Hide from list**. Desktop: right-click it, then **Hide from sidebar**. A hidden bot sends no notifications. Hidden bots move to the **Hidden** section at the bottom of the Bots list (at the bottom of their computer's bots when the list is grouped by computer), folded until you open it; it shows how many there are, and whether it's open stays on each device (in the terminal UI, until you quit). Open a hidden bot's chat from there as usual. To bring one back:
+  - **iPhone and Android:** open **Hidden**, touch and hold the bot, then **Unhide**.
+  - **Desktop:** open **Hidden**, right-click the bot, then **Unhide**.
+  - **Terminal UI:** open **Hidden** (click its heading, or press `z` on it), select the bot and press `H`, or press Ctrl+K, type `unhide`, and pick **Unhide** followed by the bot's name.
 - **Mark as read:** clears a bot's [dot](/docs/conversations#dots), from the same menus. An [approval card](/docs/conversations#approval-cards) still waiting keeps it amber until you answer it.
 
 ### Sections
@@ -201,10 +233,11 @@ A bot's chat and its agent's session are two different things. The chat is the p
 - **iPhone and Android:** touch and hold the bot in the list, then **New session**.
 - **Desktop:** right-click the bot in the sidebar, then **New session**.
 - **Terminal UI:** press `Ctrl+K` and choose **New session for this bot…**.
+- **Any of them:** send `/new` on its own in the bot's chat (it's in the `/` list too).
 
-Codync asks you to confirm first. A reply the bot is writing stops, and so does a routine run going on in the chat. Messages and follow-ups waiting their turn run in the new session; waiting routine runs still run, each in a session of its own. [Work away from the chat](/docs/conversations#work) keeps going and reports into the new session; tasks the bot added in the reply you cut short are dropped, as with Stop. A group chat has no session of its own, so it has no New session.
+From the menu Codync asks you to confirm first; `/new` starts it right away, since typing it is the ask. Either way the chat shows a **New session** divider where it began: the messages above it stay where they are, but the agent hears none of them. A reply the bot is writing stops, and so does a routine run going on in the chat. Messages and follow-ups waiting their turn run in the new session; waiting routine runs still run, each in a session of its own. [Work away from the chat](/docs/conversations#work) keeps going and reports into the new session; tasks the bot added in the reply you cut short are dropped, as with Stop. A group chat has no session of its own, so it has no New session.
 
-For a Claude Code or Codex bot whose [Summarize long chats](#summarize-long-chats) isn't Auto, Codync also starts a fresh one on its own when a long conversation needs one; the chat then shows a card with a summary you can edit or skip. See [Fresh conversations](/docs/conversations#fresh-conversations). A new session also starts when you change the bot's agent, model or folder. Either way the chat history stays where it is, and so do the bot's memory, settings and files.
+For a bot whose [Summarize long chats](#summarize-long-chats) isn't Auto, Codync also starts a fresh one on its own when a long conversation needs one; the chat then shows a card with a summary you can edit or skip. See [Fresh conversations](/docs/conversations#fresh-conversations). A new session also starts when you change the bot's agent, model or folder. Either way the chat history stays where it is, and so do the bot's memory, settings and files.
 
 ## Delete a bot
 
@@ -245,4 +278,4 @@ Sign in to the app and claim your computer before uploading. Choosing an image o
 
 On iPhone, custom pictures stay still in Live Activities and the Dynamic Island. Built-in characters keep their animations. If a cached custom image cannot load, a still default character takes its place.
 
-In the **Terminal UI**, press Ctrl+O in a bot's settings. Enter a local file path or HTTPS URL, choose original colors, tint, or default, then press Enter. The terminal keeps its text avatar; graphical apps show your image.
+In the **Terminal UI**, press Ctrl+O in a bot's settings. Enter a local file path or HTTPS URL, choose original colors, tint, or default, then press Enter. The terminal keeps the dotted character; graphical apps show your image.

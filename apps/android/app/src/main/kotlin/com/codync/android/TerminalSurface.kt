@@ -76,7 +76,7 @@ private class TerminalWebView(context: android.content.Context) : WebView(contex
 }
 
 /** [focusOnReady]: it takes the keys once loaded (a sign-in); an install's log, folded at first, doesn't. */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled") // The terminal is xterm.js, a script running in the page.
 @Composable internal fun TerminalSurface(modifier: Modifier, ready: (TerminalRenderer) -> Unit,
     input: (ByteArray) -> Unit, resized: (Int, Int) -> Unit, failure: () -> Unit,
     openLink: (Uri) -> Unit = {}, copy: (String) -> Unit = {}, created: (TerminalRenderer) -> Unit = {}, focusOnReady: Boolean = true) {

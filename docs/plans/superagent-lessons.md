@@ -5,19 +5,20 @@ Design" (2026-10-31; English translation at offloop.org/learn/exploring-deepseek
 prototype `deepseek-ai/dsh-superagent-prototype` (`docs/003-execution.md` for worker slots). Comparison page:
 https://claude.ai/artifact/987JgRa2UKyn26UoVrBCwz
 
-Codync already has the two layers ([work](../features/work.md)): the bot's chat is the Router, its threads are the
-Workers, reports arriving together are one turn (Router batching), `add_task` answers at once (asynchronous calls),
-a restart resumes with a do-not-repeat note, and rate limits rest on fallbacks. Five lessons are taken over:
+Codync already has the two layers ([work](../features/work.md)): the coordinator is the Router, the workers in its
+threads are the Workers, reports arriving together are one turn (Router batching), `add_task` answers at once
+(asynchronous calls), a restart resumes with a do-not-repeat note, and rate limits rest on fallbacks. Five lessons
+are taken over:
 
 | # | Lesson | Super-agent | Codync before | Codync now |
 |---|---|---|---|---|
 | 1 | Watchdog | An external control loop judges whether Workers make progress or drift | An hourly look at whether a thread's process is still there | Three layers, below |
-| 2 | The Router doesn't do work | The Router has routing tools only (no Bash); prompt-only delegation was slow and unstable (p95 29.5 vs 15.7 min) | One line each turn (`work::EACH_TURN`) asks the chat to hand work on | Unchanged: not built ([§2](#2-the-chat-hands-work-on)); the spike found a refusal reaches the user as a question or a card, not a task |
-| 3 | Direct delivery | Later events of a Thread go straight to the subscribed Worker | The chat could only replace a working task (its session closes) or queue more | `tell_thread`: the chat passes words to a working thread, at its next step |
+| 2 | The Router doesn't do work | The Router has routing tools only (no Bash); prompt-only delegation was slow and unstable (p95 29.5 vs 15.7 min) | One line each turn (`work::EACH_TURN`) asks the coordinator to hand work on | Unchanged: not built ([§2](#2-the-chat-hands-work-on)); the spike found a refusal reaches the user as a question or a card, not a task |
+| 3 | Direct delivery | Later events of a Thread go straight to the subscribed Worker | The coordinator could only replace a working task (its session closes) or queue more | `tell_thread`: the coordinator passes words to a working thread's worker, at its next step |
 | 4 | A seat is given up while a person decides | A handoff to a person frees the worker slot; a person's message has one extra slot | A thread waiting on an approval held its seat | Reverted in 2.55.0: it lent its seat, and the answer took the bot one past `maxThreads` ("6 working; at most 5"), which users read as a broken limit. It keeps its seat again |
-| 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the chat couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time, over the last 30 days; ended threads are kept until the computer's Delete old threads |
+| 5 | Chain of Recall | Objects carry the ids of related ones, read one hop at a time | Ended tasks were deleted after 7 days; the coordinator couldn't read a thread | `recall_task` reads a task, its related ids and its thread a page at a time, over the last 30 days; ended threads are kept until the computer's Delete old threads |
 
-A sixth came from the same idea (the Router and the Workers needn't be one model): **Advisor mode**, below.
+A sixth came from the same idea (the Router and the Workers needn't be one model): **Thread settings**, below.
 
 Not taken (yet): event triggers from outside sources (GitHub, email) with code-then-model filtering, acting in
 advance, and moving the agent loop off the user's computer.
@@ -41,7 +42,8 @@ All three layers are built ([watchdog](../features/work.md#watchdog)).
   to the bot's own chat as a host turn, with the task and what shows it stuck (the repeated call, the failed calls,
   the minutes without a step); the bot reads its steps with `recall_task` and decides with the tools it
   has (`tell_thread` to nudge, `steer_task` to start again or stop) and answers `(pass)` when it is fine. Each thread
-  is looked at by the bot at most once an hour.
+  is looked at by the bot at most once a look (every 5 minutes), or as seldom as the bot's **Space out watchdog
+  wake-ups** says when the user turns it on ([usage brakes](../features/usage-limits.md#usage-brakes)).
 
 ## 2. The chat hands work on
 
@@ -80,9 +82,9 @@ read whole) for the archive (`work/archive.rs`), which `recall_task` reads too (
 its threads are kept until the computer's `threadKeepDays` ([older threads](../features/work.md#older-threads)).
 `work_recalled` counts its use.
 
-## 6. Advisor mode
+## 6. Thread settings
 
-Bot settings → Agent → Advisor mode: the bot's threads run on an agent of their own, with their own fallbacks, while
+Bot settings → Agent → Thread settings: the bot's threads run on an agent of their own, with their own fallbacks, while
 the chat stays on the bot's agent (a strong model that plans and routes, a cheaper or faster one that does the work, or
 another vendor's). `BotConfig.thread_agent` (none: off) and `thread_fallbacks`; `agent::fallback::threads` is the bot
 as its threads run it (that agent, model and login, its fallbacks, Auto for a mode the chat's agent named). Every
@@ -104,11 +106,11 @@ me git diff" in the chat, its edit and shell cards refused:
   added, after a confused "refused" reply.
 - **Codex.** In its `read-only` mode, the mode that would hold it, Codync's own tools (`add_task`, `send_message`) each
   raise a card; in `auto` they don't. A refused card ends its turn, and a message steered into that turn was lost:
-  a Codex bug, now patched for every chat (a re-queue, [codex-acp](../upstream-agents/codex-acp.md)).
+  a Codex bug, now patched for every chat (a re-queue, [Codex](../upstream-agents/codex.md)).
 - **What the chat did is what `EACH_TURN` asks.** A two-call edit is "work of a few tool calls", which the chat may do
   itself; the failure that prompt was written for (2026-11-15: 90 seconds of reading in the chat's turn) is reading,
   which a lowered mode allows anyway.
-- **Advisor mode, same agent and a lighter model** (Sonnet chat, Haiku threads): the task's thread forked from the
+- **Thread settings, same agent and a lighter model** (Sonnet chat, Haiku threads): the task's thread forked from the
   chat's session (`start: fork`), switched to Haiku (it wrote `claude-haiku-5-5` when asked for its model id) and
   reported. Not tried: a threads' model with a smaller context window than the chat's.
 

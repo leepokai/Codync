@@ -18,8 +18,8 @@ const FORMATS: [(&str, &str); 3] = [
 ];
 const VERSION: u64 = 1;
 const MAX_MANIFEST: u64 = 8 * 1024 * 1024;
-const MAX_BOTS: usize = 200;
-const MAX_ROUTINES: usize = 64;
+pub const MAX_BOTS: usize = 200;
+pub const MAX_ROUTINES: usize = 64;
 pub const MAX_MEMORIES: usize = 512;
 const MAX_MEMORY_CHARS: usize = 2_000;
 
@@ -31,6 +31,8 @@ pub struct Plan {
     pub bots: Vec<Bot>,
     pub groups: Vec<Group>,
     pub warnings: Vec<String>,
+    /// The agents and group chats of the file that won't come over (read or imported), by name.
+    pub failed: Vec<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -167,26 +169,44 @@ pub fn read(archive: &mut Archive, now: i64) -> Result<Plan> {
         ..Plan::default()
     };
     let agents = manifest["agents"].as_array().map_or(&[][..], Vec::as_slice);
+    capped("The export", agents.len(), MAX_BOTS, "agents", &mut plan.warnings);
+    plan.failed.extend(agents.iter().skip(MAX_BOTS).map(label));
     for raw in agents.iter().take(MAX_BOTS) {
         match bot(archive, raw, now, &mut plan.warnings) {
             Ok(bot) if plan.bots.iter().any(|b| b.key == bot.key) => {
                 plan.warnings.push(format!("Left out a second agent with the key {}", bot.key));
             }
             Ok(bot) => plan.bots.push(bot),
-            Err(e) => plan.warnings.push(format!("Left out the agent {}: {e:#}", label(raw))),
+            Err(e) => {
+                plan.warnings.push(format!("Left out the agent {}: {e:#}", label(raw)));
+                plan.failed.push(label(raw));
+            }
         }
     }
     sections(&manifest["settings"]["sidebarSections"], &mut plan.bots);
-    for raw in manifest["channels"].as_array().into_iter().flatten().take(MAX_BOTS) {
+    let channels = manifest["channels"].as_array().map_or(&[][..], Vec::as_slice);
+    capped("The export", channels.len(), MAX_BOTS, "group chats", &mut plan.warnings);
+    plan.failed.extend(channels.iter().skip(MAX_BOTS).map(label));
+    for raw in channels.iter().take(MAX_BOTS) {
         match group(raw, &plan.bots, now, &mut plan.warnings) {
             Ok(group) => plan.groups.push(group),
-            Err(e) => plan.warnings.push(format!("Left out the group chat {}: {e:#}", label(raw))),
+            Err(e) => {
+                plan.warnings.push(format!("Left out the group chat {}: {e:#}", label(raw)));
+                plan.failed.push(label(raw));
+            }
         }
     }
     if plan.bots.is_empty() {
         bail!("the export has no agent Codync can import{}", first_warning(&plan.warnings));
     }
     Ok(plan)
+}
+
+/// A warning when `owner`'s list of `count` items is more than the first `max` an import reads (said on export too).
+pub(super) fn capped(owner: &str, count: usize, max: usize, what: &str, warnings: &mut Vec<String>) {
+    if count > max {
+        warnings.push(format!("{owner}: an import reads only the first {max} of its {count} {what}"));
+    }
 }
 
 fn first_warning(warnings: &[String]) -> String {
@@ -224,6 +244,7 @@ fn bot(archive: &Archive, raw: &Value, now: i64, warnings: &mut Vec<String>) -> 
             warnings.push(format!("{name}: left out the skill {path}, which has no SKILL.md"));
         }
     }
+    capped(&name, raw.routines.len() + raw.one_time_routines.len(), MAX_ROUTINES, "routines", warnings);
     let routines = raw.routines.iter().chain(&raw.one_time_routines);
     Ok(Bot {
         description: described(&raw.title, &raw.description),
@@ -233,7 +254,7 @@ fn bot(archive: &Archive, raw: &Value, now: i64, warnings: &mut Vec<String>) -> 
         avatar_shape: raw.avatar_shape.filter(|s| crate::store::AVATAR_SHAPES.contains(&s.as_str())),
         skills,
         routines: routines.take(MAX_ROUTINES).filter_map(|r| routine(&name, r, now, warnings)).collect(),
-        memories: memories(raw.memories, MAX_MEMORIES),
+        memories: memories(raw.memories, &name, warnings),
         files,
         section: None,
         key,
@@ -257,10 +278,11 @@ fn group(raw: &Value, bots: &[Bot], now: i64, warnings: &mut Vec<String>) -> Res
     if members.is_empty() {
         bail!("none of its agents are in the export");
     }
+    capped(&name, raw.routines.len(), MAX_ROUTINES, "routines", warnings);
     Ok(Group {
         description: described(&raw.title, &raw.instructions),
         routines: raw.routines.iter().take(MAX_ROUTINES).filter_map(|r| routine(&name, r, now, warnings)).collect(),
-        memories: memories(raw.memories, MAX_MEMORIES),
+        memories: memories(raw.memories, &name, warnings),
         members,
         key,
         name,
@@ -288,14 +310,18 @@ fn described(title: &str, instructions: &str) -> String {
     [title.trim(), instructions.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
-fn memories(raw: Vec<RawMemory>, max: usize) -> Vec<String> {
-    raw.into_iter()
+/// `owner`'s memories that fit, the first `MAX_MEMORIES` of them.
+fn memories(raw: Vec<RawMemory>, owner: &str, warnings: &mut Vec<String>) -> Vec<String> {
+    let mut memories: Vec<String> = raw
+        .into_iter()
         .map(|m| match m {
             RawMemory::Text(text) | RawMemory::Item { text } => one_line(&text),
         })
         .filter(|t| !t.is_empty() && t.chars().count() <= MAX_MEMORY_CHARS)
-        .take(max)
-        .collect()
+        .collect();
+    capped(owner, memories.len(), MAX_MEMORIES, "memories", warnings);
+    memories.truncate(MAX_MEMORIES);
+    memories
 }
 
 /// The transfer file's sidebar sections, onto the bots they hold.

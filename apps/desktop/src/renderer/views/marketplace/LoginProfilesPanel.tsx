@@ -21,12 +21,14 @@ type ProfileRoute = { kind: 'signIn'; loginProfile: string } | { kind: 'keys'; l
  * bot's "Add login profile…" or the model panel). The agent's own setup (install, its default sign-in) stays in its
  * sheet, which `onAgent` opens.
  */
-export function LoginProfilesPanel({ agents, query, focus, onAgent }: {
+export function LoginProfilesPanel({ agents, query, focus, focusLogin, onAgent }: {
   agents: Backend[]
   query: string
   focus?: string
+  focusLogin?: string
   onAgent: (backend: Backend) => void
 }) {
+  const store = useStore()
   const tr = useTr()
   const list = useRef<HTMLDivElement>(null)
   const shown = agents.filter((b) => b.loginProfiles !== undefined && (b.installed === true || b.available))
@@ -34,13 +36,13 @@ export function LoginProfilesPanel({ agents, query, focus, onAgent }: {
     if (focus) list.current?.querySelector(`[data-agent="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' })
   }, [focus])
   return (
-    <div ref={list} className="market-panel-scroll fade-in">
+    <div ref={list} className="market-panel-scroll scroll-edges fade-in">
       {shown.length === 0 ? (
         <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agent here takes login profiles yet.')}</Text>
       ) : (
         <div className="login-profiles-panel">
           <Text size="footnote" tone="secondary">{tr('A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.')}</Text>
-          {shown.map((b) => <AgentLogins key={b.id} backend={b} onAgent={() => onAgent(b)} />)}
+          {shown.map((b) => <AgentLogins key={`${store.computer.id}:${b.id}`} backend={b} startLogin={focus === b.id ? focusLogin : undefined} onAgent={() => onAgent(b)} />)}
         </div>
       )}
     </div>
@@ -48,7 +50,7 @@ export function LoginProfilesPanel({ agents, query, focus, onAgent }: {
 }
 
 /** One agent's login profiles, with the sheets they open. */
-function AgentLogins({ backend, onAgent }: { backend: Backend; onAgent: () => void }) {
+function AgentLogins({ backend, startLogin, onAgent }: { backend: Backend; startLogin?: string; onAgent: () => void }) {
   const store = useStore()
   const tr = useTr()
   const [route, setRoute] = useState<ProfileRoute | null>(null)
@@ -101,7 +103,7 @@ function AgentLogins({ backend, onAgent }: { backend: Backend; onAgent: () => vo
       </LoginProfiles>
       {/* Read from the user's home. An account profile's folder links or copies that same setup before each start,
           and an API key profile runs on the home itself, so every login brings the same. */}
-      <AgentBrings backendId={backend.id} title="Brought in by default" />
+      <AgentBrings backendId={backend.id} title="Brought in by default" mcp={backend} startLogin={startLogin} />
       <FormSheet open={route !== null} onClose={close} width={560} height={560} fixed>
         {route?.kind === 'signIn' ? <SetupTerminalView backend={backend} method={null} loginProfile={route.loginProfile} back={close} />
           : route?.kind === 'keys' ? <LoginProfileKeys backend={backend} loginProfile={route.loginProfile} back={close} />

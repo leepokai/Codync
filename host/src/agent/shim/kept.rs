@@ -1,5 +1,5 @@
-//! The turns a host left running in their agents' shims as it stopped: a record per bot says which shim holds it,
-//! until the next host's actor for that bot takes it over.
+//! The agents a host left running in their shims as it stopped, mid-turn or idle: a record per bot says which shim
+//! holds it, until the next host's actor for that bot takes it over.
 
 use super::{Unavailable, dir, enabled};
 use crate::LockExt;
@@ -19,16 +19,17 @@ use std::time::Duration;
 const UNCLAIMED: Duration = Duration::from_mins(2);
 const RECORD: &str = "agent.kept.";
 
-/// A bot's turn the host left running in its agent's shim as it stopped.
+/// A bot's agent the host left running in its shim as it stopped: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
     pub socket: PathBuf,
     /// The last line of the agent's the host handled.
     pub ack: u64,
     /// The turn's `session/prompt`.
-    pub prompt: i64,
+    pub prompt: Option<i64>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
-    pub turn: i64,
+    pub turn: Option<i64>,
+    /// The turn's session; an idle agent's, the bot's own session.
     pub session: String,
     pub backend: String,
     /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
@@ -44,10 +45,21 @@ pub(crate) struct Kept {
     pub plan_entry: Option<String>,
     pub sent: Vec<String>,
     pub last_text: Option<String>,
+    /// The text entries the attempt streamed this turn, oldest first (`Actor::turn_notes`): a takeover quotes the
+    /// last of them.
+    #[serde(default)]
+    pub turn_notes: Vec<String>,
+    /// The opening of what the agent streamed this turn (`Actor::agent_text`): a limit notice there makes the turn's
+    /// refusal a usage limit, also once this turn is taken over.
+    #[serde(default)]
+    pub agent_text: String,
     pub seg: Option<OpenSeg>,
     pub message: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
+    /// What the agent reported running in the background (a command, a monitor), which it still runs.
+    #[serde(default)]
+    pub background: Vec<crate::hub::BackgroundTask>,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -58,15 +70,18 @@ pub(crate) struct OpenSeg {
     pub text: String,
 }
 
-/// How a kept turn went, for analytics (`turn_kept`).
+/// How a kept agent went, for analytics (`turn_kept`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Keeping {
-    /// This host stopped and left the turn running.
-    Left,
+    /// This host stopped and left the agent running (`idle`: no turn ran).
+    Left { idle: bool },
     /// This host took it over.
-    Adopted,
-    /// It wasn't taken over (or, `NotSaved`, left): the agent was stopped and the turn resumed the old way, if at all.
+    Adopted { idle: bool },
+    /// It wasn't taken over: the agent was stopped and the turn resumed the old way, if at all.
     Failed(Unkept),
+    /// This host stopped and didn't leave it running (`why`), mid-turn or idle (`idle`), with its thread's task still
+    /// working or not (`task`): the agent stopped with the host.
+    Stopped { why: Unkept, idle: bool, task: bool },
     /// Bots' agents run without shims on this host.
     Unavailable(Unavailable),
 }
@@ -82,46 +97,106 @@ pub(crate) enum Unkept {
     ShimGone,
     /// No actor took it in time (the bot was deleted meanwhile).
     Unclaimed,
-    /// A routine run cut off by the restart is resumed instead.
-    Routine,
     /// The bot's actor resumes no turn.
     NotResumed,
     /// The host couldn't save the record as it stopped.
     NotSaved,
     /// The record couldn't be read.
     Unreadable,
+    /// The host stopped while the agent ran without a shim (one didn't start), so the agent stopped with it.
+    Unshimmed,
+    /// The host stopped while something tied the agent to it, so the agent stopped with it.
+    Tied(Tie),
+}
+
+/// What tied an agent to the host that stopped, so it stopped with that host instead of staying in its shim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tie {
+    /// A cloud computer's keeper grants, which end with the host.
+    Grants,
+    /// A turn the next host wouldn't resume (a group's, a workflow step's, one under a network rule's ceiling).
+    NotResumable,
+    /// A card or question waiting on the user.
+    Card,
+    /// A group turn or a workflow step it answers.
+    Request,
+    Compaction,
+    /// A turn the agent began by itself, which no prompt answer ends.
+    AgentTurn,
+    /// A steer whose answer the turn's end waits for.
+    Steer,
+    /// A stop the agent hasn't answered yet.
+    Cancel,
+    /// A switch or restart it is due for (another agent, model or folder, a stale process, a spent session).
+    Restart,
+    /// A session it is opening, or a turn whose prompt hasn't gone out yet.
+    Opening,
+    /// Its session isn't open in it.
+    NoSession,
+    /// A thread's agent whose task ended: the next host takes up no thread without one.
+    NoTask,
+    /// The shim refused to let it go, or its answer arrived as it detached.
+    Detach,
+}
+
+impl Tie {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Grants => "grants",
+            Self::NotResumable => "not_resumable",
+            Self::Card => "card",
+            Self::Request => "request",
+            Self::Compaction => "compaction",
+            Self::AgentTurn => "agent_turn",
+            Self::Steer => "steer",
+            Self::Cancel => "cancel",
+            Self::Restart => "restart",
+            Self::Opening => "opening",
+            Self::NoSession => "no_session",
+            Self::NoTask => "no_task",
+            Self::Detach => "detach",
+        }
+    }
 }
 
 /// Reports `keeping` for a turn on `backend`.
 pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
+    let idle = matches!(
+        keeping,
+        Keeping::Left { idle: true } | Keeping::Adopted { idle: true } | Keeping::Stopped { idle: true, .. }
+    );
     let (outcome, error) = match keeping {
-        Keeping::Left => ("left", None),
-        Keeping::Adopted => ("adopted", None),
-        Keeping::Failed(why) => ("failed", Some(why.name())),
+        Keeping::Left { .. } => ("left", None),
+        Keeping::Adopted { .. } => ("adopted", None),
+        Keeping::Failed(why) | Keeping::Stopped { why, .. } => ("failed", Some(why.name())),
         Keeping::Unavailable(Unavailable::NoCopy) => ("unavailable", Some("no_copy")),
         Keeping::Unavailable(Unavailable::NoStart) => ("unavailable", Some("no_start")),
     };
-    let mut props = Map::from_iter([("outcome".to_owned(), outcome.into())]);
+    let mut props = Map::from_iter([("outcome".to_owned(), outcome.into()), ("idle".to_owned(), idle.into())]);
     if let Some(backend) = backend {
         props.insert("backend".to_owned(), backend.into());
     }
     if let Some(error) = error {
         props.insert("error".to_owned(), error.into());
     }
+    if let Keeping::Stopped { task: true, .. } = keeping {
+        props.insert("task".to_owned(), "working".into());
+    }
     analytics::capture(hub, Event::TurnKept, props);
 }
 
 impl Unkept {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::AgentChanged => "agent_changed",
             Self::NoMark => "no_mark",
             Self::ShimGone => "shim_gone",
             Self::Unclaimed => "unclaimed",
-            Self::Routine => "routine",
             Self::NotResumed => "not_resumed",
             Self::NotSaved => "not_saved",
             Self::Unreadable => "unreadable",
+            Self::Unshimmed => "unshimmed",
+            Self::Tied(tie) => tie.name(),
         }
     }
 }
@@ -209,8 +284,8 @@ mod tests {
         Kept {
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
-            prompt: 7,
-            turn: 2,
+            prompt: Some(7),
+            turn: Some(2),
             session: "s".into(),
             backend: "claude".into(),
             profile: profile.map(str::to_owned),
@@ -220,9 +295,12 @@ mod tests {
             plan_entry: None,
             sent: Vec::new(),
             last_text: None,
+            turn_notes: Vec::new(),
+            agent_text: String::new(),
             seg: None,
             message: None,
             renamed: None,
+            background: Vec::new(),
         }
     }
 
@@ -239,5 +317,14 @@ mod tests {
         saved.as_object_mut().unwrap().remove("profile");
         let read: Kept = serde_json::from_value(saved).unwrap();
         assert_eq!(read.profile, None);
+    }
+
+    #[test]
+    fn a_turn_record_from_before_idle_agents_still_reads() {
+        let mut saved = serde_json::to_value(kept(None)).unwrap();
+        saved.as_object_mut().unwrap().remove("background");
+        let read: Kept = serde_json::from_value(saved).unwrap();
+        assert_eq!((read.prompt, read.turn), (Some(7), Some(2)));
+        assert_eq!(read.background, Vec::new());
     }
 }

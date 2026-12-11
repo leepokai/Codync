@@ -47,7 +47,7 @@ import kotlin.coroutines.resumeWithException
 /**
  * One live view of the computer's screen (CodyncUI `ScreenSession`): a WebRTC peer that receives
  * the display as H.264 and sends input over two data channels (`input` reliable, `input-fast`
- * unordered for pointer moves). Signaling negotiates trickle ICE, with complete-SDP fallback
+ * unordered for pointer moves and scrolls). Signaling negotiates trickle ICE, with complete-SDP fallback
  * for older hosts/helpers. Lives on the main thread; WebRTC callbacks hop onto it.
  */
 class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
@@ -311,7 +311,7 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
                     Log.i("CodyncScreen", "screen reconnect failed: ${error.message}")
                     // The host answers most errors with 400 (a restarting helper, a replaced session): only a denial or a
                     // required update ends recovery early, and the last attempt fails at once, as on the iPhone.
-                    if ((error is HostError && error.status in screenTerminalStatuses) || recoveryAttempts >= 3) {
+                    if ((error is HostError && error.isTerminal) || recoveryAttempts >= 3) {
                         close()
                         phase = Phase.Failed(lastError ?: "Couldn't reconnect to the remote screen.")
                         return@launch
@@ -360,10 +360,14 @@ class ScreenSession(private val store: AppStore, display: ScreenDisplay?) {
 
     // MARK: input
 
-    /** Sends one input event (display points). Pointer moves go unordered: a late move is useless. */
+    /**
+     * Sends one input event (display points). Pointer moves and scrolls go unordered: a late move is useless and
+     * a lost scroll step costs less than one stuck behind a lost packet. Clicks and keys stay reliable.
+     */
     fun send(event: JsonObject) {
-        val move = event["type"]?.jsonPrimitive?.content == "move"
-        val channel = (if (move && fast?.state() == DataChannel.State.OPEN) fast else reliable) ?: return
+        val type = event["type"]?.jsonPrimitive?.content
+        val lossy = type == "move" || type == "scroll"
+        val channel = (if (lossy && fast?.state() == DataChannel.State.OPEN) fast else reliable) ?: return
         if (channel.state() != DataChannel.State.OPEN) return
         channel.send(DataChannel.Buffer(ByteBuffer.wrap(event.toString().toByteArray()), false))
     }

@@ -7,7 +7,7 @@ The host, `codync-host`, runs on any 64-bit Linux machine, including a home serv
 | x86_64 or arm64 Linux | Release builds exist for both. The distribution doesn't matter: the host is a static binary. |
 | `ca-certificates` | For HTTPS. Normal VM images have it. Bare container images need `apt-get install ca-certificates`; without it every command stops with `TLS setup failed: install the ca-certificates package`. |
 | systemd | Only for running the host as a background service. Without systemd, run `codync-host serve` under your own supervisor. |
-| Node.js (optional) | Claude Code, Codex and Pi run through adapters started with `npx`. Without Node, an agent's setup offers to add Codync's own copy (on glibc distributions; over SSH, run `codync-host node`). On musl distributions such as Alpine, install Node.js yourself. |
+| Node.js (optional) | Pi runs through an adapter started with `npx` (Claude Code and Codex need only their own CLI). Without Node, an agent's setup offers to add Codync's own copy (on glibc distributions; over SSH, run `codync-host node`). On musl distributions such as Alpine, install Node.js yourself. |
 | Your agents, signed in | The host runs the agent CLIs installed on this machine with their own logins. Sign in over SSH (`claude`, `codex login`, …) as the same user that runs the host. |
 
 ## Install
@@ -25,6 +25,7 @@ codync-host status
 - The script puts `codync-host` in `~/.local/bin` (`/usr/local/bin` as root; set `CODYNC_BIN_DIR` to choose), checks its checksum, and restarts the service when you run it again to upgrade.
 - `codync-host install` sets up a systemd user service and saves your current `PATH` into it, so install Node and your agents first. If you add an agent later and the host doesn't find it, run `codync-host install` again.
 - Run `codync-host install` from a real login session (an SSH login, not `sudo su user`), or systemd can't reach your user's services.
+- Each user on a computer runs their own host, and two can't share a port. When another user's host already holds 19222, `codync-host install` says so; install yours on a free port with `codync-host install --port 19223` and open it with `codync-host tui --port 19223`. The terminal UI says the same when it reaches a host that refuses your token, and then doesn't offer **I** (installing again can't take the port).
 
 `--host-only` also works on a Mac without a display.
 
@@ -109,7 +110,7 @@ codync-host devices revoke <key>     # removes one; it disconnects at once
 
 ## Limits on a headless server
 
-- **Remote screen and computer use need a display.** They work on a desktop session or a plain X server, a virtual one included (Xvfb, with `DISPLAY` set in the host's service environment). They turn on only while a display runs, so on a server without one they stay off and nothing else is affected. The screen helper needs glibc 2.39 or newer and GStreamer 1.22 or newer with the base, good and bad plugins; a desktop with a screen-sharing dialog (GNOME, KDE) also needs PipeWire and xdg-desktop-portal. Codync Cloud computers get a display by themselves. See [Computer use](/docs/computer-use).
+- **Remote screen and computer use need a display.** They work on a desktop session or a plain X server, a virtual one included (Xvfb, with `DISPLAY` set in the host's service environment). They turn on only while a display runs, so on a server without one they stay off and nothing else is affected. The screen helper needs glibc 2.39 or newer and GStreamer 1.22 or newer with the base, good and bad plugins (plus the ugly plugins for the x264 encoder on a computer without a hardware H.264 encoder, and the libnice plugin: on Debian and Ubuntu, `gstreamer1.0-plugins-ugly` and `gstreamer1.0-nice`); a desktop with a screen-sharing dialog (GNOME, KDE) also needs PipeWire and xdg-desktop-portal. Codync Cloud computers get a display by themselves. See [Computer use](/docs/computer-use).
 - **Saved secrets need a keyring.** Connector credentials, voice API keys and agent API keys are encrypted with a key kept in the Secret Service (for example GNOME Keyring). The host's user needs a session D-Bus and an unlocked Secret Service; without one, saving such a secret fails with an error, and new bots start with no connectors turned on. If the keyring is locked, the host shows its unlock prompt for a minute and then gives the same error; on a server nobody logs in to graphically, unlock the keyring yourself (for example `gnome-keyring-daemon --unlock`) or give it an empty password. Codync never falls back to storing them in plain text.
 - **No desktop app on the server itself.** The Linux desktop app needs a graphical session. Use the phone, the desktop app on another computer over SSH, or the terminal UI.
 - **Keeping the machine awake does nothing.** VMs don't sleep; if the host can't hold off sleep, it only logs a warning.

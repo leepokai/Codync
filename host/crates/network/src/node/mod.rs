@@ -367,13 +367,13 @@ impl Node {
             Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
             Ok(Response::Later { reason }) if local => bail!("{reason}"),
             Ok(Response::Later { reason }) => {
-                tracing::info!(to = %name(&id), reason, "queued for a computer that is starting");
+                tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
                 self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }
             Ok(_) => bail!("{} gave an unexpected answer", name(&id)),
             Err(e) => {
-                tracing::info!(to = %name(&id), error = format!("{e:#}"), "queued for a computer that is away");
+                tracing::debug!(to = %name(&id), error = format!("{e:#}"), "queued for a computer that is away");
                 self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }

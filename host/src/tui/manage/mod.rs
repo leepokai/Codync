@@ -10,18 +10,22 @@ mod computer;
 mod dev_servers;
 mod fields;
 mod gear;
+mod gear_mcp;
 mod icons;
 mod library;
 mod login_keys;
 mod market;
 mod mcp_access;
 mod memory;
+mod memory_edit;
+mod memory_import;
 mod network;
 mod network_assistants;
 mod network_rules;
 mod network_setup;
 mod older;
 mod pages;
+mod plan;
 mod replies;
 mod routines;
 mod scroll;
@@ -39,6 +43,7 @@ pub use analytics::AnalyticsSheet;
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
+pub use gear_mcp::{Mcp, McpState, ago};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
@@ -48,11 +53,14 @@ pub use mcp_access::{
     days_left as mcp_days_left,
 };
 pub use memory::{MemoryMode, MemorySheet, Section};
+pub use memory_edit::MemoryEdit;
+pub use memory_import::{IMPORT_TYPES, Import};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
 pub use older::OlderThreads;
 pub use pages::Page;
+pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
@@ -81,6 +89,14 @@ pub enum Reply {
     MemorySaved(String),
     /// A note the bot's memory sheet has open.
     MemoryFile(String),
+    /// One of the user's own edits to that bot's memory (`editMemoryLine`, `saveMemoryFile`, …).
+    MemoryEdited(String),
+    /// A note fetched to open in its editor.
+    MemoryNote(String),
+    /// Claude Code's notes the bot could bring in (`memoryImportSources`).
+    MemoryImportSources(String),
+    /// `importMemory` for that bot.
+    MemoryImported(String),
     Routines(String),
     /// A page of a bot's older threads (`olderThreads`), for that request (`older::ask`).
     OlderThreads(String, u64),
@@ -91,6 +107,8 @@ pub enum Reply {
     Library(String),
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
+    /// What one login of an agent brings in MCP servers (`agentMcp`): the agent and the login asked for.
+    Mcp(String, Option<String>, u64),
     /// A routine's webhook URL and key: copied as a ready-to-run curl.
     Webhook,
     /// A bot conversation's fetched history.
@@ -102,6 +120,8 @@ pub enum Reply {
     CallEntries(String),
     /// A thread's transcript (`threadEntries`), by thread id.
     ThreadEntries(String),
+    /// `readPlan` for a plan thread's sheet, by the plan's task id.
+    Plan(String),
     /// `send` to a task's thread (the task's id; its thread may change meanwhile): its draft leaves the composer once
     /// the host has the message.
     ThreadSent(String),
@@ -336,6 +356,8 @@ pub enum Submit {
         login_profile: String,
         saved: Vec<String>,
     },
+    /// A bot's memory: a fact's line or a note.
+    Memory(MemoryEdit),
 }
 
 /// A few labeled text fields: an agent's keys, a connector's setup, a pasted MCP config.

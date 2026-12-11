@@ -24,11 +24,6 @@ pub fn session_proves_sign_in(id: &str) -> bool {
     id != "workbuddy"
 }
 
-/// Whether Codync offers harness `id` here: the app is built for macOS and Windows only.
-pub(super) fn offered(id: &str) -> bool {
-    id != "workbuddy" || cfg!(any(target_os = "macos", windows))
-}
-
 /// The bundled CLI is a Node script (`#!/usr/bin/env node`): it runs on the computer's Node, or Codync's.
 pub(super) fn runs_on_node(id: &str) -> bool {
     id == "workbuddy"

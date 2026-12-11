@@ -1,8 +1,13 @@
-/* An agent's logo as a mask over its color (which can be a gradient, as agentTint's are). */
+/* An agent's logo as a mask over its color (which can be a gradient, as agentPaint's are). */
 .agent-icon {
   display: inline-block;
   flex: none;
   -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
+}
+
+/* A logo that paints its own colors, instead of a one-color mask. */
+.agent-picture {
+  object-fit: contain;
 }

@@ -19,7 +19,7 @@ function threadModes(botId: string, title: string) {
   const lines = (file: string) => existsSync(join(workspace(botId), file))
     ? readFileSync(join(workspace(botId), file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
     : []
-  const session = lines('prompts.jsonl').find((p) => p.text.includes('[Task]') && p.text.includes(`"${title}"`))?.session
+  const session = lines('prompts.jsonl').find((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))?.session
   if (!session) return []
   return lines('modes.jsonl').filter((m) => m.session === session).map((m) => `${m.mode}:${m.inTurn}`)
 }
@@ -56,7 +56,7 @@ test("a bot's Permissions reach its task threads, also while they work", async (
     writeFileSync(join(workspace(botId), 'release-asks'), '')
     const card = page.locator('.permission-card', { hasText: 'Work · Asks' })
     await expect(card).toBeVisible()
-    await card.getByRole('button', { name: 'Allow once' }).click()
+    await card.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(page.locator('.transcript')).toContainText('Report Asks')
 
     // And to Bypass permissions while one works: it switches mid-turn and asks nothing.

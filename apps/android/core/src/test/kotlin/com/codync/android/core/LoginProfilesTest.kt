@@ -74,8 +74,8 @@ class LoginProfilesTest {
     @Test fun theDraftSendsItsLoginProfileAndAnExplicitNullForTheComputersLogin() {
         val bot = HostClient.decode(WireJson.decodeFromString("""{"id":"b","name":"Scout","backend":"claude","loginProfile":"a1"}"""))
         val draft = BotDraft.from(bot)
-        assertEquals(JsonPrimitive("a1"), draft.body()["loginProfile"])
-        assertEquals(JsonNull, draft.copy(loginProfile = null).body()["loginProfile"])
+        assertEquals(JsonPrimitive("a1"), draft.body(null)["loginProfile"])
+        assertEquals(JsonNull, draft.copy(loginProfile = null).body(null)["loginProfile"])
         assertNull(draft.withAgent(Login("codex")).loginProfile)
         assertFalse("\"loginProfile\"" in draft.template())
     }

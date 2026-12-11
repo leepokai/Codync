@@ -27,7 +27,6 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until, timeout};
-use x25519_dalek::StaticSecret;
 
 /// Largest WebSocket message accepted (and the Cloudflare limit); 256 KiB chunks fit.
 pub const MAX_WS_MESSAGE: usize = 1 << 20;
@@ -217,6 +216,26 @@ pub async fn run(hub: Arc<Hub>, t: Transport, kind: ChannelKind) {
     }
 }
 
+/// Why a `hello` got no `welcome` (`channel_handshake_failed.reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandshakeFailure {
+    /// A `hello` of another handshake version: a phone or desktop app from before X-Wing.
+    UnsupportedVersion,
+    /// Missing or ill-sized `ek`, `n` or `sig`, or an `ek` that isn't an X-Wing key.
+    Malformed,
+    BadSignature,
+}
+
+impl HandshakeFailure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UnsupportedVersion => "unsupported_version",
+            Self::Malformed => "malformed",
+            Self::BadSignature => "bad_signature",
+        }
+    }
+}
+
 struct Handshake {
     key: String,
     keys: crypto::Keys,
@@ -225,7 +244,15 @@ struct Handshake {
 }
 
 async fn send_reject(out: &mpsc::Sender<Out>, code: RejectCode) {
-    let _ = out.send(Out::Msg(json!({"t": "reject", "code": code, "message": code.message()}))).await;
+    let mut reject = json!({"t": "reject", "code": code, "message": code.message()});
+    if code == RejectCode::UnsupportedVersion {
+        // Unsigned, so only a hint: a client from before the X-Wing handshake can't read the
+        // `hello` that names these, and a newer client tells "update this app" from "update the
+        // computer" by them (a host from before them sends neither).
+        reject["version"] = env!("CARGO_PKG_VERSION").into();
+        reject["minApp"] = crate::compat::MIN_APP.into();
+    }
+    let _ = out.send(Out::Msg(reject)).await;
     let _ = out.send(Out::Close(code.close_code(), "rejected")).await;
 }
 
@@ -255,7 +282,8 @@ async fn handshake(
         protocol_error().await;
         return None;
     }
-    if hello["v"] != 1 {
+    if hello["v"] != crypto::HANDSHAKE_VERSION {
+        crate::analytics::handshake_failed(hub, &dk, HandshakeFailure::UnsupportedVersion);
         send_reject(out, RejectCode::UnsupportedVersion).await;
         return None;
     }
@@ -284,25 +312,27 @@ async fn handshake(
     };
     let field = |k: &str| hello[k].as_str().unwrap_or_default();
     let (Ok(ek_d), Ok(n), Ok(sig)) =
-        (crypto::unb64_n::<32>(field("ek")), crypto::unb64_n::<32>(field("n")), crypto::unb64_n::<64>(field("sig")))
+        (crypto::unb64(field("ek")), crypto::unb64_n::<32>(field("n")), crypto::unb64_n::<64>(field("sig")))
     else {
+        crate::analytics::handshake_failed(hub, &dk, HandshakeFailure::Malformed);
         protocol_error().await;
         return None;
     };
     let cid = hub.identity.cid_raw();
     if crypto::verify(&dk_raw, &crypto::hs1_input(&cid, &dk_raw, &ek_d, &n), &sig).is_err() {
+        crate::analytics::handshake_failed(hub, &dk, HandshakeFailure::BadSignature);
         send_reject(out, RejectCode::BadSignature).await;
         return None;
     }
-    let ek_h = StaticSecret::from(crypto::random::<32>());
-    let ek_h_pub = crypto::x25519_pub(&ek_h);
-    let Ok(shared) = crypto::x25519(&ek_h, &ek_d) else {
+    // A signed `ek` that isn't an X-Wing key: a client that signs but can't build one.
+    let Ok((ct, shared)) = crypto::kem_encapsulate(&ek_d) else {
+        crate::analytics::handshake_failed(hub, &dk, HandshakeFailure::Malformed);
         protocol_error().await;
         return None;
     };
-    let th = crypto::transcript_hash(&cid, &dk_raw, &ek_d, &n, &ek_h_pub);
-    let welcome =
-        json!({"t": "welcome", "v": 1, "ek": crypto::b64(&ek_h_pub), "sig": crypto::b64(&hub.identity.sign(&th))});
+    let th = crypto::transcript_hash(&cid, &dk_raw, &ek_d, &n, &ct);
+    let welcome = json!({"t": "welcome", "v": crypto::HANDSHAKE_VERSION, "ct": crypto::b64(&ct),
+        "sig": crypto::b64(&hub.identity.sign(&th))});
     if out.send(Out::Msg(welcome)).await.is_err() {
         return None;
     }
@@ -579,24 +609,24 @@ mod tests {
         }
 
         async fn hello(&mut self, hub: &Hub, pair: bool) -> Out {
-            let ek = StaticSecret::from(crypto::random::<32>());
-            let ek_pub = crypto::x25519_pub(&ek);
+            let ek = crypto::KemSecret::generate();
+            let ek_pub = ek.public();
             let n = crypto::random::<32>();
             let dk = self.key.verifying_key().to_bytes();
             let cid = hub.identity.cid_raw();
             let sig = crypto::sign(&self.key, &crypto::hs1_input(&cid, &dk, &ek_pub, &n));
-            let hello = json!({"t": "hello", "v": 1, "dk": self.dk(), "ek": crypto::b64(&ek_pub),
+            let hello = json!({"t": "hello", "v": 2, "dk": self.dk(), "ek": crypto::b64(&ek_pub),
                 "n": crypto::b64(&n), "sig": crypto::b64(&sig), "pair": pair});
             self.tx.send(hello).await.unwrap();
             let out = self.next().await;
             if let Out::Msg(w) = &out
                 && w["t"] == "welcome"
             {
-                let ek_h: [u8; 32] = crypto::unb64_n(w["ek"].as_str().unwrap()).unwrap();
-                let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ek_h);
+                let ct = crypto::unb64(w["ct"].as_str().unwrap()).unwrap();
+                let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ct);
                 crypto::verify(&hub.identity.sign_pub(), &th, &crypto::unb64_n(w["sig"].as_str().unwrap()).unwrap())
                     .expect("welcome is signed by the host");
-                let keys = crypto::channel_keys(&crypto::x25519(&ek, &ek_h).unwrap(), &th);
+                let keys = crypto::channel_keys(&ek.decapsulate(&ct).unwrap(), &th);
                 self.sealer = Some(Sealer::new(keys.d2h));
                 self.opener = Some(Opener::new(keys.h2d, 16 << 20));
             }
@@ -735,10 +765,38 @@ mod tests {
         ));
         let dk = crypto::b64(SigningKey::from_bytes(&[1; 32]).verifying_key().as_bytes());
         // A garbage key and signature: only a pre-crypto check can answer pairingClosed.
-        tx.send(json!({"t": "hello", "v": 1, "dk": dk, "ek": "x", "n": "x", "sig": "x", "pair": true})).await.unwrap();
+        tx.send(json!({"t": "hello", "v": 2, "dk": dk, "ek": "x", "n": "x", "sig": "x", "pair": true})).await.unwrap();
         let Some(Out::Msg(reject)) = rx.recv().await else { panic!("expected reject") };
         assert_eq!(reject["code"], "pairingClosed");
         assert_eq!(closed(&rx.recv().await.unwrap()), 4410);
+    }
+
+    #[tokio::test]
+    async fn a_classical_hello_is_refused_with_the_version_it_needs() {
+        let hub = temp_hub();
+        let key = SigningKey::from_bytes(&[1; 32]);
+        let dk = crypto::b64(key.verifying_key().as_bytes());
+        let (tx, incoming) = mpsc::channel(4);
+        let (outgoing, mut rx) = mpsc::channel(4);
+        tokio::spawn(run(
+            hub.clone(),
+            Transport { incoming, outgoing },
+            ChannelKind::Direct { peer: [10, 0, 0, 2].into() },
+        ));
+        // A paired app from before X-Wing: version 1 and a 32-byte X25519 `ek`.
+        let (ek, n) = (crypto::random::<32>(), crypto::random::<32>());
+        let sig = crypto::sign(
+            &key,
+            &[b"codync/hs1/v1".as_slice(), &hub.identity.cid_raw(), &key.verifying_key().to_bytes(), &ek, &n].concat(),
+        );
+        tx.send(json!({"t": "hello", "v": 1, "dk": dk, "ek": crypto::b64(&ek), "n": crypto::b64(&n), "sig": crypto::b64(&sig)}))
+            .await
+            .unwrap();
+        let Some(Out::Msg(reject)) = rx.recv().await else { panic!("expected reject") };
+        assert_eq!(reject["code"], "unsupportedVersion");
+        assert_eq!(reject["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(reject["minApp"], crate::compat::MIN_APP);
+        assert_eq!(closed(&rx.recv().await.unwrap()), 4400);
     }
 
     #[tokio::test]

@@ -33,6 +33,7 @@ import com.codync.android.core.NetworkInfo
 import com.codync.android.core.NetworkRule
 import com.codync.android.core.NetworkSession
 import com.codync.android.core.NetworkView
+import com.codync.android.core.SESSION_WAKES
 import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
@@ -53,9 +54,6 @@ import com.kyant.shapes.Capsule
             Symbol("codync.network", size = 24.dp, tint = Palette.text)
             Spacer(Modifier.width(8.dp))
             Text(tr("Network"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(8.dp))
-            // The network is a beta feature.
-            BetaTag()
         })
         CardForm {
             // One section per network; who may message the bots here only where it has rules.
@@ -81,6 +79,8 @@ import com.kyant.shapes.Capsule
                     }
                 }
             }
+            // The computer's limit on those sessions' wakes by push: computer-wide, since they belong to no bot.
+            view.sessionWakes?.let { limit -> CardSection("Limits") { limitRow(SESSION_WAKES, limit) { store.setSessionWakes(it) } } }
             if (view.cloudAssistants.isNotEmpty()) CloudAssistantsCard(view.cloudAssistants, store)
             if (view.assistantsAvailable) CardSection(footer = "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
                 row { ValueRow("Cloud assistants", if (view.assistants) "On" else "Off") }

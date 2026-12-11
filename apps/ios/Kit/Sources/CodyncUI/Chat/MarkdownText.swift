@@ -19,14 +19,20 @@ public struct MarkdownText: View, Equatable {
             }
         }
         .textSelection(.enabled)
+        .trackedLinks(.markdown)
     }
 
     /// Underlines keep links distinct in the monochrome theme; inline code gets a soft tint.
+    /// Only web and mail links stay links: a path on the computer can't open on the phone (#779).
     static func inline(_ s: String) -> AttributedString {
-        guard var text = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        else { return AttributedString(s) }
-        for run in text.runs where run.link != nil {
-            text[run.range].underlineStyle = .single
+        var text = MarkdownInline.parse(s)
+        for run in text.runs {
+            guard let link = run.link else { continue }
+            if ["http", "https", "mailto"].contains(link.scheme?.lowercased()) {
+                text[run.range].underlineStyle = .single
+            } else {
+                text[run.range].link = nil
+            }
         }
         for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
             text[run.range].backgroundColor = Palette.text.opacity(0.08)

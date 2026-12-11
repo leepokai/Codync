@@ -106,6 +106,126 @@ fn unpark(tx: &Connection, id: &str) -> Result<Option<BotConfig>, UnparkError> {
     Ok(Some(cfg))
 }
 
+fn take_expired<T, E>(
+    tx: &mut rusqlite::Transaction<'_>,
+    before: i64,
+    decode: &impl Fn(&str) -> Result<T, E>,
+    keep: &impl Fn(&str, &T, &dyn Fn(&str) -> bool) -> bool,
+    failed_threads: &mut BTreeSet<String>,
+    result: &mut ExpiredArchive<T>,
+) -> Result<bool> {
+    let mut decoded = Vec::new();
+    let mut deferred = false;
+    let mut kept_threads = failed_threads.clone();
+    let mut retained_threads = BTreeSet::new();
+    {
+        let mut st = tx.prepare("SELECT rowid, thread, data, bot FROM thread_archive WHERE ended_at < ?1")?;
+        let mut rows = st.query([before])?;
+        while let Some(row) = rows.next()? {
+            let rowid: i64 = row.get(0)?;
+            let data = row.get_ref(2)?.as_str();
+            let Ok(thread) = row.get_ref(1)?.as_str_or_null() else {
+                tracing::warn!(category = "storage", "couldn't read an expired archived task's thread");
+                kept_threads.extend(data.ok().and_then(ArchivedTaskThread::from_json));
+                continue;
+            };
+            let thread = thread.map(str::to_owned);
+            let task = data.map_err(|_| "storage").and_then(|data| decode(data).map_err(|_| "decode"));
+            match task {
+                Ok(task) => {
+                    let bot: String = row.get(3)?;
+                    let archived = |id: &str| {
+                        tx.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM thread_archive WHERE bot=?1 AND task=?2)",
+                            params![bot, id],
+                            |row| row.get(0),
+                        )
+                        .unwrap_or_else(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "couldn't check whether archived work remains"
+                            );
+                            true
+                        })
+                    };
+                    if keep(&bot, &task, &archived) {
+                        deferred = true;
+                        retained_threads.extend(thread);
+                    } else {
+                        decoded.push((rowid, thread, task));
+                    }
+                }
+                Err(category) => {
+                    tracing::warn!(category, "couldn't read an expired archived task");
+                    kept_threads.extend(thread);
+                }
+            }
+        }
+    }
+    let candidates = {
+        let mut st = tx.prepare(
+            "SELECT DISTINCT old.thread FROM thread_archive old
+             WHERE old.ended_at < ?1 AND old.thread IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM thread_archive newer WHERE newer.thread = old.thread AND newer.ended_at >= ?1)
+               AND NOT EXISTS (SELECT 1 FROM bots WHERE id = old.thread)
+             ORDER BY old.thread",
+        )?;
+        let mut rows = st.query([before])?;
+        let mut candidates = BTreeSet::new();
+        while let Some(row) = rows.next()? {
+            if let Ok(id) = row.get_ref(0)?.as_str() {
+                candidates.insert(id.to_owned());
+            }
+        }
+        candidates
+    };
+    if !candidates.is_empty() {
+        let mut st =
+            tx.prepare("SELECT rowid, thread FROM thread_archive WHERE ended_at >= ?1 AND thread IS NOT NULL")?;
+        let mut data = tx.prepare("SELECT data FROM thread_archive WHERE rowid = ?1")?;
+        let mut rows = st.query([before])?;
+        while let Some(row) = rows.next()? {
+            if row.get_ref(1)?.as_str().is_ok() {
+                continue;
+            }
+            tracing::warn!(category = "storage", "couldn't read a retained archived task's thread");
+            let thread = data.query_row([row.get::<_, i64>(0)?], |archived| {
+                Ok(archived.get_ref(0)?.as_str().ok().and_then(ArchivedTaskThread::from_json))
+            })?;
+            kept_threads.extend(thread.filter(|id| candidates.contains(id)));
+        }
+    }
+
+    for id in candidates {
+        if kept_threads.contains(&id) || retained_threads.contains(&id) {
+            continue;
+        }
+        let thread = tx.savepoint()?;
+        match unpark(&thread, &id) {
+            Ok(_) => {
+                thread.execute("INSERT OR IGNORE INTO expired_thread_deletions(thread) VALUES(?1)", [&id])?;
+                thread.commit()?;
+            }
+            Err(error) => {
+                thread.finish()?;
+                kept_threads.insert(id.clone());
+                failed_threads.insert(id.clone());
+                result.threads.push((id, Err(error)));
+            }
+        }
+    }
+    {
+        let mut st = tx.prepare("DELETE FROM thread_archive WHERE rowid = ?1")?;
+        for (rowid, thread, task) in decoded {
+            if !thread.is_some_and(|id| kept_threads.contains(&id)) {
+                st.execute([rowid])?;
+                result.tasks.push(task);
+            }
+        }
+    };
+    Ok(deferred)
+}
+
 impl Store {
     /// Keeps `rows` (`(task, thread, ended_at, data)`) of `bot`'s in the archive, in one transaction.
     pub fn archive_tasks(&self, bot: &str, rows: &[(String, Option<String>, i64, String)]) -> Result<()> {
@@ -188,103 +308,25 @@ impl Store {
         &self,
         before: i64,
         decode: impl Fn(&str) -> Result<T, E>,
+        keep: impl Fn(&str, &T, &dyn Fn(&str) -> bool) -> bool,
     ) -> Result<ExpiredArchive<T>> {
         let mut c = self.db.locked();
         let mut tx = c.transaction()?;
-        let mut decoded = Vec::new();
-        let mut kept_threads = BTreeSet::new();
-        {
-            let mut st = tx.prepare("SELECT rowid, thread, data FROM thread_archive WHERE ended_at < ?1")?;
-            let mut rows = st.query([before])?;
-            while let Some(row) = rows.next()? {
-                let rowid: i64 = row.get(0)?;
-                let data = row.get_ref(2)?.as_str();
-                let Ok(thread) = row.get_ref(1)?.as_str_or_null() else {
-                    tracing::warn!(category = "storage", "couldn't read an expired archived task's thread");
-                    kept_threads.extend(data.ok().and_then(ArchivedTaskThread::from_json));
-                    continue;
-                };
-                let thread = thread.map(str::to_owned);
-                let task = data.map_err(|_| "storage").and_then(|data| decode(data).map_err(|_| "decode"));
-                match task {
-                    Ok(task) => decoded.push((rowid, thread, task)),
-                    Err(category) => {
-                        tracing::warn!(category, "couldn't read an expired archived task");
-                        kept_threads.extend(thread);
-                    }
-                }
-            }
-        }
-        let candidates = {
-            let mut st = tx.prepare(
-                "SELECT DISTINCT old.thread FROM thread_archive old
-                 WHERE old.ended_at < ?1 AND old.thread IS NOT NULL
-                   AND NOT EXISTS (SELECT 1 FROM thread_archive newer WHERE newer.thread = old.thread AND newer.ended_at >= ?1)
-                   AND NOT EXISTS (SELECT 1 FROM bots WHERE id = old.thread)
-                 ORDER BY old.thread",
-            )?;
-            let mut rows = st.query([before])?;
-            let mut candidates = BTreeSet::new();
-            while let Some(row) = rows.next()? {
-                if let Ok(id) = row.get_ref(0)?.as_str() {
-                    candidates.insert(id.to_owned());
-                }
-            }
-            candidates
-        };
-        if !candidates.is_empty() {
-            let mut st =
-                tx.prepare("SELECT rowid, thread FROM thread_archive WHERE ended_at >= ?1 AND thread IS NOT NULL")?;
-            let mut data = tx.prepare("SELECT data FROM thread_archive WHERE rowid = ?1")?;
-            let mut rows = st.query([before])?;
-            while let Some(row) = rows.next()? {
-                if row.get_ref(1)?.as_str().is_ok() {
-                    continue;
-                }
-                tracing::warn!(category = "storage", "couldn't read a retained archived task's thread");
-                let thread = data.query_row([row.get::<_, i64>(0)?], |archived| {
-                    Ok(archived.get_ref(0)?.as_str().ok().and_then(ArchivedTaskThread::from_json))
-                })?;
-                kept_threads.extend(thread.filter(|id| candidates.contains(id)));
-            }
-        }
-        let mut threads = Vec::new();
-        for id in candidates {
-            if kept_threads.contains(&id) {
-                continue;
-            }
-            let thread = tx.savepoint()?;
-            match unpark(&thread, &id) {
-                Ok(_) => {
-                    thread.execute("INSERT OR IGNORE INTO expired_thread_deletions(thread) VALUES(?1)", [&id])?;
-                    thread.commit()?;
-                }
-                Err(error) => {
-                    thread.finish()?;
-                    kept_threads.insert(id.clone());
-                    threads.push((id, Err(error)));
-                }
-            }
+        let mut result = ExpiredArchive { tasks: Vec::new(), threads: Vec::new() };
+        let mut failed = BTreeSet::new();
+        let deferred = take_expired(&mut tx, before, &decode, &keep, &mut failed, &mut result)?;
+        if deferred && !result.tasks.is_empty() {
+            // A plan can go in the same prune once its last dependent work was successfully removed.
+            take_expired(&mut tx, before, &decode, &keep, &mut failed, &mut result)?;
         }
         {
             let mut pending = tx.prepare("SELECT thread FROM expired_thread_deletions ORDER BY thread")?;
             for id in pending.query_map([], |row| row.get::<_, String>(0))? {
-                threads.push((id?, Ok(())));
+                result.threads.push((id?, Ok(())));
             }
         }
-        let tasks = {
-            let mut st = tx.prepare("DELETE FROM thread_archive WHERE rowid = ?1")?;
-            let mut removed = Vec::new();
-            for (rowid, thread, task) in decoded {
-                if !thread.is_some_and(|id| kept_threads.contains(&id)) {
-                    st.execute([rowid])?;
-                    removed.push(task);
-                }
-            }
-            removed
-        };
         tx.commit()?;
-        Ok(ExpiredArchive { tasks, threads })
+        Ok(result)
     }
 
     pub(crate) fn finish_expired_thread(&self, id: &str) -> Result<()> {
@@ -418,7 +460,10 @@ mod tests {
         s.restore_archived_task("b1", "t2", "work.b1", |data| Ok((None, data.to_owned()))).expect("restored");
         assert_eq!(s.archived_task("b1", "t2").expect("gone"), None);
         assert_eq!(s.kv_read("work.b1").expect("box read").as_deref(), Some("\"t2\""));
-        let dropped = s.drop_archived_before(20, |data| serde_json::from_str::<String>(data)).expect("dropped").tasks;
+        let dropped = s
+            .drop_archived_before(20, |data| serde_json::from_str::<String>(data), |_, _, _| false)
+            .expect("dropped")
+            .tasks;
         assert_eq!(dropped, ["t1"]);
         assert_eq!(s.drop_archived_of("b1").expect("all"), ["\"t3\""]);
     }
@@ -456,7 +501,7 @@ mod tests {
                 .expect("unreadable thread ID");
 
             let expired = s
-                .drop_archived_before(20, |data| serde_json::from_str::<serde_json::Value>(data))
+                .drop_archived_before(20, |data| serde_json::from_str::<serde_json::Value>(data), |_, _, _| false)
                 .expect("expired valid rows");
             assert_eq!(expired.tasks, [serde_json::json!("good")], "unreadable task ended at {unreadable_ended_at}");
             let [(id, result)] = expired.threads.as_slice() else { panic!("expected one expired thread") };

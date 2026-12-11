@@ -1,7 +1,7 @@
 //! The dispatcher: which waiting task a thread takes next, which thread ends, and why a task still waits.
 
 use super::sources::{self, Begin};
-use super::tasks::{self, Setup, Source, Status, Task};
+use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::{self, Place, Worktree};
 use super::{Outcome, finished, of, prompts, thread};
 use crate::LockExt;
@@ -23,8 +23,7 @@ pub(super) struct Capacity {
     pub running: usize,
     /// The bot's agent is near its usage limit and the bot slows down there (`slowNearLimit`): one thread at a time.
     pub near_limit: bool,
-    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task;
-    /// a routine's run or a room's turn shares the bot's actor and ends first too.
+    /// The bot's own turn is over. A task the turn adds starts once it ends, since stopping that turn drops the task.
     pub chat_free: bool,
 }
 
@@ -56,13 +55,13 @@ pub enum Wait {
     LimitReset { at: i64 },
 }
 
-/// Why work waits near the usage limit and what the user can do about it, for the bot to pass on.
-pub(super) fn usage_guard_note() -> String {
+/// Why `cfg`'s work waits near the usage limit and what the user can do about it, for the bot to pass on.
+pub(super) fn usage_guard_note(cfg: &BotConfig) -> String {
     format!(
         "over {}% of a plan window, so the bot runs one thread at a time. Tell the user that is why work waits: they \
          can start a task anyway from its row, or turn off Slow down near usage limit in your Settings to run up to \
          Threads at once.",
-        crate::usage::HEADROOM_PERCENT
+        cfg.slow_near_limit_percent
     )
 }
 
@@ -192,14 +191,16 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let running = tasks::working(tasks) + stopping;
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
+    // A card left open past the chat's turn runs nothing.
     let chat_free = over == Some(cfg.id.as_str())
-        || !(turn_runs(hub, &cfg.id, None) || crate::agent::bot::resumable(&hub.store, &cfg.id));
-    let near_limit = cfg.slow_near_limit && crate::usage::near_limit(hub, &starts_on(hub, cfg));
+        || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
+    let near_limit =
+        cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
 }
 
-/// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (in Advisor
-/// mode), past a resting one its fallback.
+/// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (with Thread
+/// settings on), past a resting one its fallback.
 fn starts_on(hub: &Hub, cfg: &BotConfig) -> BotConfig {
     fallback::starting(&hub.store, &fallback::threads(cfg), now_ms())
 }
@@ -267,6 +268,8 @@ struct Plan {
     again: bool,
     /// Worktrees of tasks that are over, which nothing works in any more: each goes if it is untouched.
     settle: Vec<(String, Worktree)>,
+    /// Worktrees their thread removed meanwhile ([`worktree::hand_on`]): their dev servers end.
+    gone: Vec<Worktree>,
 }
 
 /// Looks over `bot`'s box: waiting tasks go to threads where they can, threads with nothing left end. Run whenever the
@@ -311,7 +314,7 @@ pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a s
     for thread in plan.end {
         // A continuation may already be stopping, with no working task in the box.
         let _g = hub.work.boxes.locked();
-        if tasks::of_thread(&tasks::load(&hub.store, bot), &thread).is_none()
+        if !tasks::thread_works(&hub.store, bot, &thread)
             && !thread::unheard(&hub.store, &thread)
             && !turn_runs(hub, &thread, over())
         {
@@ -329,9 +332,14 @@ pub(super) fn run<'a>(hub: &Arc<Hub>, bot: &str, over: impl Fn() -> Option<&'a s
             tracing::warn!(thread, error = format!("{error:#}"), "couldn't remove a thread");
         }
     }
+    for gone in &plan.gone {
+        worktree::end_servers_in(hub, gone);
+    }
     for (task, left) in plan.settle {
         let bot = bot.to_owned();
-        worktree::settle_then(hub, &bot.clone(), &task, left, move |hub| dispatch(hub, &bot));
+        worktree::settle_then(hub, &bot.clone(), &task, left, Some(super::leftovers::When::TaskEnd), move |hub| {
+            dispatch(hub, &bot);
+        });
     }
     if plan.again {
         return run(hub, bot, over);
@@ -366,7 +374,15 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     tasks.retain(|i| i.status != Status::Waiting || !sources::withdrawn(hub, i));
     let capacity = capacity(hub, cfg, tasks, over);
     let seated = tasks::in_seats(tasks);
-    let standings = standings(tasks, &capacity, |thread| thread_state(hub, thread, over), |task| held(hub, task));
+    let standings = {
+        let all: &[Task] = tasks;
+        standings(
+            all,
+            &capacity,
+            |thread| thread_state(hub, thread, over),
+            |task| held(hub, task) || super::plan::held(all, task),
+        )
+    };
     for (id, standing) in standings {
         if standing == Standing::Wait(Wait::Usage)
             && let Some(task) = tasks.iter_mut().find(|i| i.id == id && !i.usage_held)
@@ -399,9 +415,13 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
         // It goes on where the thread it joins works: a worktree that thread is in is this task's from here.
         // One its thread removed (as the project's rules asked) is gone: the task goes on in its folder.
-        let inherited = before
-            .filter(|_| matches!(standing, Standing::Join(_)))
-            .and_then(|before| worktree::hand_on(&mut tasks[before].worktree));
+        let inherited = before.filter(|_| matches!(standing, Standing::Join(_))).and_then(|before| {
+            let handed = worktree::hand_on(&mut tasks[before].worktree);
+            if handed.is_none() {
+                plan.gone.extend(tasks[before].worktree.clone().filter(|w| w.left == worktree::Left::Gone));
+            }
+            handed
+        });
         // The project the work it follows was in: a task that goes on doesn't carry one of its own.
         let folder = inherited.as_ref().map(|w| w.path.clone()).or_else(|| before.map(|b| tasks[b].folder(cfg)));
         let setup = before.map(|b| tasks[b].setup.clone());
@@ -421,6 +441,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             plan.join.push((thread, task.clone()));
         } else {
             let mut thread = thread_bot(cfg, task);
+            super::plan::prepare_thread(&mut thread, task);
             task.began = false;
             // One it has from before (it gave way, or is tried again) is where its work is.
             task.worktree.take_if(|w| !worktree::usable(w));
@@ -496,12 +517,23 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             sources::watch(hub, bot, &thread.id, task);
         }
         let message = match task.source {
-            Source::Bot => Ok(json!({"text": prompts::task_prompt(task, first), "from": "host"})),
+            // The first is what the thread was told, shown folded as sent; a later one is quoted where it happened,
+            // in words.
+            Source::Bot if first => Ok(json!({"text": prompts::task_prompt(task, true), "from": "host"})),
+            Source::Bot => Ok(json!({
+                "text": format!("{}\n\n{}", task.title, task.brief),
+                "from": "host",
+                crate::chat::prompt::TOLD: prompts::task_prompt(task, false),
+            })),
             // The user's own words, as the message that opens their thread (`thread`'s turn says who speaks), with
             // the files they started it with.
             // An outside app's words are marked as its own (`external`).
             Source::User => files.map(|files| {
                 let mut message = json!({"text": task.brief, "attachments": files});
+                // A plan opened from the chat shows the messages it opened with, folded, above its topic.
+                if let Some(context) = task.context.as_ref().filter(|_| task.kind == Kind::Plan) {
+                    message["planContext"] = context.clone().into();
+                }
                 if let Some(by) = &task.started_by {
                     by.mark(&mut message, &task.brief);
                 }
@@ -545,7 +577,7 @@ fn checkouts(hub: &Hub, tasks: &[Task], except: &str) -> Vec<std::path::PathBuf>
     folders.filter_map(|cwd| worktree::top(&cwd).map(std::path::Path::to_path_buf)).collect()
 }
 
-/// A thread bot for `cfg`: its config (on the threads' own agent, in Advisor mode) with what `task`'s `setup`
+/// A thread bot for `cfg`: its config (on the threads' own agent, with Thread settings on) with what `task`'s `setup`
 /// changes, without what stays with the chat: it works in `task.folder(cfg)` and has no projects.
 fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
     let base = BotConfig {
@@ -555,12 +587,12 @@ fn thread_bot(cfg: &BotConfig, task: &Task) -> BotConfig {
         shared_folders: std::collections::BTreeMap::new(),
         ..task.setup.over(&fallback::threads(cfg))
     };
-    as_thread(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
+    as_side(cfg, base, format!("{THREAD_PREFIX}{}", uuid::Uuid::new_v4()), now_ms())
 }
 
 /// `base` as thread `id` of bot `cfg`: without what stays with the chat, whatever kind of thread it is (a task's
-/// here, a group reply thread in `chat::group::thread`).
-pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
+/// here, a group chat in `chat::group::chats`).
+pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) -> BotConfig {
     BotConfig {
         id,
         thread_of: Some(cfg.id.clone()),
@@ -580,7 +612,7 @@ pub fn as_thread(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) 
         // (`screen::lock`) and the team lock (`manage::writes`) keep the chat and its threads from clashing.
         computer: cfg.computer,
         manage_team: cfg.manage_team,
-        // As its bot's, wherever the thread works (a worktree isn't the bot's own folder).
+        // As its bot's when it starts.
         shared_memory: Some(crate::chat::memory::shared(cfg)),
         // A thread runs no threads of its own.
         thread_agent: None,
@@ -756,6 +788,8 @@ mod tests {
         assert!(!super::capacity(&hub, &full_speed, &[], None).near_limit, "off unless turned on");
         let slows = BotConfig { slow_near_limit: true, ..full_speed };
         assert!(super::capacity(&hub, &slows, &[], None).near_limit);
+        let later = BotConfig { slow_near_limit_percent: 95, ..slows };
+        assert!(!super::capacity(&hub, &later, &[], None).near_limit, "the user's percent, not 75");
     }
 
     #[test]
@@ -866,7 +900,7 @@ mod tests {
     #[test]
     fn a_new_thread_is_approved_as_its_bot_is_as_it_is_saved() {
         let hub = hub();
-        // Advisor mode: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
+        // Thread settings: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
         let codex: crate::store::Fallback = serde_json::from_value(json!({"backend": "codex"})).expect("a step");
         let read = BotConfig { max_threads: Some(2), thread_agent: Some(codex), ..bot("b1", "Mika", "/tmp") };
         // Saved after the dispatcher read the bot: Bypass permissions reaches the threads it starts.

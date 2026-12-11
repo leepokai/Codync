@@ -15,6 +15,11 @@ enum Request {
         return (words.prefix(1).uppercased() + words.dropFirst(), server, false)
     }
 
+    /// How a request reads: the host's sentence for an MCP tool, else its own title as `name` reads it.
+    static func words(_ d: EntryData) -> (name: String, source: String?, literal: Bool) {
+        ToolLabels.title(d).map { ($0, nil, false) } ?? name(d.title ?? "")
+    }
+
     /// The symbol of a request, so one tells from the next: by the tool's kind, and for a tool of no kind (an MCP
     /// server's) by the verb its name starts with; the terminal symbol for anything else, as on the desktop.
     static func icon(kind: String?, title: String?) -> String {
@@ -35,10 +40,51 @@ enum Request {
 
     private static let fallbackIcon = "terminal"
 
-    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry.
+    /// What an answered (or cancelled, or expired) approval ended in; nil while it waits or for any other entry. The
+    /// chosen option's name is part of it, so a folded run's one line is true of every request in it.
     static func ending(_ e: Entry) -> String? {
         guard e.kind == "permission", let status = e.data.status, status != "pending" else { return nil }
-        return "\(status):\(e.data.options?.first { $0.optionId == e.data.selected }?.kind ?? "")"
+        let chosen = e.data.options?.first { $0.optionId == e.data.selected }
+        let name = nativeName(chosen)
+        return "\(status):\(chosen?.kind ?? "")\(name.isEmpty ? "" : ":\(name)")"
+    }
+
+    /// The agent's own name for an option, trimmed; empty when it sent none.
+    private static func nativeName(_ o: PermissionOption?) -> String {
+        o?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`");
+    /// Codync's standard label for its kind only when the name is blank.
+    static func optionLabel(_ o: PermissionOption) -> String {
+        let name = nativeName(o)
+        if !name.isEmpty { return name }
+        return switch o.kind {
+        case "allow_once": L10n.tr("Allow once")
+        case "allow_always": L10n.tr("Always allow")
+        case "reject_once": L10n.tr("Deny")
+        case "reject_always": L10n.tr("Never")
+        default: ""
+        }
+    }
+
+    /// What a settled card ended in: the chosen option's own name, or Codync's words for its kind when it has none.
+    static func outcome(_ d: EntryData) -> String {
+        switch d.status {
+        case "answered":
+            let chosen = d.options?.first { $0.optionId == d.selected }
+            let name = nativeName(chosen)
+            if !name.isEmpty { return name }
+            return switch chosen?.kind {
+            case "allow_once": L10n.tr("Allowed once")
+            case "allow_always": L10n.tr("Always allowed")
+            case "reject_once": L10n.tr("Denied")
+            case "reject_always": L10n.tr("Never allowed")
+            default: L10n.tr("Answered")
+            }
+        case "cancelled": return L10n.tr("Cancelled")
+        default: return L10n.tr("Expired — the agent moved on")
+        }
     }
 
     /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.
@@ -65,6 +111,8 @@ enum Request {
 /// A settled request (or a run of them) as one quiet line: its symbol, name and source, how it ended.
 struct RequestLine: View {
     let icon: String
+    /// The request it stands for, when one: its label's mark replaces `icon`.
+    var data: EntryData?
     let name: String
     var source: String?
     var literal = false
@@ -76,7 +124,10 @@ struct RequestLine: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.caption).foregroundStyle(Palette.secondary).frame(width: 16)
+                Group {
+                    if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
+                }
+                .font(.caption).frame(width: 16)
                 Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Spacer(minLength: 8)
@@ -106,12 +157,12 @@ struct RequestRun<Row: View>: View {
 
     var body: some View {
         var sources: [String] = []
-        for e in entries { if let s = Request.name(e.data.title ?? "").source, !sources.contains(s) { sources.append(s) } }
+        for e in entries { if let s = Request.words(e.data).source, !sources.contains(s) { sources.append(s) } }
         return VStack(alignment: .leading, spacing: 0) {
-            RequestLine(icon: Request.icon(of: entries),
+            RequestLine(icon: Request.icon(of: entries), data: ToolLabels.runMark(entries),
                         name: L10n.fill(L10n.tr("{count} tool requests"), ["count": "\(entries.count)"]),
                         source: sources.isEmpty ? nil : sources.joined(separator: ", "),
-                        ending: entries.first.map { PermissionCard.outcome($0.data) }, expanded: open) {
+                        ending: entries.first.map { Request.outcome($0.data) }, expanded: open) {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { open.toggle() }
             }
             if open {

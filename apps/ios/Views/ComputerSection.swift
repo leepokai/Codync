@@ -16,6 +16,10 @@ struct ComputerSection: View {
     let extensions: (() -> Void)?
     /// This computer's workflows; nil while it is offline or the host has no workflows.
     let workflows: (() -> Void)?
+    /// Reconnect now; nil unless it reads Offline.
+    let reconnect: (() -> Void)?
+    /// Reconnect was pressed: a spinner stands in its place while that attempt runs.
+    @State private var reconnecting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -42,6 +46,7 @@ struct ComputerSection: View {
         .accessibilityActions {
             Button(L10n.tr("Move up")) { move(store.computer.id, -1) }
             Button(L10n.tr("Move down")) { move(store.computer.id, 1) }
+            if reconnect != nil { Button(L10n.tr("Reconnect"), action: retry) }
             if let workflows { Button(L10n.tr("Workflows"), action: workflows) }
             if let extensions { Button(L10n.tr("Extensions"), action: extensions) }
         }
@@ -69,6 +74,7 @@ struct ComputerSection: View {
             if let shownDot {
                 NotificationDotView(shownDot).padding(.leading, 4).transition(.opacity)
             }
+            reconnectAction
             // A button of its own, not only the heading's tap: beside the Workflows button, a plain tap gesture loses
             // to that button's touch area, which reaches past its frame, so a tap on the chevron's right half opened Workflows.
             Button(action: toggle) {
@@ -111,5 +117,35 @@ struct ComputerSection: View {
         .padding(.vertical, 4)
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
+        // The attempt it asked for ended (online, or offline again).
+        .onChange(of: store.connection == .connecting) { _, connecting in if !connecting { reconnecting = false } }
+    }
+
+    /// Reconnect pressed (button or accessibility action): its spinner shows while the attempt runs.
+    private func retry() {
+        reconnecting = true
+        reconnect?()
+    }
+
+    /// Offline: Reconnect; once pressed, a spinner while that attempt runs, then the button again if it failed.
+    @ViewBuilder private var reconnectAction: some View {
+        if reconnecting && store.connection == .connecting {
+            Spinner()
+                .frame(width: 44, height: 40)
+                .accessibilityLabel(L10n.tr("Reconnecting…"))
+                .transition(.opacity)
+        } else if reconnect != nil {
+            Button(action: retry) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: 44, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(L10n.tr("Reconnect"))
+            .help(L10n.tr("Reconnect"))
+            .transition(.opacity)
+        }
     }
 }

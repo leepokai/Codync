@@ -106,12 +106,11 @@ public struct MarketplaceView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Palette.background)
-        .overlay(alignment: .topTrailing) {
-            // dismissModal slides the sheet away; clearing the binding would cut it off.
-            IconButton("Close", systemImage: "xmark") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .padding(8)
+        // dismissModal slides the sheet away; clearing the binding would cut it off.
+        .toolbar {
+            ModalCloseItem { dismiss() }
         }
+        .showsSystemBar()
     }
 
     private var header: some View {

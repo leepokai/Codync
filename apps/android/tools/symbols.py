@@ -56,6 +56,7 @@ MAP = {
     "camera.fill": "photo_camera+",
     "character.cursor.ibeam": "text_select_start",
     "chart.bar": "bar_chart",
+    "chart.bar.fill": "bar_chart+",
     "chart.bar.doc.horizontal": "lab_profile",
     "checklist": "checklist",
     "checkmark": "check",
@@ -176,6 +177,7 @@ MAP = {
     "plus.rectangle.on.rectangle": "library_add",
     "point.3.connected.trianglepath.dotted": "hub",
     "power": "power_settings_new",
+    "puzzlepiece.extension": "extension",
     "qrcode": "qr_code_2",
     "qrcode.viewfinder": "qr_code_scanner",
     "questionmark.circle": "help",
@@ -211,6 +213,8 @@ MAP = {
     "xmark": "close",
     "xmark.circle": "cancel",
     "xmark.circle.fill": "cancel+",
+    "face.smiling": "sentiment_satisfied",
+    "server.rack": "dns",
 }
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

@@ -18,25 +18,7 @@ use std::sync::Arc;
 const TOLD_KEPT: usize = 20;
 
 /// A message a thread didn't take, with why for analytics (`category`).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    pub fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// Whether `task` takes words at all: the bot's own work does; a routine's run and another bot's request have an
 /// owner for their result already.
@@ -88,7 +70,7 @@ pub(super) fn unheard(store: &Store, thread: &str) -> bool {
 /// its thread and no turn took yet goes with the task, as what they said since.
 pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
     // What the host wrote there isn't the user's: what its chat passed on is with the task already (`tell`), and a
-    // thread's new session isn't asked to wait for what the old one left running (`work::hold`).
+    // thread's new session isn't asked for the report the old one owed.
     // ponytail: a waiting message's files stay behind (only their names go); move them to the new thread if users
     // miss them.
     for entry in waiting(store, thread).into_iter().filter(|e| e.data["from"] != "host") {
@@ -109,8 +91,8 @@ pub fn written(data: &Value) -> String {
         data["attachments"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
     match (text.is_empty(), names.is_empty()) {
         (_, true) => text.to_owned(),
-        (true, false) => format!("[sent files: {}]", names.join(", ")),
-        (false, false) => format!("{text} [sent files: {}]", names.join(", ")),
+        (true, false) => format!("(sent files: {})", names.join(", ")),
+        (false, false) => format!("{text} (sent files: {})", names.join(", ")),
     }
 }
 
@@ -131,8 +113,7 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     task.started_at = Some(now_ms());
     task.ended_at = None;
     task.failure = None;
-    // A new round: its thread may be asked to wait for what it leaves running once again.
-    task.held = false;
+    task.new_round();
     // A worktree being looked over (`Settling`: its task just ended) is in use again too, which the look then leaves.
     // ponytail: that look may still remove an untouched one; the thread then fails to start in it and says so. Hold
     // the look until no message can come if that ever shows.
@@ -162,6 +143,10 @@ pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) 
 /// twice is one. Answers `{entry, reopened, queued}`: the message as the thread's transcript holds it, whether it
 /// reopened the task, and whether it waits behind a running turn (both null for a message sent before).
 pub fn message(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, uploads: &[String], nonce: &str) -> Result<Value> {
+    // A plan thread's `/start`, and the start card a message ends.
+    if let Some(answered) = super::plan::on_message(hub, bot, id, text, nonce)? {
+        return Ok(answered);
+    }
     send(hub, bot, id, text, nonce, Author::User { uploads }, |_, _| Ok(()))
 }
 
@@ -245,9 +230,32 @@ pub(super) fn post_to(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result
     Ok((crate::chat::messages::post(hub, thread, data)?, queued))
 }
 
-/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to.
+/// Starts `thread`'s actor for something done to its chat (a rewind) when its task ended and so it stopped. Answers
+/// whether it was started here, for [`rest`] once that is done. Under the box's lock, as a message's check and start
+/// is, so the two never start it twice.
+pub fn wake(hub: &Arc<Hub>, thread: &str) -> Result<bool> {
+    let _g = hub.work.boxes.locked();
+    if hub.has_actor(thread) {
+        return Ok(false);
+    }
+    let row = hub.store.bot(thread)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown thread"))?;
+    hub.spawn_bot(row.config);
+    Ok(true)
+}
+
+/// Stops the actor [`wake`] started for `bot`'s `thread` again, as the dispatcher does when its task ends, unless a
+/// message reopened its task meanwhile (looked at under the box's lock, which `send` holds to the actor).
+pub fn rest(hub: &Hub, bot: &str, thread: &str) {
+    let _g = hub.work.boxes.locked();
+    if !tasks::thread_works(&hub.store, bot, thread) {
+        hub.stop_actor(thread);
+    }
+}
+
+/// Refuses a task the user started as a thread: it is theirs, not the bot's to steer or write to. A plan thread,
+/// opened from the bot's chat, is the bot's too ([`Task::seen_by_bot`]).
 pub(super) fn bots_own(task: &Task) -> Result<()> {
-    if task.source.is_user() {
+    if !task.seen_by_bot() {
         let why = "that thread is one the user started: it's theirs to steer, not yours".to_owned();
         return Err(Refused::error("users", why));
     }
@@ -259,7 +267,11 @@ pub(super) fn bots_own(task: &Task) -> Result<()> {
 pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     super::update(hub, cfg, "what the user wrote to it", |task| {
         for words in words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
-            note(&mut task.notes, words);
+            // A thread the user started (`startThread`) already holds its opening message in `task.brief`; its report
+            // still quotes it (`told`).
+            if !prompts::opening(task, words) {
+                note(&mut task.notes, words);
+            }
             task.told.push(words.to_owned());
         }
         let over = task.told.len().saturating_sub(TOLD_KEPT);
@@ -339,11 +351,11 @@ mod tests {
     #[test]
     fn a_message_of_files_alone_is_told_by_their_names() {
         let files = json!([{"name": "shot.png"}, {"name": "log.txt"}]);
-        assert_eq!(written(&json!({"text": "", "attachments": files})), "[sent files: shot.png, log.txt]");
-        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see [sent files: shot.png, log.txt]");
+        assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
+        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
         let carried_files = carried(&json!({"text": "see", "attachments": files}));
-        assert_eq!(carried_files, "see [sent files: shot.png, log.txt] (those files stayed behind)");
+        assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
         assert_eq!(carried(&json!({"text": "see"})), "see");
     }
 
@@ -369,10 +381,10 @@ mod tests {
         let hub = hub();
         let owner = bot("b1", "Mika", "/tmp");
         let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere/it/went") };
-        let mut task = task(&json!({"result": "All green.", "endedAt": 5, "startedAt": 1, "held": true}));
+        let mut task = task(&json!({"result": "All green.", "endedAt": 5, "startedAt": 1, "progress": "half"}));
         reopen(&hub, &owner, &mut task, &mut thread).expect("reopened");
         assert_eq!((task.status, task.ended_at, task.result.as_deref()), (Status::Working, None, None));
-        assert!(!task.held, "a new round may be asked to wait again");
+        assert!(task.progress.is_none() && task.settling.is_none(), "a new round owes nothing yet");
         assert!(task.restarted, "cut off now, it ends: it isn't done again from its brief");
         assert_eq!(task.said.as_deref(), Some("All green."));
         assert!(task.started_at.is_some_and(|at| at > 1), "timed from now");
@@ -398,7 +410,7 @@ mod tests {
         };
         box_of(vec![earlier.clone(), next(&json!({}))]);
         let told = went_on(&hub.store, &cfg).expect("the earlier work");
-        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        assert!(told.contains("You worked on \"Merge it\" in this thread before") && told.contains("Merged."));
         // A thread's first task, or one the user wrote to, has nothing before it to tell of.
         box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
         assert_eq!(went_on(&hub.store, &cfg), None);
@@ -432,5 +444,35 @@ mod tests {
         let task = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!(task.told, words(&["earlier", "one", "two"]));
         assert_eq!(task.notes, words(&["earlier", "one", "two"]));
+    }
+
+    #[test]
+    fn a_user_started_threads_opening_message_is_not_duplicated_into_notes() {
+        let hub = hub();
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let initial = task(&json!({
+            "id": "i1", "title": "Fix login", "brief": "Fix login", "status": "working",
+            "source": {"kind": "user"},
+        }));
+        tasks::change(&hub, "b1", |all| {
+            *all = vec![initial];
+            Ok(())
+        })
+        .expect("saved");
+        heard(&hub, &cfg, &["Fix login".to_owned()]);
+        let after_first = tasks::load(&hub.store, "b1").remove(0);
+        assert!(after_first.notes.is_empty(), "opening message already lives in task.brief");
+        assert_eq!(after_first.told, ["Fix login"], "its report still quotes it");
+        // A retried turn hears the opening message again, still as the thread's first.
+        let again = ["Fix login".to_owned()];
+        let retried = prompts::picked_up(&after_first, prompts::Writer::User { written: &again });
+        assert!(retried.contains("the user opened this thread"), "{retried}");
+        // The thread's next message, in a new session, is not taken for its opening one.
+        let written = ["continue".to_owned()];
+        let next = prompts::picked_up(&after_first, prompts::Writer::User { written: &written });
+        assert!(next.contains("You worked on \"Fix login\" before"), "{next}");
+        heard(&hub, &cfg, &["Also check logout".to_owned()]);
+        let after_second = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!(after_second.notes, ["Also check logout"]);
     }
 }

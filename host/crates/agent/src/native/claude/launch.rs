@@ -1,0 +1,212 @@
+//! The command line one session's Claude Code starts with, from what an ACP client asks of the session
+//! (`session/new`, `session/load` or `session/resume`): its folder, MCP servers, more folders, and Codync's `_meta`
+//! (`systemPrompt.append`, `claudeCode.options.settings` and `extraArgs`; see `acp::claude::session_meta`).
+
+use serde_json::{Map, Value, json};
+
+/// Whether the session starts new or continues one Claude Code saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    New,
+    Resume,
+}
+
+/// The arguments for `claude` running session `id`.
+pub fn args(id: &str, start: Start, params: &Value, bypass_allowed: bool) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--replay-user-messages",
+        "--permission-prompt-tool",
+        "stdio",
+    ]
+    .map(str::to_owned)
+    .into();
+    match start {
+        Start::New => args.extend(["--session-id".to_owned(), id.to_owned()]),
+        Start::Resume => args.extend(["--resume".to_owned(), id.to_owned()]),
+    }
+    // Lets a client switch to `bypassPermissions` later; it doesn't start in it. Claude Code refuses it to root outside a sandbox.
+    if bypass_allowed {
+        args.push("--allow-dangerously-skip-permissions".to_owned());
+    }
+    let meta = &params["_meta"];
+    // A string replaces Claude Code's own prompt (a one-off job's); `append` adds to it (a bot's instructions).
+    if let Some(system) = meta["systemPrompt"].as_str() {
+        args.extend(["--system-prompt".to_owned(), system.to_owned()]);
+    }
+    if let Some(append) = meta["systemPrompt"]["append"].as_str().filter(|s| !s.is_empty()) {
+        args.extend(["--append-system-prompt".to_owned(), append.to_owned()]);
+    }
+    if meta["systemPrompt"]["excludeDynamicSections"] == true {
+        args.push("--exclude-dynamic-system-prompt-sections".to_owned());
+    }
+    let options = &meta["claudeCode"]["options"];
+    if let Some(tools) = options["tools"].as_array() {
+        let names: Vec<&str> = tools.iter().filter_map(Value::as_str).collect();
+        args.extend(["--tools".to_owned(), names.join(",")]);
+    }
+    if let Some(sources) = options["settingSources"].as_array() {
+        let names: Vec<&str> = sources.iter().filter_map(Value::as_str).collect();
+        args.extend(["--setting-sources".to_owned(), names.join(",")]);
+    }
+    if options["persistSession"] == false {
+        args.push("--no-session-persistence".to_owned());
+    }
+    if let Some(model) = options["model"].as_str() {
+        args.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    if let Some(settings) = settings(options, bypass_allowed) {
+        args.extend(["--settings".to_owned(), settings.to_string()]);
+    }
+    if let Some(servers) = mcp_config(&params["mcpServers"]) {
+        args.extend(["--mcp-config".to_owned(), servers.to_string()]);
+    }
+    for dir in params["additionalDirectories"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        args.extend(["--add-dir".to_owned(), dir.to_owned()]);
+    }
+    for (flag, value) in options["extraArgs"].as_object().into_iter().flatten() {
+        args.push(format!("--{flag}"));
+        match value {
+            Value::String(v) => args.push(v.clone()),
+            Value::Null | Value::Bool(true) => {}
+            other => args.push(other.to_string()),
+        }
+    }
+    args
+}
+
+/// The variables `claudeCode.options.env` adds to Claude Code's environment (a one-off job's: the env of the login's
+/// `settings.json`, where a gateway's address and token may be, #772), kept off the command line; string values only.
+pub fn env(params: &Value) -> Vec<(String, String)> {
+    let env = params["_meta"]["claudeCode"]["options"]["env"].as_object();
+    env.into_iter().flatten().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect()
+}
+
+/// The `--settings` value: Codync's own, plus `disableBypassPermissionsMode` when Bypass isn't allowed (a
+/// `bypassPermissions` default in the user's settings would make Claude Code exit; this starts it in `default`).
+fn settings(options: &Value, bypass_allowed: bool) -> Option<Value> {
+    let mut settings = options["settings"].as_object().cloned().unwrap_or_default();
+    if !bypass_allowed {
+        let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
+        if !permissions.is_object() {
+            *permissions = json!({});
+        }
+        permissions["disableBypassPermissionsMode"] = json!("disable");
+    }
+    (!settings.is_empty()).then_some(Value::Object(settings))
+}
+
+/// ACP's `mcpServers` as Claude Code's `--mcp-config` (`{"mcpServers": {name: …}}`); `None` when there are none.
+fn mcp_config(servers: &Value) -> Option<Value> {
+    let mut out = Map::new();
+    for server in servers.as_array().into_iter().flatten() {
+        let Some(name) = server["name"].as_str() else { continue };
+        let config = match server["type"].as_str() {
+            Some(kind @ ("http" | "sse")) => {
+                json!({"type": kind, "url": server["url"], "headers": pairs(&server["headers"])})
+            }
+            _ => json!({"command": server["command"], "args": server["args"], "env": pairs(&server["env"])}),
+        };
+        out.insert(name.to_owned(), config);
+    }
+    (!out.is_empty()).then(|| json!({"mcpServers": out}))
+}
+
+/// ACP's `[{name, value}]` as an object.
+fn pairs(list: &Value) -> Value {
+    let pairs = list.as_array().into_iter().flatten();
+    Value::Object(pairs.filter_map(|p| Some((p["name"].as_str()?.to_owned(), p["value"].clone()))).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_carries_codyncs_prompt_settings_servers_and_flags() {
+        let params = json!({
+            "cwd": "/w",
+            "mcpServers": [
+                {"name": "chat", "command": "/bin/codync", "args": ["mcp"], "env": [{"name": "K", "value": "v"}]},
+                {"type": "http", "name": "web", "url": "https://x", "headers": [{"name": "A", "value": "b"}]},
+            ],
+            "additionalDirectories": ["/more"],
+            "_meta": crate::acp::claude::session_meta("Be brief.",
+                &json!({"settings": {"permissions": {"allow": ["mcp__chat"]}},
+                        "extraArgs": {"thinking-display": "summarized"}})),
+        });
+        let args = args("s1", Start::New, &params, true);
+        let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
+        assert_eq!(after("--session-id"), Some("s1"));
+        assert_eq!(after("--append-system-prompt"), Some("Be brief."));
+        assert!(args.iter().any(|a| a == "--exclude-dynamic-system-prompt-sections"));
+        assert_eq!(after("--thinking-display"), Some("summarized"));
+        assert_eq!(after("--add-dir"), Some("/more"));
+        let servers: Value = serde_json::from_str(after("--mcp-config").expect("servers")).expect("JSON");
+        assert_eq!(
+            servers["mcpServers"]["chat"],
+            json!({"command": "/bin/codync", "args": ["mcp"], "env": {"K": "v"}})
+        );
+        assert_eq!(servers["mcpServers"]["web"], json!({"type": "http", "url": "https://x", "headers": {"A": "b"}}));
+        let settings: Value = serde_json::from_str(after("--settings").expect("settings")).expect("JSON");
+        assert_eq!(settings["permissions"]["allow"][0], "mcp__chat");
+    }
+
+    #[test]
+    fn a_resumed_session_names_its_id_and_root_gets_no_bypass() {
+        let args = args("s1", Start::Resume, &json!({"cwd": "/w"}), false);
+        assert!(args.windows(2).any(|w| w == ["--resume", "s1"]));
+        assert!(!args.iter().any(|a| a.contains("skip-permissions") || a == "--mcp-config"));
+    }
+
+    #[test]
+    fn without_bypass_the_settings_disable_it_and_keep_codyncs_own() {
+        let meta =
+            crate::acp::claude::session_meta("", &json!({"settings": {"permissions": {"allow": ["mcp__chat"]}}}));
+        let settings = |params: &Value, bypass| {
+            let args = args("s1", Start::New, params, bypass);
+            let at = args.iter().position(|a| a == "--settings")?;
+            serde_json::from_str::<Value>(&args[at + 1]).ok()
+        };
+        let root = settings(&json!({"cwd": "/w", "_meta": meta}), false).expect("settings");
+        assert_eq!(root["permissions"], json!({"allow": ["mcp__chat"], "disableBypassPermissionsMode": "disable"}));
+        let plain = settings(&json!({"cwd": "/w"}), false).expect("settings");
+        assert_eq!(plain["permissions"]["disableBypassPermissionsMode"], "disable");
+        let odd = json!({"claudeCode": {"options": {"settings": {"permissions": "x", "autoMemoryEnabled": false}}}});
+        let odd = settings(&json!({"cwd": "/w", "_meta": odd}), false).expect("settings");
+        assert_eq!(
+            odd,
+            json!({"permissions": {"disableBypassPermissionsMode": "disable"}, "autoMemoryEnabled": false})
+        );
+        assert_eq!(settings(&json!({"cwd": "/w"}), true), None);
+    }
+
+    #[test]
+    fn a_one_off_job_replaces_the_prompt_and_runs_without_tools_or_history() {
+        let meta = json!({"systemPrompt": "Summarize.", "claudeCode": {"options":
+            {"tools": [], "persistSession": false, "settingSources": [], "model": "haiku"}}});
+        let args = args("s1", Start::New, &json!({"cwd": "/w", "_meta": meta}), true);
+        let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
+        assert_eq!(after("--system-prompt"), Some("Summarize."));
+        assert_eq!(
+            (after("--tools"), after("--setting-sources"), after("--model")),
+            (Some(""), Some(""), Some("haiku"))
+        );
+        assert!(args.iter().any(|a| a == "--no-session-persistence"));
+    }
+
+    #[test]
+    fn a_jobs_env_goes_to_the_environment_not_the_command_line() {
+        let meta = json!({"claudeCode": {"options": {"env": {"ANTHROPIC_BASE_URL": "http://gw", "N": 1}}}});
+        let params = json!({"cwd": "/w", "_meta": meta});
+        assert_eq!(env(&params), [("ANTHROPIC_BASE_URL".to_owned(), "http://gw".to_owned())]);
+        assert!(!args("s1", Start::New, &params, false).iter().any(|a| a.contains("http://gw")));
+        assert_eq!(env(&json!({"cwd": "/w"})), []);
+    }
+}

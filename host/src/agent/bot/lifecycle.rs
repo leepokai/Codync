@@ -1,5 +1,5 @@
-//! Idle agents give their resources back. A session unused for [`IDLE`] is closed (a routine run's
-//! as soon as the run ends); once every session is idle, or a routine run ends with none other open
+//! Idle agents give their resources back. A session unused for the agent's [`IdleStop`] is closed (a thread's
+//! as soon as its turn ends); once every session is idle, or a thread's turn ends with none other open
 //! or with its session left open (an agent that can't close one), the agent stops with everything it started.
 //! The next message starts the agent again and reopens the session, so the conversation carries on.
 //! Agents that can't reopen a session keep everything: stopping them would lose the conversation.
@@ -8,14 +8,21 @@
 
 use super::background_work::{background_work, holds_restart};
 use super::{Actor, UnpreparedReopen};
-use crate::analytics::Retired;
+use crate::analytics::{IdleStop, IdleTimer, Retired};
+use codync_mem::compaction::CacheLife;
 use serde_json::json;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// Coming back costs a relaunch plus reopening the session (seconds), so ordinary pauses in a chat
-/// stay warm.
+/// How long a thread's agent, or a bot's own agent whose cache life isn't known, sits unused before it stops. Coming
+/// back costs a relaunch plus reopening the session (seconds), so ordinary pauses in a chat stay warm. Tests shorten it
+/// with `CODYNC_IDLE_STOP_SECS` ([`fixed_idle`]).
 const IDLE: Duration = Duration::from_mins(30);
+/// A bot's own agent whose reopened session reads the provider's cache stops this soon: the cache, not the process,
+/// carries the next message, so waiting longer holds the agent and its MCP servers for nothing.
+const RESUME_WARM: Duration = Duration::from_mins(10);
+/// Past the cache life, so a message that still finds the cache warm finds the agent running.
+const PAST_CACHE: Duration = Duration::from_mins(5);
 /// How often an idle bot looks for something to give back.
 const CHECK_EVERY: Duration = Duration::from_mins(1);
 /// How long cleanup of a failed reopen may hold the actor.
@@ -37,6 +44,35 @@ enum AfterKeeper {
     Now,
 }
 
+/// [`IDLE`], or what `CODYNC_IDLE_STOP_SECS` sets for a test, which also looks every second ([`check_every`]).
+fn fixed_idle() -> Duration {
+    test_idle().unwrap_or(IDLE)
+}
+
+fn check_every() -> Duration {
+    test_idle().map_or(CHECK_EVERY, |_| Duration::from_secs(1))
+}
+
+fn test_idle() -> Option<Duration> {
+    static SET: std::sync::LazyLock<Option<Duration>> = std::sync::LazyLock::new(|| {
+        std::env::var("CODYNC_IDLE_STOP_SECS").ok().and_then(|s| s.parse().ok()).map(Duration::from_secs)
+    });
+    *SET
+}
+
+/// How long an agent waits unused before it stops: a bot's own (`main`) by its prompt cache (`life`, when known), a
+/// thread's as before, since its task's end already stops it.
+fn idle_stop(main: bool, resume_reads_cache: bool, life: Option<CacheLife>) -> IdleStop {
+    let (timer, after) = match (main, resume_reads_cache, life) {
+        (false, ..) | (true, false, None) => (IdleTimer::Fixed, fixed_idle()),
+        (true, true, _) => (IdleTimer::ResumeWarm, RESUME_WARM),
+        (true, false, Some(life)) => {
+            (IdleTimer::CacheLife, Duration::from_millis(u64::try_from(life.ms()).unwrap_or(0)) + PAST_CACHE)
+        }
+    };
+    IdleStop { timer, after }
+}
+
 fn after_keeper(holds_grants: bool, can_reopen: bool, in_turn: bool) -> AfterKeeper {
     match (holds_grants, can_reopen, in_turn) {
         (false, ..) => AfterKeeper::Nothing,
@@ -55,16 +91,24 @@ enum Release {
     Agent(Retired),
 }
 
-/// `used`: each live session's last use. Only an agent that can close sessions releases them one
-/// by one; any agent that can reopen them is stopped once all are idle, or while it holds a `spent`
-/// session ([`Actor::stop_spent`] stops it at a turn's end unless something runs detached, then this tries again).
-fn plan(used: &HashMap<String, Instant>, started: Instant, can_close: bool, spent: bool, now: Instant) -> Release {
+/// `used`: each live session's last use (its last turn's end); `after`: how long a session may sit unused. Only an
+/// agent that can close sessions releases them one by one; any agent that can reopen them is stopped once all are
+/// idle, or while it holds a `spent` session ([`Actor::stop_spent`] stops it at a turn's end unless something runs
+/// detached, then this tries again).
+fn plan(
+    used: &HashMap<String, Instant>,
+    started: Instant,
+    can_close: bool,
+    spent: bool,
+    after: Duration,
+    now: Instant,
+) -> Release {
     if spent {
         return Release::Agent(Retired::SessionNotClosed);
     }
     let mut idle: Vec<String> =
-        used.iter().filter(|(_, at)| now.duration_since(**at) >= IDLE).map(|(sid, _)| sid.clone()).collect();
-    if idle.len() == used.len() && now.duration_since(started) >= IDLE {
+        used.iter().filter(|(_, at)| now.duration_since(**at) >= after).map(|(sid, _)| sid.clone()).collect();
+    if idle.len() == used.len() && now.duration_since(started) >= after {
         Release::Agent(Retired::Idle)
     } else if can_close && !idle.is_empty() {
         idle.sort();
@@ -75,10 +119,16 @@ fn plan(used: &HashMap<String, Instant>, started: Instant, can_close: bool, spen
 }
 
 impl Actor {
+    /// How long this bot's agent waits unused before it stops ([`idle_stop`]).
+    fn idle_stop(&self) -> IdleStop {
+        idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), self.known_cache_life())
+    }
+
     /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
-    /// running, queued or waiting on the user. A compaction due while idle goes first.
+    /// running, queued or waiting on the user. A compaction due while idle goes first, and an agent with one still to
+    /// come waits for it past its idle stop, so the compaction doesn't start it again.
     pub(super) async fn release_idle(&mut self) {
-        if self.idle_checked.elapsed() < CHECK_EVERY || !self.at_rest() {
+        if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
         }
         self.idle_checked = Instant::now();
@@ -94,9 +144,16 @@ impl Actor {
             self.retire_unprepared_reopen().await;
             return;
         }
-        let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, Instant::now());
-        if release == Release::Nothing || background_work(&conn.acp).await {
+        let after = self.idle_stop().after;
+        let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, after, Instant::now());
+        if release == Release::Nothing
+            || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead())
+            || background_work(&conn.acp).await
+        {
             return;
+        }
+        if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
+            return self.settle_at_idle();
         }
         match release {
             Release::Agent(reason) => self.retire(reason).await,
@@ -106,6 +163,35 @@ impl Actor {
                 }
             }
             Release::Nothing => {}
+        }
+    }
+
+    /// A thread's agent came to its idle stop while its task still works, with nothing running, waiting or asked for:
+    /// a task with no phase, which no turn's end put in one (`thread_phase_invalid`). Stopping it would leave the task
+    /// working with nothing behind it, so the thread is asked for its report instead, in the same agent and session.
+    fn settle_at_idle(&self) {
+        tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
+        crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
+        crate::chat::work::settle(&self.hub, &self.cfg, crate::chat::work::SettleWhy::Invalid);
+    }
+
+    /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
+    /// reset, the network), a sign-in or an answer (its card's, its chat's). Asking it for its report then would only
+    /// fail again, or report work that never ran.
+    pub(super) fn held(&self) -> bool {
+        crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
+            || crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id)
+            || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
+    }
+
+    /// Work the agent ran in the background just ended (`background_tasks`): its idle stop counts from now, not from
+    /// its last turn's end, which may be long past, so it never comes before the turn the agent begins by itself to
+    /// answer that work.
+    pub(super) fn idle_from_now(&mut self) {
+        let now = Instant::now();
+        if let Some(conn) = self.conn.as_mut() {
+            conn.loaded.values_mut().for_each(|used| *used = now);
+            conn.started = now;
         }
     }
 
@@ -140,20 +226,16 @@ impl Actor {
             && self.queue.is_empty()
             && self.perms.is_empty()
             && self.asked.is_empty()
-            && self.active_request.is_none()
             && self.active_group.is_none()
-            && self.active_routine.is_none()
             && self.active_workflow.is_none()
-            && self.routine_completion.is_none()
             && self.cancel_deadline.is_none()
             && !self.runs_in_background()
     }
 
-    /// A routine run's session is spent once the run is. When it was the only session open and nothing waits, the
-    /// agent ran just for the run and stops with it, with everything it started; otherwise the session alone closes,
-    /// so a bot on a short schedule doesn't hold a set of MCP servers per run until [`IDLE`]. One the agent couldn't
-    /// close (Cursor can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]): the main
-    /// chat reopens its own session on its next turn.
+    /// A thread's session is spent once its turn is. When it was the only session open and nothing waits, the agent
+    /// ran just for that turn and stops with it, with everything it started; otherwise the session alone closes, so a
+    /// thread doesn't hold a set of MCP servers per session until its idle stop. One the agent couldn't close (Cursor
+    /// can't) goes with the agent instead, once nothing runs or waits ([`Self::stop_spent`]).
     pub(super) async fn release_spent(&mut self, sid: &str) {
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_none() {
@@ -216,8 +298,10 @@ impl Actor {
         if self.conn.is_none() {
             return;
         }
-        tracing::info!(bot = %self.cfg.id, ?reason, "stopping the agent");
-        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason);
+        let idle = (reason == Retired::Idle).then(|| self.idle_stop());
+        let waited = idle.map(|stop| stop.after.as_secs() / 60);
+        tracing::info!(bot = %self.cfg.id, ?reason, idle_minutes = ?waited, "stopping the agent");
+        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle);
         self.kill_agent().await;
     }
 
@@ -278,23 +362,53 @@ mod tests {
         let used =
             |rows: &[(&str, Instant)]| rows.iter().map(|(s, at)| ((*s).to_owned(), *at)).collect::<HashMap<_, _>>();
         assert_eq!(
-            plan(&used(&[("main", fresh), ("t1", stale)]), started, true, false, now),
+            plan(&used(&[("main", fresh), ("t1", stale)]), started, true, false, IDLE, now),
             Release::Sessions(vec!["t1".into()])
         );
-        assert_eq!(plan(&used(&[("main", fresh), ("t1", stale)]), started, false, false, now), Release::Nothing);
+        assert_eq!(plan(&used(&[("main", fresh), ("t1", stale)]), started, false, false, IDLE, now), Release::Nothing);
         let idle = Release::Agent(Retired::Idle);
-        assert_eq!(plan(&used(&[("main", stale), ("t1", stale)]), started, false, false, now), idle);
-        assert_eq!(plan(&used(&[]), started, true, false, now), idle);
+        assert_eq!(plan(&used(&[("main", stale), ("t1", stale)]), started, false, false, IDLE, now), idle);
+        assert_eq!(plan(&used(&[]), started, true, false, IDLE, now), idle);
         // A just-started agent isn't stopped before it had a chance to be used.
-        assert_eq!(plan(&used(&[]), now, true, false, now), Release::Nothing);
-        assert_eq!(plan(&used(&[("main", fresh)]), started, true, false, now), Release::Nothing);
+        assert_eq!(plan(&used(&[]), now, true, false, IDLE, now), Release::Nothing);
+        assert_eq!(plan(&used(&[("main", fresh)]), started, true, false, IDLE, now), Release::Nothing);
     }
 
     #[test]
     fn a_spent_session_stops_the_agent_however_fresh_its_chat() {
         let now = Instant::now();
         let used = HashMap::from([("main".to_owned(), now), ("run".to_owned(), now)]);
-        assert_eq!(plan(&used, now, false, true, now), Release::Agent(Retired::SessionNotClosed));
+        assert_eq!(plan(&used, now, false, true, IDLE, now), Release::Agent(Retired::SessionNotClosed));
+    }
+
+    #[test]
+    fn a_bots_own_agent_waits_by_its_cache_and_a_threads_as_before() {
+        let wait = |main, warm, life| idle_stop(main, warm, life);
+        let mins = |m| Duration::from_mins(m);
+        let fixed = IdleStop { timer: IdleTimer::Fixed, after: IDLE };
+        assert_eq!(
+            wait(true, false, Some(CacheLife::OneHour)),
+            IdleStop { timer: IdleTimer::CacheLife, after: mins(65) }
+        );
+        assert_eq!(
+            wait(true, false, Some(CacheLife::FiveMinutes)),
+            IdleStop { timer: IdleTimer::CacheLife, after: mins(10) }
+        );
+        assert_eq!(wait(true, false, None), fixed, "an unknown cache life keeps 30 minutes");
+        let warm = IdleStop { timer: IdleTimer::ResumeWarm, after: mins(10) };
+        assert_eq!(wait(true, true, Some(CacheLife::OneHour)), warm, "the cache carries the next message");
+        assert_eq!(wait(true, true, None), warm);
+        assert_eq!(wait(false, true, Some(CacheLife::OneHour)), fixed, "threads keep theirs");
+    }
+
+    #[test]
+    fn the_idle_stop_counts_from_each_sessions_last_turn() {
+        let started = Instant::now();
+        let after = Duration::from_mins(10);
+        let used = HashMap::from([("main".to_owned(), started + Duration::from_mins(5))]);
+        let at = |m| plan(&used, started, true, false, after, started + Duration::from_mins(m));
+        assert_eq!(at(14), Release::Nothing);
+        assert_eq!(at(15), Release::Agent(Retired::Idle));
     }
 
     #[test]

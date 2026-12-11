@@ -187,12 +187,17 @@ async fn launch(shim: &Shim, spec: &Spec, socket: &Path) -> Result<Launched> {
     stdin.write_all(&frame(spec)).await?;
     drop(stdin);
     let stdout = child.stdout.take().expect("stdout is piped");
+    let mut lines = BufReader::new(stdout).lines();
+    let first = tokio::time::timeout(ANSWER, lines.next_line()).await;
+    if first.is_err() {
+        // The app starts the agent itself now: a shim that answers late would start a second one.
+        let _ = child.start_kill();
+    }
     // Reaped here while the app runs; after that, by whoever adopts it.
     tokio::spawn(async move {
         let _ = child.wait().await;
     });
-    let mut lines = BufReader::new(stdout).lines();
-    let first = tokio::time::timeout(ANSWER, lines.next_line()).await.context("the shim didn't answer")??;
+    let first = first.context("the shim didn't answer")??;
     match first.as_deref() {
         Some("ready") => Ok(Launched::Ready),
         Some(line) if line.starts_with("error: ") => Ok(Launched::AgentFailed(line["error: ".len()..].to_owned())),

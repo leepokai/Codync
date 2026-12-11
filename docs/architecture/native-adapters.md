@@ -1,0 +1,77 @@
+# Native adapters: Claude Code and Codex
+
+Codync drives every agent over ACP, but Claude Code and Codex no longer go through the registry adapters
+(`claude-agent-acp`, `codex-acp`). The app's own binary is their adapter: the host starts
+`codync-host agent-native claude <claude>` or `codync-host agent-native codex <codex>`, which speaks ACP to the host
+on stdio and each CLI's own protocol behind it. The bot actor (`host/src/agent/bot/`) is unchanged: it sees one more
+ACP agent, whose quirks Codync owns.
+
+Why: the registry adapters are large (claude-agent-acp ~43k lines) and patched around in the host
+([upstream agent bugs](../upstream-agents/README.md)); a defect there waited for upstream. Reading the CLIs directly,
+as [OAR](https://github.com/botiverse/oar) does (Apache-2.0; its record stream and runtime notes are the design's
+source, no code is copied), puts every field the CLIs send within reach, and a defect of the adapter is ours to fix.
+
+## Layers
+
+All in the `codync-agent` crate, `host/crates/agent/src/native/`:
+
+| Layer | Files | What it does |
+|---|---|---|
+| Readers | `native/claude.rs`, `native/codex.rs` | One line the CLI wrote → a `Record` (its kind, session, the line itself, and the crate's `Event`s). A line it can't read is a record with no events, never an error. Tested on real captures (`native/fixtures/`, Claude Code 2.1.337, Codex 0.174.0) |
+| Events → ACP | `native/to_acp.rs` | An `Event` as the `session/update` the host already reads (`tool_call` with `_meta.claudeCode`, `usage_update`, `compaction_update`, `async_task_*`, …) |
+| ACP server | `native/serve.rs` | JSON-RPC on stdio for the agent side: each request on a task of its own (a prompt runs while `session/cancel` arrives), requests to the client (permissions, forms) |
+| Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`; `claudeCode.options.env`, a one-off job's settings env with a gateway's token, goes to its environment instead, #772), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
+| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config) |
+
+The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_agent::native::run`; the harness catalog
+(`backends/catalog.rs`) starts both as `{codync} agent-native <harness> {bin}` and never falls back to a registry build
+(`backends::launch_candidates`). Their registry ids (`claude-acp`, `codex-acp`) stay as names a bot may carry.
+
+## What each ACP method does
+
+| ACP | Claude Code | Codex |
+|---|---|---|
+| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
+| `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`, Auto review unless the config sets a sandbox) |
+| `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
+| `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
+| `session/fork`, `session/delete` | — | `thread/fork`; `thread/archive` |
+| `session/prompt` | one user message on stdin under a uuid (`--replay-user-messages` echoes it once read), answered at the first `result` after every message sent for it was read, or, once cancelled, at the first `result` (`stopReason` from `stop_reason` / `subtype`; `usage` from the result's tokens; a failure's category as `data.errorKind`, `authentication_failed` as `-32000`) | `turn/start` (or `thread/compact/start` for `/compact`), answered at `turn/completed` (`usage`: what the thread's token totals grew by; `codexErrorInfo` in snake case as `errorKind`, `unauthorized` as `-32000`) |
+| `_session/steering` | another user message while the turn runs | `turn/steer` |
+| `session/cancel` | control request `interrupt` with `cancel_queued` (steering queued behind the running message is cancelled with it), written after the prompt's message; when its answer lists the prompt's message under `cancelled` (Claude Code still had it queued, so no turn and no `result` will come), the prompt answers `cancelled` at once; one that arrives up to a second before its prompt (each request runs on its own task) answers that prompt `cancelled` | `turn/interrupt`, sent once Codex says the turn started (`turn/started`: before it Codex answers "no active turn", though `turn/start` already gave the id); the same crossing rule. Once the stopped turn ends, the commands it started and left running are ended, not those of earlier turns ([codex.md](../upstream-agents/codex.md)) |
+| `session/set_mode`, `set_model`, `set_config_option` | control requests `set_permission_mode`, `set_model`, `apply_flag_settings` (`effortLevel`, `fastMode`) | kept and sent with the next `turn/start` (`approvalPolicy`, `approvalsReviewer`, `sandboxPolicy`, `model`, `effort`) |
+| `session/request_permission` (to the host) | from `can_use_tool`; leaving plan mode is kind `switch_mode`, "Approve Plan" | from `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` |
+| `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined) |
+
+After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the session's `/` commands follow
+(`Agent::answered`), so the client files them under a session it knows. A `load` or `resume` of a session the CLI
+doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_target_not_found`). Claude Code's own
+turns (with no prompt waiting, to answer what background work reported) go out as a `turn` task, announced before
+the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
+for sure; [work](../features/work.md#background-work-its-agent-reports)); a background task Claude Code stops
+listing, or every one when it exits, ends `lost`; its compaction
+summary (the `isCompactSummary` user line) as the compaction's `summary`. The assistant message Claude Code writes
+for an API error or a usage limit just before `result` (one with an `error` category) isn't streamed as the agent's
+text: its category, and its text when `result` has none, become the turn's error; only a turn that still succeeds
+sends that text as the agent's. Codex's command output streams as
+`tool_call_update` content, at most every 250 ms. Tested with Claude Code 2.1.337 and Codex 0.174.0; older CLIs
+may lack `--replay-user-messages` or protocol v2 requests.
+
+Config option ids are the ones the registry adapters used (`mode`, `model`, `effort`, `fast`; Codex `mode`, `model`,
+`reasoning_effort`; Codex's modes `read-only`, `agent` "Auto review", `agent-full-access`), so saved bots keep their
+choices. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
+
+## Analytics
+
+`turn_finished` carries `adapter` (`codync-claude`, `codync-codex`), so these adapters' failures read apart
+([analytics events](../reference/analytics-events.md)).
+
+## Testing
+
+- Unit tests: `cargo test -p codync-agent --lib native` (readers on real captures, launch arguments, config, the
+  permission and decision mapping).
+- Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
+  `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
+  `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that
+  harness. The daily [upstream check](../guides/test-stack.md#upstream-agents) does the same on aimock with the
+  latest CLIs (`registry: false` rows `claude` and `codex`).

@@ -17,6 +17,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
             }
         }
     });
+    tokio::spawn(remark_agent_skills(hub.clone()));
     tokio::spawn(registry::refresh_loop());
     tokio::spawn(crate::icons::cleanup_loop(hub.clone()));
     tokio::spawn(market::refresh_first_page());
@@ -24,6 +25,7 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     tokio::spawn(voice::refresh_loop(hub.clone()));
     tokio::spawn(crate::chat::calls::sweep_loop(hub.clone()));
     tokio::spawn(crate::chat::team::expire_loop(hub.clone()));
+    tokio::spawn(crate::agent::bot::recall_sweep_loop(hub.clone()));
     tokio::spawn(crate::dev_servers::scan_loop(hub.clone()));
     let mut agent_checks = JoinSet::new();
     agent_checks.spawn({
@@ -46,10 +48,70 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
 }
 
 /// Ends the running agent CLI checks: the host leaves with `process::exit`, which never drops a task's child process,
-/// and a `claude -p /usage` left behind holds on to its memory for as long as it runs.
-// ponytail: a check an API call started (`usage`, `refreshBackends`) can still outlive the host; track those too if one
-// shows up in practice.
+/// and a `claude -p /usage` left behind holds on to its memory for as long as it runs. A sign-in check another task
+/// started (an API call's, a bot start's) ends too.
+// ponytail: a usage reading an API call started (`usage`) can still outlive the host; track those too if one shows up
+// in practice.
 pub async fn stop_agent_checks(mut tasks: JoinSet<()>) {
     // A slow shutdown must not hold up the exit.
     let _ = tokio::time::timeout(Duration::from_secs(1), tasks.shutdown()).await;
+    codync_agent::backends::end_checks(Duration::from_secs(1)).await;
+}
+
+/// Marks the agent skills in saved command lists again, and tells the apps about the chats whose list changed.
+async fn remark_agent_skills(hub: Arc<Hub>) {
+    let blocking = hub.clone();
+    let remarked =
+        match tokio::task::spawn_blocking(move || crate::agent::bot::remark_agent_skills(&blocking.store)).await {
+            Ok(remarked) => remarked,
+            Err(error) => {
+                tracing::error!(
+                    error = format!("{error:#}"),
+                    "couldn't mark the agent skills in saved command lists again"
+                );
+                return;
+            }
+        };
+    let plugin = &remarked.plugin;
+    if plugin.skills + plugin.commands + plugin.unknown > 0 {
+        crate::analytics::plugin_skills_checked(&hub, plugin.skills, plugin.commands, plugin.unknown);
+    }
+    if remarked.bots.is_empty() {
+        return;
+    }
+    tracing::info!(
+        bots = remarked.bots.len(),
+        marked = remarked.marked,
+        unmarked = remarked.unmarked,
+        "marked the agent skills in saved command lists again"
+    );
+    crate::analytics::agent_skills_remarked(&hub, remarked.bots.len(), remarked.marked, remarked.unmarked);
+    for id in &remarked.bots {
+        hub.emit_bot(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn a_list_an_older_host_saved_reaches_the_apps_with_its_skill_marked() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let project = std::env::temp_dir().join(format!("codync-remark-{}", uuid::Uuid::new_v4()));
+        let file = project.join(".claude/skills/tidy/SKILL.md");
+        std::fs::create_dir_all(file.parent().expect("a skill's folder")).unwrap();
+        std::fs::write(&file, "---\nname: tidy\n---\n").unwrap();
+        let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &project.to_string_lossy());
+        hub.store.save_bot(&cfg).unwrap();
+        let old = json!({"agent": "claude", "commands": [{"name": "tidy"}]});
+        hub.store.kv_set("agent.commands.b", &old.to_string()).unwrap();
+        let mut events = hub.events.subscribe();
+        remark_agent_skills(hub.clone()).await;
+        let event = events.try_recv().expect("the bot goes out");
+        assert_eq!((&event["type"], &event["bot"]["id"]), (&json!("bot"), &json!("b")));
+        assert_eq!(event["bot"]["agentCommands"][0]["skill"], json!(true), "{event}");
+        let _ = std::fs::remove_dir_all(&project);
+    }
 }

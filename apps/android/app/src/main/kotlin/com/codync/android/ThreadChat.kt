@@ -66,7 +66,12 @@ import com.codync.android.core.WhereLine
 import com.codync.android.core.WorkAction
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import com.codync.android.core.TaskKind
+import com.codync.android.core.planContext
+import com.codync.android.core.planLinks
+import com.codync.android.core.savedPlan
 import com.codync.android.core.fill
+import com.codync.android.core.fromThreadTitle
 import com.codync.android.core.hidingQueue
 import com.codync.android.core.isToldToThread
 import com.codync.android.core.queue
@@ -87,7 +92,8 @@ import kotlinx.coroutines.CancellationException
  * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request,
  * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Details
  * ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails], pushed inside them), Stop, copy,
- * Drop). Under it: the
+ * Drop). A plan thread adds its plan to the capsule (a sheet with it), `Planning · read only` under the title and its links to
+ * the work started from it (a working thread: to its plan), which open those threads ([openThread]). Under it: the
  * chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another
  * bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from
  * the computer's events (`AppStore.loadThread`).
@@ -96,7 +102,7 @@ import kotlinx.coroutines.CancellationException
 private const val PR_REFRESH_MS = 2 * 60 * 1000L
 
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
-    openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, back: () -> Unit) {
+    openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
     // The task as it is now, kept as last seen once it leaves the box.
     var work by remember(taskId) { mutableStateOf<WorkTask?>(null) }
@@ -108,6 +114,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val threadId = task.thread
     val live = task.status.live
     val online = state.actualConnection is LinkState.Ready
+    ReadsInstalledSkills(state, store)
     var loaded by remember(threadId) { mutableStateOf(threadId == null) }
     var error by remember(threadId) { mutableStateOf<String?>(null) }
     var attempt by remember(threadId) { mutableIntStateOf(0) }
@@ -161,6 +168,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var showingUsage by remember { mutableStateOf(false) }
+    // The plan sheet, on a version (null: the latest).
+    var planShown by remember { mutableStateOf<PlanOpen?>(null) }
+    var headerHeight by remember { mutableIntStateOf(0) }
     val uri = LocalUriHandler.current
     var peer by remember { mutableStateOf<String?>(null) }
     var setupEntry by rememberSaveable { mutableStateOf<String?>(null) }
@@ -169,13 +179,20 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val connect = ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item })
     val addFallback = openDetails?.let { open -> { owner: Bot -> open(DetailsRequest.fallbacks(owner.id)) } }
     val talks = task.talk && threadId != null
+    // The message of the user's a rewind waits to be confirmed for; a thread they can write to offers it.
+    var rewinding by remember { mutableStateOf<RewindTarget?>(null) }
+    val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, task.id, threadDraftKey(bot.id, task.id)) }.takeIf {
+        talks && state.rewinds && state.mismatch == null
+    }
     var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     // Over the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
     val top = if (inDetails) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The header's bottom: it grows with a plan's lines under the title.
+    val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + 50.dp)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
-        ScrollEdge(Edge.Top, top + 84.dp)
+        ScrollEdge(Edge.Top, headerBottom + 34.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
         val details = openDetails?.takeIf { !inDetails }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
@@ -192,7 +209,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             }) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
-        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true }, Modifier.padding(top = top))
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true },
+            Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
@@ -200,8 +218,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
             androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
-            ConversationList(list, first = items.firstOrNull()?.id, last = items.lastOrNull()?.id, rev = all.maxOfOrNull { it.rev }, working = live,
-                padding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 76.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) {
+            val rows = remember(items) { items.arriving() }
+            ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live,
+                padding = PaddingValues(start = 16.dp, end = 16.dp, top = headerBottom + 26.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
                 val failure = error
                 when {
                     failure != null -> item("note") { LoadFailure(failure) { attempt++ } }
@@ -211,27 +230,33 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                     }
                 }
                 items(items, key = { it.id }) { item ->
-                    when (item) {
-                        is ChatItem.Separator -> TimeSeparator(item.at)
-                        is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact)
-                        is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
-                            discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                        is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
+                    RowIn(arrivals, item.id, item.mine) {
+                        when (item) {
+                            is ChatItem.Separator -> TimeSeparator(item.at)
+                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind) {
+                                planShown = PlanOpen(it)
+                            }
+                            is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
+                                discard = { store.discardThreadSend(taskId, item.send.nonce) })
+                            is ChatItem.Exchanges -> BotMessageRow(item.group, state) { peer = item.group.peerId }
+                        }
                     }
                 }
                 // Offline, "working" is only what the computer last said; it isn't shown as live.
                 if (live && online) item("working") {
                     // The bot as the working line reads it, with the thread's own activity and time.
-                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = task.activity, startedAt = task.startedAt)
+                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.startedAt)
                     WorkingIndicator(working, workingSteps(all), details)
                 }
             }
             }
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
+    RewindDialog(rewinding, store) { rewinding = null }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
+    CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(peer, { peer = null }) { BotConversationView(bot, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
@@ -254,8 +279,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val readOnly = readOnlyLine(task)
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
-        remove = { store.unqueueThread(bot.id, task.id, it) }, working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
+        remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
+        working = live, stop = stop,
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
     else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
@@ -270,17 +296,30 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * opened here as there.
  */
 @Composable private fun ThreadMessage(item: ChatItem.Message, toldId: String?, bot: Bot, state: AppState, store: AppStore,
-    connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit) {
+    connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?,
+    openPlan: (Int) -> Unit) {
     val entry = item.entry
     val own = entry.botId != bot.id
+    val saved = entry.savedPlan
     when {
-        own && entry.id == toldId -> Told(entry.text)
+        own && entry.id == toldId -> FoldedText("What it was told", entry.text)
+        // A plan thread's save: one compact row that opens that version.
+        own && saved != null -> PlanNotice(entry.text, "doc.text") { openPlan(saved.version) }
         // What the host told it later (a new brief) reads as a quote, not as something the user typed.
-        own && entry.isToldToThread -> SelectionContainer {
-            Text("“${entry.text}”", Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), style = Type.subheadline, color = Palette.secondary)
+        own && entry.isToldToThread -> Column(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Another thread's message says whose it is above its words.
+            entry.fromThreadTitle?.let { title ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Symbol("arrow.turn.down.right", size = 11.dp, tint = Palette.tertiary)
+                    Text(fill(tr("From thread {name}"), "name" to title), style = Type.footnote, color = Palette.tertiary)
+                }
+            }
+            SelectionContainer { Text("“${entry.text}”", style = Type.subheadline, color = Palette.secondary) }
         }
-        own && (entry.kind == "user" || entry.kind == "agent") -> Box(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
-            PlainMessageRow(entry, state, store)
+        own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
+            // A plan opened from the chat: the chat's last messages, folded above its topic.
+            entry.planContext?.let { FoldedText("From the chat", it) }
+            PlainMessageRow(entry, bot, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
         else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
             connect = connect, addFallback = addFallback, openArtifact = openArtifact)
@@ -307,7 +346,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
  * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
 @Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
-    actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier) {
+    actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GlassBackButton(back)
@@ -324,17 +363,21 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                     WorkElapsed(task)
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
+                groupLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
+            PlanLines(task.kind == TaskKind.Plan, task.hold, planLinks(task, bot.work), openThread)
         }
         pr?.let { PullChip(it) }
-        ThreadBarActions(bot, task, actions, showUsage)
+        ThreadBarActions(bot, task, actions, showUsage, showPlan)
     }
 }
 
-/** The header's capsule: Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
-@Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit) {
+/** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
+@Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showPlan: () -> Unit) {
     Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A plan thread's plan, once it saved one.
+        task.planDoc?.let { PlanButton(it, showPlan) }
         quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
             val label = tr(quick.title)
             Box(Modifier.size(40.dp).testTag("thread-quick-action").clickable(enabled = actions.enabled, role = Role.Button) { actions.run(quick) }
@@ -361,7 +404,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     val agent = task.agentOf(bot) ?: bot.backend
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A row with no model: an older host.
-        if (state.switchesThreadModels && task.model != null) ThreadModelChip(bot.id, task, agent, state, store)
+        if (state.switchesThreadModels && task.model != null) ThreadModelChip(bot.id, task, agent, state, store, readOnly = task.kind == TaskKind.Plan)
         else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -378,18 +421,22 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     WhereLabel(where, modifier.testTag("thread-where").clickable(role = Role.Button, onClickLabel = tr("Copy path")) { copy(path) }.semantics { liveRegion = LiveRegionMode.Polite }, text = if (copied) tr("Path copied") else whereText(where))
 }
 
-/** What the host told the thread first (the task's prompt), folded on top of its thread. */
-@Composable private fun Told(told: String) {
+/** Words folded on top of a thread under [title]: what the host told it first (the task's prompt), or the chat's last
+ *  messages a plan opened with. */
+@Composable private fun FoldedText(title: String, text: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth().padding(top = 6.dp), label = {
-        Text(tr("What it was told"), style = Type.footnote.medium, color = Palette.secondary)
+        Text(tr(title), style = Type.footnote.medium, color = Palette.secondary)
     }) {
         SelectionContainer {
-            Text(told, Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent).padding(12.dp),
+            Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent).padding(12.dp),
                 style = Type.footnote, color = Palette.secondary)
         }
     }
 }
+
+/** The plan sheet asked for: on [version], or the latest (null). */
+private data class PlanOpen(val version: Int?)
 
 @Composable private fun Loading() {
     val label = tr("Loading")

@@ -27,7 +27,6 @@ import { ComputerAccessView } from '../computer-access/ComputerAccessView'
 import { FormSheet } from '../marketplace/pieces'
 import { AnalyticsSheet } from './AnalyticsSheet'
 import { BotTransferSection } from './BotTransferSection'
-import { HiddenBotsSection } from './HiddenBotsSection'
 
 /** The chat window's settings pages. Computers, Network and Usage are each an entry of the window's rail; the rest
  * are the Settings entry's, listed in its sidebar (ChatGPT's settings layout). */
@@ -131,6 +130,7 @@ function GeneralSettings() {
   const systemLanguage = typeof navigator === 'undefined' ? 'en' : navigator.language
   const [usageIconStyle, setUsageIconStyle] = usePref(prefs.usageIconStyle)
   const [agentLogos, setAgentLogos] = usePref(prefs.agentLogos)
+  const [agentPortrait, setAgentPortrait] = usePref(prefs.agentPortrait)
   const [thinkingDetails, setThinkingDetails] = usePref(prefs.thinkingDetails)
   const [voiceTap, setVoiceTap] = usePref(prefs.voiceShortcutTap)
   const [showInDock, setShowInDock] = useState(true)
@@ -192,6 +192,13 @@ function GeneralSettings() {
           <ChoicePicker selection={usageIconStyle} options={[{ id: 'character', label: 'Character' }, { id: 'original', label: 'Original' }]} onChange={setUsageIconStyle} />
         </ValueRow>
         <SwitchRow title="Show agent logos" detail="Marks each bot with its agent's logo when your bots use more than one agent." on={agentLogos} onChange={setAgentLogos} />
+        <ValueRow label="Agent portrait" detail="Show each bot's agent picture, or keep your icon large with the agent's logo in the corner.">
+          <ChoicePicker
+            selection={agentPortrait}
+            options={[{ id: 'original', label: 'Original picture' }, { id: 'icon', label: 'Icon with badge' }]}
+            onChange={setAgentPortrait}
+          />
+        </ValueRow>
       </CardSection>
       <CardSection
         title="Language"
@@ -253,7 +260,6 @@ function GeneralSettings() {
       </CardSection>
       <PrivacySettings />
       <BotTransferSection />
-      <HiddenBotsSection />
       {/* One row a link, as the card's other rows: the card is their fill, so they need none of their own. */}
       <CardSection title="Support">
         {([

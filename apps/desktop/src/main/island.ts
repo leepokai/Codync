@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { BrowserWindow, globalShortcut, ipcMain, screen } from 'electron'
+import type { AnalyticsEvent } from '../shared/analytics'
 import type { WindowCommand } from '../shared/ipc'
 import type { VoiceKey } from '../shared/voice-shortcut'
 import { hitRect, hits, notchOf, PANEL, type IslandRect, type IslandScreen, type IslandSummary, type NotchScreen } from '../shared/island'
@@ -50,6 +51,8 @@ interface Deps {
   preload: string
   send: (command: WindowCommand, show?: boolean) => void
   openApp: () => void
+  /** Reports one of the island's analytics events through the host (it has no host connection of its own). */
+  track: (event: AnalyticsEvent) => void
   /** The setting changed (the tray's Settings menu shows it). */
   changed: () => void
 }
@@ -103,6 +106,7 @@ export class Island {
     ipcMain.on('island:send', (_e, ref: string, text: string) => this.deps.send({ kind: 'sendMessage', ref, text }, false))
     ipcMain.on('island:newBot', () => this.deps.send({ kind: 'newBot' }))
     ipcMain.on('island:openApp', () => this.deps.openApp())
+    ipcMain.on('island:track', (_e, event: AnalyticsEvent) => this.deps.track(event))
     ipcMain.on('island:focusable', (_e, on: boolean) => this.setFocusable(on))
     ipcMain.on('island:keys', (_e, on: boolean) => this.setKeys(on))
     screen.on('display-added', () => void this.place())

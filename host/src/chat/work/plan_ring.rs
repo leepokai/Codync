@@ -173,7 +173,7 @@ mod tests {
         hub.store.save_bot(&thread).expect("saved");
         if step > 0 {
             hub.store
-                .kv_set(&format!("fallback.on.{}", thread.id), &crate::agent::fallback::login(&thread, step))
+                .kv_set(&format!("fallback.on.{}", thread.id), &crate::agent::fallback::key(&thread, step))
                 .expect("kept");
         }
         super::super::tasks::runs(&hub.store, &thread).plan

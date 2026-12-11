@@ -91,7 +91,7 @@ fn command_text(server: &Map<String, Value>) -> String {
 /// is filtered too. Dropped: a header (`Authorization: Bearer …`), a flag or `NAME=value` named like
 /// a credential and the value after such a flag (`-H`, `-u` too), and a long letter-and-digit run.
 /// A URL keeps only its origin, since a path can carry a key.
-fn keep_public(parts: &[String]) -> String {
+pub(super) fn keep_public(parts: &[String]) -> String {
     let mut kept = Vec::new();
     let mut skip_value = false;
     for part in parts {
@@ -117,6 +117,51 @@ fn keep_public(parts: &[String]) -> String {
         }
     }
     kept.retain(|word| !word.is_empty());
+    kept.join(" ")
+}
+
+/// Scrubs secrets from free-form error text (URLs kept to origin only, credential flags/headers/tokens dropped)
+/// without discarding the whole sentence when words like "bearer" appear in prose.
+pub(super) fn scrub_prose(text: &str) -> String {
+    let mut kept = Vec::new();
+    let mut skip_value = false;
+    for word in text.split_whitespace() {
+        if std::mem::take(&mut skip_value) {
+            continue;
+        }
+        let trimmed = word.trim_matches(['"', '\'', '(', ')', ',', ';']);
+        let lower = trimmed.to_ascii_lowercase();
+        if matches!(lower.as_str(), "bearer" | "basic") {
+            skip_value = true;
+            continue;
+        }
+        if let Some((name, val)) = trimmed.split_once(':')
+            && !name.contains(char::is_whitespace)
+            && !trimmed.contains("://")
+            && credential_name(name)
+        {
+            if val.is_empty() {
+                skip_value = true;
+            }
+            continue;
+        }
+        let (name, value) = trimmed.split_once('=').map_or((trimmed, None), |(n, v)| (n, Some(v)));
+        if credential_name(name) || matches!(trimmed, "-H" | "-u") {
+            skip_value = (trimmed.starts_with('-') || matches!(trimmed, "-H" | "-u")) && value.is_none();
+            continue;
+        }
+        if let Some(url) = value.filter(|v| v.contains("://")) {
+            kept.push(format!("{name}={}", visible_url(url)));
+        } else if trimmed.contains("://") {
+            let origin = visible_url(trimmed);
+            if !origin.is_empty() {
+                kept.push(origin);
+            }
+        } else if !token_run(trimmed) {
+            kept.push(word.to_owned());
+        }
+    }
+    kept.retain(|w| !w.is_empty());
     kept.join(" ")
 }
 
@@ -279,5 +324,28 @@ TOKEN = "secret-token"
         let dumped = format!("{} {}", connectors[0].detail, connectors[1].detail);
         assert!(!dumped.contains("abc123") && !dumped.contains("alice"), "{dumped}");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn public_detail_and_reason_scrub_single_line_commands_and_error_urls() {
+        let detail = super::super::public_detail(
+            r#"npx -y mcp-remote -H "X-Api-Key: abc123" -H "Authorization: Bearer tok999""#,
+        );
+        assert_eq!(detail, "npx -y mcp-remote");
+        assert!(!detail.contains("abc123") && !detail.contains("tok999"), "{detail}");
+
+        let reason = super::super::public_reason(
+            "HTTP 401 from https://user:pw@hooks.zapier.com/api/mcp/s/secret123/mcp?token=xyz with Bearer mytok123 and --api-key sec999",
+        );
+        assert!(reason.contains("HTTP 401") && reason.contains("https://hooks.zapier.com"), "{reason}");
+        assert!(
+            !reason.contains("secret123")
+                && !reason.contains("xyz")
+                && !reason.contains("mytok123")
+                && !reason.contains("sec999")
+                && !reason.contains("pw"),
+            "{reason}"
+        );
+        assert!(super::super::public_reason(&"a ".repeat(300)).chars().count() <= 240);
     }
 }

@@ -1,12 +1,13 @@
 //! The bot's chat talking to a thread: words passed on (`tell_thread`, and `answer_thread`'s late answer) that a
-//! waiting task's thread reads when it starts, a working one gets as a message from the chat, and an ended one goes
-//! on with in the session that did the work. What the chat posts to a thread is marked as its own ([`Passed`]).
+//! waiting task's thread reads when it starts, a working one gets as a message from the chat (or as the bot's
+//! question, with `reply`: its answer comes back later, `super::reply`), and an ended one goes on with in the session
+//! that did the work. What the chat posts to a thread is marked as its own ([`Passed`]).
 
-use super::tasks::{self, Status, Task};
+use super::tasks::{self, Kind, Status, Task};
 use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of, writable};
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Entry};
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -18,8 +19,9 @@ pub enum Told {
     Waiting,
     /// A message in the working task's thread; `queued`: it waits behind a running turn.
     Working { queued: bool },
-    /// The task had ended: its thread works on it again, in the session it kept, from these words.
-    Reopened,
+    /// The task (of `kind`) had ended: its thread works on it again, in the session it kept, from these words. A plan
+    /// thread never reports, so it answers the bot's question as a working one does.
+    Reopened { kind: Kind },
 }
 
 impl Told {
@@ -33,7 +35,7 @@ impl Told {
         match self {
             Self::Waiting => "waiting",
             Self::Working { .. } => "working",
-            Self::Reopened => "reopened",
+            Self::Reopened { .. } => "reopened",
         }
     }
 }
@@ -54,8 +56,11 @@ pub enum Ended {
 /// hands it to that turn at its next step, or stops the turn for it where the agent takes no message mid-turn
 /// (`agent::bot::steer`). A done or failed task, with [`Ended::Reopen`], is reopened as the user's message reopens it:
 /// its thread goes on in the session that did the work, and reports again; a thread now on a task that followed it
-/// is told there instead, which is the same session.
-pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, ended: Ended) -> Result<Told> {
+/// is told there instead, which is the same session. [`Passed::Asked`]: to a working task, `text` is the bot's question
+/// instead (never kept), whose answer comes back to the bot's chat later (`super::reply`); a waiting or ended one has
+/// no running turn to answer from, so it takes the words as told and answers in its report. A plan thread never
+/// reports: an ended one answers the question as a working one does, and a waiting one refuses it.
+pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let id = match ended {
         Ended::Reopen => out_of_archive(hub, &owner, id)?,
@@ -65,6 +70,11 @@ pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, ended: E
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
         match task.status {
+            // A plan thread never reports: a question to it has no answer until it works.
+            Status::Waiting if passed == Passed::Asked && task.kind == Kind::Plan => {
+                let why = format!("plan thread \"{}\" hasn't started yet: ask it once it works", task.title);
+                Err(Refused::error("not_started", why))
+            }
             Status::Waiting => {
                 note(&mut task.relayed, text);
                 Ok((Told::Waiting, None))
@@ -72,12 +82,11 @@ pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, ended: E
             // A task waiting on the user (never saved so) works all the same.
             Status::Working | Status::NeedsYou => {
                 let thread = thread_of(&hub.store, task)?;
-                note(&mut task.relayed, text);
-                let (entry, queued) = post_to(hub, &thread, Passed::Told.data(text))?;
+                let (entry, queued) = pass_on(hub, &owner.id, task, &thread, text, passed)?;
                 Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
             }
             Status::Done | Status::Failed if ended == Ended::Reopen => {
-                Ok((resume(hub, &owner, tasks, &id, text)?, None))
+                Ok((resume(hub, &owner, tasks, &id, text, passed)?, None))
             }
             Status::Stopped => Err(stopped(task)),
             Status::Done | Status::Failed => {
@@ -89,11 +98,22 @@ pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, ended: E
     if let Some((thread, entry_id)) = steer {
         hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
     }
-    if told == Told::Reopened {
+    if matches!(told, Told::Reopened { .. }) {
         // It shows under Threads again, and what follows the bot from outside its chat counts it working.
         super::dispatch(hub, bot);
     }
     Ok(told)
+}
+
+/// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
+/// message, under its box's lock as words passed on do: at its next step, or as a turn of its own when its turn ended
+/// waiting for it. Refused once its task ended.
+pub fn tell_choice(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<()> {
+    tasks::change(hub, thread.owner(), |tasks| {
+        let task = tasks::of_thread(tasks, &thread.id);
+        anyhow::ensure!(task.is_some_and(|task| task.status == Status::Working), "its task has ended");
+        post_to(hub, thread, data).map(drop)
+    })
 }
 
 /// The task `owner`'s words to its task `id` go to. One that ended over a week ago is in the archive: when its thread
@@ -124,7 +144,8 @@ fn may_go_on(task: &Task) -> Result<()> {
 /// What reopening one of `owner`'s tasks takes (`tasks`: its box): one more hop, and a free seat under its ceiling
 /// for `seated` work. Answers the task's hops then.
 fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) -> Result<u8> {
-    let hops = super::next_hop(hub, &owner.id).map_err(|why| Refused::error("hops", why.to_owned()))?;
+    let hops =
+        super::next_hop(hub, owner, &owner.id, &owner.id).map_err(|why| Refused::error("usage", why.to_owned()))?;
     let full = seated && super::dispatch::free_seats(hub, owner, tasks) == 0;
     if let Some(most) = owner.max_threads.filter(|_| full) {
         let why = format!(
@@ -172,7 +193,7 @@ pub(super) fn named(args: &Value) -> Result<&str> {
 pub enum Passed {
     /// Words passed on (`tell_thread`), which the task keeps.
     Told,
-    /// The bot's question (`ask_thread`), which the thread's next message answers.
+    /// The bot's question (`tell_thread`'s `reply`), which the thread's next message answers.
     Asked,
 }
 
@@ -202,9 +223,34 @@ impl Passed {
     }
 }
 
+/// Posts `text` to `task`'s `thread` as `passed`. Words passed on are kept with the task (`relayed`); a question
+/// never is (a session that starts it again would read it as an instruction), and its answer goes back to `owner`'s
+/// chat (`super::reply`). Answers the posted entry and whether it waits behind a running turn.
+fn pass_on(
+    hub: &Arc<Hub>,
+    owner: &str,
+    task: &mut Task,
+    thread: &BotConfig,
+    text: &str,
+    passed: Passed,
+) -> Result<(Entry, bool)> {
+    match passed {
+        Passed::Asked => {
+            super::reply::ask(hub, owner, task, &thread.id, text)?;
+            post_to(hub, thread, passed.data(text)).inspect_err(|_| super::reply::withdraw(hub, &thread.id))
+        }
+        Passed::Told => {
+            note(&mut task.relayed, text);
+            post_to(hub, thread, passed.data(text))
+        }
+    }
+}
+
 /// The bot's words reopen its ended task `id` (`tell`): its thread goes on with them in the session it kept. Unlike
 /// the user's message it keeps to the bot's ceiling, and counts as one more hop, as a task added from a report does.
-fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text: &str) -> Result<Told> {
+/// The bot's question (`passed`) is taken as told, to be answered in the report, except by a plan thread: its turn
+/// ends with no report to the chat, so it answers the question as a working thread does.
+fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text: &str, passed: Passed) -> Result<Told> {
     let task = tasks::find(tasks, id)?;
     let mut thread = thread_of(&hub.store, task)?;
     let seated = task.source.seated();
@@ -212,15 +258,15 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, text:
     let task = tasks::find(tasks, id)?;
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
-    note(&mut task.relayed, text);
-    post_to(hub, &thread, Passed::Told.data(text))?;
-    Ok(Told::Reopened)
+    let passed = if task.kind == Kind::Plan { passed } else { Passed::Told };
+    pass_on(hub, &owner.id, task, &thread, text, passed)?;
+    Ok(Told::Reopened { kind: task.kind })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::MAX_HOPS;
     use super::*;
+    use crate::LockExt;
     use crate::chat::calls::context::tests::{bot, hub};
 
     fn category(error: &anyhow::Error) -> Option<&'static str> {
@@ -230,7 +276,9 @@ mod tests {
     /// `b1`, with its threads `threads` saved and its box `tasks`.
     fn boxed(max_threads: Option<u8>, threads: &[&str], tasks: &Value) -> Arc<Hub> {
         let hub = hub();
-        hub.store.save_bot(&BotConfig { max_threads, ..bot("b1", "Mika", "/tmp") }).expect("saved");
+        // The usage brake on, for the tests that pause near the limit.
+        let owner = BotConfig { max_threads, pause_near_limit: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&owner).expect("saved");
         for id in threads {
             let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
             hub.store.save_bot(&thread).expect("saved");
@@ -240,7 +288,18 @@ mod tests {
     }
 
     fn told(hub: &Arc<Hub>, id: &str, text: &str) -> Result<Told> {
-        tell(hub, "b1", id, text, false, Ended::Reopen)
+        tell(hub, "b1", id, text, false, Passed::Told, Ended::Reopen)
+    }
+
+    /// A press on a thread's card after its task ended reaches no thread: refused, so the card isn't marked answered.
+    #[tokio::test]
+    async fn a_choice_never_reaches_an_ended_task() {
+        let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "thread": "thread-1"}]);
+        let hub = boxed(None, &["thread-1"], &tasks);
+        let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+        let refused = tell_choice(&hub, &thread, json!({"text": "Staging"})).expect_err("ended");
+        assert!(refused.to_string().contains("its task has ended"));
     }
 
     /// A thread that ended waiting on CI goes on in its own session when the bot tells it to, instead of a new task
@@ -259,7 +318,7 @@ mod tests {
         );
         hub.work.answering("b1", 2);
 
-        assert_eq!(told(&hub, "i1", "CI is green: merge it.").expect("told"), Told::Reopened);
+        assert_eq!(told(&hub, "i1", "CI is green: merge it.").expect("told"), Told::Reopened { kind: Kind::Work });
         let ship = tasks::load(&hub.store, "b1").remove(0);
         assert_eq!((ship.status, ship.said.as_deref()), (Status::Working, Some("Waiting on CI.")));
         assert_eq!(ship.relayed, ["CI is green: merge it."], "a new session would read it too");
@@ -270,13 +329,14 @@ mod tests {
         assert_eq!(category(&told(&hub, "i2", "more").expect_err("every seat taken")), Some("full"));
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Done, "it stays as it was");
 
-        hub.work.answering("b1", MAX_HOPS);
+        hub.work.answering("b1", 1);
+        hub.claude_usage_for_test(95.0);
         tasks::change(&hub, "b1", |tasks| {
             tasks[0].status = Status::Done;
             Ok(())
         })
         .expect("saved");
-        assert_eq!(category(&told(&hub, "i2", "more").expect_err("past the limit")), Some("hops"));
+        assert_eq!(category(&told(&hub, "i2", "more").expect_err("near the usage limit")), Some("usage"));
     }
 
     #[tokio::test]
@@ -291,8 +351,35 @@ mod tests {
                     "endedAt": 1, "thread": "thread-2"},
             ]),
         );
-        assert_eq!(told(&hub, "i2", "more").expect("told"), Told::Reopened);
+        assert_eq!(told(&hub, "i2", "more").expect("told"), Told::Reopened { kind: Kind::Work });
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Working);
+    }
+
+    /// With `reply` a working thread gets the bot's question, never kept with its task, one at a time; a waiting or
+    /// ended task has no turn to answer from, so it takes the words as told.
+    #[tokio::test]
+    async fn a_question_goes_to_a_working_thread_unkept_and_a_waiting_task_takes_it_as_told() {
+        let hub = boxed(
+            None,
+            &["thread-1", "thread-2"],
+            &json!([
+                {"id": "i1", "title": "Ship", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+                    "startedAt": 1, "thread": "thread-1"},
+                {"id": "i2", "title": "Docs", "brief": "x", "status": "waiting", "order": 2, "createdAt": 0},
+                {"id": "i3", "title": "Merge", "brief": "x", "status": "done", "order": 3, "createdAt": 0,
+                    "endedAt": 1, "thread": "thread-2"},
+            ]),
+        );
+        let asked = |id: &str| tell(&hub, "b1", id, "how far?", true, Passed::Asked, Ended::Reopen);
+        assert!(matches!(asked("i1").expect("asked"), Told::Working { .. }));
+        let posted = hub.store.history("thread-1", i64::MAX, 10).expect("its transcript");
+        assert!(posted.iter().any(|e| Passed::of(&e.data) == Some(Passed::Asked)));
+        assert_eq!(category(&asked("i1").expect_err("one at a time")), Some("busy"));
+        assert_eq!(asked("i2").expect("told"), Told::Waiting);
+        let relayed = |i: usize| tasks::load(&hub.store, "b1")[i].relayed.clone();
+        assert_eq!((relayed(0).len(), relayed(1)), (0, vec!["how far?".to_owned()]));
+        assert_eq!(asked("i3").expect("told"), Told::Reopened { kind: Kind::Work });
+        assert!(!hub.work.replies.locked().contains_key("thread-2"), "it answers in its report");
     }
 
     /// An ended task whose thread went on with a following one is told there, a failed one goes on as a done one
@@ -324,11 +411,15 @@ mod tests {
         let posted = [&posted[..], &[Passed::Told.data("C")]].concat();
         assert_eq!(Passed::kept(&posted), 2, "a repeat is kept once, as the task keeps it, and a question isn't kept");
 
-        let late = tell(&hub, "b1", "i3", "Prod.", true, Ended::Refuse).expect_err("too late");
+        let late = tell(&hub, "b1", "i3", "Prod.", true, Passed::Told, Ended::Refuse).expect_err("too late");
         assert_eq!(category(&late), Some("ended"));
         let docs = task("i3").expect("there");
         assert_eq!((docs.status, docs.relayed.len()), (Status::Failed, 0), "a late answer never reopens");
-        assert_eq!(told(&hub, "i3", "try again").expect("told"), Told::Reopened, "a failed task goes on too");
+        assert_eq!(
+            told(&hub, "i3", "try again").expect("told"),
+            Told::Reopened { kind: Kind::Work },
+            "a failed task goes on too"
+        );
 
         // Ended over a week ago: in the archive, its thread parked.
         let archived = |id: &str, more: &Value| {
@@ -355,13 +446,14 @@ mod tests {
         hub.store.save_bot(&BotConfig { max_threads: Some(2), ..owner.clone() }).expect("saved");
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("every seat taken")), Some("full"));
         hub.store.save_bot(&owner).expect("saved");
-        hub.work.answering("b1", MAX_HOPS);
-        assert_eq!(category(&told(&hub, "a3", "go on").expect_err("past the limit")), Some("hops"));
+        hub.work.answering("b1", 1);
+        hub.claude_usage_for_test(95.0);
+        assert_eq!(category(&told(&hub, "a3", "go on").expect_err("near the usage limit")), Some("usage"));
         assert!(left_there("a3"), "a refused one is left there");
         assert!(hub.store.parked_thread("thread-3").expect("read").is_some(), "its thread stays parked");
 
         hub.work.answering("b1", 0);
-        assert_eq!(told(&hub, "a3", "go on").expect("told"), Told::Reopened);
+        assert_eq!(told(&hub, "a3", "go on").expect("told"), Told::Reopened { kind: Kind::Work });
         assert_eq!(task("a3").map(|i| i.status), Some(Status::Working), "back from the archive, going on");
 
         // Every seat taken now, and an archived task whose thread went on with a following one: told there, as

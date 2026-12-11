@@ -172,7 +172,7 @@ fn preference() -> AppLanguage {
 fn set_preference(next: AppLanguage) -> AppLanguage {
     let previous = std::mem::replace(&mut *PREFERENCE.locked(), next);
     if let Err(error) = super::choice::write(FILE, next.stored()) {
-        tracing::warn!(%error, "couldn't save the terminal language");
+        tracing::warn!(error = format!("{error:#}"), "couldn't save the terminal language");
     }
     previous
 }
@@ -387,6 +387,7 @@ fn templated_at(text: &str, table: &HashMap<String, String>, depth: u8) -> Optio
                     | "{reason}"
                     | "{shortcut}"
                     | "{changes}"
+                    | "{tool}"
             );
             let shown = if !localizable {
                 value

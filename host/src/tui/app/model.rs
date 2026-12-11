@@ -46,6 +46,11 @@ pub enum After {
         asked: Option<crate::chat::work::pull::Pull>,
     },
     Analytics,
+    /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
+    Rewound(String),
+    /// A queued message came back for the box (`recallQueued`): the `botId` and, for a thread's, `taskId` it was
+    /// asked with.
+    Recalled(Value),
     AutoOrder,
     AutoResend,
     ThreadKeep,
@@ -184,6 +189,26 @@ impl Entry {
         }
     }
 
+    /// Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
+    /// summary keeps the same conversation going, and a kept handoff changed nothing.
+    pub fn is_silent_notice(&self) -> bool {
+        self.kind == Kind::Notice
+            && (self.data["memory"].is_object()
+                || self.data["memoryFile"].is_object()
+                || self.data["compaction"].is_object()
+                || self.data["handoff"]["status"] == "kept")
+    }
+
+    /// The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+    /// and "Created routine" (no `runId`) name a routine too.
+    pub fn routine_run(&self) -> Option<&str> {
+        let announces = self.kind == Kind::Notice
+            && self.data["runId"].is_string()
+            && self.data.get("retry").is_none()
+            && self.data["style"] != "error";
+        announces.then(|| self.data["routineId"].as_str()).flatten()
+    }
+
     pub fn is_final(&self) -> bool {
         self.kind == Kind::Agent && self.data["final"].as_bool().unwrap_or(false)
     }
@@ -245,9 +270,15 @@ impl Entry {
         self.kind == Kind::Notice && self.data["retry"] == true && self.data["runId"].is_string()
     }
 
-    /// A chain stopped at its handoff limit, whose notice lets it go on (`F`, `continueChain`).
+    /// A chain paused near its usage limit, whose notice lets it go on (`F`, `continueChain`).
     pub fn continues(&self) -> bool {
         self.kind == Kind::Notice && self.data["continueChain"] == true
+    }
+
+    /// The plan thread a chat's notice tells of (`planThread`: a plan opened, or work started from it), which `↵`
+    /// opens: its task's id.
+    pub fn plan_thread(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
     /// A notice for a bot-to-bot message or request (`chat::team`).

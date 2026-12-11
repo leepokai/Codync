@@ -15,12 +15,15 @@
 //   phone out and unpair it, which every other flow needs: they run last, in a run of their own.
 // - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,
 //   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs.
+// - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
+//   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
+//   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
 // - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`, `PAIRING_URL`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
 // - One Maestro process per Mac: the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
 //
 // Exits non-zero when a run fails; prints each run's command first.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -32,8 +35,8 @@ const flowsDir = join(root, 'apps/maestro')
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
- * the app's state, whether it runs alone (`# maestro-run: alone`) and whether CI can't run it
- * (`# maestro-run: not in CI: <why>`).
+ * the app's state, whether it runs alone (`# maestro-run: alone`), whether CI can't run it
+ * (`# maestro-run: not in CI: <why>`) and the setup script it needs started first (`# maestro-run: setup <script>`).
  */
 export function readFlow(text) {
   const [header] = text.split(/^---$/m)
@@ -53,7 +56,8 @@ export function readFlow(text) {
   const clearsState = text.split('\n').some((line) => /^\s*clearState:\s*true\b/.test(line))
   const alone = /^# maestro-run: alone\b/m.test(header)
   const notInCI = /^# maestro-run: not in CI\b/m.test(header)
-  return { tags, env, clearsState, alone, notInCI }
+  const setup = header.match(/^# maestro-run: setup (\S+)/m)?.[1] ?? null
+  return { tags, env, clearsState, alone, notInCI, setup }
 }
 
 /** `flows` narrowed as `--ci`, `--state` and `--shard i/n` ask. */
@@ -98,24 +102,24 @@ function maestro(args, files, retries) {
 
 /**
  * The runs `flows` need, in order: flows that keep the app's state, split so no two in one run name a variable for
- * different values; then each flow that runs alone (`alone`: one phone at a time); then those that clear the state.
+ * different values; then each flow with a setup script; then each flow that runs alone (`alone`: one phone at a time);
+ * then those that clear the state.
  */
 export function planRuns(flows) {
   const runs = []
-  const shared = () => ({ flows: [], env: {}, clearsState: false, alone: false })
-  for (const flow of flows.filter((f) => !f.clearsState && !f.alone)) {
+  const shared = () => ({ flows: [], env: {}, clearsState: false, alone: false, setup: null })
+  const own = (flow) => Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
+  for (const flow of flows.filter((f) => !f.clearsState && !f.alone && !f.setup)) {
     const fits = (run) => Object.entries(flow.env).every(([k, v]) => v === null || run.env[k] === undefined || run.env[k] === v)
     let run = runs.find(fits)
     if (!run) runs.push((run = shared()))
     run.flows.push(flow)
     for (const [k, v] of Object.entries(flow.env)) if (v !== null) run.env[k] = v
   }
-  for (const flow of flows.filter((f) => f.alone && !f.clearsState)) {
-    const env = Object.fromEntries(Object.entries(flow.env).filter(([, v]) => v !== null))
-    runs.push({ flows: [flow], env, clearsState: false, alone: true })
-  }
+  for (const flow of flows.filter((f) => f.setup && !f.clearsState)) runs.push({ flows: [flow], env: own(flow), clearsState: false, alone: false, setup: flow.setup })
+  for (const flow of flows.filter((f) => f.alone && !f.clearsState && !f.setup)) runs.push({ flows: [flow], env: own(flow), clearsState: false, alone: true, setup: null })
   const clearing = flows.filter((f) => f.clearsState)
-  if (clearing.length) runs.push({ flows: clearing, env: {}, clearsState: true, alone: false })
+  if (clearing.length) runs.push({ flows: clearing, env: {}, clearsState: true, alone: false, setup: null })
   return runs
 }
 
@@ -132,7 +136,7 @@ function sandbox() {
   const file = join(home, 'sandbox.json')
   if (!existsSync(file)) throw new Error(`No sandbox at ${home}: start it with \`npm run dev -- --cdp\` in apps/desktop.`)
   const { port } = JSON.parse(readFileSync(file, 'utf8'))
-  return { name, port, token: readFileSync(join(home, 'token'), 'utf8').trim() }
+  return { name, port, home, token: readFileSync(join(home, 'token'), 'utf8').trim() }
 }
 
 /**
@@ -170,6 +174,40 @@ function running(pid) {
   }
 }
 
+/** The `-e KEY=value` pairs in a setup script's output, as KEY → value. */
+export function setupEnv(output) {
+  return Object.fromEntries([...output.matchAll(/-e ([A-Z][A-Z0-9_]*)=(\S+)/g)].map(([, key, value]) => [key, value]))
+}
+
+/**
+ * Starts a flow's setup script (apps/maestro/<script> <port> <token> <sandbox data folder>) and waits up to 3 minutes for its `ready` or
+ * `-e` line.
+ * Resolves to the variables it printed and its stop, which ends it with SIGTERM and waits for its cleanup.
+ */
+function startSetup(script, box) {
+  const child = spawn(process.execPath, [join(flowsDir, script), String(box.port), box.token, box.home], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const exited = new Promise((done) => child.once('exit', done))
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+    await Promise.race([exited, new Promise((done) => setTimeout(done, 30_000))])
+  }
+  return new Promise((resolve, reject) => {
+    let output = ''
+    const timer = setTimeout(() => stop().then(() => reject(new Error(`${script} printed no ready or -e line in 3 minutes.`))), 180_000)
+    child.stdout.on('data', (chunk) => {
+      process.stdout.write(chunk)
+      output += chunk
+      if (!/^(ready|-e .*)$/m.test(output)) return
+      clearTimeout(timer)
+      resolve({ env: setupEnv(output), stop })
+    })
+    exited.then((code) => {
+      clearTimeout(timer)
+      reject(new Error(`${script} ended (${code}) before it was ready.`))
+    })
+  })
+}
+
 /**
  * Takes the Mac's Maestro lock (docs/guides/test-stack.md#phones-maestro); a stale one is taken over: its worktree gone,
  * or the runner its `pid` names gone (a run killed by `timeout` never reaches its `finally`), or, with no `pid`, over an
@@ -196,7 +234,7 @@ function lock() {
   }
 }
 
-function main() {
+async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
   const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, all: flag, ci: flag, 'dry-run': flag } })
@@ -219,20 +257,22 @@ function main() {
   let failed = 0
   try {
     for (const [i, run] of runs.entries()) {
-      const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env }
+      const setup = run.setup && !values['dry-run'] ? await startSetup(run.setup, box) : null
+      const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env, ...setup?.env }
       for (const flow of run.flows) for (const [k, v] of Object.entries(flow.env)) if (v === null && process.env[k]) env[k] = process.env[k]
       const files = run.flows.map((f) => join(flowsDir, f.file))
       const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
       // A run alone goes to each phone in turn; the others shard across all of them in one Maestro process.
       const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs])
         : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
-      const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : ''
+      const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : run.setup ? ` (after ${run.setup})` : ''
       console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
       for (const args of commands) {
         console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
         if (values['dry-run']) continue
         if (!maestro(args, files, retries)) failed += 1
       }
+      await setup?.stop()
     }
   } finally {
     release()
@@ -244,10 +284,8 @@ function main() {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main()
-  } catch (error) {
+  main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
-  }
+  })
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, planRuns, readFlow, retryCount } from './maestro-run.mjs'
+import { failedFlows, narrow, planRuns, readFlow, retryCount, setupEnv } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -37,6 +37,15 @@ assert.equal(readFlow('# maestro-run: alone. It reads the host\'s usage.\nappId:
 const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, 'u', true), flow({}, false, 'a'), flow({}, false, 'h', true)])
 assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
 assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
+
+// A flow with a setup script gets a run of its own, after the shared runs and before those that run alone; the script's
+// `-e` line becomes the run's variables.
+const setupFlow = readFlow('# maestro-run: setup chain-continue-setup.mjs\nappId: x\n---\n- launchApp\n')
+assert.equal(setupFlow.setup, 'chain-continue-setup.mjs')
+assert.equal(read.setup, null)
+const withSetup = planRuns([flow({}, false, 'h', true), { ...flow({}, false, 's'), setup: 'x.mjs' }, flow({}, false, 'a')])
+assert.deepEqual(withSetup.map((r) => [r.flows.map((f) => f.file), r.setup]), [[['a'], null], [['s'], 'x.mjs'], [['h'], null]])
+assert.deepEqual(setupEnv('ready\n-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), { CHAIN_IOS: 'abc', CHAIN_ANDROID: 'd-1' })
 
 // What CI narrows: the flows it can't run, one kind of state at a time, a shard.
 assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)

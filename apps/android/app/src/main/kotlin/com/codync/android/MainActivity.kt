@@ -44,7 +44,8 @@ class MainActivity : ComponentActivity() {
         NativeAccounts.initialize(this)
         Analytics.start(applicationContext)
         PostQuantumTls.reportOnce { Analytics.capture(AnalyticsEvent.PostQuantumTlsUnavailable(it)) }
-        WhatsNew.start(applicationContext)
+        intent.getStringExtra("appLanguage")?.let(AppLanguageStore::launch)
+        WhatsNew.start(applicationContext, intent.getStringExtra("whatsNewSeen"))
         // Clerk's session, not the UI's copy of it: right as sign-in and sign-out happen.
         Analytics.userId = NativeAccounts::activeUserId
         NotificationDisplay.channels(this)

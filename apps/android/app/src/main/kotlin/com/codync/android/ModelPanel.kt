@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -152,7 +153,9 @@ private const val NEWEST = 6
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DropdownMenu({
+        // The chip takes what the row has left and ellipsizes, so a long name ("Claude Code (not installed) · …") never
+        // squeezes Search out of the row.
+        Box(Modifier.weight(1f)) { DropdownMenu({
             seats.map { seat ->
                 MenuItem(seat.name, selected = seat.login == current, verbatim = true, detail = seatNote(seat.login)) { if (seat.login != current) pickSeat(seat.login) }
             } +
@@ -163,8 +166,7 @@ private const val NEWEST = 6
                 Text(seats.firstOrNull { it.login == current }?.name ?: backend, style = Type.subheadline, color = Palette.secondary, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
-        }
-        Spacer(Modifier.weight(1f))
+        } }
         if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = "Loading available models" })
         IconButton(if (searching) "Close search" else "Search models", if (searching) "xmark" else "magnifyingglass", action = toggleSearch)
     }

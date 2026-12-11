@@ -1,0 +1,22 @@
+# Waits for a list row tagged ${ID} (its mark: thread-row, dot-unread, heading, …) whose title matches ${TITLE}.
+# iPhone reads the row as one element, the tag and the title on it; Compose keeps the title a child of the row's node.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ID}"
+            text: ".*${TITLE}.*"
+          timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ID}"
+            containsChild: ".*${TITLE}.*"
+          timeout: 20000

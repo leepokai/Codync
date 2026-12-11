@@ -145,7 +145,7 @@ docs/
 └── screenshots/               # Existing README images (frozen: new README and doc figures go in images/; review evidence goes in the PR description)
 ```
 
-Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules are in [AGENTS.md](../AGENTS.md), the one copy both Codex and Claude Code read ([CLAUDE.md](../CLAUDE.md) is a symlink to it).
+Service-local entry points remain in [cloud/README.md](../cloud/README.md) and [relay/README.md](../relay/README.md). Repository-wide development rules are in [AGENTS.md](../AGENTS.md), the one file both Codex and Claude Code read; the repository has no `CLAUDE.md`.
 
 ## Maintaining these docs
 

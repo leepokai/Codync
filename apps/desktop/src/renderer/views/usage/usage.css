@@ -35,11 +35,18 @@
   align-items: stretch;
   justify-content: flex-end;
   overflow-y: auto;
+  overflow-x: hidden;
+  transition: width var(--layout);
 }
 .usage-dock-collapsed {
   width: 34px;
   align-items: center;
   padding-bottom: 10px;
+}
+.usage-dock-rail {
+  display: flex;
+  justify-content: center;
+  transition: opacity var(--layout);
 }
 .usage-dock-card {
   background: var(--surface);
@@ -48,6 +55,14 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  transition: opacity var(--layout);
+}
+@media (prefers-reduced-motion: reduce) {
+  .usage-dock-wrap,
+  .usage-dock-rail,
+  .usage-dock-card {
+    transition: none;
+  }
 }
 .usage-dock-header {
   height: 22px;
@@ -78,16 +93,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 16px;
+  min-height: 16px;
   padding: 0 2px;
-}
-.usage-dock-group-name {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .usage-dock-rings {
   display: grid;
@@ -114,32 +121,28 @@
   display: grid;
   place-items: center;
 }
+.usage-dock-balance {
+  height: 46px;
+  max-width: 100%;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
 .usage-dock-ring-pct {
   position: absolute;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
   line-height: 1;
 }
 .usage-dock-ring-label {
-  font-size: 10px;
-  color: var(--secondary);
   line-height: 1.15;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   text-align: center;
 }
 .usage-dock-ring-reset {
-  font-size: 9.5px;
-  color: var(--tertiary);
   line-height: 1.1;
   white-space: nowrap;
   text-align: center;
 }
 .usage-dock-sub {
-  font-size: 10px;
-  color: var(--secondary);
   padding: 0 2px;
 }

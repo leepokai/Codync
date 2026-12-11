@@ -691,7 +691,7 @@ function ChatSplitView() {
         </WindowBarSlots.Provider>
         {find.focus !== null && selectedBot ? <FindBar focusKey={find.focus} onClose={find.close} /> : null}
       </main>
-      {page === 'bots' ? <UsageDock app={app} windowWidth={windowSize.width} /> : null}
+      {page === 'bots' ? <UsageDock app={app} windowWidth={windowSize.width} sidebarWidth={width} /> : null}
       {page === 'threads' ? (
         <main className="detail">
           <WindowBarSlots.Provider value={{ title: barTitle, end: barEnd }}>

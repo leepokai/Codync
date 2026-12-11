@@ -43,10 +43,11 @@ pub(super) fn headings(content: &str) -> Vec<&str> {
     content.lines().filter_map(heading).collect()
 }
 
-/// The facts under no heading: those above the file's first one.
+/// The facts under no heading: those above the file's first one. A frontmatter's lines aren't facts.
 pub(super) fn unfiled(content: &str) -> Vec<&str> {
+    let facts = files::facts(content);
     let top = content.lines().take_while(|l| !l.trim_start().starts_with('#'));
-    top.map(unmarked).filter(|l| !l.is_empty()).collect()
+    top.map(unmarked).filter(|l| facts.contains(l)).collect()
 }
 
 /// The topic a pointer to `note` belongs under: the note's topic folder; empty (across topics) for a note at the top
@@ -89,11 +90,10 @@ fn heading_for(lines: &[String], topic: &str, line: &str) -> String {
     })
 }
 
-/// Puts `- text` at the end of `topic`'s section, starting the section at the end of the file when there is none.
+/// Puts `line` at the end of `topic`'s section, starting the section at the end of the file when there is none.
 /// Returns the heading it went under.
-pub(super) fn place(lines: &mut Vec<String>, topic: &str, text: &str) -> String {
-    let name = heading_for(lines, topic, text);
-    let line = format!("- {text}");
+pub(super) fn place(lines: &mut Vec<String>, topic: &str, line: String) -> String {
+    let name = heading_for(lines, topic, &line);
     let lower = name.to_lowercase();
     if let Some(at) = lines.iter().position(|l| heading(l).is_some_and(|h| h.to_lowercase() == lower)) {
         let ends = |l: &String| l.starts_with("# ") || l.starts_with("## ");

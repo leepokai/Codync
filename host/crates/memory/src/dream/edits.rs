@@ -156,8 +156,10 @@ fn main_edit(
         let top = lines.iter().position(|l| l.trim_start().starts_with('#')).unwrap_or(lines.len());
         let Some(at) = find(&lines[..top], &filing.line) else { continue };
         let mut next = lines.clone();
-        let text = store::unmarked(&next.remove(at)).to_owned();
-        let topic = organize::place(&mut next, &filing.topic, &text);
+        // As it is written, its own list marker too.
+        let written = next.remove(at).trim().to_owned();
+        let text = store::unmarked(&written).to_owned();
+        let topic = organize::place(&mut next, &filing.topic, written);
         if passes(&next) {
             lines = next;
             filed.push(Filed { bot: bot.map(str::to_owned), topic, text });
@@ -211,7 +213,7 @@ pub(super) fn add_line(
 ) -> bool {
     if !shared {
         let mut next = lines.clone();
-        organize::place(&mut next, topic, text);
+        organize::place(&mut next, topic, format!("- {text}"));
         if passes(&next) {
             *lines = next;
             return true;

@@ -98,6 +98,20 @@ fn loose_lines_are_filed_once_without_new_words() {
 }
 
 #[test]
+fn filing_keeps_a_line_as_written_and_leaves_frontmatter_alone() {
+    let conn = db();
+    seed(&conn, Author::User, "---\ndescription: mine\n---\n1. Ships on Fridays\n* Likes tea\n");
+    let lines = ["---", "description: mine", "1. Ships on Fridays", "Likes tea"];
+    let plan = Plan { file: lines.iter().map(|l| filing(l, "")).collect(), ..Plan::default() };
+    let snapshot = snapshot(&conn, "a", false, "2026-10-17").unwrap();
+    let material = prompt(&snapshot, &[]).1;
+    assert!(material.contains("under no heading:\n- 1. Ships on Fridays\n- Likes tea"), "{material}");
+    let (edits, _) = run(&conn, &[], plan);
+    let filed = "---\ndescription: mine\n---\n\n## General\n1. Ships on Fridays\n* Likes tea\n";
+    assert_eq!(main_after(&edits), filed, "its own list marker stays, and the frontmatter isn't a line to file");
+}
+
+#[test]
 fn a_line_already_under_a_heading_stays() {
     let conn = db();
     seed(&conn, Author::Bot, "## codync\n- Opens a PR\n");

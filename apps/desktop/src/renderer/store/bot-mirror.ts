@@ -34,7 +34,6 @@ import { ThreadTranscripts } from './thread-transcripts'
 import { OlderThreads, type OlderThread } from './older-threads'
 import type { AgentModels } from '@shared/agent-models'
 
-
 export type Connection =
   | { kind: 'unpaired' }
   | { kind: 'connecting' }

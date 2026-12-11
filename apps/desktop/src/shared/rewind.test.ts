@@ -5,7 +5,7 @@ import { refilled, rewindable } from './rewind.ts'
 
 const user = (data: Entry['data']): Entry => ({ id: 'e', botId: 'b', seq: 1, rev: 1, kind: 'user', turn: 1, data, createdAt: 0, updatedAt: 0 }) as Entry
 
-test('only the user own messages that went out can be rewound to, on a host that rewinds', () => {
+test('only the user own messages that went out can be rewound to', () => {
   assert.equal(rewindable(user({ text: 'hi' })), true)
   assert.equal(rewindable(user({ text: 'hi', status: 'cancelled' })), true, 'a stopped turn is still a point to go back to')
   assert.equal(rewindable(user({ text: 'hi', status: 'queued' })), false)

@@ -15,6 +15,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -70,13 +71,17 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
         val slot = with(LocalDensity.current) { CapsuleShape.slot.toPx() }
         val stretch = TextGeometricTransform(scaleX = 1f + (slot - once) / perScale)
         val padding = with(LocalDensity.current) { CapsuleShape.padding.toSp() }
-        return OutputTransformation {
-            val typed = asCharSequence().toString()
-            marks(typed).forEach { (range) ->
-                addStyle(SpanStyle(color = Color.Transparent, textGeometricTransform = stretch), range.first, range.first + 1)
-                // The space after it makes room for the right padding.
-                if (range.last + 1 < typed.length && typed[range.last + 1] == ' ') {
-                    addStyle(SpanStyle(letterSpacing = padding), range.last + 1, range.last + 2)
+        val found by rememberUpdatedState(marks)
+        // One instance while the box lives: a new one at each keystroke restarts the keyboard's input, which drops letters.
+        return remember(stretch, padding) {
+            OutputTransformation {
+                val typed = asCharSequence().toString()
+                found(typed).forEach { (range) ->
+                    addStyle(SpanStyle(color = Color.Transparent, textGeometricTransform = stretch), range.first, range.first + 1)
+                    // The space after it makes room for the right padding.
+                    if (range.last + 1 < typed.length && typed[range.last + 1] == ' ') {
+                        addStyle(SpanStyle(letterSpacing = padding), range.last + 1, range.last + 2)
+                    }
                 }
             }
         }

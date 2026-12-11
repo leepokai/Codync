@@ -32,7 +32,6 @@ import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
 import com.codync.android.core.LinkState
 import com.codync.android.core.WorkTask
-import com.codync.android.core.hasLibrary
 import com.codync.android.design.*
 import java.io.IOException
 import kotlinx.coroutines.delay
@@ -90,7 +89,7 @@ private sealed interface DetailsPage {
         delay(600)
         store.saveSettings(draft) { error -> if (shown.value) saveError = error else error?.let { store.showError(IOException(it)) } }
     }
-    val tabs = listOfNotNull(DetailsTab.Details, DetailsTab.Computer, DetailsTab.Library.takeIf { hasLibrary(state.hello?.text("version")) }, DetailsTab.Memory, DetailsTab.Settings)
+    val tabs = listOfNotNull(DetailsTab.Details, DetailsTab.Computer, DetailsTab.Library.takeIf { state.hello != null }, DetailsTab.Memory, DetailsTab.Settings)
     // The tasks whose threads are pushed over the details: one opened from them, then those its plan links opened over
     // it (as iOS pushes them). The system back (and its gesture) returns to the one before, then to the details.
     var threads by remember(request) { mutableStateOf(listOfNotNull(request.thread)) }

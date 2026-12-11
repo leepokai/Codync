@@ -319,8 +319,7 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  */
 internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<IntRange>> {
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
-    val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
-    return SlashCommands.leading(entry.text, commands) to SlashCommands.capsuleWords(entry.text, commands, later)
+    return SlashCommands.leading(entry.text, commands) to SlashCommands.capsuleWords(entry.text, commands, later = entry.userWrote)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */

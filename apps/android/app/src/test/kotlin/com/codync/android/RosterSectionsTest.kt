@@ -4,6 +4,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.StatusGroup
+import com.codync.android.core.VersionMismatch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -187,18 +188,11 @@ class RosterSectionsTest {
             menu.children.orEmpty().map { it.shownTitle(translate) })
     }
 
-    @Test fun sectionControlsWaitForAHostThatKeepsSections() {
+    @Test fun sectionAndLeadControlsWaitForTheComputersHello() {
         fun host(version: String?) = AppState(Computer("fixture", "Studio", "fixture"), hello = version?.let { buildJsonObject { put("version", it) } })
-        assertFalse(host("2.31.2").supportsSections)
-        assertTrue(host("2.32.0").supportsSections)
-        assertTrue(host("2.32.1-dev").supportsSections)
+        assertTrue(host(VersionMismatch.MIN_HOST).supportsSections)
+        assertTrue(host(VersionMismatch.MIN_HOST).supportsLeadChoice)
         assertFalse(host(null).supportsSections)
-    }
-
-    @Test fun leadChoiceWaitsForAHostThatLetsTheLeadChange() {
-        fun host(version: String?) = AppState(Computer("fixture", "Studio", "fixture"), hello = version?.let { buildJsonObject { put("version", it) } })
-        assertFalse(host("2.32.9").supportsLeadChoice)
-        assertTrue(host("2.33.0").supportsLeadChoice)
         assertFalse(host(null).supportsLeadChoice)
     }
 }

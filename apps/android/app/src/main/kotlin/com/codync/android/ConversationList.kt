@@ -144,9 +144,7 @@ internal class Follow {
     }
     LaunchedEffect(Unit) {
         snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
-        // Asked of the next layout, not scrolled now: the first rows can arrive while a layout is still running, and
-        // a scroll then would measure the list again inside it.
-        list.requestScrollToEnd()
+        list.scrollToEnd(animated = false)
         onOpened()
     }
     // The working steps can grow without a new chat entry. Follow their measured size,
@@ -195,7 +193,9 @@ private suspend fun LazyListState.scrollToEnd(animated: Boolean) {
         if (end == null) animateScrollToItem(count - 1)
         else animateScrollBy((end.offset + end.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset).coerceAtLeast(0).toFloat())
     }
-    scrollToItem(count - 1, Int.MAX_VALUE)
+    // Asked of the next layout, not scrolled now: what calls this can resume while a layout still runs (a change to the
+    // list's own layout), and a scroll then would measure the list again inside it.
+    requestScrollToEnd()
 }
 
 /** [scrollToEnd] without a glide or a suspension: it lands in the layout that follows. */

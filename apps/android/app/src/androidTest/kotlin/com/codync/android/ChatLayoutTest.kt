@@ -117,7 +117,7 @@ class ChatLayoutTest {
         val store = previewStore()
         val bot = Bot("details-preview", "Scout")
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot), historyEnd = mapOf(bot.id to HistoryEnd.Complete),
-            hello = buildJsonObject { put("version", ARTIFACTS_HOST) })
+            hello = buildJsonObject { put("version", VersionMismatch.MIN_HOST) })
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
         compose.onNode(chatTitle).performClick()
         // Details first, with the routines; then Library, Memory and Settings, as on the iPhone.

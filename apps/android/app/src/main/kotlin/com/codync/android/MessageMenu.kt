@@ -3,7 +3,6 @@ package com.codync.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import com.codync.android.core.AppVersion
 import com.codync.android.core.Entry
 import com.codync.android.design.MenuItem
 import com.codync.android.design.ReactionPick
@@ -38,12 +37,9 @@ internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)
     }
 }
 
-/** The first host version that takes a reply to a part of a message (`send`'s `replyPart`). */
-private const val REPLY_PART_HOST = "2.48.1"
-
-/** An older host drops the part and quotes the whole message, so its messages offer no Select Text; nor before its `hello`. */
+/** Select Text replies to a part of a message (`send`'s `replyPart`) on a computer that works with this app ([hostSupported]). */
 internal val AppState.supportsReplyPart: Boolean
-    get() = hello?.text("version")?.let { !AppVersion.isBelow(it, REPLY_PART_HOST) } == true
+    get() = hostSupported
 
 /** Copy, for a message's text. */
 internal fun textCopyItem(context: Context, text: String) = MenuItem("Copy", icon = "square.on.square") {

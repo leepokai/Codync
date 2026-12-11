@@ -214,8 +214,7 @@ struct UserBubble: View {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
                 if let text = entry.data.text, !text.isEmpty {
                     let commands = SlashCommands.sent(entry, in: thread, model: model)
-                    let marks = SlashCommands.capsuleWords(text, commands: commands,
-                                                           later: entry.data.userWrote && SlashCommands.readsMidText(model.hostVersion?.version))
+                    let marks = SlashCommands.capsuleWords(text, commands: commands, later: entry.data.userWrote)
                     if text.hasPrefix("/"), let leading = SlashCommands.leading(text, commands: commands) {
                         let lead = text.count - leading.rest.count
                         HStack(alignment: .firstTextBaseline, spacing: 6) {

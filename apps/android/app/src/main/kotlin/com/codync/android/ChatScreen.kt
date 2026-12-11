@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
     // The message a rewind waits to be confirmed for; a bot's own chat on a computer that rewinds offers it.
     var rewinding by remember(bot.id) { mutableStateOf<RewindTarget?>(null) }
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
-        bot.kind != "group" && state.rewinds && state.mismatch == null
+        bot.kind != "group" && state.rewinds
     }
     // The chat ignores Full conversation over it: it stays put underneath.
     val chatState = state.copy(trace = false)

@@ -46,6 +46,8 @@ import androidx.annotation.DrawableRes
 
 /** Logos that carry their own colors. The rest are one-color and tinted. */
 internal fun agentIconIsColor(registry: String?): Boolean = when (registry) {
+    "codebuddy-code" -> true
     "doubao" -> true
+    "workbuddy" -> true
     else -> false
 }

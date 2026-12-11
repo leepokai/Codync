@@ -20,7 +20,7 @@ ASSETS = ROOT.parent / "desktop/src/renderer/assets"
 DRAWABLES = ROOT / "app/src/main/res/drawable"
 KOTLIN = ROOT / "app/src/main/kotlin/com/codync/android"
 SVG = "{http://www.w3.org/2000/svg}"
-IGNORED = {"title", "desc"}
+IGNORED = {"title", "desc", "defs", "clippath"}
 
 
 def resource(registry: str, prefix: str = "agent_") -> str:
@@ -84,31 +84,94 @@ def keeps_its_colors(svg: pathlib.Path) -> bool:
     return any(android_color(e.get("fill", "")) not in {"#FF000000", "#FFFFFFFF"} for e in root.iter() if path_data(e) is not None)
 
 
+def path_xml(path: ET.Element, root: ET.Element, size: float, indent: str) -> str:
+    """One drawn path as an Android vector path."""
+    fill = path.get("fill", root.get("fill", "black"))
+    stroke = path.get("stroke", root.get("stroke", "none"))
+    attrs = [f'android:pathData="{compact(path_data(path), size)}"']
+    if fill != "none":
+        attrs.append(f'android:fillColor="{android_color(fill)}"')
+        if path.get("fill-rule", root.get("fill-rule")) == "evenodd":
+            attrs.append('android:fillType="evenOdd"')
+        if "fill-opacity" in path.attrib:
+            attrs.append(f'android:fillAlpha="{path.attrib["fill-opacity"]}"')
+    if stroke != "none":
+        attrs.append('android:strokeColor="#FF000000"')
+        attrs.append(f'android:strokeWidth="{path.get("stroke-width", root.get("stroke-width", "1"))}"')
+        for svg_name, android in (("stroke-linecap", "strokeLineCap"), ("stroke-linejoin", "strokeLineJoin")):
+            value = path.get(svg_name, root.get(svg_name))
+            if value:
+                attrs.append(f'android:{android}="{value}"')
+    return f"{indent}<path " + " ".join(attrs) + "/>\n"
+
+
+def drawn(element: ET.Element, clipped: bool) -> list[tuple[ET.Element, bool]] | None:
+    """Paths to paint, and whether a clip on an ancestor group covers them. A clip path itself is not painted."""
+    tag = element.tag.removeprefix(SVG)
+    if tag == "g" and set(element.attrib) - {"clip-path"}:
+        return None
+    if tag in {"svg", "g"}:
+        nested = clipped or (tag == "g" and "clip-path" in element.attrib)
+        items: list[tuple[ET.Element, bool]] = []
+        for child in element:
+            found = drawn(child, nested)
+            if found is None:
+                return None
+            items.extend(found)
+        return items
+    if tag in IGNORED:
+        return []
+    if path_data(element) is None or "transform" in element.attrib:
+        return None
+    return [(element, clipped)]
+
+
+def clip_data(root: ET.Element) -> str | None:
+    """The one path a logo uses to clip, or None when it doesn't clip."""
+    clips = [clip for clip in root.iter(f"{SVG}clipPath")]
+    if not clips:
+        return None
+    if len(clips) != 1:
+        return ""
+    paths = [path_data(child) for child in clips[0]]
+    if len(paths) != 1 or paths[0] is None:
+        return ""
+    return paths[0]
+
+
+def paint(shapes: list[tuple[ET.Element, bool]], root: ET.Element, size: float, clip: str | None) -> list[str] | None:
+    """Paths in source order. Each clipped run is one clip group, so a later plain path stays on top."""
+    if any(is_clipped for _, is_clipped in shapes) and clip is None:
+        return None
+    lines: list[str] = []
+    open_group = False
+    for path, is_clipped in shapes:
+        if is_clipped and not open_group:
+            lines.append("        <group>\n")
+            lines.append(f'            <clip-path android:pathData="{compact(clip, size)}"/>\n')
+            open_group = True
+        elif not is_clipped and open_group:
+            lines.append("        </group>\n")
+            open_group = False
+        lines.append(path_xml(path, root, size, "            " if open_group else "        "))
+    if open_group:
+        lines.append("        </group>\n")
+    return lines
+
+
 def convert(svg: pathlib.Path, logos: str = "agent logos") -> str | None:
     root = ET.parse(svg).getroot()
-    shapes = [e for e in root.iter() if e is not root and e.tag.removeprefix(SVG) not in IGNORED]
-    if not shapes or any(path_data(e) is None or "transform" in e.attrib for e in shapes):
+    clip = clip_data(root)
+    if clip == "":
+        return None
+    shapes = drawn(root, False)
+    if not shapes:
         return None
     x, y, w, h = (float(v) for v in root.attrib["viewBox"].replace(",", " ").split())
-    body = []
-    for path in shapes:
-        fill = path.get("fill", root.get("fill", "black"))
-        stroke = path.get("stroke", root.get("stroke", "none"))
-        attrs = [f'android:pathData="{compact(path_data(path), max(w, h))}"']
-        if fill != "none":
-            attrs.append(f'android:fillColor="{android_color(fill)}"')
-            if path.get("fill-rule", root.get("fill-rule")) == "evenodd":
-                attrs.append('android:fillType="evenOdd"')
-            if "fill-opacity" in path.attrib:
-                attrs.append(f'android:fillAlpha="{path.attrib["fill-opacity"]}"')
-        if stroke != "none":
-            attrs.append('android:strokeColor="#FF000000"')
-            attrs.append(f'android:strokeWidth="{path.get("stroke-width", root.get("stroke-width", "1"))}"')
-            for svg_name, android in (("stroke-linecap", "strokeLineCap"), ("stroke-linejoin", "strokeLineJoin")):
-                value = path.get(svg_name, root.get(svg_name))
-                if value:
-                    attrs.append(f'android:{android}="{value}"')
-        body.append("        <path " + " ".join(attrs) + "/>\n")
+    size = max(w, h)
+    body = paint(shapes, root, size, clip)
+    if body is None:
+        return None
     group = f'    <group android:translateX="{0.0 - x:g}" android:translateY="{0.0 - y:g}">\n'
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -118,6 +181,14 @@ def convert(svg: pathlib.Path, logos: str = "agent logos") -> str | None:
         f"{group}{''.join(body)}    </group>\n"
         "</vector>\n"
     )
+
+
+def raster_logos(prefix: str) -> set[str]:
+    """Registry ids that already have a png, for logos a vector drawable can't draw."""
+    names = set()
+    for png in DRAWABLES.parent.glob(f"drawable-*/{prefix}*.png"):
+        names.add(png.stem.removeprefix(prefix).replace("_", "-"))
+    return names
 
 
 def generate(*, folder: str, prefix: str, logos: str, kotlin: str, doc: str, fn: str, param: str, color_fn: str | None = None) -> None:
@@ -134,6 +205,12 @@ def generate(*, folder: str, prefix: str, logos: str, kotlin: str, doc: str, fn:
         made.append(svg.stem)
         if keeps_its_colors(svg):
             colored.append(svg.stem)
+    # A picture the vector conversion can't draw ships as a png beside the vectors and keeps its colors.
+    for name in sorted(raster_logos(prefix) - set(made)):
+        made.append(name)
+        colored.append(name)
+    made.sort()
+    colored.sort()
     cases = "\n".join(f'    "{r}" -> R.drawable.{resource(r, prefix)}' for r in made)
     color_cases = "\n".join(f'    "{r}" -> true' for r in colored)
     colors = ""

@@ -148,7 +148,7 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
   const { browser, page } = await connect()
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
-  // A sandbox in no account (started without a Clerk test account, as in CI) would open on the welcome: it goes on
+  // A sandbox in no account (started without a Clerk test account, as a fork's CI run is) would open on the welcome: it goes on
   // without one, as its "Continue without an account" does. A signed-in sandbox clears it again (`useWelcomeGate`).
   await setPref(page, 'withoutAccount', true)
   // So would the ask to add a computer in no account, on a signed-in `--cloud` sandbox, and a Ko-fi invitation already up.
@@ -263,7 +263,7 @@ export async function heldMessage(page: Page, botId: string, text: string) {
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
-export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null } }
+export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
 
 /** The agents the sandbox host knows, as its `hello` lists them. */
 export async function agents(page: Page) {

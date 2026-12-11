@@ -26,9 +26,9 @@ private sealed interface LoginProfileStep {
  * One agent's login profiles, apart from its setup (iOS `AgentLogins`): the default login with its state, the others
  * with their sign-in and keys, and what every login brings. Extensions' Login profiles section lists one per agent; an
  * agent's sheet opens it as a page. The agent's own setup (install, the default sign-in) stays in its sheet, which
- * [openSetup] opens.
+ * [openSetup] opens. [startLogin]: the login its MCP card opens on (a bot's own profile id; "": the default login).
  */
-@Composable internal fun AgentLogins(backend: AgentBackend, state: AppState, store: AppStore, openSetup: () -> Unit) {
+@Composable internal fun AgentLogins(backend: AgentBackend, state: AppState, store: AppStore, openSetup: () -> Unit, startLogin: String = "") {
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<LoginProfileStep?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -69,7 +69,7 @@ private sealed interface LoginProfileStep {
         }
         // Read from the user's home: an account login profile's folder shares that setup, and an API key one runs on
         // the home itself, so every login brings the same.
-        AgentBrings(backend.id, store, state.connection is LinkState.Ready, title = "Brought in by default")
+        AgentBrings(backend.id, store, state.connection is LinkState.Ready, title = "Brought in by default", login = backend, startLogin = startLogin)
     }
     CodyncSheet(step, { close() }) { shown ->
         when (shown) {

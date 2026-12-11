@@ -77,6 +77,7 @@ fn an_export_reads_into_bots_and_groups() {
     for expected in ["Bad", "Broken", "agents/sales/skills/x", "Empty"] {
         assert!(warnings.contains(expected), "{expected} in {warnings}");
     }
+    assert!(plan.failed.contains(&"Bad".to_owned()), "a left-out agent is named: {:?}", plan.failed);
 }
 
 #[test]
@@ -210,6 +211,7 @@ async fn an_import_makes_bots_and_one_group_and_rolls_a_failed_bot_back() {
     assert_eq!(lead, research["id"].as_str().unwrap(), "the export's lead leads");
     let warnings = done["warnings"].to_string();
     assert!(warnings.contains("Couldn't import Ops") && warnings.contains("Again"), "{warnings}");
+    assert_eq!(done["failed"], json!(["Ops"]), "a failed bot is named, so a move keeps its export: {done}");
     // Tasks the hub spawned can still hold the database open, which Windows won't delete;
     // the folder is in the temp dir, so a failed cleanup doesn't fail the test.
     drop(hub);

@@ -22,6 +22,24 @@ class WorkTest {
         assertEquals("site", bot(""","cwd":"/p/site/"""").folderName)
     }
 
+    @Test fun `a thread's permissions decode as the host sends them, and as nothing from an older host`() {
+        val tasks = work("""[{"id":"a","status":"working","permissions":{"mode":"agent-full-access"}},
+            {"id":"b","status":"working","permissions":{"mode":null,"own":true}},{"id":"c","status":"working"}]""")
+        assertEquals(ThreadPermissions("agent-full-access"), tasks[0].permissions)
+        assertEquals(ThreadPermissions(null, own = true), tasks[1].permissions)
+        assertNull(tasks[2].permissions)
+    }
+
+    @Test fun `a thread's Fast mode and summarizing decode as the host sends them, and as off and none from an older host`() {
+        val tasks = work("""[{"id":"a","status":"working","fastMode":true,"compaction":"early"},
+            {"id":"b","status":"working","fastMode":false,"compaction":120000},
+            {"id":"c","status":"working","fastMode":"yes","compaction":{"odd":1}},{"id":"d","status":"working"}]""")
+        assertEquals(listOf(true, false, false, false), tasks.map { it.fastMode })
+        assertEquals(listOf(Compaction.Early, Compaction.Tokens(120_000), Compaction.Off, null), tasks.map { it.compaction })
+        val mirrored = HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot(""","work":[]""").copy(work = tasks))).jsonObject)
+        assertEquals("they survive the mirror's copy", tasks, mirrored.work)
+    }
+
     @Test fun `a bot's work decodes, and survives the mirror's copy`() {
         val bot = bot(""","maxThreads":4,"work":[
             {"id":"w1","title":"Fix login","status":"working","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":3,"startedAt":5,"endedAt":null,"result":"","brief":"x"},
@@ -573,6 +591,13 @@ class WorkTest {
         assertEquals(listOf(true, false, false, true), listOf(told, tool, mine, again).map { it.isToldToThread })
         assertEquals(ThreadTranscript(null, listOf(tool)), threadTranscript(listOf(tool)))
         assertEquals(ThreadTranscript(null, emptyList()), threadTranscript(emptyList()))
+    }
+
+    @Test fun `another thread's message names its sender and is never what the thread was told`() {
+        val sibling = Entry("e1", 1, "thread-1", 1, "user", data = Json.parseToJsonElement(
+            """{"text":"I split auth.rs.","from":"host","fromThread":{"taskId":"t7","title":"Refactor"}}""").jsonObject)
+        assertEquals("Refactor", sibling.fromThreadTitle)
+        assertEquals(ThreadTranscript(null, listOf(sibling)), threadTranscript(listOf(sibling)))
     }
 
     @Test fun `what the chat passed on is quoted in the thread, never queued over its composer`() {

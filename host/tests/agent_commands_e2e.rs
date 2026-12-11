@@ -27,7 +27,7 @@ async fn an_agents_commands_are_listed_and_a_message_with_one_goes_as_typed() {
     // The profile the command went without comes with the next message.
     host.reply(&bot, "thanks").await;
     let prompts = host.prompts(&bot);
-    assert!(prompts[1].starts_with("<bot-profile>") && prompts[1].ends_with("thanks"), "{prompts:?}");
+    assert!(prompts[1].starts_with("<bot-profile>") && prompts[1].ends_with("thanks\n</user_message>"), "{prompts:?}");
 
     host.reply(&bot, "/compact").await;
     assert_eq!(host.prompts(&bot)[2], "/compact");
@@ -74,9 +74,12 @@ async fn the_agents_own_skill_later_in_a_message_is_read_from_its_file() {
     host.reply(&bot, "fix this /tidy please").await;
     let file = host.workspace(&bot).join(".agents/skills").join("tidy").join("SKILL.md");
     let asked = host.prompts(&bot).last().unwrap().clone();
-    let line = format!("[Codync: the user picked the \"tidy\" skill for this message. Read {} first", file.display());
+    let line = format!(
+        "<codync_note kind=\"skill\">\nThe user picked the \"tidy\" skill for this message. Read {} first",
+        file.display()
+    );
     assert!(asked.contains(&line), "{asked}");
-    assert!(asked.ends_with("fix this /tidy please"), "{asked}");
+    assert!(asked.ends_with("fix this /tidy please\n</user_message>"), "{asked}");
 
     // Leading, it is the agent's own command and goes as typed.
     host.reply(&bot, "/tidy the notes").await;

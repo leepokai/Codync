@@ -101,7 +101,7 @@ fn build(store: &Store, bot: &str, session: &str) -> Result<String> {
         .filter(|e| e.kind == user && said(e))
         .rev()
         .take(REQUESTS)
-        .map(|e| (crate::chat::memory::ymd(e.created_at), e.data["text"].as_str().unwrap_or_default().to_owned()))
+        .map(|e| (crate::chat::memory::ymd(e.created_at), crate::chat::calls::words_of(&e.data)))
         .collect::<Vec<_>>()
         .into_iter()
         .rev()

@@ -90,7 +90,7 @@ export interface DialogAction {
   action: () => void
 }
 
-/** A centered card over a dimmed screen with the actions and Cancel (`.codyncDialog`). */
+/** A centered card over a dimmed screen with the actions and Cancel. */
 export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCancel, onClose, cardClassName, children }: {
   open: boolean
   title: string

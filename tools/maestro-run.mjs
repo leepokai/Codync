@@ -4,6 +4,9 @@
 //
 //   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
+//   CI (.github/workflows/mobile-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
+//   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
+//   --shard 2/6 (every sixth flow, from the second) and --retries 1 (run the flows that failed once more).
 //
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
@@ -19,7 +22,7 @@
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, userInfo } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -29,7 +32,8 @@ const flowsDir = join(root, 'apps/maestro')
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
- * the app's state and whether it runs alone (`# maestro-run: alone`).
+ * the app's state, whether it runs alone (`# maestro-run: alone`) and whether CI can't run it
+ * (`# maestro-run: not in CI: <why>`).
  */
 export function readFlow(text) {
   const [header] = text.split(/^---$/m)
@@ -48,7 +52,48 @@ export function readFlow(text) {
   }
   const clearsState = text.split('\n').some((line) => /^\s*clearState:\s*true\b/.test(line))
   const alone = /^# maestro-run: alone\b/m.test(header)
-  return { tags, env, clearsState, alone }
+  const notInCI = /^# maestro-run: not in CI\b/m.test(header)
+  return { tags, env, clearsState, alone, notInCI }
+}
+
+/** `flows` narrowed as `--ci`, `--state` and `--shard i/n` ask. */
+export function narrow(flows, { ci, state, shard }) {
+  if (state && state !== 'clearing' && state !== 'keeping') throw new Error(`--state is clearing or keeping, not ${state}.`)
+  const kept = flows.filter((f) => !(ci && f.notInCI) && (!state || f.clearsState === (state === 'clearing')))
+  if (!shard) return kept
+  const [index, count] = shard.split('/').map(Number)
+  if (!(Number.isInteger(index) && Number.isInteger(count) && index >= 1 && index <= count)) throw new Error(`--shard is <i>/<n> with i from 1 to n, not ${shard}.`)
+  return kept.filter((_, at) => at % count === index - 1)
+}
+
+/** The names of the flows a Maestro JUnit report marks as failed. */
+export function failedFlows(report) {
+  return report.split('<testcase ').slice(1).filter((testcase) => testcase.split('</testcase>')[0].includes('<failure'))
+    .map((testcase) => testcase.match(/\bname="([^"]*)"/)?.[1]).filter(Boolean)
+}
+
+/**
+ * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
+ * all of them). Returns whether everything passed in the end.
+ */
+/** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
+export function retryCount(value = '0') {
+  if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
+  return Number(value)
+}
+
+function maestro(args, files, retries) {
+  const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
+  for (let left = retries; ; left -= 1) {
+    rmSync(report, { force: true })
+    const reporting = retries ? ['--format', 'junit', '--output', report] : []
+    if (spawnSync('maestro', [...args, ...reporting, ...files], { stdio: 'inherit' }).status === 0) return true
+    if (!left) return false
+    const failed = existsSync(report) ? failedFlows(readFileSync(report, 'utf8')) : []
+    const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
+    if (again.length) files = again
+    console.log(`\n== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+  }
 }
 
 /**
@@ -74,10 +119,10 @@ export function planRuns(flows) {
   return runs
 }
 
-/** The flows of `apps/maestro` carrying any of `tags`, or named in `files`. */
-function flowsWith(tags, files) {
+/** The flows of `apps/maestro` carrying any of `tags`, or named in `files`; with `all`, every one. */
+function flowsWith(tags, files, all) {
   return readdirSync(flowsDir).filter((f) => f.endsWith('.yaml')).sort().map((file) => ({ file, ...readFlow(readFileSync(join(flowsDir, file), 'utf8')) }))
-    .filter((flow) => files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
+    .filter((flow) => all || files.includes(flow.file) || flow.tags.some((tag) => tags.includes(tag)))
 }
 
 /** This worktree's sandbox: its port and token (`npm run dev` in apps/desktop made it). */
@@ -92,10 +137,20 @@ function sandbox() {
 
 /** The worktree's booted simulator `Codync <name>` and the running emulator, as Maestro's `--device`. */
 function devices(name) {
-  const sims = JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], { encoding: 'utf8' })).devices
-  const sim = Object.values(sims).flat().find((d) => d.name === `Codync ${name}`)
-  const emulator = execFileSync('adb', ['devices'], { encoding: 'utf8' }).split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
+  const booted = output('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'])
+  const sim = booted && Object.values(JSON.parse(booted).devices).flat().find((d) => d.name === `Codync ${name}`)
+  const emulator = output('adb', ['devices'])?.split('\n').map((l) => l.split('\t')).find(([id, state]) => id.startsWith('emulator-') && state === 'device')
   return [sim?.udid, emulator?.[0]].filter(Boolean)
+}
+
+/** What `command` prints; null on a computer that doesn't have it (Linux has no `xcrun`). */
+function output(command, args) {
+  try {
+    return execFileSync(command, args, { encoding: 'utf8' })
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
 }
 
 /** Whether process `pid` still runs. */
@@ -114,7 +169,8 @@ function running(pid) {
  * hour old. Returns its release, which removes the lock only while it is still this run's.
  */
 function lock() {
-  const dir = `/private/tmp/claude-${userInfo().uid}/maestro.lock`
+  const tmp = process.platform === 'darwin' ? '/private/tmp' : '/tmp'
+  const dir = `${tmp}/claude-${userInfo().uid}/maestro.lock`
   mkdirSync(resolve(dir, '..'), { recursive: true })
   if (existsSync(dir)) {
     const owner = existsSync(join(dir, 'owner')) ? readFileSync(join(dir, 'owner'), 'utf8').trim() : ''
@@ -134,15 +190,20 @@ function lock() {
 }
 
 function main() {
-  const { values } = parseArgs({ options: { tags: { type: 'string' }, flows: { type: 'string' }, devices: { type: 'string' }, 'dry-run': { type: 'boolean' } } })
+  const text = { type: 'string' }
+  const flag = { type: 'boolean' }
+  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
-  if (!tags.length && !files.length) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] [--devices "<udid>,<serial>"] [--dry-run]')
-  const flows = flowsWith(tags, files)
-  const missing = files.filter((file) => !flows.some((flow) => flow.file === file))
+  if (!tags.length && !files.length && !values.all) throw new Error('Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] | --all [--devices "<udid>,<serial>"] [--dry-run]')
+  const named = flowsWith(tags, files, values.all)
+  const missing = files.filter((file) => !named.some((flow) => flow.file === file))
   if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
-  if (!flows.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
+  if (!named.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
+  const flows = narrow(named, values)
+  const retries = retryCount(values.retries)
+  if (!flows.length) return console.log('No flow left to run here.')
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
   if (!ids.length) throw new Error(`No booted simulator "Codync ${box.name}" and no emulator: boot them first (docs/guides/dev-app.md#worktree-sandboxes).`)
@@ -156,14 +217,14 @@ function main() {
       const files = run.flows.map((f) => join(flowsDir, f.file))
       const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
       // A run alone goes to each phone in turn; the others shard across all of them in one Maestro process.
-      const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs, ...files])
-        : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs, ...files]]
+      const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs])
+        : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
       const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : ''
       console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
       for (const args of commands) {
-        console.log(`maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
+        console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
         if (values['dry-run']) continue
-        if (spawnSync('maestro', args, { stdio: 'inherit' }).status !== 0) failed += 1
+        if (!maestro(args, files, retries)) failed += 1
       }
     }
   } finally {

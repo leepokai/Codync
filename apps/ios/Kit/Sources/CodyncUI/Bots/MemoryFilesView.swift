@@ -180,6 +180,10 @@ struct MemoryFileView: View {
                 if let error = memory.error {
                     CardSection { Text(L10n.tr(error)).foregroundStyle(Palette.danger).textSelection(.enabled) }
                 }
+                // A rename or delete from this page that was refused: the memory page's notice is under the sheet.
+                if let notice = memory.notice {
+                    CardSection { Text(L10n.tr(notice)).foregroundStyle(Palette.attention) }
+                }
                 if let detail {
                     CardSection(folder) {
                         if let content = detail.content {

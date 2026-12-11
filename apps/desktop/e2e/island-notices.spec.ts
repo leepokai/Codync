@@ -1,9 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
+import { localBots } from './app-model.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, withPrefs } from './sandbox.ts'
 
 const agent = resolve(__dirname, '../../../host/tests/fixtures/send_cli_agent.py')
+
+// When the Island is already enabled, CDP may list its window before the chat window.
+async function attachChat() {
+  const { browser, page } = await attach()
+  const chat = page.context().pages().find((p) => new URL(p.url()).searchParams.get('window') === 'chat')
+  if (!chat) throw new Error('The sandbox chat window is missing.')
+  return { browser, page: chat }
+}
 
 const hasBot = (island: Page, botId: string) => island.evaluate(async (botId) => {
   const { summary } = await window.codync.island.state()
@@ -11,7 +20,7 @@ const hasBot = (island: Page, botId: string) => island.evaluate(async (botId) =>
 }, botId)
 
 test('showing a hidden bot again does not replay its last completion', async () => {
-  const { browser, page } = await attach()
+  const { browser, page } = await attachChat()
   const name = `Island notice ${Date.now()}`
   const wasEnabled = await page.evaluate(() => window.codync.island.enabled())
   const restoreLanguage = await withPrefs(page, { appLanguage: 'en' })
@@ -65,8 +74,66 @@ test('showing a hidden bot again does not replay its last completion', async () 
   }
 })
 
+test('two replies from the same bot before one Island update each get a banner', async () => {
+  const { browser, page } = await attachChat()
+  const wasEnabled = await page.evaluate(() => window.codync.island.enabled())
+  const restoreLanguage = await withPrefs(page, { appLanguage: 'en' })
+  let botId: string | undefined
+  try {
+    test.skip(!(await page.evaluate(() => window.codync.island.supported)), 'This platform has no island window.')
+    await page.evaluate(() => window.codync.island.setEnabled(true))
+    const islandPage = () => page.context().pages().find((p) => p.url().includes('?window=island'))
+    await expect.poll(islandPage).toBeTruthy()
+    const island = islandPage()!
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: `Rapid replies ${Date.now()}`, backend: 'custom', command: fixtureCommand(agent), notify: false,
+    })
+    botId = bot.id
+    await expect.poll(() => hasBot(island, bot.id)).toBe(true)
+
+    // The host runs normally; both of its turns finish before the renderer's 150 ms summary timer fires.
+    await page.clock.pauseAt(new Date(Date.now() + 1000))
+    const completion = async () => {
+      const { bot } = await api<{ bot: { completionReplyId?: string } }>(page, 'getBot', { botId })
+      return bot.completionReplyId
+    }
+    let previous: string | undefined
+    for (const text of ['First rapid reply', 'Second rapid reply']) {
+      await api(page, 'send', { botId, text: `CLI_MODE=echo CLI_TEXT=${text}` })
+      await expect.poll(async () => {
+        const id = await completion()
+        return Boolean(id && id !== previous)
+      }).toBe(true)
+      previous = await completion()
+    }
+    await localBots(page)
+    const batch = island.evaluate((id) => new Promise<string[]>((resolve) => {
+      const stop = window.codync.island.onSummary(({ bots }) => {
+        const replies = bots.find((bot) => bot.ref.endsWith('/' + id))?.completions
+        if (!replies?.length) return
+        stop()
+        resolve(replies.map((reply) => reply.text))
+      })
+    }), bot.id)
+    await page.clock.resume()
+    expect(await batch).toEqual(['First rapid reply', 'Second rapid reply'])
+    const banner = island.locator('.island-content:not(.leaving) .island-alert')
+    for (const text of ['Second rapid reply', 'First rapid reply']) {
+      await expect(banner).toContainText(text)
+      await banner.getByRole('button', { name: 'OK', exact: true }).click()
+    }
+    await expect(island.locator('.island')).not.toHaveAttribute('data-mode', 'finished')
+  } finally {
+    await page.clock.resume()
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await page.evaluate((on) => window.codync.island.setEnabled(on), wasEnabled)
+    await restoreLanguage()
+    await browser.close()
+  }
+})
+
 test('a failed room turn opens the room from the member’s island notice', async () => {
-  const { browser, page } = await attach()
+  const { browser, page } = await attachChat()
   const wasEnabled = await page.evaluate(() => window.codync.island.enabled())
   const restoreLanguage = await withPrefs(page, { appLanguage: 'en' })
   const ids: string[] = []
@@ -100,7 +167,7 @@ test('a failed room turn opens the room from the member’s island notice', asyn
       const bot = summary.bots.find((b) => b.ref.endsWith('/' + member))!
       const roomRef = bot.ref.slice(0, -member.length) + room
       const pair = {
-        ...bot, completion: { id: 'reply-' + newest, rev: newest === 'direct' ? 12 : 10, text: 'Direct reply ' + newest },
+        ...bot, completions: [{ id: 'reply-' + newest, rev: newest === 'direct' ? 12 : 10, text: 'Direct reply ' + newest }],
         roomFailure: { id: 'error-' + newest, rev: 11, roomRef, text: 'Room error ' + newest },
       }
       window.codync.island.setSummary({ ...summary, bots: summary.bots.map((b) => b === bot ? pair : b) })

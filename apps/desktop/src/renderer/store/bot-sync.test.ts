@@ -48,6 +48,12 @@ function storeWithAlerts() {
   return { store, passed, receive }
 }
 
+// These single-reply fixtures also distinguish the older host's transcript fallback.
+function lastCompletion(store: InstanceType<typeof BotSync>, bot: Bot) {
+  const ids = store.completionIdsFor(bot)
+  return ids && (ids.at(-1) ?? null)
+}
+
 const alert = (botId: string): HostAlert => ({ botId, kind: 'done', title: botId, body: 'Finished.' })
 
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
@@ -84,7 +90,7 @@ function storeWithStream(t: TestContext, call: HostTransport['call'] = async () 
   }
   const update = (id: string, rev: number, status: Bot['status'], completionReplyId?: string | null) => {
     send({ type: 'bot', rev, bot: { id, rev, status, completionReplyId } })
-    return store.completionFor(store.bots.get(id)!)
+    return lastCompletion(store, store.bots.get(id)!)
   }
   const drop = (error: Parameters<typeof onEnd>[0] = null) => onEnd(error)
   return { store, send, connect, update, requests, closed, nextStream, drop }
@@ -364,7 +370,7 @@ test('only a changed completion received live can reach the island', () => {
   const update = (rev: number, completionReplyId?: string | null) => {
     const bot = normalizeBot({ id: 'a', rev, completionReplyId })
     receive({ type: 'bot', bot })
-    return store.completionFor(bot)
+    return lastCompletion(store, bot)
   }
 
   connect(10)
@@ -409,7 +415,7 @@ test('hiding a bot drops pending and unseen completions', async (t) => {
   const { store, send, connect } = storeWithStream(t)
   const update = (rev: number, completionReplyId: string | null, hidden = false) => {
     send({ type: 'bot', rev, bot: { id: 'a', name: 'A', rev, status: 'idle', completionReplyId, hidden } })
-    return store.completionFor(store.bots.get('a')!)
+    return lastCompletion(store, store.bots.get('a')!)
   }
   await connect(10, 1)
   assert.equal(update(10, null), null)
@@ -435,10 +441,10 @@ test('a settings response cannot consume a later live completion event', async (
   await connect(10, 1)
   update('a', 10, 'working', null)
   const saved = await store.save(draftOf(store.bots.get('a')!))
-  assert.equal(store.completionFor(saved), null, 'a response alone does not show a live notice')
+  assert.equal(lastCompletion(store, saved), null, 'a response alone does not show a live notice')
   send({ type: 'bot', rev: 12, bot: { id: 'a', name: 'Original', rev: 12, status: 'idle', completionReplyId: 'during-save' } })
   assert.equal(store.bots.get('a')?.name, 'Renamed')
-  assert.equal(store.completionFor(store.bots.get('a')!), 'during-save')
+  assert.equal(lastCompletion(store, store.bots.get('a')!), 'during-save')
   store.consumeCompletion('a', 'during-save')
   assert.equal(update('a', 13, 'idle', 'during-save'), null)
   assert.equal(update('a', 14, 'idle', 'during-save'), null)
@@ -719,7 +725,7 @@ test('a restored host discards the abandoned stream and rebuilds the bot and cha
   assert.equal(store.bots.get('a')?.status, 'working')
   assert.deepEqual(store.allEntries('a'), [entry('saved', 22, 'Before the edit'), local])
   assert.equal(store.composerDrafts.get('a'), 'Draft to keep')
-  assert.equal(store.completionFor(store.bots.get('b')!), null)
+  assert.equal(lastCompletion(store, store.bots.get('b')!), null)
   assert.equal(update('b', 22, 'idle', 'historical-reply'), null)
   assert.equal(update('a', 23, 'idle', 'fresh-reply'), 'fresh-reply')
   store.consumeCompletion('a', 'fresh-reply')
@@ -2774,7 +2780,7 @@ test('the Island advances to the room after a direct reply fades and ignores a r
   const summary = (bots: IslandSummary['bots'], roomRefs: string[]) =>
     (island as unknown as { apply(summary: IslandSummary): void }).apply({ bots, roomRefs, permissions: [], usage: [] })
   summary([member], [room])
-  const both = { ...member, completion: { id: 'reply', rev: 12, text: 'Direct' },
+  const both = { ...member, completions: [{ id: 'reply', rev: 12, text: 'Direct' }],
     roomFailure: { id: 'error', rev: 11, roomRef: room, text: 'Room' } }
   summary([both], [room])
   assert.equal(island.notice?.text, 'Direct')
@@ -2815,19 +2821,21 @@ test('a live reply appears once when the next turn starts between island summari
   }
   const sample = () => {
     const bot = store.bots.get('a')!
-    const id = store.completionFor(bot)
-    const completion = typeof id === 'string' ? islandReply(store.allEntries(bot.id), undefined, id) : id
+    const completions = store.completionIdsFor(bot)?.flatMap((id) => {
+      const reply = islandReply(store.allEntries(bot.id), undefined, id)
+      return reply ? [reply] : []
+    })
     const summary: IslandSummary = {
       bots: [{
         ref: 'c1/a', name: 'Alpha', shape: 'blob', color: 'blue', chat: bot.status, status: bot.status,
         away: Boolean(bot.workingChat && bot.workingChat !== bot.id),
-        completion,
+        completions,
         backend: 'Custom', folder: '', detail: '', steps: [], error: null,
       }],
       permissions: [], usage: [],
     }
     ;(island as unknown as { apply(summary: IslandSummary): void }).apply(summary)
-    if (completion) store.consumeCompletion(bot.id, completion.id)
+    for (const reply of completions ?? []) store.consumeCompletion(bot.id, reply.id)
   }
 
   connect(10, 1)
@@ -2879,6 +2887,38 @@ test('a live reply appears once when the next turn starts between island summari
   assert.equal(island.notice?.text, 'The report')
 })
 
+test('two live completions survive one Island update, including out-of-order history and a late expiry', async (t) => {
+  const { FINISHED_MS } = await import('@shared/island')
+  t.mock.timers.enable({ apis: ['Date'] })
+  const reads = new Map<string, (result: { entries: Entry[] }) => void>()
+  const { store, connect, update } = storeWithStream(t, async (method, params) => {
+    if (method !== 'history') return hostHello
+    return new Promise<{ entries: Entry[] }>((resolve) => reads.set((params as { entryId: string }).entryId, resolve))
+  })
+  await connect(1, 1)
+  update('a', 1, 'working', null)
+  const ids = () => store.completionIdsFor(store.bots.get('a')!)
+  update('a', 2, 'idle', 'first')
+  t.mock.timers.tick(100)
+  update('a', 3, 'idle', 'second')
+  update('a', 3, 'idle', 'second')
+  assert.deepEqual(ids(), ['first', 'second'])
+  assert.deepEqual([...reads.keys()], ['first', 'second'])
+  for (const [id, rev] of [['second', 3], ['first', 2]] as const) {
+    reads.get(id)!({ entries: [restoredEntry(id, rev, id)] })
+    await nextTurn()
+    assert.equal(store.completionEntry('a', id)?.data.text, id)
+  }
+  t.mock.timers.tick(FINISHED_MS - 100)
+  assert.deepEqual(ids(), ['second'], 'only the oldest reply has expired')
+  store.consumeCompletion('a', 'first')
+  assert.deepEqual(ids(), ['second'])
+  store.consumeCompletion('a', 'second')
+  assert.deepEqual(ids(), [])
+  update('a', 4, 'idle', 'second')
+  assert.deepEqual(ids(), [], 'later metadata cannot replay the delivered reply')
+})
+
 test('a live completion reads its missing reply without adding it to chat history', { timeout: 5000 }, async (t) => {
   const { islandReply } = await import('@shared/island')
   const reply = { ...restoredEntry('older-reply', 2, 'The report'), data: { final: true, text: 'The report' } }
@@ -2896,7 +2936,7 @@ test('a live completion reads its missing reply without adding it to chat histor
   update('a', 204, 'idle', reply.id)
   await nextTurn()
 
-  const id = store.completionFor(store.bots.get('a')!)
+  const id = lastCompletion(store, store.bots.get('a')!)
   assert.equal(id, reply.id)
   const entry = store.completionEntry('a', id!)
   assert.equal(islandReply(entry ? [entry] : [])?.text, 'The report')
@@ -2925,7 +2965,7 @@ test('paging back to a missed reply cannot show a late completion notice', { tim
   t.mock.timers.tick(FINISHED_MS)
   await store.loadOlder('a')
   assert.equal(islandReply(store.allEntries('a'), undefined, reply.id)?.text, 'The report')
-  assert.equal(store.completionFor(store.bots.get('a')!), null)
+  assert.equal(lastCompletion(store, store.bots.get('a')!), null)
 })
 
 test("a model list the computer read again replaces that login's, and only that login's", () => {

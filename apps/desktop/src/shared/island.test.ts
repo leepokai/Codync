@@ -85,50 +85,62 @@ test('one summary retains a direct reply and a room error in order of revision',
   const room = { kind: 'failed', ref: 'host/member', roomRef: 'host/room', text: 'Room error' }
   const own = { kind: 'finished', ref: 'host/member', text: 'Own reply' }
   for (const rev of [9, 11]) {
-    const after = [bot('host/member', 'idle', false, { roomFailure, completion: { id: 'reply', text: 'Own reply', rev } })]
+    const after = [bot('host/member', 'idle', false, { roomFailure, completions: [{ id: 'reply', text: 'Own reply', rev }] })]
     assert.deepEqual(transitions(before, after), rev < roomFailure.rev ? [own, room] : [room, own])
     assert.deepEqual(transitions(nextTurnStates(before, after), after), [])
   }
 })
 
+test('two direct replies and a room failure in a single summary keep their order and are delivered once', () => {
+  const before = nextTurnStates(null, [bot('a', 'idle')])
+  const replies = [{ id: 'first', rev: 1, text: 'First' }, { id: 'second', rev: 3, text: 'Second' }]
+  const roomFailure = { id: 'room-error', roomRef: 'room', rev: 2, text: 'Room' }
+  const after = [bot('a', 'idle', false, { completions: replies, roomFailure })]
+  assert.deepEqual(transitions(before, after).map((notice) => notice.text), ['First', 'Room', 'Second'])
+  const seen = nextTurnStates(before, after)
+  assert.deepEqual(transitions(seen, after), [])
+  const withThird = [bot('a', 'idle', false, { completions: [...replies, { id: 'third', rev: 4, text: 'Third' }], roomFailure })]
+  assert.deepEqual(transitions(seen, withThird).map((notice) => notice.text), ['Third'])
+})
+
 test('a stopped turn stays quiet even after sending a reply, and the next successful turn notifies', () => {
   const sent = { id: 'e1', text: 'Sent before Stop' }
-  let states = nextTurnStates(null, [bot('a', 'working', false, { completion: null })])
-  const stopped = [bot('a', 'idle', false, { reply: sent, completion: null })]
+  let states = nextTurnStates(null, [bot('a', 'working', false, { completions: [] })])
+  const stopped = [bot('a', 'idle', false, { reply: sent, completions: [] })]
   assert.deepEqual(transitions(states, stopped), [])
   states = nextTurnStates(states, stopped)
 
-  const finished = [bot('a', 'idle', false, { completion: { id: 'e2', text: 'New reply' } })]
+  const finished = [bot('a', 'idle', false, { completions: [{ id: 'e2', text: 'New reply' }] })]
   assert.deepEqual(transitions(states, finished), [{ kind: 'finished', ref: 'a', text: 'New reply' }])
 })
 
 test('a queued turn failing in the same summary supersedes the earlier completion', () => {
   const completion = { id: 'e1', text: 'Earlier reply' }
-  const failed = [bot('a', 'failed', false, { completion, error: 'Queued turn failed', errorId: 'err-new' })]
+  const failed = [bot('a', 'failed', false, { completions: [completion], error: 'Queued turn failed', errorId: 'err-new' })]
   for (const previous of ['working', 'idle'] as const) {
-    const states = nextTurnStates(null, [bot('a', previous, false, { completion: null, errorId: 'err-old' })])
+    const states = nextTurnStates(null, [bot('a', previous, false, { completions: [], errorId: 'err-old' })])
     assert.deepEqual(transitions(states, failed), [{ kind: 'failed', ref: 'a', text: 'Queued turn failed' }])
     const failedStates = nextTurnStates(states, failed)
     assert.deepEqual(transitions(failedStates, failed), [], 'the same failure is shown once')
-    const working = [bot('a', 'working', false, { completion, errorId: 'err-new' })]
+    const working = [bot('a', 'working', false, { completions: [completion], errorId: 'err-new' })]
     assert.deepEqual(transitions(failedStates, working), [], 'the superseded reply stays quiet')
-    const next = [bot('a', 'idle', false, { completion: { id: 'e2', text: 'New reply' } })]
+    const next = [bot('a', 'idle', false, { completions: [{ id: 'e2', text: 'New reply' }] })]
     assert.deepEqual(transitions(nextTurnStates(failedStates, working), next), [{ kind: 'finished', ref: 'a', text: 'New reply' }])
   }
 })
 
 test('coalescing adjacent own-chat and delegated turns uses the latest turn outcome', () => {
-  const ownWorking = nextTurnStates(null, [bot('a', 'working', false, { completion: null })])
+  const ownWorking = nextTurnStates(null, [bot('a', 'working', false, { completions: [] })])
   const ownReply = { id: 'e1', text: 'Earlier own-chat reply' }
-  const delegatedWorking = nextTurnStates(ownWorking, [bot('a', 'working', false, { reply: ownReply, completion: null })])
-  const delegatedIdle = [bot('a', 'idle', false, { reply: ownReply, completion: null })]
+  const delegatedWorking = nextTurnStates(ownWorking, [bot('a', 'working', false, { reply: ownReply, completions: [] })])
+  const delegatedIdle = [bot('a', 'idle', false, { reply: ownReply, completions: [] })]
   assert.deepEqual(transitions(delegatedWorking, delegatedIdle), [])
   assert.deepEqual(transitions(ownWorking, delegatedIdle), [])
 
-  const awayWorking = nextTurnStates(null, [bot('a', 'working', false, { away: true, completion: null })])
+  const awayWorking = nextTurnStates(null, [bot('a', 'working', false, { away: true, completions: [] })])
   const fresh = entry('e2', 'agent', { final: true, text: 'Just completed' })
   const unrelated = entry('e3', 'agent', { final: true, text: 'Later background message' })
-  const completed = [bot('a', 'idle', false, { completion: islandReply([fresh, unrelated], undefined, 'e2') })]
+  const completed = [bot('a', 'idle', false, { completions: [islandReply([fresh, unrelated], undefined, 'e2')!] })]
   assert.deepEqual(transitions(awayWorking, completed), [{ kind: 'finished', ref: 'a', text: 'Just completed' }])
   assert.deepEqual(transitions(nextTurnStates(awayWorking, completed), completed), [])
   assert.equal(islandReply([unrelated], undefined, 'e2'), null)

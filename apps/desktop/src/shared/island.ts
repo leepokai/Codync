@@ -33,8 +33,8 @@ export interface IslandBot {
   chat: BotStatus | string
   /** True while the bot's running turn talks in another conversation (e.g. a group room). */
   away?: boolean
-  /** The reply from a live turn completion, or null when there is none. */
-  completion?: IslandReply | null
+  /** Live replies since the last summary. Older hosts use the transcript fallback. */
+  completions?: IslandReply[]
   roomFailure?: IslandReply & { roomRef: string }
   /** The newest final reply on a host that doesn't report completions. */
   reply?: IslandReply | null
@@ -119,7 +119,7 @@ export interface IslandNotice {
 export interface BotTurnState {
   chat: string
   away: boolean
-  completionId?: string
+  completionIds?: ReadonlySet<string>
   roomFailureId?: string
   legacyStreamRev?: number
   baselineReplyId: string | null
@@ -222,7 +222,7 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
     next.set(b.ref, {
       chat: b.chat,
       away: active && Boolean(b.away),
-      completionId: b.completion?.id ?? prev?.completionId,
+      completionIds: b.completions?.length ? new Set(b.completions.map((reply) => reply.id)) : prev?.completionIds,
       roomFailureId: b.roomFailure?.id ?? prev?.roomFailureId,
       legacyStreamRev: b.legacyStreamRev,
       baselineReplyId: active && prev && prev.legacyStreamRev === b.legacyStreamRev ? prev.baselineReplyId : (b.reply?.id ?? null),
@@ -232,31 +232,26 @@ export function nextTurnStates(before: ReadonlyMap<string, BotTurnState> | null,
   return next
 }
 
-/** The bot's own-chat outcome; room activity is independent of this turn. */
-function directNotice(prev: BotTurnState | undefined, b: IslandBot): IslandNotice | null {
-  const completion = b.completion?.id !== prev?.completionId ? b.completion : null
-  const ownTurn = prev && inTurn(prev.chat) && !prev.away
-  if (b.chat === 'failed') {
-    const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
-    if (ownTurn || (completion && freshError)) return { kind: 'failed', ref: b.ref, text: freshError ? b.error : null }
-  }
-  if (completion) return { kind: 'finished', ref: b.ref, text: completion.text || null }
-  if (!ownTurn || b.chat !== 'idle') return null
-  if (b.completion !== undefined || b.legacyStreamRev !== prev.legacyStreamRev || !b.reply || b.reply.id === prev.baselineReplyId) return null
-  return { kind: 'finished', ref: b.ref, text: b.reply.text || null }
-}
-
-/** Fresh outcomes, with the newer of a bot's simultaneous room and direct notices last. */
+/** Fresh outcomes per bot, oldest first: the Island shows the newest and queues the rest. */
 export function transitions(before: ReadonlyMap<string, BotTurnState>, bots: IslandBot[]): IslandNotice[] {
   return bots.flatMap((b): IslandNotice[] => {
     const prev = before.get(b.ref)
-    const direct = directNotice(prev, b)
+    const replies = b.completions?.filter((reply) => !prev?.completionIds?.has(reply.id)) ?? []
+    const ownTurn = prev && inTurn(prev.chat) && !prev.away
+    const freshError = b.errorId != null && b.errorId !== prev?.baselineErrorId
     const failure = b.roomFailure
-    if (!prev || !failure || failure.id === prev.roomFailureId) return direct ? [direct] : []
-    const room: IslandNotice = { kind: 'failed', ref: b.ref, roomRef: failure.roomRef, text: failure.text }
-    if (!direct) return [room]
-    const reply = b.completion ?? b.reply
-    return direct.kind === 'finished' && (reply?.rev ?? 0) < (failure.rev ?? 0) ? [direct, room] : [room, direct]
+    const room: IslandNotice[] = prev && failure && failure.id !== prev.roomFailureId
+      ? [{ kind: 'failed', ref: b.ref, roomRef: failure.roomRef, text: failure.text }] : []
+    if (b.chat === 'failed' && (ownTurn || (replies.length && freshError))) {
+      return [...room, { kind: 'failed', ref: b.ref, text: freshError ? b.error : null }]
+    }
+    if (b.completions === undefined && ownTurn && b.chat === 'idle' && b.legacyStreamRev === prev.legacyStreamRev
+      && b.reply && b.reply.id !== prev.baselineReplyId) replies.push(b.reply)
+    const finished = (reply: IslandReply): IslandNotice => ({ kind: 'finished', ref: b.ref, text: reply.text || null })
+    if (!room.length) return replies.map(finished)
+    const rev = failure?.rev ?? 0
+    return [...replies.filter((r) => (r.rev ?? 0) < rev).map(finished), ...room,
+      ...replies.filter((r) => (r.rev ?? 0) >= rev).map(finished)]
   })
 }
 

@@ -34,10 +34,11 @@ export function useIslandSummary(app: AppModel) {
       if (json === sent) return
       window.codync.island.setSummary(summary)
       sent = json
-      for (const { ref, completion } of summary.bots) {
-        if (!completion) continue
+      for (const { ref, completions } of summary.bots) {
+        if (!completions?.length) continue
         const bot = parseRef(ref)
-        if (bot) app.store(bot.computerId)?.consumeCompletion(bot.botId, completion.id)
+        const store = bot && app.store(bot.computerId)
+        if (store) for (const reply of completions) store.consumeCompletion(bot.botId, reply.id)
       }
     }, 150)
   })
@@ -62,8 +63,11 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
   const workingEntries = away && bot.workingChat ? store.allEntries(bot.workingChat) : entries
   const lastErr = islandLastError(entries)
   const roomError = store.roomFailures.get(bot.id)
-  const completionId = store.completionFor(bot)
-  const completionEntry = typeof completionId === 'string' ? store.completionEntry(bot.id, completionId) : undefined
+  const completions = store.completionIdsFor(bot)?.flatMap((id) => {
+    const entry = store.completionEntry(bot.id, id)
+    const reply = entry && islandReply([entry], messagePreview)
+    return reply ? [reply] : []
+  })
   return {
     ref,
     name,
@@ -73,7 +77,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     status: outsideStatus(bot),
     chat: bot.status,
     away,
-    completion: typeof completionId === 'string' ? islandReply(completionEntry ? [completionEntry] : [], messagePreview) : completionId,
+    completions,
     reply: bot.completionReplyId === undefined ? islandReply(entries, messagePreview) : undefined,
     legacyStreamRev: bot.completionReplyId === undefined ? store.replayedThrough : undefined,
     backend: store.backendName(bot.backend),

@@ -99,7 +99,7 @@ export class BotSync extends BotMirror {
   private readonly liveLegacyBots = new Set<string>()
   readonly roomFailures = new Map<string, Entry>()
   /** A live completion stays available through a queued start for one notice window. */
-  private readonly pendingCompletionReplies = new Map<string, PendingCompletion>()
+  private readonly pendingCompletionReplies = new Map<string, Map<string, PendingCompletion>>()
   private readingViews = new Map<string, string>()
 
   get replayedThrough() { return this.replayRev }
@@ -114,28 +114,31 @@ export class BotSync extends BotMirror {
 
   protected afterEventCatchUp() {}
 
-  completionFor(bot: Bot): string | null | undefined {
-    if (bot.hidden) return null
+  completionIdsFor(bot: Bot): string[] | undefined {
+    if (bot.hidden) return []
     if (bot.completionReplyId === undefined) {
       const live = this.catchUpLeft === null ? bot.rev > this.replayRev : this.liveLegacyBots.has(bot.id)
-      return live ? undefined : null
+      return live ? undefined : []
     }
     const pending = this.pendingCompletionReplies.get(bot.id)
-    if (!pending) return null
-    if (Date.now() < pending.expiresAt) return pending.id
-    this.pendingCompletionReplies.delete(bot.id)
-    return null
+    if (!pending) return []
+    const now = Date.now()
+    for (const [id, reply] of pending) {
+      if (now >= reply.expiresAt) this.consumeCompletion(bot.id, id)
+    }
+    return [...pending.keys()]
   }
 
   completionEntry(botId: string, replyId: string): Entry | undefined {
     const entry = this.allEntries(botId).find(({ id }) => id === replyId)
-    const fetched = this.pendingCompletionReplies.get(botId)?.entry
-    if (fetched?.id === replyId && (!entry || fetched.rev > entry.rev)) return fetched
+    const fetched = this.pendingCompletionReplies.get(botId)?.get(replyId)?.entry
+    if (fetched && (!entry || fetched.rev > entry.rev)) return fetched
     return entry
   }
 
   consumeCompletion(botId: string, replyId: string) {
-    if (this.pendingCompletionReplies.get(botId)?.id === replyId) this.pendingCompletionReplies.delete(botId)
+    const pending = this.pendingCompletionReplies.get(botId)
+    if (pending?.delete(replyId) && !pending.size) this.pendingCompletionReplies.delete(botId)
   }
 
   protected discardCompletion(botId: string) {
@@ -169,7 +172,10 @@ export class BotSync extends BotMirror {
     if (bot.hidden) this.discardCompletion(bot.id)
     if (live && !bot.hidden && !wasHidden && !this.completionsBeforeLive.has(replyId)) {
       const pending = { id: replyId, expiresAt: Date.now() + FINISHED_MS }
-      this.pendingCompletionReplies.set(bot.id, pending)
+      let replies = this.pendingCompletionReplies.get(bot.id)
+      if (!replies) this.pendingCompletionReplies.set(bot.id, replies = new Map())
+      if (replies.has(replyId)) return
+      replies.set(replyId, pending)
       const stream = this.eventStream
       const entry = this.completionEntry(bot.id, replyId)
       if (stream && !entry) void this.readCompletion(stream.client, bot.id, pending)
@@ -179,13 +185,13 @@ export class BotSync extends BotMirror {
   private async readCompletion(client: HostClient, botId: string, pending: PendingCompletion) {
     try {
       const { entries } = await client.call<{ entries: Entry[] }>('history', { botId, entryId: pending.id, limit: 1 }, FINISHED_MS)
-      if (this.pendingCompletionReplies.get(botId) !== pending || Date.now() >= pending.expiresAt) return
+      if (this.pendingCompletionReplies.get(botId)?.get(pending.id) !== pending || Date.now() >= pending.expiresAt) return
       const entry = entries.find((row) => row.id === pending.id && row.botId === botId)
       if (!entry) return
       pending.entry = { ...entry, data: entry.data ?? {} }
       this.changed()
     } catch (error) {
-      if (this.pendingCompletionReplies.get(botId) === pending && Date.now() < pending.expiresAt) {
+      if (this.pendingCompletionReplies.get(botId)?.get(pending.id) === pending && Date.now() < pending.expiresAt) {
         console.warn('Could not read the completion reply', error)
       }
     }

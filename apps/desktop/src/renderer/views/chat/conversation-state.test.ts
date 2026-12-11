@@ -13,9 +13,9 @@ test("a run of requests between bots says which way it went, or how many there w
 
 test('it shows working and waiting for you while open, a failure after, and nothing once answered', () => {
   assert.equal(conversationSummary([link('queued')], undefined).state, 'Working')
-  assert.equal(conversationSummary([link('completed'), link('sent')], { waiting: 0, status: 'working' }).state, 'Working')
-  assert.equal(conversationSummary([link('sent')], { waiting: 1, status: 'working' }).state, 'Waiting for you')
-  assert.equal(conversationSummary([link('completed')], { waiting: 1, status: 'needsYou' }).state, null)
+  assert.equal(conversationSummary([link('completed'), link('sent')], { waiting: 0 }).state, 'Working')
+  assert.equal(conversationSummary([link('sent')], { waiting: 1 }).state, 'Waiting for you')
+  assert.equal(conversationSummary([link('completed')], { waiting: 1 }).state, null)
   assert.equal(conversationSummary([link('completed')], undefined).failed, false)
   assert.equal(conversationSummary([link('failed'), link('completed')], undefined).failed, true)
   assert.equal(conversationSummary([link('cancelled')], undefined).failed, true)

@@ -26,7 +26,7 @@
 //!   - `candidate {session, candidate}` → `{}`: apply one candidate after answering.
 //!   - `close {session}`, `closeAll {}`
 //!   - `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app (the
-//!     frontmost one by default), for `type_login`
+//!     frontmost one by default), for `type_login` (Windows has no helper: `focus_windows.rs`)
 //!   - macOS: `driver {}` → `{socket}`: starts the computer-use driver if it isn't running
 //!   - Linux, for bots on desktops the driver doesn't support (`helper_tools.rs`):
 //!     `screenshot {display, width, height}` → `{data}` (base64 JPEG, exactly that size);
@@ -39,10 +39,13 @@
 
 mod computer;
 mod cua;
+#[cfg(windows)]
+mod focus_windows;
 mod helper;
 #[cfg(target_os = "linux")]
 mod helper_tools;
 mod lock;
+mod login;
 mod permissions;
 mod protocol;
 #[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper to report stats yet"))]
@@ -55,6 +58,7 @@ pub use helper::serve_helpers;
 #[cfg(target_os = "linux")]
 pub use helper::supervise_linux_helper;
 pub use lock::WAIT;
+pub use login::Outcome as LoginOutcome;
 pub use viewer::{IceConfig, watch_viewer};
 
 use crate::LockExt;

@@ -37,7 +37,7 @@ The work is split into packages, in the order to build them. Each one ships on i
   app changes.
 - **Docs** in the same change: the feature doc, the design doc's "Next" list, the user manual (`teamwork.mdx`
   "Bots on your other computers", `cloud-assistants.mdx`), and privacy if what the cloud or relay sees changes.
-- **Process**: one worktree per package (`feat/network-ui`, …), the `code-change` workflow, minimal e2e on the Mac
+- **Process**: one worktree per package (`feat/network-ui`, …), the `after-code-change` workflow, minimal e2e on the Mac
   (the desktop app through `npm run dev`, the iPhone simulator, the Android emulator, the terminal in tmux). Two hosts
   on one Mac work for the network ([the earlier e2e](../features/codync-network.md#code-and-verification)).
 - Never name another product a feature copies, in code, docs or commits.

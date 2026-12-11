@@ -39,6 +39,7 @@ mod seen;
 mod sources;
 mod steer;
 mod sweep;
+mod task_card;
 mod tasks;
 mod tell;
 mod thread;

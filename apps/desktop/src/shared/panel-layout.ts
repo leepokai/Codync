@@ -1,5 +1,3 @@
-import { isBelow } from './compat.ts'
-
 /** One pane of the panel beside a conversation: the views open as its tabs, and the one it shows (null: its chooser). */
 export interface PanelPane {
   tabs: string[]
@@ -21,10 +19,6 @@ export const PANEL_VIEWS = [
 ] as const
 
 export type PanelView = (typeof PANEL_VIEWS)[number]['id']
-
-/** The first host with a terminal in the bot's folder (`botTerminal`). */
-export const TERMINAL_HOST = '2.52.0'
-export const hasTerminal = (hostVersion: string | undefined) => !!hostVersion && !isBelow(hostVersion, TERMINAL_HOST)
 
 /** The views a pane opens a new tab of each time one is picked (several web pages, several shells): `<view>:<id>`. */
 export const MULTI_VIEWS = ['browser', 'terminal'] as const satisfies readonly PanelView[]

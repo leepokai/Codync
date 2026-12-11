@@ -1789,6 +1789,7 @@
   "Wants to read files": "ファイルの読み取りを求めています",
   "Wants to run a command": "コマンドの実行を求めています",
   "Wants to use a tool": "ツールの使用を求めています",
+  "Asks you to choose": "選択を求めています",
   "Webhook": "Webhook",
   "Wed": "水",
   "Wednesday": "水曜日",

@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.61.1
 ### zh-Hant
+- 機器人的問題、登入和密碼要求現在都會亮黃點、算進圖示數字，回答後才消失；密碼和連接器要求 24 小時沒回會過期。修正電腦重啟後 plan 卡在「需要你」。
 - 指令標籤前面加上來源圖示，樣子和電腦版一致。
 - 送出訊息時，泡泡往上移的動畫放慢一點、更順，不再瞬間跳上去。
 - 機器人之間的訊息現在是一個可以打開、你也能加入的對話。需要更新到這一版才能繼續使用。
@@ -21,6 +22,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 使用 TalkBack 時，面板（sheet）、對話框與電腦顏色選單裡的每個項目會分開朗讀，不再整個當成一個按鈕。
 
 ### en-US
+- Questions, sign-ins and password requests now show the amber dot until answered; password and connector requests expire after 24 hours. Fixed plans stuck on Needs you after a restart.
 - Commands now show their source's icon, as on the computer.
 - Messages between bots are now a conversation you can open and join. Updating to this version is required.
 - A bot's threads can now message each other directly.

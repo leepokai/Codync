@@ -1789,6 +1789,7 @@
   "Wants to read files": "파일 읽기를 요청함",
   "Wants to run a command": "명령 실행을 요청함",
   "Wants to use a tool": "도구 사용을 요청함",
+  "Asks you to choose": "선택을 요청함",
   "Webhook": "웹훅",
   "Wed": "수",
   "Wednesday": "수요일",

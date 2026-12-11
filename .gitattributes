@@ -1,0 +1,7 @@
+# Files two changes at once usually conflict in without needing a word: Codync's thread conflict notice leaves them
+# out (docs/features/work.md#overlap-notice). Lockfiles are left out anyway.
+web/public/demo/**                                  linguist-generated
+apps/ios/WhatsNew.md                                -codync-notice
+apps/android/WhatsNew.md                            -codync-notice
+apps/ios/Kit/Sources/CodyncKit/Resources/Languages/*.json -codync-notice
+docs/reference/analytics-events.md                  -codync-notice

@@ -57,5 +57,14 @@ check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
 check(!x.result.macApproval && x.ran('review') && x.prompts.plan.includes('node tools/after-code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
 
+// A Greptile thread that was only refuted is replied to and resolved without a push: the gate is read again, not given up.
+const fixed = { applied: [], rerun: [], refuted: ['not a defect'], unrelated: [], needsUser: [], tests: 'none', resolved: ['t1'] }
+const held = { status: 'not_ready', pr: 9, head, findings: ['unhandled thread u0: unresolved'], detail: '' }
+const shipping = { ...answers({ maestro: [] }), 'gate:1': held, 'gate:2': { ...held, status: 'ready', findings: [] }, 'gate-fix': fixed, merge: { status: 'merged', detail: '' } }
+x = await run({ change: 'ours' }, shipping)
+check(x.result.pr?.merged === true, `a thread answered and resolved lets the gate pass on its next read: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
+check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
+
 if (failures) process.exit(1)
 console.log('ok')

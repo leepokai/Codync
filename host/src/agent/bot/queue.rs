@@ -482,6 +482,12 @@ impl Actor {
                     {
                         continue;
                     }
+                    // A request stopped or answered before its turn began: the room's Stop can get here first.
+                    if kind == TurnKind::Request
+                        && turn.asked.request.as_deref().is_some_and(|id| !self.hub.team.is_open(id))
+                    {
+                        continue;
+                    }
                     if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;

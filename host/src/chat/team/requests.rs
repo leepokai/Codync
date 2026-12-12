@@ -113,16 +113,20 @@ impl Requests {
     /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling and the chain's hops. None once it
     /// ended.
     pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
-        // Taken out while it is marked: `start` writes entries, which mustn't happen under this lock.
-        let (mut request, _) = {
+        // It stays open throughout, so a Stop meanwhile finds it. What `start` writes waits until the lock is gone.
+        let (asked, started) = {
             let mut state = self.0.locked();
-            let at = state.open.iter().position(|(r, _)| r.lifetime.request_id == id)?;
-            state.open.remove(at)
+            let (request, started) = state.open.iter_mut().find(|(r, _)| r.lifetime.request_id == id)?;
+            *started = true;
+            ((request.lead.clone(), request.access, request.lifetime.hops), request.lifetime.mark_started())
         };
-        request.lifetime.start();
-        let asked = (request.lead.clone(), request.access, request.lifetime.hops);
-        self.0.locked().open.push((request, true));
+        started.announce();
         Some(asked)
+    }
+
+    /// Whether request `id` still waits for its answer.
+    pub fn is_open(&self, id: &str) -> bool {
+        self.0.locked().open.iter().any(|(r, _)| r.lifetime.request_id == id)
     }
 
     /// Request `id`, taken out: the caller ends it.

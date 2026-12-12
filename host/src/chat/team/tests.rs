@@ -409,6 +409,22 @@ async fn requests_keep_their_order_and_each_reply_goes_to_its_sender() {
     f.shutdown().await;
 }
 
+/// A Stop can reach the chat before the room hands it the request's turn: one already ended gets no turn.
+#[tokio::test]
+async fn a_request_ended_before_its_turn_began_is_not_asked() {
+    let f = Fixture::new();
+    f.hub.groups.set_member_timeout(Duration::from_millis(50));
+    let first = f.message("BLOCK first message").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let second = f.message("second message").unwrap();
+    f.until(|| f.status_of(&second) == "sent").await;
+    drop(f.hub.team.take(second["requestId"].as_str().unwrap()));
+    std::fs::write(f.dir.join("b/release"), "").unwrap();
+    f.until(|| f.ended(&first, "completed") && f.idle("a") && f.idle("b")).await;
+    assert!(!f.prompts().iter().any(|prompt| prompt.contains("second message")), "{:?}", f.prompts());
+    f.shutdown().await;
+}
+
 /// A request whose turn still waits behind the one before it isn't answered by that one's end, though the room
 /// already moved on to it (the first ran past the room's patience).
 #[tokio::test]

@@ -298,6 +298,29 @@ struct MessageLifetime {
     finished: bool,
 }
 
+/// What taking a request up changes elsewhere.
+struct Started {
+    hub: Arc<Hub>,
+    release: Option<String>,
+    assistant: Option<String>,
+    entry: Option<String>,
+}
+
+impl Started {
+    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
+    fn announce(self) {
+        if let Some(sender) = &self.release {
+            self.hub.team.release_message(sender);
+        }
+        if let Some(request) = &self.assistant {
+            self.hub.assistant.started(request);
+        }
+        if let Some(entry) = &self.entry {
+            conversation::started(&self.hub, entry);
+        }
+    }
+}
+
 impl MessageLifetime {
     /// A request's lifetime before its message is saved: dropped early, it ends it if it was.
     fn new(hub: &Arc<Hub>, request_id: &str, message: &str, back: Back, target_name: &str, hops: u8) -> Self {
@@ -336,18 +359,24 @@ impl MessageLifetime {
         Ok(())
     }
 
-    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
     fn start(&mut self) {
-        if !std::mem::replace(&mut self.started, true)
-            && let Back::Local { sender, .. } = &self.back
-        {
-            self.hub.team.release_message(sender);
-        }
-        if let Back::Assistant { request } = &self.back {
-            self.hub.assistant.started(request);
-        }
-        if let Some(entry) = &self.entry {
-            conversation::started(&self.hub, entry);
+        self.mark_started().announce();
+    }
+
+    /// Marks it taken up; [`Started::announce`] tells the rest, outside the requests' lock.
+    fn mark_started(&mut self) -> Started {
+        let first = !std::mem::replace(&mut self.started, true);
+        Started {
+            release: match &self.back {
+                Back::Local { sender, .. } if first => Some(sender.clone()),
+                _ => None,
+            },
+            assistant: match &self.back {
+                Back::Assistant { request } => Some(request.clone()),
+                _ => None,
+            },
+            entry: self.entry.clone(),
+            hub: self.hub.clone(),
         }
     }
 

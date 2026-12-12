@@ -75,7 +75,7 @@ fn git_copy(top: &Path, dest: &Path) -> Result<()> {
 /// A commit of `top`'s tracked files as they are now (empty when nothing changed), made on a copy of its index kept at
 /// `index`: `git stash create` writes the index, so on theirs it fails while any other git command holds
 /// `index.lock` (a bot's folder being saved after a turn).
-fn stash_commit(top: &Path, index: &Path) -> Result<String> {
+pub fn stash_commit(top: &Path, index: &Path) -> Result<String> {
     let theirs = top.join(git(top, &["rev-parse", "--git-path", "index"])?);
     let state = copy_index(&theirs, index).and_then(|()| {
         // A stash commit needs a name, which a computer without git set up lacks: nothing keeps it.

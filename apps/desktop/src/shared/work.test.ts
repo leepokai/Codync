@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
-import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, threadsOfStep, threadsStep, UNLIMITED_STEP, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, pendingAsks, pendingCards, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -53,10 +53,10 @@ test("a thread's background work reads as the host sends it, and its capsule say
   assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background })), { text: 'code-change, npm test', since: 7 })
 })
 
-test('the most threads at once is a whole number from 1 to 6', () => {
+test('the most threads at once is a whole number from 1 to 99', () => {
   assert.equal(normalizeBot({ id: 'b', maxThreads: 3 }).maxThreads, 3)
   assert.equal(normalizeBot({ id: 'b', maxThreads: 0 }).maxThreads, 1)
-  assert.equal(normalizeBot({ id: 'b', maxThreads: 9 }).maxThreads, 6)
+  assert.equal(normalizeBot({ id: 'b', maxThreads: 120 }).maxThreads, 99)
   assert.equal(normalizeBot({ id: 'b', maxThreads: '3' as unknown as number }).maxThreads, null)
   assert.equal(draftOf(normalizeBot({ id: 'b', maxThreads: 4 })).maxThreads, 4, 'the settings form edits it')
 })
@@ -65,7 +65,6 @@ test('a bot with no ceiling reads null as unlimited, never as a host without the
   const unlimited = normalizeBot({ id: 'b', maxThreads: null })
   assert.equal(unlimited.maxThreads, 'unlimited')
   assert.equal(JSON.parse(JSON.stringify(draftOf(unlimited))).maxThreads, null, 'sent back as null, not dropped')
-  assert.deepEqual([threadsStep(null), threadsStep(6), threadsOfStep(UNLIMITED_STEP), threadsOfStep(6)], [UNLIMITED_STEP, 6, null, 6], 'Unlimited is the step past six')
   const busy = [task('a'), task('b'), task('c'), task('d'), task('q', 'waiting')]
   assert.deepEqual([workSections(busy, 'unlimited').atOnce, workSections(busy, 'unlimited').free], [null, 0], '4 / ∞, no Free rows')
   assert.equal(canCutIn(busy, 'unlimited'), false, 'never full')
@@ -424,41 +423,15 @@ test("try again is not offered on another bot's request, and a routine's run or 
   assert.equal(canCutIn([task('a', 'working'), { ...waiting, source: routine }], 1), true, 'a routine task may cut in itself')
 })
 
-test('a task that needs the user is asked what its card in the chat asks', () => {
-  const card = (id: string, data: Entry['data']): Entry => ({ id, seq: 1, botId: 'b', rev: 1, kind: 'permission', turn: 1, data, createdAt: 0, updatedAt: 0 })
-  const chat = [
-    card('e1', { status: 'pending', title: 'npm test', task: 'i1', thread: { id: 'thread-1', title: 'Run the suite' } }),
-    card('e2', { status: 'allowed', title: 'rm -rf build', task: 'i2' }),
-    card('e3', { status: 'pending', title: 'the chat\'s own card' }),
-    { ...card('e5', { status: 'pending', decision: true, question: 'Which branch?', task: 'i5' }), kind: 'notice' },
-    { ...card('e6', { status: 'answered', decision: true, question: 'Done already', task: 'i6' }), kind: 'notice' },
-    { ...card('e4', { status: 'pending', title: 'not a card', task: 'i4' }), kind: 'notice' },
-    { ...card('e7', { task: 'i7', connectionRequest: { kind: 'agent', status: 'pending', title: 'Kimi Code' } }), kind: 'notice' },
-    { ...card('e8', { task: 'i8', connectionRequest: { kind: 'agent', status: 'ready', title: 'Codex' } }), kind: 'notice' },
-    // The turn left Kimi Code signed out, and its fallback was too: Kimi Code's card holds the task's message.
-    { ...card('e9', { task: 'i9', connectionRequest: { kind: 'agent', status: 'pending', title: 'Kimi Code', entryIds: ['m9'] } }), kind: 'notice' },
-    { ...card('e10', { task: 'i9', connectionRequest: { kind: 'agent', status: 'pending', title: 'Codex', entryIds: [] } }), kind: 'notice' },
-    // A sign-in that holds the task's message, then an approval its running turn now waits on.
-    { ...card('e11', { task: 'i11', connectionRequest: { kind: 'agent', status: 'pending', title: 'Kimi Code', entryIds: ['m11'] } }), kind: 'notice' },
-    card('e12', { status: 'pending', title: 'npm run build', task: 'i11' }),
-    card('e13', { status: 'pending', title: 'mcp__github__create_pull_request', task: 'i13', tool: { server: 'github', name: 'create_pull_request', title: 'GitHub · Create pull request', icon: 'mcp' } }),
-  ]
-  const asks = pendingAsks(chat, (text) => (text === 'Needs {agent} sign-in' ? '需要登入 {agent}' : text))
-  assert.deepEqual(
-    [...asks],
-    [['i1', 'npm test'], ['i5', 'Which branch?'], ['i7', '需要登入 Kimi Code'], ['i9', '需要登入 Kimi Code'], ['i11', 'npm run build'], ['i13', 'GitHub · Create pull request']],
-    'an approval\'s title, a choice\'s question, the agent a sign-in waits on (the one whose card sends the work again)',
-  )
-  // The row opens the card it reads.
-  assert.equal(pendingCards(chat).get('i9')?.id, 'e9')
-  assert.equal(pendingCards(chat).get('i11')?.id, 'e12')
-})
-
-test('a task that needs the user opens at its newest waiting card', () => {
-  const card = (id: string, status: string): Entry => ({ id, seq: 1, botId: 'b', rev: 1, kind: 'permission', turn: 1, data: { status, task: 'i1' }, createdAt: 0, updatedAt: 0 })
-  const entries = [card('e1', 'pending'), card('e2', 'pending'), card('e3', 'allowed')]
-  assert.equal(pendingCards(entries).get('i1')?.id, 'e2', 'an answered card is not the one waiting')
-  assert.equal(pendingCards(entries).get('i2'), undefined)
+test('a task that needs the user is asked what the card its host names asks', () => {
+  const tr = (text: string) => (text === 'Needs {agent} sign-in' ? '需要登入 {agent}' : text)
+  const work = normalizeWork([
+    { id: 'a', status: 'needsYou', card: { id: 'e1', title: 'npm test' } },
+    { id: 'b', status: 'needsYou', card: { id: 'e2', agent: 'Kimi Code' } },
+    { id: 'c', status: 'needsYou', card: { id: 'e3', tool: 'GitHub · Create pull request' } },
+    { id: 'd', status: 'needsYou' },
+  ])
+  assert.deepEqual(work.map((t) => t.card && cardAsk(t.card, tr)), ['npm test', '需要登入 Kimi Code', 'GitHub · Create pull request', undefined])
 })
 
 test('the host says which threads take a message, and a read-only one says whose it is', () => {

@@ -1,40 +1,50 @@
 import CodyncKit
 import SwiftUI
 
-/// A request between two bots, in the chat it came from: who this bot is talking with and how it stands. A tap opens
-/// their conversation.
+/// The compact line requests between this chat's bot and another leave in it: who, never what. A tap opens their
+/// conversation.
 struct ConversationLinkRow: View {
-    let entry: Entry
-    let link: ConversationLink
+    /// A run of the chat's notices in one conversation, oldest first; never empty.
+    let entries: [Entry]
     var open: ((String) -> Void)?
     @Environment(BotStore.self) private var model
 
     var body: some View {
+        let links = entries.compactMap(\.data.conversation)
+        if let link = links.last { line(links, link) }
+    }
+
+    private func line(_ links: [ConversationLink], _ link: ConversationLink) -> some View {
         let conversation = model.bots[link.id]
-        let state = L10n.tr(link.state(waiting: (conversation?.waiting ?? 0) > 0))
-        let text = entry.data.text ?? ""
-        Button { open?(link.id) } label: {
-            VStack(spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(L10n.fill(L10n.tr(link.title), ["name": link.name]))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Palette.text)
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary)
+        let peer = conversation?.members.first { $0 != entries.first?.botId }.flatMap { model.bots[$0] }
+        let waiting = (conversation?.waiting ?? 0) > 0
+        let state = links.state(waiting: waiting)
+        let failed = links.failed
+        return Button { open?(link.id) } label: {
+            HStack(spacing: 6) {
+                if failed {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger)
                 }
-                HStack(spacing: 4) {
-                    if !text.isEmpty { Text(text) }
-                    // Never cut off: the request's text gives way to it.
-                    Text(text.isEmpty ? state : "· \(state)").layoutPriority(1)
+                Text(L10n.fill(L10n.tr(links.lead), ["count": String(links.count)]))
+                    .foregroundStyle(failed ? Palette.danger : Palette.secondary)
+                if let peer { CharacterAvatar(bot: peer, size: 18, animated: false) }
+                Text(link.name).fontWeight(.semibold).foregroundStyle(failed ? Palette.danger : Palette.text)
+                if let state {
+                    // Never cut off: the name gives way to it.
+                    Text("· \(L10n.tr(state))")
+                        .foregroundStyle(waiting ? Palette.attention : Palette.secondary)
+                        .layoutPriority(1)
                 }
-                .foregroundStyle(link.status == "failed" ? Palette.danger : Palette.secondary)
-                .lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary)
             }
+            .lineLimit(1)
             .font(.footnote)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
+        .padding(.top, 2)
         .disabled(conversation == nil || open == nil)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the conversation")

@@ -320,7 +320,7 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     assert_eq!(new["systemPrompt"]["mode"], "append");
     let system = new["systemPrompt"]["content"][0]["text"].as_str().unwrap();
     assert!(system.contains("Standard") && system.contains("Allergic to peanuts"), "{system}");
-    assert!(!host.prompts(&standard)[0].contains("<bot-profile>"));
+    assert!(!host.prompts(&standard)[0].contains("<bot_profile>"));
     // A change reaches the session as a note on its next message; the opening stays as it was.
     host.write_memory(Some(&standard), "MEMORY.md", "- Allergic to peanuts\n- Plays the piano\n");
     host.reply(&standard, "again").await;
@@ -339,10 +339,10 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&reporting, "later").await;
     assert!(host.requests(&reporting, "session/new")[0]["params"].get("systemPrompt").is_none());
     let prompts = host.prompts(&reporting);
-    assert!(prompts[0].contains("<bot-profile>") && !prompts[0].contains(profile_again), "{}", prompts[0]);
-    assert!(!prompts[1].contains("<bot-profile>"));
-    assert!(prompts[2].contains("<bot-profile>") && prompts[2].contains(profile_again), "{}", prompts[2]);
-    assert!(!prompts[3].contains("<bot-profile>"), "only once");
+    assert!(prompts[0].contains("<bot_profile>") && !prompts[0].contains(profile_again), "{}", prompts[0]);
+    assert!(!prompts[1].contains("<bot_profile>"));
+    assert!(prompts[2].contains("<bot_profile>") && prompts[2].contains(profile_again), "{}", prompts[2]);
+    assert!(!prompts[3].contains("<bot_profile>"), "only once");
 
     // An agent that doesn't report compactions shows them as its context use halving.
     let silent = host.fixture_bot("Silent", "instructions_agent.py", "silent").await;
@@ -352,7 +352,7 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&silent, "USAGE 9000").await;
     host.reply(&silent, "after").await;
     let prompts = host.prompts(&silent);
-    assert!(!prompts[2].contains("<bot-profile>"), "a small fall isn't a compaction");
+    assert!(!prompts[2].contains("<bot_profile>"), "a small fall isn't a compaction");
     assert!(prompts[4].contains(profile_again), "{}", prompts[4]);
 }
 
@@ -399,7 +399,7 @@ async fn retry_after_failed_first_prompt(restart: bool) {
     host.reply(&bot, "second").await;
     let prompts = host.prompts(&bot);
     assert_eq!(prompts.len(), 2, "{prompts:?}");
-    assert!(prompts[0].contains("<bot-profile>") && prompts[1].contains("<bot-profile>"), "{prompts:?}");
+    assert!(prompts[0].contains("<bot_profile>") && prompts[1].contains("<bot_profile>"), "{prompts:?}");
 }
 
 #[tokio::test]

@@ -1,15 +1,16 @@
 name: Desktop e2e
 
-# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `code-change` runs it
+# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `after-code-change` runs it
 # (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
-# the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: code-change runs only a change's own specs
-# locally, so the whole suite has to meet it here.
+# the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: after-code-change runs only a change's own specs
+# locally, so the whole suite has to meet it here. A PR into dev runs it on Linux; release PRs into main, the nightly and
+# manual runs on macOS (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
 on:
   schedule:
     - cron: "0 19 * * *" # 03:00 in Taiwan; schedules run from the default branch, so the job checks out dev
   workflow_dispatch:
   pull_request:
-    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml"]
+    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml", "tools/ci-e2e-summary.mjs"]
 
 # A newer push to the same PR supersedes the run in progress.
 concurrency:
@@ -21,16 +22,19 @@ permissions:
 
 jobs:
   # The host is built once (about 6 minutes on a warm cache) and handed to every shard, so the
-  # shards, which need a macOS runner each, spend their time on the specs.
+  # shards, which need a runner each, spend their time on the specs.
   host:
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 30
-    # The commit built, so the shards test the same one even when dev moves on during the build.
+    # The commit built, so the shards test the same one even when dev moves on during the build, and the OS it was
+    # built on, which the shards run on and are named after.
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      os: ${{ runner.os }}
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -39,14 +43,14 @@ jobs:
         run: rustup toolchain install
       # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
       # crowd the repository's 10 GB of caches with a copy each.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-e2e-host
           save-if: ${{ github.event_name != 'pull_request' }}
       # Built before the sandbox starts, so its 30-second start wait never includes the compile.
       - name: Build the host
-        run: node apps/desktop/tools/native-host.mjs dev
+        run: tools/ci-desktop-host.sh
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-e2e-host
@@ -57,8 +61,10 @@ jobs:
 
   # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does.
   e2e:
+    # "Desktop Linux · 1 of 2" or "Desktop macOS · 1 of 2" on the checks page.
+    name: Desktop ${{ needs.host.outputs.os }} · ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: host
-    runs-on: macos-26
+    runs-on: ${{ needs.host.outputs.os == 'Linux' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -77,6 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ needs.host.outputs.sha }}
           path: ${{ env.CHECKOUT }}
       - uses: actions/setup-node@v4
@@ -94,6 +101,13 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/host/codync-host"
           echo "CODYNC_HOST_BIN=$RUNNER_TEMP/host/codync-host" >> "$GITHUB_ENV"
+      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs.
+      - name: A display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          Xvfb :99 -screen 0 1920x1080x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
       # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
       - name: Start the sandbox
         env:
@@ -109,15 +123,25 @@ jobs:
           done
           cat "$RUNNER_TEMP/sandbox.log"
           exit 1
+      # Each Playwright run also writes a JSON report, which the Summary step turns into the failed tests' list.
       - name: The app is signed into the test account
         if: env.ACCOUNT == 'true'
-        run: npm run e2e -- signed-in.spec.ts
+        run: npm run e2e -- signed-in.spec.ts --reporter=list,json
         env:
           CODYNC_E2E_ACCOUNT: 1
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-signed-in.json
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,html,json
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-shard.json
+      # The failed tests on the checks page, without opening the log; also when the sandbox never started.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Desktop ${{ runner.os }} · ${{ matrix.shard }} of ${{ strategy.job-total }}
+          JOB_STATUS: ${{ job.status }}
+        run: node ../../tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --playwright "$RUNNER_TEMP/e2e-signed-in.json" "$RUNNER_TEMP/e2e-shard.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Logs
         if: failure()
         run: |
@@ -136,5 +160,4 @@ jobs:
         if: always() && env.ACCOUNT == 'true'
         env:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
-        run: |
-          node -e "import('./tools/dev-account.mjs').then((m) => m.deleteTestAccount(process.env.CHECKOUT)).then((had) => console.log(had ? 'Deleted.' : 'No account.'))"
+        run: node tools/ci-account-cleanup.mjs "$CHECKOUT"

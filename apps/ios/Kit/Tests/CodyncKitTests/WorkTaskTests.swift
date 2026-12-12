@@ -176,7 +176,8 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try bot(#","maxThreads":null"#).maxThreads == .unlimited)
         // Out of range reads as the nearest the setting allows.
         #expect(try bot(#","maxThreads":-2"#).maxThreads == 1)
-        #expect(try bot(#","maxThreads":40"#).maxThreads == 6)
+        #expect(try bot(#","maxThreads":40"#).maxThreads == 40)
+        #expect(try bot(#","maxThreads":400"#).maxThreads == 99)
     }
 
     @Test func theSettingIsSavedWithTheOtherFields() throws {
@@ -198,8 +199,6 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         // A template (and a new bot) goes the same way.
         let template = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BotDraft(try bot(#","maxThreads":null"#)))) as? [String: Any]
         #expect(template?["maxThreads"] is NSNull)
-        #expect(ThreadLimit.unlimited.step == 7 && ThreadLimit.count(6).step == 6)
-        #expect(ThreadLimit(step: 7) == .unlimited && ThreadLimit(step: 6) == 6)
     }
 
     @Test func aBotWithNoCeilingHasNoFreeRowsAndIsNeverFull() {
@@ -640,46 +639,18 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try data(#"{"title":"Run tests","task":7}"#).task?.id == "")
     }
 
-    @Test func aTaskThatNeedsYouFindsItsCardInTheChat() throws {
-        let chat = [
-            try card("p0", #"{"status":"answered","task":"i1"}"#),
-            try card("p1", #"{"status":"pending","task":"i1","thread":{"id":"thread-1","title":"Fix login"}}"#),
-            try card("p2", #"{"status":"pending","thread":{"id":"thread-2","title":"Docs"}}"#),
-            try card("p3", #"{"status":"pending"}"#),
-            try card("m1", #"{"status":"pending","task":"i9"}"#, kind: "agent"),
-        ]
-        #expect(chat.card(for: task("i1", .needsYou, thread: "thread-1"))?.id == "p1")
-        // A host that names only the thread.
-        #expect(chat.card(for: task("i2", .needsYou, thread: "thread-2"))?.id == "p2")
-        #expect(chat.card(for: task("i9", .needsYou)) == nil)
-    }
-
-    @Test func aTaskThatNeedsYouIsAskedWhatItsCardInTheChatAsks() throws {
-        let chat = [
-            try card("e1", #"{"status":"pending","title":"npm test","task":"i1","thread":{"id":"thread-1","title":"Run the suite"}}"#),
-            try card("e2", #"{"status":"allowed","title":"rm -rf build","task":"i2"}"#),
-            try card("e3", #"{"status":"pending","title":"the chat's own card"}"#),
-            try card("e5", #"{"status":"pending","decision":true,"question":"Which branch?","task":"i5"}"#, kind: "notice"),
-            try card("e6", #"{"status":"answered","decision":true,"question":"Done already","task":"i6"}"#, kind: "notice"),
-            try card("e4", #"{"status":"pending","title":"not a card","task":"i4"}"#, kind: "notice"),
-            try card("e7", #"{"task":"i7","connectionRequest":{"kind":"agent","status":"pending","title":"Kimi Code","botId":"b"}}"#, kind: "notice"),
-            try card("e8", #"{"task":"i8","connectionRequest":{"kind":"agent","status":"ready","title":"Codex","botId":"b"}}"#, kind: "notice"),
-            // The turn left Kimi Code signed out, and its fallback was too: Kimi Code's card holds the task's message.
-            try card("e9", #"{"task":"i9","connectionRequest":{"kind":"agent","status":"pending","title":"Kimi Code","botId":"b","entryIds":["m9"]}}"#, kind: "notice"),
-            try card("e10", #"{"task":"i9","connectionRequest":{"kind":"agent","status":"pending","title":"Codex","botId":"b","entryIds":[]}}"#, kind: "notice"),
-            // A sign-in that holds the task's message, then an approval its running turn now waits on.
-            try card("e11", #"{"task":"i11","connectionRequest":{"kind":"agent","status":"pending","title":"Kimi Code","botId":"b","entryIds":["m11"]}}"#, kind: "notice"),
-            try card("e12", #"{"status":"pending","title":"npm run build","task":"i11"}"#),
-            try card("e13", #"{"status":"pending","title":"mcp__github__create_pull_request","task":"i13","tool":{"server":"github","name":"create_pull_request","title":"GitHub · Create pull request","icon":"mcp"}}"#),
-        ]
-        // An approval's title, a choice's question, the agent a sign-in waits on.
-        #expect(chat.card(for: task("i1", .needsYou))?.ask == "npm test")
-        #expect(chat.card(for: task("i5", .needsYou))?.ask == "Which branch?")
-        #expect(chat.card(for: task("i13", .needsYou))?.ask == "GitHub · Create pull request")
-        #expect(chat.card(for: task("i7", .needsYou))?.ask == "Needs Kimi Code sign-in")
-        #expect(chat.card(for: task("i9", .needsYou))?.id == "e9", "the card whose sign-in sends the work again")
-        #expect(chat.card(for: task("i11", .needsYou))?.id == "e12", "the approval the running turn waits on")
-        for id in ["i2", "i4", "i6", "i8"] { #expect(chat.card(for: task(id, .needsYou)) == nil) }
+    @Test func aTaskThatNeedsYouOpensAndAsksTheCardItsHostNames() throws {
+        let chat = [try card("p1", #"{"status":"pending"}"#), try card("p2", #"{"status":"pending"}"#)]
+        func row(_ card: String) throws -> WorkTask {
+            try JSONDecoder().decode(WorkTask.self, from: Data(#"{"id":"i1","status":"needsYou"\#(card)}"#.utf8))
+        }
+        #expect(chat.card(for: try row(#","card":{"id":"p2","title":"npm test"}"#))?.id == "p2")
+        #expect(try row(#","card":{"id":"p2","title":"npm test"}"#).card?.ask == "npm test")
+        #expect(try row(#","card":{"id":"e7","agent":"Kimi Code"}"#).card?.ask == "Needs Kimi Code sign-in")
+        #expect(try row(#","card":{"id":"e13","tool":"GitHub · Create pull request"}"#).card?.ask == "GitHub · Create pull request")
+        // A host that names none, or something unreadable.
+        #expect(chat.card(for: try row("")) == nil)
+        #expect(try row(#","card":7"#).card == nil)
     }
 
     @Test func whatAThreadPutInTheChatSaysSo() throws {

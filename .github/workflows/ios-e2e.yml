@@ -4,12 +4,17 @@ name: iOS e2e
 # can run on a simulator, and the reconnect test. Only on release pull requests (dev into main) and every night on dev:
 # a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os),
 # so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires both jobs on a
-# pull request into main. A schedule only runs once this file is on `main`.
+# pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this file: a schedule only runs from the
+# default branch (`main`), which doesn't have this file until the next release.
 on:
   pull_request:
     branches: [main]
-  schedule:
-    - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
+  workflow_call:
+    inputs:
+      ref:
+        description: "The branch to test; empty is the one that started the run"
+        type: string
+        default: ""
   workflow_dispatch:
 
 concurrency:
@@ -28,15 +33,20 @@ jobs:
   ios:
     # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
     runs-on: xcode-27
-    # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator.
-    timeout-minutes: 240
+    permissions:
+      contents: read
+      pull-requests: read
+    # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator. The
+    # first full run (2026-12-12) was still running them at the old 4 hours and the cancelled job's log was lost, so
+    # the flows get a step limit of their own, which ends the step with its log and artifacts, inside GitHub's 6 hours.
+    timeout-minutes: 360
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -65,7 +75,16 @@ jobs:
           shared-key: mobile-e2e-macos
           # Saved at night, on the default branch, where a release pull request can read it.
           save-if: ${{ github.event_name == 'schedule' }}
+      # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
+      # (no install scripts: Electron's download isn't needed).
+      - name: Install the stand-ins' tools
+        run: |
+          command -v ffmpeg > /dev/null || brew install ffmpeg
+          npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
       - name: Start a host
+        env:
+          # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
+          GH_TOKEN: ${{ github.token }}
         run: tools/ci-e2e-host.sh
       - name: Install Maestro
         run: |
@@ -74,9 +93,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Every flow CI can run, on the simulator
+        timeout-minutes: 280
         run: tools/ci-e2e-flows.sh --all
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !success() }}
         with:
           name: ios-e2e
           path: |
@@ -95,7 +115,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24

@@ -72,8 +72,8 @@ pub fn opening(store: &Store, cfg: &BotConfig) -> String {
             String::new()
         }
     };
-    let work_only = work_only(cfg).map(|line| format!("\n{line}")).unwrap_or_default();
-    format!("{memory}{work_only}\n\n{}\n{UPDATES}", files::index(store, cfg, None))
+    let work_only = work_only(cfg).map(|line| format!("\n\n{line}")).unwrap_or_default();
+    format!("{memory}{work_only}\n\n{}\n\n{UPDATES}", files::index(store, cfg, None))
 }
 
 /// How a session hears of memory changed elsewhere after its opening (`change_notice`).

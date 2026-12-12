@@ -121,6 +121,16 @@ data class Worktree(val branch: String, val path: String = "")
     fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
 }
 
+/** A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+ *  here) or the card's own words. */
+@Serializable data class TaskCard(val id: String, val agent: String? = null, val tool: String? = null, val title: String? = null) {
+    fun ask(tr: (String) -> String): String? = when {
+        agent != null -> fill(tr("Needs {agent} sign-in"), "agent" to agent)
+        tool != null -> tr(tool)
+        else -> title?.takeIf { it.isNotEmpty() }
+    }
+}
+
 /** One piece of work in a bot's box (`bot.work`). */
 @Serializable
 data class WorkTask(
@@ -211,6 +221,8 @@ data class WorkTask(
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
     val planOpen: Boolean = false,
+    /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
+    val card: TaskCard? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -237,21 +249,18 @@ fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkSta
 fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
     WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
-/** The most threads a bot may run at once. */
-const val MAX_THREADS = 6
+/** The most threads a bot may be set to run at once (the host's `MAX_THREADS`); a host before `hello.maxThreadsLimit` takes [OLD_MAX_THREADS]. */
+const val MAX_THREADS = 99
+const val OLD_MAX_THREADS = 6
 /** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
 val BRAKE_PERCENTS = 50..95
 const val BRAKE_STEP = 5
 
-/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
+/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as; also what Specific number starts at. */
 const val DEFAULT_MAX_THREADS = 3
 
 /** [Bot.maxThreads] for a bot with no ceiling: `null` on the wire (`hello.unlimitedThreads`), Unlimited in its settings. */
 const val UNLIMITED_THREADS = 0
-
-/** The settings' stepper: 1 to [MAX_THREADS], then Unlimited one step past on a host that has it. */
-fun threadsStep(maxThreads: Int): Int = if (maxThreads == UNLIMITED_THREADS) MAX_THREADS + 1 else maxThreads
-fun threadsOfStep(step: Int): Int = if (step > MAX_THREADS) UNLIMITED_THREADS else step
 
 /**
  * A bot's `work`, read leniently: a list this app can't read is no tasks, a null field is a missing one, a reason to
@@ -301,15 +310,16 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val fastMode = (fields["fastMode"] as? JsonPrimitive)?.booleanOrNull == true
             val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
                 ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
+            val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
                     fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
-                    fastMode = fastMode, compaction = compaction)
+                    fastMode = fastMode, compaction = compaction, card = card)
         }
     }
 }

@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-thread-status \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
 # The list is grouped by folder (the default), which puts a routine's runs under the routine's name.
-# maestro-run: not in CI: fails on the CI emulator, the thread row never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - bot-thread-status
@@ -40,29 +39,33 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.title}.*"
     timeout: 20000
-- assertVisible:
-    id: "thread-row"
-    text: ".*${output.title}.*"
+- runFlow:
+    file: subflows/row-mark.yaml
+    env:
+      ID: "thread-row"
+      TITLE: "${output.title}"
 - tapOn: "(Close|Cancel)"
 # Folded, its group's heading takes nothing from it.
 - scrollUntilVisible:
     element: "${output.title}"
     timeout: 20000
 - tapOn: "${output.title}"
-- assertVisible:
-    id: "heading"
-    text: ".*${output.title}.*"
+- runFlow:
+    file: subflows/row-mark.yaml
+    env:
+      ID: "heading"
+      TITLE: "${output.title}"
 - takeScreenshot: bot-thread-status-off
 # On, from another device: the folded heading shows the run's coral mark.
 - runScript:
     file: bot-thread-status.js
     env:
       ENABLED: "true"
-- extendedWaitUntil:
-    visible:
-      id: "heading-mark-failed"
-      text: ".*${output.title}.*"
-    timeout: 20000
+- runFlow:
+    file: subflows/row-mark.yaml
+    env:
+      ID: "heading-mark-failed"
+      TITLE: "${output.title}"
 - takeScreenshot: bot-thread-status-on
 # Off again from the phone's filter menu: the computer keeps it, and the heading takes nothing again.
 - tapOn: "Computers, .*Filter conversations"
@@ -72,10 +75,10 @@ onFlowComplete:
     file: bot-thread-status.js
     env:
       EXPECT: "false"
-- extendedWaitUntil:
-    visible:
-      id: "heading"
-      text: ".*${output.title}.*"
-    timeout: 20000
+- runFlow:
+    file: subflows/row-mark.yaml
+    env:
+      ID: "heading"
+      TITLE: "${output.title}"
 # Unfolded again, so the phone's list stays as it was.
 - tapOn: "${output.title}"

@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 16;
+pub const SCHEMA: i64 = 17;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -27,6 +27,7 @@ pub const SCHEMA: i64 = 16;
 /// 14: a bot's `threadWorktrees` (a bool) becomes `worktreeMode` (see [`worktree_modes`]).
 /// 15: Slow down near usage limit goes off for every bot (see [`slow_near_limit_off`]).
 /// 16: a bot's Approvals (`permission`) give way to its agent's mode alone (see [`approvals_to_modes`]).
+/// 17: a bot saved without `maxThreads` keeps the 3 it had before no ceiling became the default (see [`pin_threads`]).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -72,6 +73,9 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 16 {
         approvals_to_modes(c)?;
+    }
+    if version < 17 {
+        pin_threads(c)?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -226,6 +230,16 @@ fn rename_threads(c: &Connection) -> Result<()> {
              json(CASE json_type(config, '$.taskWorktrees') WHEN 'false' THEN 'false' ELSE 'true' END)), '$.taskWorktrees')
            WHERE json_valid(config) AND json_type(config, '$.taskWorktrees') IN ('true', 'false');
          COMMIT;",
+    )?;
+    Ok(())
+}
+
+/// A stored bot with no `maxThreads` at all read as 3 until no ceiling became the default; it is written down as 3 so
+/// its limit doesn't change. A stored `null` (Unlimited) and any number stay as they are.
+fn pin_threads(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "UPDATE bots SET config = json_set(config, '$.maxThreads', 3)
+           WHERE json_valid(config) AND json_type(config, '$.maxThreads') IS NULL;",
     )?;
     Ok(())
 }
@@ -442,7 +456,7 @@ mod tests {
         }
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty());
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
@@ -498,7 +512,7 @@ mod tests {
         let s = Store::open(&db).unwrap();
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -531,6 +545,13 @@ mod tests {
             (Some("b"), Some(5), WorktreeMode::Off)
         );
         assert!(s.thread_bots().unwrap().iter().any(|row| row.config.id == "task-1"), "known by the id it had");
+        s.db.locked()
+            .execute_batch("INSERT INTO bots(id, rev, config) VALUES ('bare', 3, '{\"id\":\"bare\",\"name\":\"B\",\"backend\":\"claude\"}'), ('free', 4, '{\"id\":\"free\",\"name\":\"F\",\"backend\":\"claude\",\"maxThreads\":null}'); UPDATE kv SET v = '16' WHERE k = 'schema';")
+            .unwrap();
+        drop(s);
+        let s = Store::open(&db).unwrap();
+        assert_eq!(s.bot("bare").unwrap().expect("bot").config.max_threads, Some(3), "pinned");
+        assert_eq!(s.bot("free").unwrap().expect("bot").config.max_threads, None, "unlimited stays");
         let own = s.bot("b").unwrap().expect("the bot").config;
         assert_eq!((own.thread_of, own.max_threads, own.worktree_mode), (None, Some(2), WorktreeMode::SideBySide));
         let stored: String =
@@ -549,7 +570,7 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -578,7 +599,7 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -631,7 +652,7 @@ mod tests {
         assert_eq!((parked["mode"].as_str(), parked.get("permission")), (Some(codync_agent::modes::APPROVE), None));
         let archived: serde_json::Value = serde_json::from_str(&archived).unwrap();
         assert_eq!(archived["setup"]["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]

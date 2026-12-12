@@ -161,6 +161,8 @@ pub enum Event {
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
     OpencodeLoginsImported,
+    /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
+    LoginTyped,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -285,6 +287,7 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
+    ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -326,6 +329,10 @@ pub enum Event {
     ThreadReplied,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
+    /// A thread was told its changes would conflict with another thread's (`files`).
+    ThreadOverlapNoticed,
+    /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
+    ThreadOverlapFailed,
     /// A thread's wait for another thread's answer ended.
     ThreadWaitEnded,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
@@ -626,6 +633,7 @@ impl Event {
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
+            Self::LoginTyped => "login_typed",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
@@ -684,6 +692,7 @@ impl Event {
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
+            Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
@@ -698,6 +707,8 @@ impl Event {
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
             Self::ThreadMessaged => "thread_messaged",
+            Self::ThreadOverlapNoticed => "thread_overlap_noticed",
+            Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",

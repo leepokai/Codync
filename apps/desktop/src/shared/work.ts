@@ -18,17 +18,17 @@ export type WorkStatus = 'waiting' | 'working' | 'needsYou' | 'done' | 'failed' 
 const STATUSES: readonly string[] = ['waiting', 'working', 'needsYou', 'done', 'failed', 'stopped'] satisfies WorkStatus[]
 const WAITS: readonly string[] = ['next', 'behind', 'after', 'usage', 'limitReset'] satisfies WorkWait['kind'][]
 
-/** The most threads a bot may run at once. */
-export const MAX_THREADS = 6
+/** The most threads a bot may run at once (`hello.maxThreadsLimit`). */
+export const MAX_THREADS = 99
+/** What a host without `hello.maxThreadsLimit` takes at most. */
+export const OLD_MAX_THREADS = 6
 /** How many a bot runs at once unless the user changed it: what a client counts with when the host names none. */
 export const DEFAULT_THREADS = 3
-/** A bot's `maxThreads`: 1 to 6, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
+/** A bot's `maxThreads`: 1 to 99, `unlimited` (`null` from a host with `hello.unlimitedThreads`), or null from a host
  * before the box. */
 export type MaxThreads = number | 'unlimited' | null
-/** The editor's stepper runs 1 to 6, then Unlimited one step past (a draft's `null`) on a host that has it. */
-export const UNLIMITED_STEP = MAX_THREADS + 1
-export const threadsStep = (draft: number | null) => draft ?? UNLIMITED_STEP
-export const threadsOfStep = (step: number) => (step > MAX_THREADS ? null : step)
+/** What switching Threads at once to a specific number starts at. */
+export const SEEDED_THREADS = 3
 
 /** Why a task waits: a thread to come free, tasks ahead of it, the task it follows, the agent's usage limit, or (every
  *  agent of its chain resting) a limit to reset, when its messages go out again. */
@@ -141,6 +141,17 @@ export interface WorkTask extends PlanFields {
   phase?: ThreadPhase
   /** Whom its thread waits on while `phase` is `awaiting`. */
   awaiting?: ThreadAwaiting
+  /** The card in its bot's chat it waits on, as its host says; absent when none does, and from an older host. */
+  card?: TaskCard
+}
+
+/** A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+ * here) or the card's own words. */
+export interface TaskCard {
+  id: string
+  agent?: string
+  tool?: string
+  title?: string
 }
 
 /** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): a turn runs, work its turn left
@@ -308,7 +319,7 @@ export function withLastChoice(picked: ThreadSetup, last: ThreadSetup): ThreadSe
 }
 
 type Translate = (text: string) => string
-type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | 'fastMode' | 'compaction' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown; fastMode?: unknown; compaction?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
+type Raw = Partial<Omit<WorkTask, 'wait' | 'source' | 'worktree' | 'startedBy' | 'group' | 'background' | 'model' | 'pr' | 'context' | 'plan' | 'fallback' | 'phase' | 'awaiting' | 'permissions' | 'fastMode' | 'compaction' | 'card' | keyof PlanFields>> & { startedBy?: { label?: string } | null } & { group?: unknown; background?: unknown; model?: unknown; pr?: unknown; context?: unknown; plan?: unknown; fallback?: unknown; phase?: unknown; awaiting?: unknown; permissions?: unknown; fastMode?: unknown; compaction?: unknown; card?: unknown } & { worktree?: { branch?: string; path?: string } | null } & { wait?: Partial<WorkWait> | null; source?: { kind?: string; id?: string | null } | null }
 
 /** `bot.work`; a host from before the box sends none, and the feature doesn't show. A task in a status this app
  * doesn't know is left out. */
@@ -358,9 +369,18 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           // One this app doesn't know (a newer host's) is left out: the row says what it did before.
           ...(typeof t.phase === 'string' && PHASES.includes(t.phase) ? { phase: t.phase as ThreadPhase } : {}),
           ...(typeof t.awaiting === 'string' && AWAITING.includes(t.awaiting) ? { awaiting: t.awaiting as ThreadAwaiting } : {}),
+          ...cardOf(t.card),
         }]
       : [],
   )
+}
+
+/** A task's `card`, left out when absent or malformed. */
+function cardOf(raw: unknown): Pick<WorkTask, 'card'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const { id, agent, tool, title } = raw as Record<string, unknown>
+  if (typeof id !== 'string' || !id) return {}
+  return { card: { id, ...(typeof agent === 'string' ? { agent } : {}), ...(typeof tool === 'string' ? { tool } : {}), ...(typeof title === 'string' ? { title } : {}) } }
 }
 
 /** A task's `permissions`, left out when absent or malformed (an older host). */
@@ -431,7 +451,7 @@ export function backgroundLabel(task: WorkTask): { text: string; since: number }
   return { text, since: first.startedAt }
 }
 
-/** `bot.maxThreads`, within 1 to 6, or `unlimited` for `null`; null from a host before the box (no field). */
+/** `bot.maxThreads`, within 1 to 99, or `unlimited` for `null`; null from a host before the box (no field). */
 export const normalizeMaxThreads = (raw: unknown): MaxThreads =>
   raw === null ? 'unlimited' : typeof raw === 'number' ? Math.min(MAX_THREADS, Math.max(1, Math.round(raw))) : null
 
@@ -805,43 +825,10 @@ export function canCutIn(work: WorkTask[], maxThreads: MaxThreads): boolean {
   return !!first && !held && work.some(givesWay) && full
 }
 
-/** A card of a thread's waiting in the chat for the user: an approval, a choice, or a sign-in its agent needs. */
-function isPendingCard(e: Entry): boolean {
-  const request = e.data.connectionRequest
-  if (request) return request.kind === 'agent' && request.status === 'pending'
-  return (e.kind === 'permission' || !!e.data.decision) && e.data.status === 'pending'
-}
-
-/** A sign-in card that holds messages: signing in there is what sends them again. */
-function holdsMessages(e: Entry): boolean {
-  const held = e.data.connectionRequest?.entryIds
-  return Array.isArray(held) && held.length > 0
-}
-
-/** The card each task that needs the user waits on in the chat, by task id: its thread's newest pending one, or, when
- * that is a sign-in and another (the agent the turn left signed out, while its fallback was too) holds the task's
- * message, that one, whose sign-in sends it again. */
-export function pendingCards(entries: Entry[]): Map<string, Entry> {
-  const newest = new Map<string, Entry>()
-  const holding = new Map<string, Entry>()
-  for (const e of entries) {
-    const task = e.data.task
-    if (!task || !isPendingCard(e)) continue
-    newest.set(task, e)
-    if (holdsMessages(e)) holding.set(task, e)
-  }
-  return new Map([...newest].map(([task, e]) => [task, (e.data.connectionRequest && holding.get(task)) || e]))
-}
-
-/** What each task that needs the user is asked, by task id: what its card waiting in the chat (`pendingCards`) says
- * (an approval's tool sentence or title, a choice's question, which agent to sign in to). */
-export function pendingAsks(entries: Entry[], tr: Translate): Map<string, string> {
-  const ask = (e: Entry) => {
-    const request = e.data.connectionRequest
-    if (request) return fill(tr('Needs {agent} sign-in'), { agent: String(request.title ?? '') })
-    return e.data.tool ? tr(e.data.tool.title) : (e.data.title ?? e.data.question ?? '')
-  }
-  return new Map([...pendingCards(entries)].map(([task, e]) => [task, ask(e)]))
+/** What a task's card asks: which agent to sign in to, an approval's tool sentence or title, a choice's question. */
+export function cardAsk(card: TaskCard, tr: Translate): string {
+  if (card.agent) return fill(tr('Needs {agent} sign-in'), { agent: card.agent })
+  return card.tool ? tr(card.tool) : (card.title ?? '')
 }
 
 /** Why a thread that takes no message is read only, as a catalog key: its result has an owner already. Null for an

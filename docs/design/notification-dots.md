@@ -54,6 +54,27 @@ The red is its own token, not `danger`: destructive buttons and error text keep 
 instead of shouting over it. Contrast for a non-text mark (WCAG 1.4.11, 3:1): `#E07A66` on the dark backgrounds (`#0A0A0A` phones, `#181818`
 desktop) is 6.6:1 and 6.0:1, `#C4503E` on white 4.6:1.
 
+## Cards that wait on you
+
+One rule in the host says whether a card waits on the user (`store/entries.rs` `WAITING_CARD`, `Entry::waits_on_user`).
+The amber dot, the app icon's number, Needs you, the Live Activity and a task row's card all read it; clients only
+draw what the host says. A card is in one of three states: **waiting**, **answered** or **no longer valid**
+(`expired` or `cancelled` on the wire). A card a rewind took doesn't count.
+
+| Card | Does the agent stop? | Answered by | No longer valid when |
+|---|---|---|---|
+| Choice (`request_decision`) | No: it asks and goes on, or ends its turn | A press, or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, a message written in the thread, or the chat answering it on the user's word (`answer_thread` `forUser`) | The bot asks again, Stop, a `/command`, its thread's task ends, a host restart |
+| The agent's own question | Yes | A press, or a typed option or number (own words too when the agent takes them) | Any other message, its turn ends, the agent cancels it, a host restart |
+| Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
+| Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |
+| Open a plan thread? | No | A press only | A host restart |
+| Agent sign-in | The turn failed; the messages wait on the card | Signing in (anywhere), or Cancel | Never by itself, and a restart keeps it |
+| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
+
+A card in a plan thread counts on its bot (the bot's dot and the icon's number). A task row that needs the user names
+the card in the bot's chat it waits on (`work[].card`): its newest waiting card by task or thread, or, when that is a
+sign-in and another holds the task's message, that one.
+
 ## Where the dots are
 
 - **Bot rows** (chats list): one dot at the row's trailing end where the count pill was: amber while a card waits in
@@ -138,6 +159,9 @@ Additive, so older clients keep working:
 - Each bot: `dot` (`needsYou` | `unread`, absent for none), beside `unread` and `waiting`.
 - Each `work[]` row: `origin` (`user` | `bot`) and, for a thread the user started, `dot` (`needsYou` | `failed` |
   `unread`, absent for none).
+- A `work[]` row that needs the user: `card` `{id, agent?, tool?, title?}`, the card in the bot's chat it waits on and
+  what it asks (an agent to sign in to, a tool sentence clients translate, or the card's own words). Apps from this
+  change show no such line on a host without it.
 - `markRead` takes a thread bot's id (older hosts ignore it).
 - Alerts (`alert` events and pushes): `threadId` for a thread's.
 - `hello.botThreadStatus`, `setBotThreadStatus {enabled}` and the `botThreadStatus {enabled}` event (*Show bot

@@ -99,7 +99,7 @@ struct ConnectionRequestCard: View {
         } else {
             HStack(spacing: 6) {
                 if request.status == "ready" { Image(systemName: "checkmark").fontWeight(.semibold) }
-                Text(L10n.tr(request.status == "ready" ? doneTitle : "Cancelled"))
+                Text(L10n.tr(request.status == "ready" ? doneTitle : request.status == "expired" ? "Expired" : "Cancelled"))
             }
             .font(.subheadline)
             .foregroundStyle(Palette.secondary)

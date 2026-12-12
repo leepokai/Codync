@@ -1,7 +1,7 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { isOpenPlan } from '@shared/plans'
-import { canCutIn, heldForUsage, groupChatLine, showsThreads, taskLine, pendingAsks, waitsForUsage, whereLine, wherePath, workSections, type GroupChat, type WorkTask } from '@shared/work'
+import { canCutIn, heldForUsage, groupChatLine, showsThreads, taskLine, cardAsk, waitsForUsage, whereLine, wherePath, workSections, type GroupChat, type WorkTask } from '@shared/work'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -38,7 +38,6 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   const store = useStore()
   const sections = workSections(bot.work, bot.maxThreads)
   const { threads, inUse, atOnce, free, box } = sections
-  const asks = pendingAsks(store.allEntries(bot.id), tr)
   const cutIn = canCutIn(bot.work, bot.maxThreads)
   const offline = store.isOffline
   const [stopping, setStopping] = useState<string | null>(null)
@@ -68,7 +67,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       <WorkRow
         key={task.id}
         task={task}
-        line={(needsYou && asks.get(task.id)) || taskLine(task, tr)}
+        line={(needsYou && task.card && cardAsk(task.card, tr)) || taskLine(task, tr)}
         open={open && opened(open)}
         time={needsYou || openPlan || task.startedAt === null ? null : <Timer since={task.startedAt} />}
         always={outside ? <OutsideInfo /> : null}

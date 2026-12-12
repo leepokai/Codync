@@ -18,7 +18,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Understand how a bot's chat, threads, event box, seats, locks and reports fit together | [Bots, threads and work](architecture/conversation-runtime.md#bots-threads-and-work), then [work](features/work.md) |
 | Work on the macOS, Linux and Windows desktop app (Electron) | [Desktop app](architecture/desktop-app.md), [desktop styles](guides/desktop-styles.md) |
 | Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
-| Make, review, test and land a code change | [Code change](guides/code-change.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
+| Make, review, test and land a code change | [After code change](guides/after-code-change.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
 | Add or change interface text in any language | [Interface languages](guides/localization.md) |
 | Write or refactor code in any module | [Clean code](guides/clean-code.md), [host logging levels](guides/logging.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
@@ -57,6 +57,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [codync-network and cloud assistants: design](design/codync-network.md) (why iroh, connectors and relays, trust, addresses, quiet letters, the connector's choices, next steps)
 - [Context and memory](features/context-and-memory.md)
 - [Usage limits](features/usage-limits.md) (which agents show, how each one is read, and which can't be; the rule for brakes: off by default, in the bot's Limits section, adjustable; every brake listed)
+- [Thread communication](design/thread-communication.md) (when threads need to talk, why not codync-network or the agents' own messaging, research and sources)
 - [Bot memory and compaction](design/bot-memory.md) (design; storage, gate and dreaming built, compaction to come)
 - [Bot memory research](design/bot-memory-research.md) (files vs. database, embeddings, open-source systems, harness instructions)
 - [Bot workspaces](features/bot-workspaces.md)
@@ -90,6 +91,7 @@ Source review, a passing build, local integration tests and production acceptanc
 
 ## Plans
 
+- [Cloud review and CI automation](plans/review-and-ci-flow.md) (review on the pull request, Cloudflare deploys and release follow-up from CI; in progress)
 - [Personal agent: daily and project work](plans/personal-agent-experience.md) (the roadmap's first milestone; in progress) and [bots, projects and threads](plans/bots-projects-threads.md) (built; open questions left)
 - [Learning from DeepSeek's Super-agent](plans/superagent-lessons.md) (built except §2; §4 built, then reverted)
 - [Idle stop and the prompt cache](plans/idle-and-prompt-cache.md) (partly built)

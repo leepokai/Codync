@@ -11,7 +11,7 @@ pub use crate::chat::work::Status as WorkStatus;
 use crate::chat::work::Wait;
 use crate::chat::work::pull::Pull;
 use crate::hub::Dot;
-use crate::store::DEFAULT_THREADS;
+
 pub use crate::store::MAX_THREADS;
 
 /// An open plan's row line between its turns (a catalog phrase).
@@ -141,6 +141,18 @@ pub struct WorkTask {
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
     pub plan_open: bool,
+    /// The card in its bot's chat it waits on, as its host says (`card`).
+    pub card: Option<TaskCard>,
+}
+
+/// A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+/// here) or the card's own words.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct TaskCard {
+    pub id: String,
+    pub agent: Option<String>,
+    pub tool: Option<String>,
+    pub title: Option<String>,
 }
 
 /// What a task is (`work[].kind`): work, or a plan thread. An older host, or a row without `kind`, is work.
@@ -320,6 +332,7 @@ impl WorkTask {
             hold: Hold::deserialize(&v["hold"]).ok(),
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
+            card: TaskCard::deserialize(&v["card"]).ok(),
         })
     }
 
@@ -419,7 +432,8 @@ impl WorkTask {
     }
 }
 
-/// A bot's `maxThreads`: at most 1 to 6 threads at once, or no ceiling (`null` on the wire, `hello.unlimitedThreads`).
+/// A bot's `maxThreads`: at most 1 to `hello.maxThreadsLimit` (6 before it) threads at once, or no ceiling (`null` on
+/// the wire, `hello.unlimitedThreads`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Threads {
     AtMost(u8),
@@ -427,7 +441,7 @@ pub enum Threads {
 }
 
 impl Threads {
-    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 6; none from a host before the box.
+    /// A bot's `maxThreads` field (`None` when it has none), held to 1 to 99; none from a host before the box.
     pub(in crate::tui) fn parse(v: Option<&Value>) -> Option<Self> {
         match v? {
             Value::Null => Some(Self::Unlimited),
@@ -437,17 +451,23 @@ impl Threads {
         }
     }
 
-    /// Where it sits on the settings' stepper: Unlimited is the step past six.
-    pub fn step(self) -> u8 {
+    /// The other choice of the settings' pair: Unlimited, or a number (3 to begin with).
+    pub fn toggled(self) -> Self {
         match self {
-            Self::AtMost(n) => n,
-            Self::Unlimited => MAX_THREADS + 1,
+            Self::AtMost(_) => Self::Unlimited,
+            Self::Unlimited => Self::AtMost(3),
         }
     }
 
-    /// What a step of the settings' stepper stands for.
-    pub fn of_step(step: u8) -> Self {
-        if step > MAX_THREADS { Self::Unlimited } else { Self::AtMost(step) }
+    /// A digit typed after the number (`None` is Backspace), up to `top`: past it the digit starts again; never 0.
+    pub fn typed(self, digit: Option<u8>, top: u8) -> Self {
+        let Self::AtMost(n) = self else { return self };
+        let next = match digit {
+            Some(d) if u16::from(n) * 10 + u16::from(d) <= u16::from(top) => n * 10 + d,
+            Some(d) => d,
+            None => n / 10,
+        };
+        Self::AtMost(next.clamp(1, top))
     }
 
     /// As the host reads it: Unlimited is null.
@@ -459,9 +479,12 @@ impl Threads {
     }
 }
 
+/// What a host that sends no `maxThreads` counts as (it had 3 before the setting).
+const FROM_OLD_HOST: u8 = 3;
+
 /// How many threads a bot with this `maxThreads` may run at once; `None` with no ceiling.
 pub fn threads_at_once(max_threads: Option<Threads>) -> Option<usize> {
-    match max_threads.unwrap_or(Threads::AtMost(DEFAULT_THREADS)) {
+    match max_threads.unwrap_or(Threads::AtMost(FROM_OLD_HOST)) {
         Threads::AtMost(n) => Some(usize::from(n)),
         Threads::Unlimited => None,
     }
@@ -665,8 +688,8 @@ mod tests {
         assert_eq!(Threads::parse(None), None, "a host from before the box");
         assert_eq!(parse(Value::Null), Some(Threads::Unlimited), "no ceiling");
         assert_eq!(
-            (parse(json!(2)), parse(json!(0)), parse(json!(9))),
-            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(6)))
+            (parse(json!(2)), parse(json!(0)), parse(json!(200))),
+            (Some(AtMost(2)), Some(AtMost(1)), Some(AtMost(99)))
         );
         assert_eq!(parse(json!("many")), None);
         assert_eq!(
@@ -683,8 +706,13 @@ mod tests {
         assert!(!can_cut_in(&three[..3], None), "nothing waits");
         assert!(!can_cut_in(&three, Some(Threads::Unlimited)), "no ceiling: never full");
         assert_eq!(
-            (Threads::Unlimited.step(), AtMost(6).step(), Threads::of_step(7), Threads::of_step(6)),
-            (7, 6, Threads::Unlimited, AtMost(6))
+            (
+                Threads::Unlimited.toggled(),
+                AtMost(6).toggled(),
+                AtMost(5).typed(Some(2), 99),
+                AtMost(5).typed(None, 99)
+            ),
+            (AtMost(3), Threads::Unlimited, AtMost(52), AtMost(1))
         );
         assert_eq!((Threads::Unlimited.to_wire(), AtMost(4).to_wire()), (Value::Null, json!(4)));
     }

@@ -205,7 +205,7 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
     assert!(text.contains("Find why the redirect drops the path"));
     let words = "<user_words when=\"asked\">\nADD Fix the login|Find why the redirect drops the path\n</user_words>";
     assert!(text.contains(words), "{text}");
-    assert!(text.contains("<bot-profile>") && text.contains("You are doing one task"), "its own instructions: {text}");
+    assert!(text.contains("<bot_profile>") && text.contains("You are doing one task"), "its own instructions: {text}");
     assert!(!text.contains("Title: Mika") && !text.contains("add_task"), "nothing of the chat's: {text}");
     assert_eq!(
         servers_of(&host, &bot, thread_prompt),
@@ -561,7 +561,7 @@ async fn a_thread_hears_nothing_of_the_chat_it_was_handed_out_in() {
     host.reply(&bot, "ADD Update the docs|Rewrite the install steps").await;
     assert_eq!(reply(&host, &bot, "Relayed:").await, "Relayed: Report Update the docs: briefed; no chat");
     let text = task_prompts(&host, &bot, "Update the docs")[0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("<bot-profile>"), "a new session gets its instructions");
+    assert!(text.contains("<bot_profile>"), "a new session gets its instructions");
     assert!(!text.contains("blue theme"), "but not what the chat said: {text}");
 }
 
@@ -723,7 +723,7 @@ async fn a_follow_up_set_while_a_task_works_is_set_and_says_its_report_comes_by_
     assert_eq!(host.call("routines", json!({"botId": bot})).await["followUps"].as_array().unwrap().len(), 2);
 }
 
-/// Unlimited (`maxThreads: null`) is kept as null and starts every task at once; back at six, the next one waits.
+/// Unlimited (`maxThreads: null`, the default) is kept as null and starts every task at once; at six, the next one waits.
 #[tokio::test]
 async fn a_bot_with_no_ceiling_starts_every_task_at_once() {
     let host = Host::start().await;
@@ -745,10 +745,10 @@ async fn a_bot_with_no_ceiling_starts_every_task_at_once() {
 #[tokio::test]
 async fn tasks_wait_their_turn_in_order_and_one_moved_first_starts_first() {
     let host = Host::start().await;
-    for agents in [0, 7] {
+    for agents in [0, 100] {
         let bot = host.fixture_bot("Odd", "work_agent.py", "").await;
         let refused = host.refused("updateBot", json!({"id": bot, "maxThreads": agents})).await;
-        assert_eq!(refused, "maxThreads is 1 to 6, or null for no limit");
+        assert_eq!(refused, "maxThreads is 1 to 99, or null for no limit");
     }
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD One|HOLD:one").await;

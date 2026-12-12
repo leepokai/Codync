@@ -5,9 +5,9 @@ name: Rust cache
 # its own the repository's 10 GB filled up and each PR started from scratch.
 # - On main: the desktop release's macOS job (release-desktop.yml), which tag runs read; without it
 #   each release builds the host's dependencies from scratch (about 5 minutes).
-# - On dev, which PRs into dev read: the host tests (host.yml) and the desktop e2e host
-#   (desktop-e2e.yml), about 4 to 9 minutes each on a cold cache. The host tests' cache is saved on main
-#   too, for release PRs into main (the nightly desktop e2e run already saves its host there).
+# - On dev, which PRs into dev read: the host tests (host.yml, Linux and Windows) and the Linux desktop
+#   e2e host (desktop-e2e.yml), about 4 to 9 minutes each on a cold cache. The host tests' cache is saved on
+#   main too, macOS included, for release PRs into main (the nightly desktop e2e run saves its macOS host there).
 # rust-cache keys a cache on Cargo.lock, the Cargo.toml files and the toolchain, and saves nothing when
 # that key already exists, so it saves again only when one of them changes or after GitHub evicted the
 # cache (7 days unread); by hand after an eviction: `gh workflow run rust-cache.yml --ref dev` (or
@@ -22,6 +22,9 @@ on:
       - .github/workflows/rust-cache.yml
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   desktop-macos:
     if: github.ref == 'refs/heads/main'
@@ -31,10 +34,12 @@ jobs:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-macos
@@ -47,16 +52,18 @@ jobs:
       # One OS failing still saves the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: host-test
@@ -66,14 +73,16 @@ jobs:
   # The host desktop-e2e.yml builds for its sandbox.
   desktop-e2e-host:
     if: github.ref == 'refs/heads/dev'
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-e2e-host
-      - run: node apps/desktop/tools/native-host.mjs dev
+      - run: tools/ci-desktop-host.sh

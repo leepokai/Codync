@@ -226,6 +226,13 @@ pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::Ended
     capture(hub, Event::RemoteScreenFinished, p);
 }
 
+/// `login_typed`: how a bot's `type_login` ended. Never the site, the page or anything of the login.
+pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
+    let mut p = Map::new();
+    p.insert("outcome".into(), serde_json::json!(outcome));
+    capture(hub, Event::LoginTyped, p);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -222,7 +222,7 @@ pub enum Event {
     BotMessageSent,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
-    /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.61.2).
+    /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.61.3).
     BotRequestStoppedStarting,
     /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
     BotRoundsLimited,

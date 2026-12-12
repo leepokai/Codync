@@ -26,6 +26,8 @@ jobs:
       group: claude-review-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     env:
+      # The one place the model is picked: set the repository variable to change it (opus stays within a plan's included use).
+      REVIEW_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL || 'fable' }}
       REVIEW_PROMPT: |
         Review a code change to this repository. The change is in .claude-review/diff.patch (a diff, or the commits
         pushed since the last review); the checkout is the branch with the change applied. AGENTS.md holds the
@@ -56,7 +58,7 @@ jobs:
     outputs:
       head: ${{ steps.diff.outputs.head }}
       result: ${{ steps.fable.outputs.structured_output || steps.opus.outputs.structured_output }}
-      model: ${{ steps.opus.outcome == 'success' && 'opus' || 'fable' }}
+      model: ${{ steps.opus.outcome == 'success' && 'opus' || env.REVIEW_MODEL }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -107,7 +109,7 @@ jobs:
           prompt: ${{ env.REVIEW_PROMPT }}
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
-            --model ${{ vars.CLAUDE_REVIEW_MODEL || 'fable' }}
+            --model ${{ env.REVIEW_MODEL }}
             --max-turns 40
             --tools "Read,Grep,Glob"
             --strict-mcp-config

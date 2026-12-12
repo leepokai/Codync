@@ -130,6 +130,11 @@ pub(super) fn back_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) 
     if Path::new(&thread.cwd).is_dir() {
         return Ok(());
     }
+    move_to_folder(hub, folder, thread)
+}
+
+/// Moves `thread` to `folder`, its task's folder outside the worktree it can no longer use.
+fn move_to_folder(hub: &Hub, folder: String, thread: &mut BotConfig) -> Result<()> {
     thread.cwd = folder;
     let _g = hub.emit_lock.locked();
     hub.store.save_bot(thread)?;

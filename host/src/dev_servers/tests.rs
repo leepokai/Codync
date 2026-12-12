@@ -291,6 +291,22 @@ fn a_log_that_cant_be_read_says_so_and_a_missing_one_is_empty() {
     std::fs::remove_dir_all(&folder).expect("cleaning up a test's folder");
 }
 
+#[tokio::test]
+async fn a_host_start_resume_is_not_refused_during_cleanup() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let folder = std::env::temp_dir().join(format!("codync-resume-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("a folder in a test");
+    let mut server = live();
+    server.saved.folder = folder.to_string_lossy().into_owned();
+    server.saved.command = "cd .".into();
+    super::save(&hub.store, &server.saved);
+    hub.dev_servers.live.locked().insert(server.saved.id.clone(), server);
+    let cleanup = crate::chat::work::begin_cargo_cleanup_for_test(&folder).expect("no cleanup yet");
+    super::run::resume_launch(&hub, "a").await.expect("a resume is ordered by its live state, not refused");
+    drop(cleanup);
+    std::fs::remove_dir_all(&folder).ok();
+}
+
 #[test]
 fn a_worktree_that_went_takes_the_servers_that_ran_in_it() {
     let hub = crate::chat::calls::context::tests::hub();

@@ -1066,7 +1066,16 @@ another stays in that one's folder, and the bot's own folder never gets one.
   counts, though it is named after the earlier task; it goes once its last task left the box for the
   [archive](#older-threads), or its bot was deleted: `known`, `tidy_orphans`), once its commits are merged; one that isn't merged stays, as the user's work. What the last process left in `worktrees-trash` is deleted.
 - **In the hourly look** at a box ([restart and cleanup](#restart-and-cleanup)) every kept worktree is looked over
-  again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart.
+  again the same way (`worktree::kept`, from `sweep`): one the user merged since goes, without a restart. Once its
+  task ended a day ago, the cargo target folders Git ignores there move to `worktrees-trash` and are deleted in the
+  background (`cargo_targets.rs`): a kept worktree is source control, not a build cache, and a Rust debug target can
+  hold tens of GB of incremental state. While a dev server the host runs is active there nothing is emptied. A target
+  folder Git tracks or doesn't ignore is content and stays; one linked as a shared folder is never emptied. A scan
+  failure is logged and counted, and whatever it couldn't read stays. Work that resumes there keeps its worktree: the
+  last safety check and each target's move are one critical section, so a reopen, recall or dev-server start either
+  stops the cleanup before that move or begins only after it. A dev-server start asked for while the cleanup runs
+  fails fast as transient instead of starting under it. The same folders of a kept worktree no task knows any more go when the
+  orphan is first looked over.
 - A task that gave way, got a new brief or is tried again starts again in the worktree it had. While an ended
   task's worktree is being looked over (`Left::Settling`) the task tried again waits; the look notes kept, removed or gone
   and runs the dispatcher again. A message to the task's thread meanwhile takes the worktree back as in use, which

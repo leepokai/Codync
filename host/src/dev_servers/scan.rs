@@ -1,6 +1,6 @@
 //! After a host restart, what was running starts again; from then on, what listens is read and clients told.
 
-use super::run::launch;
+use super::run::resume_launch;
 use super::{Agent, DevServers, KV_PREFIX, Live, Saved, Status, detected, forget, platform, ports, save};
 use crate::LockExt;
 use crate::hub::Hub;
@@ -67,7 +67,7 @@ async fn resume(hub: &Arc<Hub>) -> Result<()> {
         hub.emit_bot(&bot);
     }
     for id in again {
-        if let Err(error) = launch(hub, &id).await {
+        if let Err(error) = resume_launch(hub, &id).await {
             tracing::warn!(error = format!("{error:#}"), "couldn't restart a dev server");
         }
     }

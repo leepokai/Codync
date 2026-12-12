@@ -20,6 +20,7 @@
 
 pub mod archive;
 pub mod ask_chat;
+mod cargo_targets;
 pub mod context_use;
 mod dispatch;
 pub mod external;
@@ -73,6 +74,9 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
 pub use watch::Stuck;
+#[cfg(test)]
+pub(crate) use worktree::begin_cargo_cleanup_for_test;
+pub(crate) use worktree::cargo_cleanup_in;
 pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
 
 use crate::LockExt;

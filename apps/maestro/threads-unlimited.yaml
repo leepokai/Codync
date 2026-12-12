@@ -1,5 +1,5 @@
 # Threads at once on the phones: Unlimited, which the host keeps (reopened Settings still say Unlimited), and then the Threads heading counts against no ceiling (`n / ∞`), with no Free rows: every task added
-# starts at once, so nothing waits in the Event box. Back on Specific number, a typed 12 is the ceiling. The phone must already be signed in and
+# starts at once, so nothing waits in the Event box. Back on Specific number, a typed 12 is the ceiling, and typing 5 into the tapped field replaces it. The phone must already be signed in and
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`, whose clearState undoes that; the flow makes its own bot there with tasks.js:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
@@ -82,4 +82,23 @@ onFlowComplete:
 - tapOn: "Details"
 - extendedWaitUntil:
     visible: "4 / 12"
+    timeout: 10000
+# Tapped, the field selects its number, so typing replaces it: 5 over 12 is 5 (unselected, 125 would be refused and 12 kept).
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element:
+      id: "threads-at-once"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "threads-at-once"
+- inputText: "5"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Details"
+    direction: UP
+    timeout: 60000
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "4 / 5"
     timeout: 10000

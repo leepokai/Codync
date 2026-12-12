@@ -48,7 +48,9 @@ export function maestroSummary(title, lines, artifact) {
     `### ❌ ${title}: ${failed.length} of ${plural(all.length, 'flow')} failed${notRun ? ` (${notRun} not run)` : ''}`,
     '| Flow | File |', '| --- | --- |', ...rows, '',
     flakyLine,
-    `Each failed flow ran twice. Maestro's report per flow and the screen at the failure: the job's \`${artifact}\` artifact.\n`,
+    failed.length > notRun
+      ? `Each flow that ran and failed was tried twice. Maestro's report per flow and the screen at the failure: the job's \`${artifact}\` artifact.\n`
+      : "None of these flows ran, so there is no Maestro report or failure screen: see the job's log for why.\n",
   ].join('\n')
 }
 

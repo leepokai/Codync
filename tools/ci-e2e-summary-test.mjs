@@ -18,6 +18,10 @@ assert.match(maestroSummary('iPhone simulator · 2 of 5', [{ flow: 'tasks.yaml',
 const unpaired = maestroSummary('iPhone simulator · 3 of 5', [{ flow: 'welcome.yaml', ok: true }, { flow: 'tasks.yaml', ok: false, notRun: 'pairing the phone with the host failed', attempt: 0 }], 'ios-e2e-shard-3')
 assert.match(unpaired, /^### ❌ iPhone simulator · 3 of 5: 1 of 2 flows failed \(1 not run\)\n/)
 assert.match(unpaired, /\| tasks \(not run: pairing the phone with the host failed\) \| `apps\/maestro\/tasks\.yaml` \|/)
+// Flows that never ran have no attempts or failure screens to point at.
+assert.doesNotMatch(unpaired, /tried twice/)
+assert.match(unpaired, /None of these flows ran[^]*job's log/)
+assert.match(maestroSummary('iPhone simulator · 3 of 5', [{ flow: 'a.yaml', ok: false }, { flow: 'b.yaml', ok: false, notRun: 'pairing failed' }], 'ios-e2e-shard-3'), /Each flow that ran and failed was tried twice/)
 // No results: the shard stopped first (the emulator died, the job was cancelled).
 assert.match(maestroSummary('Android emulator · 2 of 6', []), /^### ⚠️ Android emulator · 2 of 6: no test results/)
 

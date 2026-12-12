@@ -121,13 +121,14 @@ fn throttled_in(
     false
 }
 
-fn post(url: String, body: Value) {
+/// `sent` holds each batched notification's `alert_pushed`, sent only for the ones the relay accepts.
+fn post(url: String, body: Value, sent: Vec<Option<crate::analytics::Pending>>) {
     tokio::spawn(async move {
         match crate::http().post(&url).json(&body).timeout(Duration::from_secs(10)).send().await {
             Ok(r) if r.status().is_success() => {
                 if let Some(notifications) = body["notifications"].as_array() {
                     match r.json::<Value>().await {
-                        Ok(reply) => record_batch_results(notifications, &reply),
+                        Ok(reply) => record_batch_results(notifications, &reply, sent),
                         Err(error) => tracing::warn!(error = format!("{error:#}"), "invalid relay batch response"),
                     }
                 }
@@ -143,7 +144,7 @@ fn post(url: String, body: Value) {
     });
 }
 
-fn record_batch_results(notifications: &[Value], reply: &Value) {
+fn record_batch_results(notifications: &[Value], reply: &Value, mut sent: Vec<Option<crate::analytics::Pending>>) {
     for result in reply["results"].as_array().into_iter().flatten() {
         let Some(index) = result["index"].as_u64().and_then(|index| usize::try_from(index).ok()) else { continue };
         let Some(ticket) = notifications.get(index).and_then(|item| item["ticket"].as_str()) else { continue };
@@ -151,6 +152,8 @@ fn record_batch_results(notifications: &[Value], reply: &Value) {
             GONE.locked().push(ticket.to_owned());
         } else if result["status"] != 200 {
             tracing::warn!(status = ?result["status"], "relay rejected a batched notification");
+        } else if let Some(event) = sent.get_mut(index).and_then(Option::take) {
+            event.send();
         }
     }
 }
@@ -379,6 +382,7 @@ pub fn notify(
     }
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();
+    let mut sent = Vec::new();
     for t in hub.store.push_tickets() {
         let mut data = json!({"botId": bot.owner(), "computerId": computer_id, "ctx": t.ctx});
         if bot.is_thread() {
@@ -405,7 +409,7 @@ pub fn notify(
         }
         let level = level.or(t.level).unwrap_or(NotificationLevel::All);
         let silent = !sounds(level, kind, source);
-        crate::analytics::alert_pushed(hub, kind, source, level, silent);
+        sent.push(crate::analytics::alert_pushed(hub, kind, source, level, silent));
         let mut notification = json!({
             "ticket": t.ticket,
             "alert": {"title": "Codync", "body": generic},
@@ -420,7 +424,7 @@ pub fn notify(
         notifications.push(notification);
     }
     if !notifications.is_empty() {
-        post(format!("{relay}/push-batch"), json!({"notifications": notifications}));
+        post(format!("{relay}/push-batch"), json!({"notifications": notifications}), sent);
     }
 }
 
@@ -432,7 +436,7 @@ pub fn live_activity_update(hub: &Hub, bot_id: &str, rt: &Runtime) {
     let tickets = if terminal { hub.store.take_activity_tickets(bot_id) } else { hub.store.activity_tickets(bot_id) };
     let activity = activity_payload(rt);
     for ticket in tickets {
-        post(format!("{relay}/push"), json!({"ticket": ticket, "liveActivity": activity}));
+        post(format!("{relay}/push"), json!({"ticket": ticket, "liveActivity": activity}), Vec::new());
     }
 }
 
@@ -464,6 +468,24 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::store::{EntryKind, Lane};
+
+    #[test]
+    fn only_notifications_the_relay_accepted_count_as_pushed() {
+        let notifications = vec![json!({"ticket": "a"}), json!({"ticket": "b"}), json!({"ticket": "c"})];
+        let (accepted, mut accepted_sent) = crate::analytics::Pending::probe();
+        let (rejected, mut rejected_sent) = crate::analytics::Pending::probe();
+        let (gone, mut gone_sent) = crate::analytics::Pending::probe();
+        let reply = json!({"results": [
+            {"index": 0, "status": 200},
+            {"index": 1, "status": 500},
+            {"index": 2, "status": 410},
+        ]});
+        record_batch_results(&notifications, &reply, vec![Some(accepted), Some(rejected), Some(gone)]);
+        assert!(accepted_sent());
+        assert!(!rejected_sent());
+        assert!(!gone_sent());
+        GONE.locked().retain(|t| t != "c");
+    }
 
     #[test]
     fn the_workers_dev_relay_is_reached_on_its_custom_domain() {
@@ -628,7 +650,8 @@ mod tests {
                         break;
                     }
                 }
-                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}").await;
+                // Closed after each answer: a pooled connection the mock already dropped would lose the next push.
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}").await;
             }
         });
         rx

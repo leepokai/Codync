@@ -101,12 +101,6 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
         let access = if path.is_dir() { access } else { access & AccessFs::from_file(TARGET) };
         created = created.add_rule(PathBeneath::new(fd, access)).map_err(landlock)?;
     }
-    for device in DEVICES {
-        if let Ok(fd) = PathFd::new(device) {
-            let access = if Path::new(device).is_dir() { rights(State::Write) } else { AccessFs::from_file(TARGET) };
-            created = created.add_rule(PathBeneath::new(fd, access)).map_err(landlock)?;
-        }
-    }
     Option::<OwnedFd>::from(created).ok_or_else(|| Error::Unsupported(support(abi).reason()))
 }
 
@@ -131,13 +125,16 @@ pub(crate) fn restrict_in_child(command: &mut Command, ruleset: &OwnedFd) {
 /// The folder-by-folder grants: each path gets the rights every path below it shares, and the walk goes down only
 /// toward a path with a rule of its own.
 fn grants(policy: &Policy) -> Vec<(PathBuf, BitFlags<AccessFs>)> {
-    let rules: Vec<(PathBuf, State)> = policy
-        .readable
+    // The devices come first so a policy rule on the same path wins (`state_of` takes the last of equals), and a
+    // hidden path below one (`/dev/shm/x`) stays hidden. A hidden path that doesn't exist yet is kept too: what
+    // appears there later must not be readable (its parent folder then gets no access of its own, as for any
+    // hidden path).
+    let rules: Vec<(PathBuf, State)> = DEVICES
         .iter()
-        .map(|p| (p.clone(), State::Read))
+        .map(|d| (PathBuf::from(d), State::Write))
+        .chain(policy.readable.iter().map(|p| (p.clone(), State::Read)))
         .chain(policy.writable.iter().map(|p| (p.clone(), State::Write)))
-        // A hidden path that doesn't exist hides nothing, and keeping it would take write access off its parent.
-        .chain(policy.hidden.iter().filter(|p| p.exists()).map(|p| (p.clone(), State::Hidden)))
+        .chain(policy.hidden.iter().map(|p| (p.clone(), State::Hidden)))
         .collect();
     let mut out = Vec::new();
     walk(Path::new("/"), &rules, &mut out);
@@ -164,6 +161,11 @@ fn walk(dir: &Path, rules: &[(PathBuf, State)], out: &mut Vec<(PathBuf, BitFlags
     }
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
+        // A grant on a symlink would land on its target, which may be hidden or read-only; the target is reached
+        // through its own grants instead.
+        if entry.file_type().is_ok_and(|t| t.is_symlink()) {
+            continue;
+        }
         let child = entry.path();
         if below.iter().any(|(rule, _)| rule.starts_with(&child)) {
             walk(&child, rules, out);
@@ -187,8 +189,13 @@ mod tests {
         for dir in [".ssh", ".codync/bots/a", ".codync/data", "code"] {
             fs::create_dir_all(home.join(dir)).unwrap();
         }
-        let policy =
-            Policy::default().hide(home.join(".ssh")).hide(home.join(".codync")).write(home.join(".codync/bots/a"));
+        std::os::unix::fs::symlink(home.join(".ssh"), home.join("keys")).unwrap();
+        let policy = Policy::default()
+            .hide(home.join(".ssh"))
+            .hide(home.join(".codync"))
+            .hide(home.join(".aws"))
+            .write(home.join(".codync/bots/a"))
+            .hide("/dev/shm/codync-secret");
         let grants = grants(&policy);
         let granted = |path: &Path| {
             grants.iter().filter(|(p, _)| path.starts_with(p)).fold(BitFlags::empty(), |a, (_, r)| a | *r)
@@ -197,6 +204,10 @@ mod tests {
         assert!(granted(&home.join(".codync/data/db")).is_empty());
         assert_eq!(granted(&home.join("code/x")), rights(State::Read));
         assert_eq!(granted(&home.join(".codync/bots/a/f")), rights(State::Write));
+        assert!(granted(&home.join(".aws/credentials")).is_empty(), "a hidden path made later stays hidden");
+        assert!(!grants.iter().any(|(p, _)| p == &home.join("keys")), "no grant through a symlink");
+        assert!(granted(Path::new("/dev/shm/codync-secret")).is_empty(), "devices don't reopen hidden paths");
+        assert_eq!(granted(Path::new("/dev/null")), rights(State::Write));
         fs::remove_dir_all(&home).unwrap();
     }
 

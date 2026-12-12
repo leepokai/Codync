@@ -1,7 +1,8 @@
 //! Locked paths a kernel can't keep read-only inside a writable root (Landlock only adds access), kept by
 //! copying them before the tree starts and putting them back afterwards.
 //!
-//! Nothing here follows a symlink: a locked folder the tree swapped for a link is removed, not written through.
+//! Nothing here follows a symlink: a locked path, or a folder above it, that the tree swapped for a link is
+//! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
 
 use std::fs;
 use std::io;
@@ -12,17 +13,26 @@ const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Entry {
+pub(crate) enum Entry {
     Missing,
-    File { bytes: Vec<u8>, mode: u32 },
+    /// A FIFO, socket or device: never read (a FIFO would block), refused in a snapshot, removed on restore.
+    Special,
+    File {
+        bytes: Vec<u8>,
+        mode: u32,
+    },
     Link(PathBuf),
-    Dir { mode: u32, children: Vec<(std::ffi::OsString, Entry)> },
+    Dir {
+        mode: u32,
+        children: Vec<(std::ffi::OsString, Entry)>,
+    },
 }
 
 /// What every locked path held when the tree started.
 #[derive(Debug, Default)]
 pub struct Snapshot {
-    roots: Vec<(PathBuf, Entry)>,
+    /// Each locked path, the writable root it is in (folders between them may be recreated), and its contents.
+    roots: Vec<(PathBuf, PathBuf, Entry)>,
 }
 
 struct Budget {
@@ -31,12 +41,26 @@ struct Budget {
 }
 
 impl Snapshot {
-    /// Copies `paths` (missing ones too, as missing).
-    pub fn take(paths: &[PathBuf]) -> Result<Self, crate::Error> {
+    /// Copies `paths` (missing ones too, as missing). Each is restored within the deepest of `writable` holding
+    /// it, else within its own folder.
+    pub fn take(paths: &[PathBuf], writable: &[PathBuf]) -> Result<Self, crate::Error> {
         let mut budget = Budget { bytes: 0, entries: 0 };
         let roots = paths
             .iter()
-            .map(|path| Ok((path.clone(), read(path, &mut budget)?)))
+            .map(|path| {
+                let entry = read(path, &mut budget)?;
+                if has_special(&entry) {
+                    let special = io::Error::new(io::ErrorKind::InvalidInput, "a locked path holds a special file");
+                    return Err(crate::Error::Io(path.clone(), special));
+                }
+                let root = writable
+                    .iter()
+                    .filter(|w| path.starts_with(w) && *w != path)
+                    .max_by_key(|w| w.components().count())
+                    .cloned()
+                    .unwrap_or_else(|| path.parent().map_or_else(PathBuf::new, Path::to_path_buf));
+                Ok((root, path.clone(), entry))
+            })
             .collect::<Result<Vec<_>, crate::Error>>()?;
         Ok(Self { roots })
     }
@@ -44,14 +68,14 @@ impl Snapshot {
     /// Puts every locked path back as it was; returns the ones the tree had changed.
     pub fn restore(&self) -> Vec<PathBuf> {
         let mut changed = Vec::new();
-        for (path, before) in &self.roots {
+        for (root, path, before) in &self.roots {
             let mut budget = Budget { bytes: 0, entries: 0 };
-            let now = read(path, &mut budget).ok();
+            let now = if ancestors_intact(path) { read(path, &mut budget).ok() } else { None };
             if now.as_ref() == Some(before) {
                 continue;
             }
             changed.push(path.clone());
-            if let Err(e) = remove(path).and_then(|()| write(path, before)) {
+            if let Err(e) = put_back(root, path, before) {
                 tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
             }
         }
@@ -77,7 +101,6 @@ fn read(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
     if meta.file_type().is_symlink() {
         return Ok(Entry::Link(fs::read_link(path).map_err(io)?));
     }
-    let mode = mode(&meta);
     if meta.is_dir() {
         let mut children = Vec::new();
         for child in fs::read_dir(path).map_err(io)? {
@@ -85,40 +108,23 @@ fn read(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
             children.push((child.file_name(), read(&child.path(), budget)?));
         }
         children.sort_by(|a, b| a.0.cmp(&b.0));
-        return Ok(Entry::Dir { mode, children });
+        return Ok(Entry::Dir { mode: mode(&meta), children });
+    }
+    if !meta.is_file() {
+        return Ok(Entry::Special);
+    }
+    let file = open_file(path).map_err(io)?;
+    let meta = file.metadata().map_err(io)?;
+    if !meta.is_file() {
+        return Ok(Entry::Special);
     }
     budget.bytes += meta.len();
     if budget.bytes > MAX_BYTES {
         return Err(crate::Error::LockedTooLarge(path.to_path_buf()));
     }
-    Ok(Entry::File { bytes: fs::read(path).map_err(io)?, mode })
-}
-
-fn remove(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
-        Ok(_) => fs::remove_file(path),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
-fn write(path: &Path, entry: &Entry) -> io::Result<()> {
-    match entry {
-        Entry::Missing => Ok(()),
-        Entry::Link(target) => link(target, path),
-        Entry::File { bytes, mode } => {
-            fs::write(path, bytes)?;
-            set_mode(path, *mode)
-        }
-        Entry::Dir { mode, children } => {
-            fs::create_dir(path)?;
-            for (name, child) in children {
-                write(&path.join(name), child)?;
-            }
-            set_mode(path, *mode)
-        }
-    }
+    let mut bytes = Vec::new();
+    io::Read::read_to_end(&mut io::Read::take(file, MAX_BYTES), &mut bytes).map_err(io)?;
+    Ok(Entry::File { bytes, mode: mode(&meta) })
 }
 
 #[cfg(unix)]
@@ -132,30 +138,39 @@ fn mode(_: &fs::Metadata) -> u32 {
     0
 }
 
-#[cfg_attr(not(unix), expect(clippy::unnecessary_wraps, reason = "fails on Unix"))]
-fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+/// Opens a file without following a symlink or waiting on a FIFO the tree swapped in after the check.
+fn open_file(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, mode);
-        Ok(())
+    options.open(path)
+}
+
+/// Whether every folder above `path` is still a real folder (not a symlink the tree put there).
+fn ancestors_intact(path: &Path) -> bool {
+    path.ancestors().skip(1).all(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()))
+}
+
+fn has_special(entry: &Entry) -> bool {
+    match entry {
+        Entry::Special => true,
+        Entry::Dir { children, .. } => children.iter().any(|(_, child)| has_special(child)),
+        _ => false,
     }
 }
 
-fn link(target: &Path, path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(target, path)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (target, path);
-        Err(io::Error::new(io::ErrorKind::Unsupported, "symlinks are restored on Unix only"))
-    }
+#[cfg(unix)]
+fn put_back(root: &Path, path: &Path, entry: &Entry) -> io::Result<()> {
+    crate::restore::restore(root, path, entry)
+}
+
+#[cfg(not(unix))]
+fn put_back(_: &Path, _: &Path, _: &Entry) -> io::Result<()> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "locked paths are restored on Unix only"))
 }
 
 #[cfg(all(test, unix))]
@@ -166,7 +181,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-sandbox-locks-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch folder");
-        dir
+        dir.canonicalize().expect("scratch folder")
     }
 
     #[test]
@@ -176,7 +191,7 @@ mod tests {
         fs::create_dir(&hooks).unwrap();
         fs::write(hooks.join("pre-commit.sample"), "sample").unwrap();
         let missing = dir.join("settings.json");
-        let snapshot = Snapshot::take(&[hooks.clone(), missing.clone()]).unwrap();
+        let snapshot = Snapshot::take(&[hooks.clone(), missing.clone()], std::slice::from_ref(&dir)).unwrap();
 
         fs::write(hooks.join("pre-commit"), "evil").unwrap();
         fs::write(hooks.join("pre-commit.sample"), "changed").unwrap();
@@ -194,6 +209,50 @@ mod tests {
         assert!(fs::symlink_metadata(&hooks).unwrap().is_dir());
         assert!(outside.exists() && fs::read_dir(&outside).unwrap().next().is_none());
         assert_eq!(snapshot.restore(), Vec::<PathBuf>::new());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restore_recreates_a_deleted_parent_and_replaces_a_symlinked_one() {
+        let dir = scratch("parent");
+        let git = dir.join(".git");
+        fs::create_dir_all(git.join("hooks")).unwrap();
+        fs::write(git.join("config"), "[core]").unwrap();
+        fs::write(git.join("hooks/pre-commit.sample"), "sample").unwrap();
+        let locked = [git.join("config"), git.join("hooks")];
+        let snapshot = Snapshot::take(&locked, std::slice::from_ref(&dir)).unwrap();
+
+        fs::remove_dir_all(&git).unwrap();
+        assert_eq!(snapshot.restore(), locked.to_vec());
+        assert_eq!(fs::read_to_string(git.join("config")).unwrap(), "[core]");
+        assert_eq!(fs::read_to_string(git.join("hooks/pre-commit.sample")).unwrap(), "sample");
+
+        let outside = dir.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("config"), "mine").unwrap();
+        fs::remove_dir_all(&git).unwrap();
+        std::os::unix::fs::symlink(&outside, &git).unwrap();
+        assert_eq!(snapshot.restore(), locked.to_vec());
+        assert!(fs::symlink_metadata(&git).unwrap().is_dir(), "the symlinked parent is replaced, not followed");
+        assert_eq!(fs::read_to_string(outside.join("config")).unwrap(), "mine");
+        assert!(!outside.join("hooks").exists());
+        assert_eq!(fs::read_to_string(git.join("config")).unwrap(), "[core]");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_fifo_swapped_in_is_removed_without_blocking() {
+        let dir = scratch("fifo");
+        let config = dir.join("config");
+        fs::write(&config, "[core]").unwrap();
+        let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
+        fs::remove_file(&config).unwrap();
+        let c_path = std::ffi::CString::new(config.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        assert!(Snapshot::take(std::slice::from_ref(&config), &[]).is_err(), "a snapshot refuses special files");
+        assert_eq!(snapshot.restore(), vec![config.clone()]);
+        assert_eq!(fs::read_to_string(&config).unwrap(), "[core]");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

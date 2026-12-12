@@ -23,6 +23,8 @@
 mod env;
 mod locks;
 mod policy;
+#[cfg(unix)]
+mod restore;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -203,7 +205,7 @@ pub fn snapshot_locked(policy: &Policy) -> Result<Snapshot, Error> {
         return Ok(Snapshot::default());
     }
     let policy = policy.resolved()?;
-    Snapshot::take(&at_risk(&policy))
+    Snapshot::take(&at_risk(&policy), &policy.writable)
 }
 
 fn at_risk(policy: &Policy) -> Vec<PathBuf> {
@@ -226,7 +228,7 @@ fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
         argv: argv.to_vec(),
         guard: Guard {
             env: policy.env.clone(),
-            snapshot: Snapshot::take(&at_risk(policy))?,
+            snapshot: Snapshot::take(&at_risk(policy), &policy.writable)?,
             ruleset: linux::ruleset(policy)?,
         },
     })

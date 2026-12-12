@@ -18,6 +18,9 @@ const NETWORK: &str = include_str!("../vendor/codex/seatbelt_network_policy.sbpl
 const PREFERENCES: &str = include_str!("../vendor/codex/seatbelt_preferences_policy.sbpl");
 const TLS_TRUST: &str = "(allow mach-lookup (global-name \"com.apple.TrustEvaluationAgent\"))";
 
+/// The system resolver's socket: every name lookup (`getaddrinfo`) goes through it.
+const DNS: &str = "(allow network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))";
+
 /// Terminal and null devices every shell writes.
 const DEVICES: &str = r#"(allow file-read* file-write-data file-ioctl
   (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper"))"#;
@@ -63,6 +66,7 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         // Unix sockets only inside the writable roots: a socket elsewhere (Docker's) is a process outside.
         sections.push("(allow system-socket (socket-domain AF_UNIX))".to_string());
         sections.push("(deny network-outbound (remote unix-socket))".to_string());
+        sections.push(DNS.to_string());
         for root in &policy.writable {
             let key = param("SOCKET", root);
             sections.push(format!("(allow network-outbound (remote unix-socket (subpath (param \"{key}\"))))"));
@@ -171,3 +175,10 @@ mod tests {
         assert_eq!(params.len(), 3);
     }
 }
+    #[test]
+    fn the_resolver_socket_is_reopened_after_unix_sockets_are_denied() {
+        let (profile, _) = profile(&Policy::default());
+        let deny = profile.find("(deny network-outbound (remote unix-socket))").unwrap();
+        assert!(profile.find("/private/var/run/mDNSResponder").unwrap() > deny);
+    }
+

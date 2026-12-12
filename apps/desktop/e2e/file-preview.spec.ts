@@ -37,6 +37,14 @@ test('a shared PDF or text file opens in the app, its content never run', async 
     // eslint-disable-next-line no-restricted-syntax -- the PDF viewer paints in a frame of its own and says nothing when done
     await page.waitForTimeout(1500)
     if (process.env.PREVIEW_SHOT) await page.screenshot({ path: process.env.PREVIEW_SHOT })
+    // An artifact that arrives behind the open preview still loads in its own frame.
+    await page.evaluate(() => {
+      const frame = document.createElement('iframe')
+      frame.src = 'codync-artifact://00000000-0000-0000-0000-000000000000/?v=1&preview'
+      document.body.append(frame)
+    })
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith('codync-artifact://'))).toBe(true)
+    await page.evaluate(() => document.querySelector('body > iframe')?.remove())
     // The whole page is one link: it opens nothing and leaves the app where it was.
     const app = page.url()
     await sheet.locator('.file-preview-pdf').click()

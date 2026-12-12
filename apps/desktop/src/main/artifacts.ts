@@ -74,9 +74,9 @@ export function keepArtifactsInFrame(contents: WebContents) {
   }
   contents.on('will-frame-navigate', (event) => {
     const { frame } = event
-    // While a file is previewed nothing navigates away, the app's page included (a PDF link asks to): only the
-    // preview itself and Chromium's PDF viewer load.
-    if (previewing()) {
+    // While a file is previewed neither it nor the app's page navigates away (a PDF link asks to): only the preview
+    // itself and Chromium's PDF viewer load there. Other frames (an artifact that arrives meanwhile) go on as ever.
+    if (previewing() && (!frame?.parent || inPreview(frame))) {
       if (!isPreviewURL(event.url) && !event.url.startsWith('chrome-extension:')) {
         console.warn('preview: blocked a navigation')
         event.preventDefault()
@@ -98,6 +98,8 @@ export function keepArtifactsInFrame(contents: WebContents) {
     return { action: 'deny' }
   })
 }
+
+const inPreview = (frame: WebFrameMain | null): boolean => !!frame && (isPreviewURL(frame.url) || inPreview(frame.parent))
 
 /** The viewer: an artifact frame in the chat window's own page (one inside an artifact never is), not a card's. */
 const isViewer = (frame: WebFrameMain | null | undefined) => frame?.parent?.parent === null && isArtifactViewer(frame.url)

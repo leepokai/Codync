@@ -294,7 +294,8 @@ const ship = async (result) => {
   let gate = null
   let stopped = null
   let waits = 0
-  let finished = !planned.code
+  // How many code-changing passes the last walk again and docs step covered: a later fix gets both once more.
+  let covered = planned.code ? -1 : 0
   const rounds = () => fixes.filter((f) => f.applied.length).length
   for (let wait = 1; ; wait++) {
     gate = await waitForGate(result, wait)
@@ -324,8 +325,8 @@ const ship = async (result) => {
         break
       }
       const open = fix.findings.filter((f) => f.verdict === 'real' && !f.fixed)
-      if (judgeOnly && open.length) {
-        stopped = `real findings left after ${maxRounds} rounds of fixes: ${open.map((f) => f.summary).join('; ')}`
+      if (open.length) {
+        stopped = `real findings left unfixed${judgeOnly ? ` after ${maxRounds} rounds of fixes` : ''}: ${open.map((f) => f.summary).join('; ')}`
         break
       }
       // Nothing pushed, rerun or resolved leaves the gate as it is: a passing one whose findings were all refuted
@@ -339,12 +340,13 @@ const ship = async (result) => {
       }
       clean = true
     }
-    if (finished) break
-    finished = true
+    if (!planned.code || covered === rounds()) break
+    const fixedSince = rounds() > Math.max(covered, 0)
+    covered = rounds()
     // The reviews are settled: walk again only what their fixes changed, then the docs. A commit from either is pushed
     // and gated like any other.
     let walkedAgain = []
-    if (rounds() && e2e.walk) {
+    if (fixedSince && e2e.walk) {
       phase('Retest')
       const again = await walk(`Fixes for what the reviewers found changed the code after the first walk: ${JSON.stringify(fixes.flatMap((f) => f.applied))}. Walk the flows they touch once more.`, 2, 'Retest')
       checks = again?.checks ?? [{ platform: 'any', flow: 'e2e', result: 'not_run', detail: `The second walk returned nothing within its ${e2eMinutes}-minute limit.` }]

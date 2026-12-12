@@ -99,7 +99,7 @@ jobs:
             --max-turns 40
             --tools "Read,Grep,Glob"
             --strict-mcp-config
-            --json-schema '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"body":{"type":"string"}}}}}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"body":{"type":"string"}}}}}}'
 
   # Turns the answer into review threads, which tools/pr-gate.py holds the merge on until each is answered. It runs the
   # branch's own copy of the script, as trusted as this file (both come from a branch of this repository), with no secret

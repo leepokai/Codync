@@ -55,4 +55,7 @@ for bad in ("", json.dumps({"findings": [{**finding, "body": "sk-ant-oat01-x"}]}
 workflow = (here.parent / ".github/workflows/claude-review.yml").read_text()
 pattern = re.search(r'capture\("(.+?)"\)', workflow).group(1).replace("(?<sha>", "(?P<sha>")
 assert re.search(pattern, review.REVIEWED.format(head)).group("sha") == head
+# The JSON handed to Claude parses: a schema it can't read fails every review.
+for flag in (r"--json-schema '(.+)'", r"settings: '(.+)'"):
+    json.loads(re.search(flag, workflow).group(1))
 print("ok")

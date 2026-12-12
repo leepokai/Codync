@@ -8,8 +8,12 @@ Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the
 nothing `unhandled`, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
 base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, or a finding
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
-Greptile hasn't reviewed the head commit yet, or a Codex review is still running). Exit 3: a GitHub call failed;
-rerun. Exit 4: the head is not --approve-ci's SHA.
+or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
+It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
+finished, also when one already failed (the Claude review is one of them), Greptile's review of the head and Codex's
+review. REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
+without Greptile's score. A conflict, a moved head or a bad title settles at once. `unhandled` is listed while it
+waits: findings can be checked, read only, before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
 Every finding of Greptile, Codex and the Claude review workflow needs a reply from someone else (REVIEWERS), also one
 its reviewer resolved itself. A review thread is handled once it has that reply and is resolved; a finding in
@@ -26,6 +30,7 @@ its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-pro
 """
 
 import argparse
+import datetime
 import fnmatch
 import json
 import os
@@ -51,6 +56,8 @@ OUTSIDE = "<!-- greptile_outside_diff -->"
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
+# How long after the head's first workflow run a reviewer that hasn't reported is still waited for.
+REVIEW_WAIT = 30 * 60
 # Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
 # CI and permission config, the gate and security tooling, auth and logins, crypto, E2E and push encryption, secrets,
 # the cloud and the relays. fnmatch globs: `*` also crosses `/`. A release into main keeps 4/5: each of its changes
@@ -120,13 +127,20 @@ def bot(login):
     return (login or "").removesuffix("[bot]")
 
 
-def codex_running(comments):
-    """Whether Codex says (in the summary comment only it can write) that its code review hasn't finished."""
+def codex_pending(comments):
+    """Whether Codex has yet to report: no summary comment (which only it can write), or one whose code review hasn't
+    finished. It reviews a pull request once, when it opens."""
     for c in reversed(comments):
         state = re.search(r"<!-- codex-review-state:v1 (\{.*?\}) -->", c["body"])
         if c["user"]["login"] == CODEX and state:
             return json.loads(state.group(1))["code_review"]["status"] not in (None, "completed", "failed")
-    return False
+    return True
+
+
+def waited_out(runs, now):
+    """Whether the head's first workflow run is over REVIEW_WAIT old."""
+    started = [datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) for r in runs]
+    return bool(started) and (now - min(started)).total_seconds() > REVIEW_WAIT
 
 
 def finding(reviewer, severity, path, line, url, replies, resolved=True):
@@ -212,7 +226,8 @@ def ci(rollup):
             pending = True
         elif c.get("conclusion") in FAILED:
             failing.append(name)
-    return ("fail" if failing else "pending" if pending or not seen else "pass"), failing
+    # A failure is reported once nothing is left pending, so one round of fixes takes all of them.
+    return ("pending" if pending or not seen else "fail" if failing else "pass"), failing
 
 
 def title_problems(title, base):
@@ -255,12 +270,13 @@ def decide(s):
     # Runs approved by this call haven't started yet, whatever the rollup says.
     if s["approved"]:
         return False, False
-    ci_done = (s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and not s["missing"]
-               and s["mergeable"] == "MERGEABLE")
-    reviewed = s["greptile"]["current"] and not s["codex_running"]
-    ready = (ci_done and reviewed and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
+    finished = s["ci"] != "pending" and not s["running"] and not s["awaiting_approval"]
+    ci_done = finished and s["ci"] == "pass" and not s["missing"] and s["mergeable"] == "MERGEABLE"
+    scored = s["greptile"]["current"]
+    reviews_in = (scored and not s["codex_pending"]) or s["waited_out"]
+    ready = (ci_done and reviews_in and scored and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
              and (s["proven"] or not s["require_proven"]))
-    return ready, s["ci"] == "fail" or (ci_done and reviewed)
+    return ready, reviews_in and ((ci_done and scored) or (finished and s["ci"] == "fail"))
 
 
 def exit_code(s):
@@ -275,7 +291,7 @@ def state(pr, expected, require_proven=False):
     view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
-              "--jq", "[.workflow_runs[] | {id, status, conclusion}]") or []
+              "--jq", "[.workflow_runs[] | {id, status, conclusion, created_at}]") or []
     # A fork run awaiting approval reads status "completed", conclusion "action_required"; approved, it is queued.
     waiting = [r["id"] for r in runs if r["conclusion"] == "action_required"]
     running = [r["id"] for r in runs if r["status"] != "completed"]
@@ -302,7 +318,8 @@ def state(pr, expected, require_proven=False):
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
-         "greptile": greptile(comments, head), "codex_running": codex_running(comments),
+         "greptile": greptile(comments, head), "codex_pending": codex_pending(comments),
+         "waited_out": waited_out(runs, datetime.datetime.now(datetime.timezone.utc)),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled([t for page in threads
                                  for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]], comments)}

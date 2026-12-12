@@ -647,6 +647,8 @@ export interface EntryData {
   ownWords?: boolean
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
+  /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
+  askedAgain?: boolean
   command?: string
   detail?: string
   cwd?: string

@@ -355,6 +355,28 @@ async fn stopping_the_conversation_cancels_its_requests_and_tells_the_sender() {
     f.shutdown().await;
 }
 
+/// A Stop that lands while the recipient takes a request up still finds it: the request ends cancelled, `begin` hands
+/// its turn nothing to run and the sender's place comes back once.
+#[tokio::test]
+async fn a_request_stopped_while_it_starts_never_runs() {
+    let f = Fixture::new();
+    let running = f.message("BLOCK running work").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    let waiting = f.message("must never run").unwrap();
+    let id = waiting["requestId"].as_str().unwrap();
+    let (starting, _) = f.hub.team.mark_started(id).expect("still open");
+    f.stop(&waiting);
+    starting.apply();
+    assert!(!f.hub.team.is_open(id), "begin sees it gone and runs no turn");
+    assert!(f.hub.team.begin(id).is_none());
+    f.until(|| f.hub.team.0.locked().messages == 0).await;
+    assert!(f.ended(&running, "cancelled"));
+    assert!(f.ended(&waiting, "cancelled"));
+    f.until(|| f.idle("b")).await;
+    assert!(f.prompts().iter().all(|p| !p.contains("must never run")));
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     let f = Fixture::new();

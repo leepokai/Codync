@@ -39,9 +39,19 @@ onFlowComplete:
 # The computer's level, from the bot list's filter button.
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Manage computers"
+# The level picker shows only once notifications are allowed: launchApp's grant doesn't reach a fresh iOS 27 simulator,
+# so the row's own button asks and the system prompt is answered.
 - runFlow:
     when:
-      visible: "Push notifications"
+      visible: "Turn on notifications in Settings"
+    commands:
+      - tapOn: "Push notifications"
+      - tapOn:
+          text: "Allow"
+          optional: true
+- runFlow:
+    when:
+      visible: "Every reply and report"
     commands:
       - takeScreenshot: notification-level-computer
       - tapOn: "All"

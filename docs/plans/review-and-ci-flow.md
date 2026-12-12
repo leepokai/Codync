@@ -8,7 +8,6 @@ Decided 2026-12-12. The cloud review is built and described in
 | [Cloud review of a change](#cloud-review-of-a-change) | Built |
 | [Scanners on each pull request's diff](#security-scanning) | Built |
 | [Older findings kept private](#security-scanning) | Planned |
-| [Whole-repository deep scan](#security-scanning) | Planned, not scheduled |
 | [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | In progress: [#929](https://github.com/leepokai/Codync/pull/929) open |
 | [Release follow-up in CI](#release-follow-up-in-ci) | In progress: [#931](https://github.com/leepokai/Codync/pull/931) open |
 
@@ -47,8 +46,6 @@ included usage.
   or on anyone's computer yet, and it is fixed before it merges.
 - **Planned:** a vulnerability found in code that has already shipped is not posted in a public
   comment.
-- **Planned, not scheduled:** a deep scan of the whole repository runs locally, and its results go
-  only to the maintainer.
 
 ## Cloudflare deploys from CI
 
@@ -75,6 +72,8 @@ steps move to cheaper models.
 
 ## Decided against
 
+- **A scheduled local deep scan of the whole repository.** Pull request CI scans what each pull request
+  adds.
 - **GitHub auto-merge.** Waiting for the checks and merging stay with the agent. GitHub would also
   need Greptile's score and unresolved threads as a required check before it could be trusted.
 - **A local relay for every worktree.** A change to `cloud/` already runs on the worktree's local

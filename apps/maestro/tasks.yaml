@@ -269,7 +269,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "1 / 1"
     direction: UP
-# Threads at once, in Settings, is the ceiling Threads counts against (the system stepper on iPhone, ours on Android).
+# Threads at once, in Settings, is the ceiling Threads counts against (a number typed into its field).
 # The page is still settling after Try again moved the row. Each scroll here waits for the page to settle, which on a
 # busy emulator takes most of the default 20 s for the few it needs.
 - waitForAnimationToEnd
@@ -278,18 +278,11 @@ onFlowComplete:
     element: "Threads at once"
     centerElement: true
     timeout: 60000
-# The iPhone's stepper names its buttons by identifier (their text is the value); ours on Android by label.
+# The number is typed in (a new bot would be Unlimited; this one is at 1).
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "Increment"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn: "Increase"
+    file: subflows/threads-at-once.yaml
+    env:
+      NUMBER: "2"
 - scrollUntilVisible:
     element: "Details"
     direction: UP

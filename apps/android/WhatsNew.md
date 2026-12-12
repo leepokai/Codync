@@ -7,6 +7,13 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.2
+### zh-Hant
+- 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
+
+### en-US
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
+
 ## 2.61.1
 ### zh-Hant
 - 機器人的問題、登入和密碼要求會亮黃點直到回答；密碼和連接器要求 24 小時後過期；修正重啟後 plan 卡在「需要你」。

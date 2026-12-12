@@ -60,8 +60,9 @@ impl Actor {
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
-        // Another thread's message never stops a turn: an agent that can't take it mid-turn reads it next.
-        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::peer::from_thread(&e.data)) {
+        // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
+        // take it mid-turn reads it next.
+        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::never_interrupts(&e.data)) {
             return;
         }
         self.move_first(at);

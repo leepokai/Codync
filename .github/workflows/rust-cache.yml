@@ -22,6 +22,9 @@ on:
       - .github/workflows/rust-cache.yml
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   desktop-macos:
     if: github.ref == 'refs/heads/main'
@@ -31,10 +34,12 @@ jobs:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-macos
@@ -54,9 +59,11 @@ jobs:
         working-directory: host
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: host-test
@@ -69,10 +76,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-e2e-host

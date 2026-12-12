@@ -36,6 +36,8 @@ test("a working thread is the thinking orb in the Threads panel, the Threads pag
     was = (await api<{ botThreadStatus?: boolean }>(page, 'hello', {})).botThreadStatus
     await api(page, 'setBotThreadStatus', { enabled: true })
     botId = (await workBot(page, name)).id
+    // A ceiling, so a free row shows beside the working one (a new bot has none).
+    await api(page, 'updateBot', { id: botId, maxThreads: 3 })
     await page.locator('.roster-row', { hasText: name }).click()
     await api(page, 'send', { botId, text: 'ADD Wait for the build|HOLD:row' })
 

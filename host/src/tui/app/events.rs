@@ -327,6 +327,7 @@ impl App {
                 self.projects = v["projects"].as_bool().unwrap_or(false);
                 self.worktree_fill = v["worktreeFill"] == true;
                 self.unlimited_threads = v["unlimitedThreads"] == true;
+                self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
                 self.thread_options = v["threadOptions"] == true;

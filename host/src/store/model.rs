@@ -250,9 +250,10 @@ pub struct BotConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_of: Option<String>,
     /// The most threads that work on the bot's box at once (see `chat::work`): 1 to [`MAX_THREADS`], or `None`
-    /// (`null` on the wire and in the store) for no ceiling. Saved without the field: [`DEFAULT_THREADS`]. Apps from
-    /// before `hello.unlimitedThreads` read `null` as a host without the setting: they hide it and never send it.
-    #[serde(default = "default_max_threads")]
+    /// (`null` on the wire and in the store) for no ceiling, which is also what a bot saved without the field gets.
+    /// Apps from before `hello.unlimitedThreads` read `null` as a host without the setting: they hide it and never
+    /// send it.
+    #[serde(default)]
     pub max_threads: Option<u8>,
     /// When a thread of the bot's own work or the user's gets a git worktree of its own (see
     /// `chat::work::worktree`). Only matters where the thread's folder is in a repository.
@@ -310,10 +311,8 @@ impl WorktreeMode {
     }
 }
 
-/// The most threads a bot may be set to run at once.
-pub const MAX_THREADS: u8 = 6;
-/// The threads a bot runs at once unless the user changed it.
-pub const DEFAULT_THREADS: u8 = 3;
+/// The most threads a bot may be set to run at once (`hello.maxThreadsLimit`); no ceiling is `None`, the default.
+pub const MAX_THREADS: u8 = 99;
 
 /// The usage percents a usage brake (`slowNearLimitPercent`, `pauseNearLimitPercent`) may be set to, in steps of
 /// [`BRAKE_STEP`].
@@ -332,11 +331,6 @@ fn default_slow_percent() -> u8 {
 
 fn default_pause_percent() -> u8 {
     DEFAULT_PAUSE_PERCENT
-}
-
-#[expect(clippy::unnecessary_wraps, reason = "serde `default` fn: returns the `Option` field's type")]
-fn default_max_threads() -> Option<u8> {
-    Some(DEFAULT_THREADS)
 }
 
 /// A thread bot's id starts with this; a bot's and a group's are plain UUIDs.
@@ -580,10 +574,7 @@ mod tests {
         let old = serde_json::json!({"id": "b", "name": "B", "backend": "claude", "taskOf": "b1",
             "maxAgents": 5, "taskWorktrees": false});
         let cfg: BotConfig = serde_json::from_value(old).expect("a bot");
-        assert_eq!(
-            (cfg.thread_of, cfg.max_threads, cfg.worktree_mode),
-            (None, Some(DEFAULT_THREADS), WorktreeMode::SideBySide)
-        );
+        assert_eq!((cfg.thread_of, cfg.max_threads, cfg.worktree_mode), (None, None, WorktreeMode::SideBySide));
     }
 
     #[test]
@@ -593,7 +584,7 @@ mod tests {
             v.as_object_mut().expect("an object").extend(extra.as_object().expect("an object").clone());
             serde_json::from_value(v).expect("a bot")
         };
-        assert_eq!(bot(serde_json::json!({})).max_threads, Some(DEFAULT_THREADS), "left out: the default");
+        assert_eq!(bot(serde_json::json!({})).max_threads, None, "left out: no ceiling");
         let unlimited = bot(serde_json::json!({"maxThreads": null}));
         assert_eq!(unlimited.max_threads, None);
         let saved = serde_json::to_value(&unlimited).expect("json");

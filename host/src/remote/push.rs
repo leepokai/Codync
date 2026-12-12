@@ -636,9 +636,9 @@ mod tests {
 
     #[tokio::test]
     async fn each_phone_hears_an_alert_at_its_own_level_and_a_bots_level_beats_it() {
+        use NotificationLevel::{All, Important, Needed};
         let hub = hub();
         let mut pushes = relay(&hub).await;
-        use NotificationLevel::{All, Important, Needed};
         for (ticket, level) in [("old-app", None), ("important", Some(Important)), ("needed", Some(Needed))] {
             hub.store.add_push_ticket(ticket, ticket, None, None, "Phone", level).expect("registered");
         }

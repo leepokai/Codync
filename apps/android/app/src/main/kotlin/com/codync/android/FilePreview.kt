@@ -139,7 +139,9 @@ private sealed interface PreviewState {
         }
         PreviewState.Unsupported -> PreviewNotice {
             Headline(tr("Can't preview this file here"))
-            SecondaryButton("Download", action = save)
+            // `save` cancels a download that is running, as the header's button does.
+            val busy = state.fileDownloads[file.id] is FileDownloadState.Downloading
+            SecondaryButton(if (busy) "Cancel download" else "Download", action = save)
         }
         is PreviewState.Pdf -> PdfPages(current.document) { shown = PreviewState.Unsupported }
         is PreviewState.Lines -> TextLines(current.lines)

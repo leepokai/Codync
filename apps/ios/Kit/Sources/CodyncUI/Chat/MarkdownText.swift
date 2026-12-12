@@ -24,8 +24,18 @@ public struct MarkdownText: View, Equatable {
 
     /// Underlines keep links distinct in the monochrome theme; inline code gets a soft tint.
     /// Only web and mail links stay links: a path on the computer can't open on the phone (#779).
+    /// Bare `http(s)` URLs link like Markdown ones, except inside code or a link that already is one.
     static func inline(_ s: String) -> AttributedString {
-        var text = MarkdownInline.parse(s)
+        let protected = MarkdownBareLinks.protectingMarkdown(in: s)
+        var text = MarkdownBareLinks.restoringMarkdown(in: MarkdownInline.parse(protected.text), base: protected.base)
+        // Collected before the non-web strip below: a Markdown link's label never bare-linkifies,
+        // even when its destination can't open and the link itself drops — as on the other clients.
+        var blocked: [Range<AttributedString.Index>] = []
+        for run in text.runs {
+            if run.link != nil || run.inlinePresentationIntent?.contains(.code) == true {
+                blocked.append(run.range)
+            }
+        }
         for run in text.runs {
             guard let link = run.link else { continue }
             if ["http", "https", "mailto"].contains(link.scheme?.lowercased()) {
@@ -36,6 +46,28 @@ public struct MarkdownText: View, Equatable {
         }
         for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
             text[run.range].backgroundColor = Palette.text.opacity(0.08)
+        }
+        let plain = String(text.characters)
+        var plainCursor = plain.startIndex
+        // An emphasis boundary is a URL boundary too: once Markdown removes `**`, the prose after
+        // it would otherwise glue itself to the bare address (`**https://a.dev**正文`).
+        for run in text.runs {
+            let piece = String(text[run.range].characters)
+            for range in MarkdownBareLinks.renderedLinks(in: piece) {
+                let lowerOffset = piece.distance(from: piece.startIndex, to: range.lowerBound)
+                let upperOffset = piece.distance(from: piece.startIndex, to: range.upperBound)
+                guard let plainLower = plain.index(plainCursor, offsetBy: lowerOffset, limitedBy: plain.endIndex),
+                      let plainUpper = plain.index(plainCursor, offsetBy: upperOffset, limitedBy: plain.endIndex),
+                      let lower = AttributedString.Index(plainLower, within: text),
+                      let upper = AttributedString.Index(plainUpper, within: text) else { continue }
+                let linkRange = lower ..< upper
+                guard !blocked.contains(where: { $0.overlaps(linkRange) }),
+                      let url = URL(string: String(piece[range])) else { continue }
+                text[linkRange].link = url
+                text[linkRange].underlineStyle = .single
+            }
+            guard let next = plain.index(plainCursor, offsetBy: piece.count, limitedBy: plain.endIndex) else { break }
+            plainCursor = next
         }
         return text
     }

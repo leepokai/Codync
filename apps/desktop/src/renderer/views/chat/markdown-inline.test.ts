@@ -34,6 +34,32 @@ test('links, strike and plain text read as before', () => {
   assert.deepEqual(parseInline('a lone ` backtick'), ['a lone ` backtick'])
 })
 
+test('bare web URLs link outside code and Markdown links', () => {
+  const bare = { kind: 'link', url: 'https://a.dev', children: ['https://a.dev'] }
+  assert.deepEqual(parseInline('see https://a.dev/x.'), [
+    'see ',
+    { kind: 'link', url: 'https://a.dev/x', children: ['https://a.dev/x'] },
+    '.',
+  ])
+  assert.deepEqual(parseInline('**https://a.dev**'), [{ kind: 'strong', children: [bare] }])
+  assert.deepEqual(parseInline('`https://a.dev`'), [{ kind: 'code', text: 'https://a.dev' }])
+  for (const url of ['https://a.dev/_y_/z', 'https://a.dev/**x**/y']) {
+    assert.deepEqual(parseInline(url), [{ kind: 'link', url, children: [url] }])
+  }
+  for (const [label, kind] of [
+    ['**https://a.dev**', 'strong'],
+    ['~~https://a.dev~~', 'strike'],
+    ['*https://a.dev*', 'em'],
+  ] as const) {
+    assert.deepEqual(parseInline(`[${label}](https://b.dev)`), [
+      { kind: 'link', url: 'https://b.dev', children: [{ kind, children: ['https://a.dev'] }] },
+    ])
+  }
+  assert.deepEqual(parseInline('[https://a.dev](/tmp/report.md)'), [
+    { kind: 'link', url: '/tmp/report.md', children: ['https://a.dev'] },
+  ])
+})
+
 test('a `**` left beside a code span is noticed, other `**` are not', () => {
   assert.equal(boldMarkerBesideCode(parseInline('**`.env` 裡的 key 逐一判斷**')), false)
   assert.equal(boldMarkerBesideCode(parseInline('run `a ** b`')), false)

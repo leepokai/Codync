@@ -66,6 +66,8 @@ final class Driver {
         }
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
+            // The driver closed its output: a handler left in place is called again without end.
+            guard !data.isEmpty else { return handle.readabilityHandler = nil }
             Task { @MainActor in self?.received(data) }
         }
         try p.run()

@@ -63,13 +63,13 @@ deleted with its transcript; one whose tasks went to the [archive](#older-thread
 
 ## The dispatcher
 
-The user sets how many threads a bot runs at once, `maxThreads` (1 to 6, or Unlimited; 3 unless changed, `updateBot`). It is
+The user sets how many threads a bot runs at once, `maxThreads` (1 to 99, or Unlimited, which is the default; `updateBot`). It is
 the only ceiling: the computer as a whole has none. Unlimited is `null` on the wire and in the stored config (a config
-saved without the field reads 3): the bot starts every task it can at once (`dispatch::capacity` counts no seats: `free` is
+saved without the field reads Unlimited too; schema 17 wrote the 3 those bots had before into the stored ones, and bots with a number keep it): the bot starts every task it can at once (`dispatch::capacity` counts no seats: `free` is
 `usize::MAX`), still one thread at a time near the usage limit where the bot slows down there, and the bot's box lines say so. Apps offer it only where
 `hello.unlimitedThreads` is true; an app from before reads `null` as a host without the setting, so it hides **Threads
 at once**, never sends it and can't rewrite it, and counts the bot's threads as 3 (`2 / 3`, Free rows, Cut in, which
-the host then runs as First). A number would not do: those apps clamp it into 1 to 6 and save the clamped value back.
+the host then runs as First). A number would not do: those apps clamp it into 1 to 6 and save the clamped value back. Past 6, the same: an app from before `hello.maxThreadsLimit` (99; absent means 6) shows a number above 6 as 6 and a save of the setting writes 6 back, so a count above 6 only comes from apps that read the limit. In the apps it is the first row of **Limits**: a pair, **Unlimited** / **Specific number**, and for the latter an **At most** field where the user types 1 to the limit (applied on leaving the field or Return; empty, 0 or a number past the limit goes back to what it was; the pair starts the number at 3); the terminal form's ←/→ switch the pair and digits are typed after the number.
 Apps that know it show `2 / ∞`, no Free rows, and no Cut in (nothing is ever full). `createBot` takes it too, but no app
 sends it there. `work::dispatch(hub, bot)` runs whenever the box or one of its
 threads changes: a task added, moved, dropped, stopped or retried; a thread's turn over; the bot's own turn over; `updateBot`; host start. For each waiting
@@ -932,7 +932,7 @@ Folders instead of one group per folder; copying the path still copies the real 
 the path shows as before. Its task waits in the computer's **box of
 threads without a bot**, a bot the host makes the first time one starts (`BotConfig::plain`, named `Agents`): always
 hidden (`updateBot` can't show it, `createBot` can't make one), in the home folder, no connectors, skills, shared
-memory or alerts, `maxThreads` 6, the harness's own memory kept. Apps that know it (`hello.threadsWithoutBot: true`)
+memory or alerts, no ceiling on `maxThreads`, the harness's own memory kept. Apps that know it (`hello.threadsWithoutBot: true`)
 keep it out of every list of bots and list its threads on the Threads page, under one **No bot** when grouped by bot (every computer's, `NO_BOT_GROUP`);
 an app from before it lists it among the hidden bots. The reply names it (`{botId, taskId}`) and the task's wire row
 carries `agent`, the agent it runs on.
@@ -1209,7 +1209,7 @@ only recalled, never listed.
   choice cards (`data.decision`), agent sign-in cards (`data.connectionRequest`, `kind: agent`), failure notices that
   offer **Add a fallback** (`data.addFallback`, without the `stopReason` of the thread's own), file messages
   (`data.files`) and artifact cards (`data.artifact`).
-- Bot: `maxThreads`, set with `updateBot` (1 to 6, or `null` for Unlimited where `hello.unlimitedThreads`).
+- Bot: `maxThreads`, set with `updateBot` (1 to `hello.maxThreadsLimit`, or `null` for Unlimited where `hello.unlimitedThreads`).
 - Bot: `groupChats`: its [chats in groups](groups-and-replies.md) that work now or wait on the user (a card in
   their group), oldest first, `[{group, status, activity, startedAt}]` (`status` `working` or `needsYou`;
   `chat::group::chats::working`, read from the runtimes, so a group chat's turn starting or ending re-sends the

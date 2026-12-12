@@ -6,6 +6,13 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.2
+### zh-Hant
+- 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
+
+### en-US
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
+
 ## 2.61.1
 ### zh-Hant
 - 機器人問你的問題、要你登入或輸入密碼時，現在都會亮黃點、算進 App 圖示的數字，回答後才消失；密碼和連接器的要求 24 小時沒回會過期。修正電腦重啟後 plan 一直顯示「需要你」。

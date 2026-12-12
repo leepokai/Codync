@@ -19,7 +19,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
+import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -325,6 +325,11 @@ export class BotStore extends BotSync {
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
   get unlimitedThreads() {
     return this.hello?.unlimitedThreads === true
+  }
+
+  /** The most a bot's threads at once may be set to here. */
+  get maxThreadsLimit() {
+    return this.hello?.maxThreadsLimit ?? OLD_MAX_THREADS
   }
 
   /** Bots have shared folders here, linked into each new worktree of a project. */

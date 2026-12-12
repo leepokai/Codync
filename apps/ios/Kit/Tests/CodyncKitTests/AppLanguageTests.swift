@@ -197,17 +197,15 @@ extension AppLanguageTests {
         store.removeObject(forKey: AppLanguage.storageKey)
     }
 
-    @Test func theAppsOwnChoiceIsReadOnceAndFollowsAChange() {
-        let before = AppLanguage.preference()
-        defer { AppLanguage.setPreference(before) }
-        AppLanguage.setPreference(.ko)
+    /// The widget extension is another process: it sees the app's choice only through the App Group.
+    @Test func aChoiceAnotherProcessWroteIsReadWithoutARestart() {
+        let key = AppLanguage.storageKey
+        let before = AppLanguage.defaults.string(forKey: key)
+        defer { AppLanguage.defaults.set(before, forKey: key) }
+        AppLanguage.defaults.set(AppLanguage.ko.rawValue, forKey: key)
         #expect(AppLanguage.preference() == .ko)
-        #expect(AppLanguage.preference(in: AppLanguage.defaults) == .ko)
-        // Kept: a later write behind its back isn't read again for every string.
-        AppLanguage.defaults.set(AppLanguage.de.rawValue, forKey: AppLanguage.storageKey)
-        #expect(AppLanguage.preference() == .ko)
-        AppLanguage.setPreference(.fr)
-        #expect(AppLanguage.preference() == .fr)
+        UserDefaults(suiteName: SharedStore.appGroup)?.set(AppLanguage.de.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .de)
     }
 
     @Test func followUpNoticesTranslateAroundTheWaitAndKeepTheNote() {

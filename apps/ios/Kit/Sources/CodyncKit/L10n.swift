@@ -50,26 +50,20 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable, Hashable 
         return shared
     }
 
-    /// The choice in `defaults`, read once and then kept: every `L10n.tr` asks for it, and building the App Group's
-    /// UserDefaults for each string held the main thread for seconds on a long screen (the iPhone CI's "main thread
-    /// busy" hangs, 2026-12-12). `setPreference` keeps it in step.
-    private static let chosen = Mutex<AppLanguage?>(nil)
+    /// `defaults`, built once: every `L10n.tr` asks for the choice, and building the App Group's UserDefaults for each
+    /// string held the main thread for seconds on a long screen (the iPhone CI's "main thread busy" hangs, 2026-12-12).
+    /// The choice itself is read each time, so the widget extension follows a change the app makes while it runs.
+    private static let kept = Mutex<UserDefaults>(defaults)
 
-    /// The choice in `store`; without one, the app's own (`defaults`, kept after its first read).
+    /// The choice in `store`; without one, the app's own (`defaults`).
     public static func preference(in store: UserDefaults? = nil) -> AppLanguage {
         _ = LanguageUpdates.shared.revision
         if let store { return stored(in: store) }
-        return chosen.withLock { kept in
-            if let kept { return kept }
-            let read = stored(in: defaults)
-            kept = read
-            return read
-        }
+        return kept.withLock { stored(in: $0) }
     }
 
     public static func setPreference(_ language: AppLanguage, in store: UserDefaults? = nil) {
         (store ?? defaults).set(language.rawValue, forKey: storageKey)
-        if store == nil { chosen.withLock { $0 = language } }
         LanguageUpdates.shared.changed()
     }
 

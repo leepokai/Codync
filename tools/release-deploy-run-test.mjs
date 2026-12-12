@@ -68,6 +68,11 @@ for (const [opts, state, exit, status, live, why] of [
   const st = f.read()
   const what = JSON.stringify({ ...opts, ...state })
   check(code === exit && out.status === status && st.live === live && why.test(out.production + ' ' + out.detail), `${what}: exit ${exit} (${status}), ${live} live: ${code} ${out?.status} ${out?.production}`)
+  if (exit === 4) {
+    f.commit('docs.md', 'x\n')
+    const after = await deploy(f, 'cloud --settle 0')
+    check(after.code === 4 && /live Worker fails its checks/.test(after.out.detail), 'a later push never turns green over the broken Worker: ' + JSON.stringify(after.out))
+  }
   if (exit === 1) check(!did(st, 'npm run') && !did(st, 'd1 migrations apply'), what + ': a refused deploy touches nothing')
 }
 {

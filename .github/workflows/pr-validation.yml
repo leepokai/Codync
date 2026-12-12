@@ -22,7 +22,6 @@ jobs:
         with:
           sparse-checkout: |
             tools/pr-validation.py
-            tools/deployment-files.json
             .github/pull_request_template.md
           sparse-checkout-cone-mode: false
           persist-credentials: false

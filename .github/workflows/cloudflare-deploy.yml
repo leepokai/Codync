@@ -109,7 +109,7 @@ jobs:
             if [ "$rc" -ne 0 ]; then rc_all=$rc; break; fi # the next Worker would meet an older one
           done
           exit "$rc_all"
-      # Exit 4: the rollback failed too and production may be broken: a person looks now.
+      # Exit 4: the live Worker may be broken (a failed rollback, or it fails its checks): a person looks now.
       - name: Tell Discord production may be broken
         if: always() && steps.deploy.outputs.broken == 'true'
         env:
@@ -117,5 +117,5 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -n "$WEBHOOK" ] || { echo "::warning::DISCORD_DEPLOY_ALERT_WEBHOOK is not set: nobody was told"; exit 0; }
-          jq -n --arg run "$RUN" '{content: "Cloudflare deploy: a rollback failed and production may be broken. \($run)"}' |
+          jq -n --arg run "$RUN" '{content: "Cloudflare deploy: a live Worker may be broken. \($run)"}' |
             curl -fsS -X POST -H "Content-Type: application/json" --data @- "$WEBHOOK"

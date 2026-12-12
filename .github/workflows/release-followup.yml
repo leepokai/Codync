@@ -68,8 +68,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
-          for branch in $(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.ref | select(startswith("release/"))'); do
-            git push origin --delete "$branch" || echo "::warning::$branch was already gone"
+          # Only while it still is at the merged head: a rerun must not delete a later release's branch of the same name.
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null and (.head.ref | startswith("release/"))) | "\(.head.ref) \(.head.sha)"' |
+          while read -r branch head; do
+            git push --force-with-lease="$branch:$head" origin ":$branch" || echo "::warning::$branch was not deleted: already gone, or it has moved"
           done
 
   # The runs of a version tag (head_branch is the tag); dev's and pull requests' runs are theirs to watch. The release

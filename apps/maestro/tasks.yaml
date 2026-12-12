@@ -204,9 +204,9 @@ onFlowComplete:
     visible: "1 / 1"
     timeout: 10000
 - assertNotVisible: "Free"
+# Not centered: when the details fit on the screen the row can't come to its middle, and the scroll fails (CI).
 - scrollUntilVisible:
     element: ".*Fix the build.*"
-    centerElement: true
 - assertVisible: "Event box"
 - assertVisible: "1(, Write the docs.*)?"
 - assertVisible: "2(, Fix the build.*)?"
@@ -386,9 +386,10 @@ onFlowComplete:
     file: tasks.js
     env:
       SIGN_IN: "Log in"
+# The chat's agent starts first, which on a CI runner can take most of a minute.
 - extendedWaitUntil:
     visible: "Work · Log in"
-    timeout: 20000
+    timeout: 60000
 - assertVisible: "Kimi Code"
 - takeScreenshot: tasks-sign-in
 - tapOn: "Work · (Needs you.*)?"

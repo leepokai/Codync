@@ -101,8 +101,10 @@ textarea.field-box {
   flex-direction: column;
   align-items: center;
   gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
 }
-/* Five shapes and six colors to a row, like the new bot sheet. */
+/* Shape and color choices wrap in centered rows, like the new bot sheet. */
 .avatar-picker {
   width: 272px;
 }

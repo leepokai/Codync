@@ -85,7 +85,7 @@ pub struct BotConfig {
     pub description: String,
     #[serde(default = "default_color")]
     pub avatar_color: String,
-    /// Grok-Bot-style character shape: blob | pebble | squircle | tablet | wedge | hex | cloud | teardrop.
+    /// Grok-Bot-style character shape: blob | pebble | squircle | tablet | wedge | hex | cloud | teardrop | diamond | shield | arch | bell | crown | kite | heart | star.
     #[serde(default = "default_shape")]
     pub avatar_shape: String,
     /// Empty for a group.
@@ -473,7 +473,10 @@ fn null_as_false<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::
 /// The avatar colors and shapes every client offers.
 pub const AVATAR_COLORS: [&str; 11] =
     ["black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray"];
-pub const AVATAR_SHAPES: [&str; 8] = ["blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop"];
+pub const AVATAR_SHAPES: [&str; 16] = [
+    "blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop", "diamond", "shield", "arch", "bell",
+    "crown", "kite", "heart", "star",
+];
 
 fn default_color() -> String {
     "blue".into()

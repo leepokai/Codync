@@ -11,7 +11,7 @@ use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::remote::push::{self, AlertKind, AlertSource};
-use crate::store::{BotConfig, EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
@@ -666,25 +666,28 @@ impl Actor {
 }
 
 impl Actor {
-    /// The card raised in the turn begun at `started_at` (ms) that still waits on the user, if any. A thread's cards
-    /// wait in its bot's chat (`add_for_user`), where the bot's own turn must not take one for its own.
+    /// The card raised in the turn begun at `started_at` (ms) that still waits on the user, if any. A request card
+    /// waits in the turn's own chat; a thread's choice waits in its bot's chat (`add_for_user`), where the bot's own
+    /// turn must not take it for its own.
     fn card_waits(&self, started_at: Option<i64>) -> Option<WaitingCard> {
         let started_at = started_at?;
         let mark = work::mark(&self.hub.store, &self.cfg);
-        let chat = mark.as_ref().map_or(self.cfg.id.as_str(), |mark| &mark.bot);
-        let thread = mark.as_ref().map(work::TaskMark::thread);
-        let cards = self.hub.store.waiting_cards(chat).unwrap_or_else(|error| {
-            tracing::warn!(error = format!("{error:#}"), "couldn't read the chat's waiting cards");
-            Vec::new()
-        });
+        let chats = std::iter::once((self.cfg.id.as_str(), None))
+            .chain(mark.as_ref().map(|mark| (mark.bot.as_str(), Some(mark.thread()))));
         let mut silent = None;
-        let own = cards.iter().filter(|c| c.created_at >= started_at && c.data["thread"]["id"].as_str() == thread);
-        for card in own {
-            if card.data["decision"] == true {
-                return Some(WaitingCard::Alerted);
-            }
-            if !card.data["connectionRequest"].is_null() {
-                silent = Some(card.data["text"].as_str().unwrap_or_default().to_owned());
+        for (chat, thread) in chats {
+            let cards = self.hub.store.waiting_cards(chat).unwrap_or_else(|error| {
+                tracing::warn!(error = format!("{error:#}"), "couldn't read the chat's waiting cards");
+                Vec::new()
+            });
+            let own = |c: &Entry| c.created_at >= started_at && c.data["thread"]["id"].as_str() == thread;
+            for card in cards.into_iter().filter(own) {
+                if card.data["decision"] == true {
+                    return Some(WaitingCard::Alerted);
+                }
+                if !card.data["connectionRequest"].is_null() {
+                    silent = Some(card.data["text"].as_str().unwrap_or_default().to_owned());
+                }
             }
         }
         silent.map(WaitingCard::Silent)

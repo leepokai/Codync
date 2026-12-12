@@ -330,6 +330,7 @@ async fn install_server(
         env: BTreeMap::new(),
         url: None,
         headers: BTreeMap::new(),
+        tool_timeout_sec: None,
         oauth: None,
         auth_revision: String::new(),
     };
@@ -494,6 +495,12 @@ mod tests {
         let only = || connectors(&store).expect("read").pop().expect("one connector");
         let first =
             install_server(&store, &server, name, "package:0", &json!({"API_KEY": "wrong"})).await.expect("add");
+        assert_eq!(first.get("toolTimeoutSec"), Some(&Value::Null));
+        update_connectors(&store, |all| {
+            all[0].tool_timeout_sec = Some(600);
+            Ok(())
+        })
+        .unwrap();
         install_server(&store, &server, name, "package:0", &json!({"API_KEY": "right"})).await.expect("new key");
         // Connect again with nothing typed keeps it (and its sign-in) as it is.
         install_server(&store, &server, name, "package:0", &json!({"API_KEY": ""})).await.expect("retry");
@@ -501,9 +508,31 @@ mod tests {
             (only().id, only().env["API_KEY"].clone()),
             (first["id"].as_str().expect("id").to_owned(), "right".into())
         );
+        assert_eq!(only().tool_timeout_sec, Some(600));
         install_server(&store, &server, name, "package:1", &json!({})).await.expect("another runtime");
         assert_eq!(only().command.as_deref(), Some("uvx"));
+        assert_eq!(only().id, first["id"].as_str().unwrap());
+        assert_eq!(only().tool_timeout_sec, Some(600));
         assert_eq!(connectors(&store).expect("read").len(), 1);
+    }
+
+    #[test]
+    fn a_prepared_replacement_inherits_the_timeout_saved_before_it_takes_the_lock() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let prepared: Connector = serde_json::from_value(json!({
+            "id":"old", "name":"Server", "registryName":"io.example/server", "command":"uvx", "toolTimeoutSec":600,
+        }))
+        .unwrap();
+        let saved: Connector = serde_json::from_value(json!({
+            "id":"saved", "name":"Server", "registryName":"io.example/server", "command":"npx", "toolTimeoutSec":900,
+        }))
+        .unwrap();
+        super::super::save_connectors(&store, &[saved]).unwrap();
+        let replaced = add_connector(&store, prepared).unwrap();
+        assert_eq!(replaced["id"], "saved");
+        assert_eq!(replaced["command"], "uvx");
+        assert_eq!(replaced["toolTimeoutSec"], 900);
+        assert_eq!(connectors(&store).unwrap()[0].tool_timeout_sec, Some(900));
     }
 
     #[test]

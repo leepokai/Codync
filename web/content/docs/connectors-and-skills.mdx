@@ -51,6 +51,26 @@ In the **Connectors** section, choose **Custom connector**, above the registry l
 
 Everything you enter is saved on that computer only. A command or URL can't reuse the name of a connector you already have: Codync names that connector and changes nothing, so you can sign in to it or remove it in your library, or choose another name. Pasting a config still adds every entry.
 
+### Give a connector's tools more time
+
+When you paste an MCP config, add `toolTimeoutSec` to the server entry. Use a whole number of seconds
+from 1 to 86,400. Replace `example-mcp` with your server's command.
+
+```json
+{"mcpServers":{"ops":{"command":"example-mcp","toolTimeoutSec":900}}}
+```
+
+To change an installed custom or Registry connector, send `{}` to `POST /api/connectors` to get its ID.
+Send `POST /api/setConnectorTimeout` to the local host API with its bearer token and a JSON body
+such as `{"id":"ops","toolTimeoutSec":900}`. An authorized Control device can also call
+`setConnectorTimeout` through its encrypted channel. Send `"toolTimeoutSec":null` to restore the
+default. Your connection and sign-in stay as they were.
+
+Codync's native Codex adapter uses this timeout for each of that connector's tools. If the connector
+uses Streamable HTTP, the proxy's HTTP budget for each tool request is 600 seconds or the configured
+timeout when it is higher. Other agents keep their own tool time limits. The new value takes effect for
+Codex when its session opens or reopens. It leaves any tool call already running alone.
+
 ## Apps through Composio
 
 Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps through Composio's own tools.

@@ -62,6 +62,24 @@ Clicking a skill (an Extensions row, an installed skill, or the info button besi
 
 Registry-backed package connectors follow their upstream release. The host checks the Registry periodically after credentials are unlocked and checks again immediately before a package process starts. If a newer pinned npm, PyPI, OCI or NuGet reference is available, only that package/image argument is replaced; the running process is not interrupted, and the new version applies on its next launch. Network failures, missing packages and attempted downgrades leave the installed reference unchanged. Custom command connectors are never updated automatically.
 
+### Connector tool timeouts
+
+A saved connector can carry `toolTimeoutSec`, a whole number of seconds from 1 to 86,400. Set it when
+creating a custom command or URL with `installConnector`, or in a server entry in the JSON passed to
+`importConnectors`. Omission or `null` uses the default. An invalid timeout is refused before probing
+that server for OAuth, and an invalid entry prevents the whole import from being saved. The installed
+list returns the saved integer or `null`. A Registry install starts with the default, and rebuilding it
+keeps its existing timeout. Use [`setConnectorTimeout`](connector-credentials.md#editing-a-tool-timeout)
+to set or clear the timeout for any installed custom or Registry connector.
+
+The [native Codex adapter](../architecture/native-adapters.md#what-each-acp-method-does) applies the
+setting to each call to a tool on that connector. Unconfigured connectors and Codync's built-in tools
+use the Codex version's default. On a remote connector, the shared proxy also gives each Streamable
+HTTP `tools/call` POST attempt the larger of 600 seconds and the saved timeout, including time to
+read the response. Other Streamable HTTP messages have 600 seconds, and the older HTTP+SSE POST
+keeps its 60 seconds. Other agents keep their own tool deadlines and use the same remote proxy budget.
+Connection, authorization, approval, readiness checks and keeper grant lifetimes have their own limits.
+
 ## A login that stops working
 
 An agent's process keeps the credentials it started with, and its account check can still say signed in when they no longer work (`claude auth status` reports `loggedIn: true` with a revoked OAuth token). So a prompt the agent refuses for auth (`acp::needs_sign_in`, `agent/bot/sign_in.rs` `invite_sign_in`) always drops the bot's process. When that process was already running before the turn, the turn's messages go out again on a new one first (`agent_sign_in::send_again`), which picks up a sign-in done elsewhere. Only a refusal on a process started for the turn posts the sign-in card and marks the login refused (`note_prompt_refused`; for a bot on a [login profile](login-profiles.md) that login is the login profile, not the agent's own, which keeps its state): from then on its account check reads signed out, so the sheet offers to sign in instead of showing *Signed in*, until a prompt goes through or a sign-in finishes in Codync (a setup terminal that exits 0, `authenticate`, saved keys).

@@ -297,7 +297,7 @@ host answers and sends it once the host is up.
 | `connector_connect_finished` | host `track` (desktop, TUI), iOS, Android | A Connect ended | `from`, `outcome` (`connected`, `cancelled`: the sign-in was cancelled, `failed`), `error` when failed (`install`, `sign_in`, `verify`, `other`). Never the connector, its inputs or the error's message. The TUI reports only its Extensions form (`from: extensions`), and only the install step: `connected` once `installConnector` answers, `failed` with `install` |
 | `connectors_imported` | host | `importConnectors` | `count` |
 | `connector_removed` | host | `removeConnector` | — |
-| `connector_updated` | host | `updateConnector`, whether or not the edit was saved; a remote edit can remain saved when verification reports `failed` / `wont_start` | `outcome` (`ready`: verification passed, including a retry of unchanged remote settings; `saved`: name or description only; `failed`); on failure `error` (`invalid`, `refused`, `wont_start`, `conflict`, `other`). Never the connector, its fields, values or the error's message |
+| `connector_updated` | host | `updateConnector` and `setConnectorTimeout`. A remote definition edit can remain saved when verification fails | `kind` (`tool_timeout` for the timeout setter); `outcome` (`ready`: verification passed, including a retry of unchanged remote settings; `saved`: an edit without verification; `failed`); on failure `error` (`invalid`, `refused`, `wont_start`, `conflict`, `other`). Never the connector, its fields, values or the error's message |
 | `connector_signin_started` | host | `connectorSignIn` | — |
 | `skill_installed` | host | `installSkill` | `custom` |
 | `skill_removed` | host | `removeSkill` | — |

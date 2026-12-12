@@ -43,6 +43,14 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | `session/request_permission` (to the host) | from `can_use_tool`; leaving plan mode is kind `switch_mode`, "Approve Plan" | from `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` |
 | `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined) |
 
+For an enabled, installed connector with a [tool timeout](../features/marketplace.md#connector-tool-timeouts),
+the host adds `dev.codync/toolTimeoutSec` to that server's ACP `_meta` after it recognizes the native
+Codex handshake. The adapter starts from `CODEX_CONFIG` and inserts its server overrides, translating
+that value to `tool_timeout_sec` in `config["mcp_servers.<effective-name>"]`. If an installed connector
+is renamed because its name matches a server in Codex's own configuration, the override uses the new
+name. New, resumed, loaded and forked sessions use the same conversion. Built-in and project servers,
+unconfigured connectors, and sessions on other adapters omit this private metadata.
+
 After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the session's `/` commands follow
 (`Agent::answered`), so the client files them under a session it knows. A `load` or `resume` of a session the CLI
 doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_target_not_found`). Claude Code's own

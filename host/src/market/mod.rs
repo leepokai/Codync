@@ -97,6 +97,9 @@ pub struct Connector {
     pub url: Option<String>,
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    /// Optional per-tool-call budget, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_timeout_sec: Option<u64>,
     /// Remote servers that want sign-in; see `oauth`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oauth: Option<oauth::OAuth>,
@@ -146,6 +149,7 @@ impl Connector {
                 url.set_query(None); url.set_fragment(None); url.to_string()
             }),
             "keys": self.env.keys().chain(self.headers.keys()).collect::<Vec<_>>(),
+            "toolTimeoutSec": self.tool_timeout_sec,
             "auth": match &self.oauth {
                 None => "none",
                 Some(o) if o.signed_in() => "signedIn",
@@ -312,6 +316,19 @@ pub fn update_connectors<T>(
     update_saved(store, change).map(|(result, _)| result)
 }
 
+/// Parses the public connector setting. The setter checks presence separately so only null clears it.
+pub(crate) fn parse_tool_timeout(value: &Value) -> Result<Option<u64>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    codync_agent::mcp_timeout::seconds(value).map(Some).ok_or_else(|| {
+        anyhow::anyhow!(
+            "`toolTimeoutSec` must be null or an integer from 1 to {}",
+            codync_agent::mcp_timeout::MAX_SECONDS
+        )
+    })
+}
+
 /// [`update_connectors`], also returning the list as stored.
 fn update_saved<T>(
     store: &crate::store::Store,
@@ -335,6 +352,8 @@ fn add_connector(store: &crate::store::Store, mut c: Connector) -> Result<Value>
             && let Some(existing) = all.iter_mut().find(|x| x.registry_name.as_deref() == Some(name))
         {
             c.id.clone_from(&existing.id);
+            // A timeout may have been set while this replacement was being prepared.
+            c.tool_timeout_sec = existing.tool_timeout_sec;
             *existing = c;
             return Ok(existing.public());
         }
@@ -402,6 +421,7 @@ mod tests {
             env: BTreeMap::from([("TOKEN".into(), "x".into())]),
             url: None,
             headers: BTreeMap::new(),
+            tool_timeout_sec: None,
             oauth: None,
             auth_revision: String::new(),
         };

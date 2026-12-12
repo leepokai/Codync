@@ -155,6 +155,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             enable_new(hub, Installed::Connectors, &before)?;
             json!({"connector": c})
         }
+        "setConnectorTimeout" => set_connector_timeout(hub, &b)?,
         "updateConnector" => {
             let id = str_arg(&b, "id")?.trim();
             let revision = auth_revision(hub, id);
@@ -219,6 +220,23 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
+}
+
+fn set_connector_timeout(hub: &Hub, b: &Value) -> Result<Value> {
+    use market::connector_update::EditFailure::Invalid;
+
+    let id = str_arg(b, "id").map_err(|e| Invalid.error(e))?;
+    let value = b.get("toolTimeoutSec").ok_or_else(|| Invalid.error("`toolTimeoutSec` is required"))?;
+    let timeout = market::parse_tool_timeout(value).map_err(|e| Invalid.error(e))?;
+    let (connector, changed) = market::update_connectors(&hub.store, |all| {
+        let c = all.iter_mut().find(|c| c.id == id).ok_or_else(|| Invalid.error("Unknown connector"))?;
+        let old = std::mem::replace(&mut c.tool_timeout_sec, timeout);
+        Ok((c.public(), old != timeout))
+    })?;
+    if changed {
+        refresh_tools_for_bots_using(hub, id);
+    }
+    Ok(json!({"connector": connector}))
 }
 
 /// A connector reaches an agent as part of its tools, so a bot that has it turned on asks for them

@@ -62,8 +62,8 @@ cross-host or cloud-account credential sharing.
 
 ## Execution boundary
 
-ACP receives local connector proxy commands with an empty environment, rather
-than credential values. The proxy gets its configuration through authenticated,
+ACP receives local connector proxy commands with the host's data directory in
+their environment. The proxy gets credential values through authenticated,
 loopback-only `connectorRuntime` and injects values into the connector process.
 Remote connectors use the existing host OAuth proxy. General listings omit secret
 values and command arguments. The local API token and same-user host access are
@@ -121,7 +121,22 @@ when the bot's agent has started again on the new revision, as above).
 On managed computers, the keeper record also carries this revision. A path-only or query-only URL edit retires old grants even when the origin and header values stay the same; metadata-only edits and unchanged URL retries keep them. A keeper from before the field refuses it. It still gets the revision already saved, without the field, as it always did (another connector saved, a 1Password reference resolved), but an edit to a new revision fails with "this computer's keeper is out of date: update Codync on this computer first": saved without the revision, that keeper's live grants could carry the new secret to the old URL.
 
 See [remote edit details](../guides/connector-verification.md#editing-a-custom-remote-connector).
-Registry connectors are still refused.
+`updateConnector` still refuses Registry connectors.
+
+### Editing a tool timeout
+
+`setConnectorTimeout {id, toolTimeoutSec}` edits that single setting on an installed custom or Registry
+connector. It accepts an integer as described in [Connector tool timeouts](marketplace.md#connector-tool-timeouts)
+or an explicit `null` to clear it. Both fields are required. A successful response gives the updated
+public row in `connector`. The local API and already authorized Control devices can make this call.
+Command, URL and credential fields in the request are ignored. The connector ID, credentials, sign-in,
+connection revision, keeper grants and bot assignments stay as they were.
+
+A changed value asks the roster bots that have the connector enabled and their group-chat actors to
+refresh their tools. A resumable agent takes the setting when it reopens before its next turn. A bot
+whose agent can't resume starts a new session after its current turn. An already open task thread can
+keep its old agent setting until the session opens again. Later remote POSTs look up the saved timeout,
+which can take effect in the same turn. Already issued calls keep their budgets.
 
 ## Conversation requests
 

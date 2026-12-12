@@ -122,8 +122,12 @@ pub async fn target(store: &Store, c: &Connector, url: &str) -> Result<Option<Va
     // Resolution can await another process. Never grant a replacement slot to a
     // lookup made from its previous definition, or overwrite it with stale secrets.
     let _guard = store.connector_lock.locked();
-    if super::connectors(store)?.iter().find(|saved| saved.id == c.id) != Some(c) {
-        bail!("The connector changed while resolving its target. Retry the request.");
+    let changed = || anyhow::anyhow!("The connector changed while resolving its target. Retry the request.");
+    let mut saved = super::connectors(store)?.into_iter().find(|saved| saved.id == c.id).ok_or_else(changed)?;
+    // A budget edit leaves the credentials valid. Use the current budget and still check every other field.
+    let timeout = std::mem::replace(&mut saved.tool_timeout_sec, c.tool_timeout_sec);
+    if &saved != c {
+        return Err(changed());
     }
     if !resolved.is_empty() {
         let mut record = Record::new(&upstream, resolved);
@@ -137,9 +141,10 @@ pub async fn target(store: &Store, c: &Connector, url: &str) -> Result<Option<Va
     let base = client::short_grant(store, &slot)?;
     let parsed = reqwest::Url::parse(url)?;
     let query = parsed.query().map(|q| format!("?{q}")).unwrap_or_default();
-    Ok(Some(
-        json!({"url": format!("{base}{}{query}", parsed.path()), "headers": {}, "base": base, "connectorUrl": url, "authRevision": c.auth_revision}),
-    ))
+    Ok(Some(json!({
+        "url": format!("{base}{}{query}", parsed.path()), "headers": {}, "base": base, "connectorUrl": url,
+        "authRevision": c.auth_revision, "toolTimeoutSec": timeout,
+    })))
 }
 
 #[cfg(all(test, unix))]
@@ -202,6 +207,25 @@ mod tests {
         assert!(base.starts_with(&format!("http://127.0.0.1:{}/t/", k.keeper.port)));
         assert_eq!(target["url"], format!("{base}/sse?team=1"));
         assert_eq!(target["headers"], json!({}));
+        assert_eq!(target.get("toolTimeoutSec"), Some(&Value::Null));
+
+        // A budget edit during resolution leaves the original definition, its secrets and existing grants usable.
+        let before = connectors(&store).unwrap().remove(0);
+        update_connectors(&store, |all| {
+            all[0].tool_timeout_sec = Some(900);
+            Ok(())
+        })
+        .unwrap();
+        let newer = super::target(&store, &before, before.url.as_deref().unwrap()).await.unwrap().unwrap();
+        assert_eq!(newer["toolTimeoutSec"], 900);
+        let current = crate::market::oauth::target(&store, "linear", false).await.unwrap();
+        assert_eq!(current["toolTimeoutSec"], 900);
+        let token = base.rsplit('/').next().unwrap();
+        assert_eq!(k.keeper.granted(token).as_deref(), Some("connector:linear"));
+        let record = k.keeper.record("connector:linear").unwrap().unwrap();
+        assert_eq!(record.headers["x-team"], "t2");
+        assert_eq!(record.headers["authorization"], "Bearer at-1");
+        assert_eq!(connectors(&store).unwrap()[0], Connector { tool_timeout_sec: Some(900), ..before });
 
         // The keeper ended the sign-in (it couldn't renew it): the next 401 signs the connector out, as anywhere else.
         let mut ended = k.keeper.record("connector:linear").unwrap().unwrap();

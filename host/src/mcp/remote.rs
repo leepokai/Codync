@@ -121,6 +121,7 @@ struct Target {
     headers: reqwest::header::HeaderMap,
     /// On a cloud computer: the keeper's grant the URL is under.
     base: Option<String>,
+    tool_timeout_sec: Option<u64>,
     /// The user edited the connection since this proxy first used it (`Edited::Adopt` only).
     moved: bool,
 }
@@ -177,25 +178,37 @@ impl Remote {
             );
         }
         let base = target["base"].as_str().map(str::to_owned);
-        Ok(Target { url: target["url"].as_str().unwrap_or_default().to_owned(), headers, base, moved })
+        let tool_timeout_sec = codync_agent::mcp_timeout::seconds(&target["toolTimeoutSec"]);
+        Ok(Target {
+            url: target["url"].as_str().unwrap_or_default().to_owned(),
+            headers,
+            base,
+            tool_timeout_sec,
+            moved,
+        })
     }
 
     /// Sends one message over streamable HTTP; returns what the server answered (JSON, or
     /// the events of an SSE stream). None: the server doesn't speak streamable HTTP.
     async fn forward(&self, msg: &Value, session: &mut Option<String>) -> Result<Option<Vec<Value>>> {
         for stale in [false, true] {
-            let Target { url, headers, moved, .. } = self.target(stale, Edited::Adopt).await?;
+            let Target { url, headers, tool_timeout_sec, moved, .. } = self.target(stale, Edited::Adopt).await?;
             if moved {
                 // ponytail: the new server never saw this agent's `initialize`, so one that needs a session refuses
                 // (below) for the rest of the turn; replay the agent's own one here if that proves too blunt.
                 *session = None;
+            }
+            let mut timeout = Duration::from_mins(10);
+            // A longer tool budget extends this POST, including reading its result. Other messages keep their budget.
+            if msg["method"] == "tools/call" {
+                timeout = timeout.max(Duration::from_secs(tool_timeout_sec.unwrap_or_default()));
             }
             let mut req = crate::http()
                 .post(&url)
                 .headers(headers)
                 .header("accept", "application/json, text/event-stream")
                 .json(msg)
-                .timeout(Duration::from_mins(10));
+                .timeout(timeout);
             if let Some(s) = session.as_deref() {
                 req = req.header("mcp-session-id", s);
             }

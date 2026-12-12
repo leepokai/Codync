@@ -442,12 +442,14 @@ doubles the write cost on API billing.
 
 These are Early's rules. Each bot whose agent reports its context use has a **Summarize long chats** setting (`compaction` in its
 config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
-default is Auto: the host stays out and the harness compacts on its own.
+default is Auto: the harness compacts on its own where that protection is verified; an agent with reliable usage
+but no verified protection gets the host's Proactive safety net.
 
 | Setting | End-of-turn trigger | Idle compaction and cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | None: the harness's own auto-compaction is all there is |
+| Auto (`"off"`, the default) | None where self-compaction is verified; otherwise Proactive | Same as the end-of-turn rule |
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
+| Proactive (`"proactive"`) | `min(0.8 × size, size − 40k)`; under 40k, `0.8 × size` | Only past the trigger |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
@@ -475,8 +477,9 @@ anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`); th
 so its next, lower report settles that compaction instead of reading as a second one. An agent that lists no such
 command (Gemini CLI, whose `/compress` works only in its terminal; Antigravity; Droid) gets a handoff card when the
 end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
-setting changes, and the idle and cold rollovers as usual. Agents that report no
-`usage_update` at all (Cursor, Grok Build, which reports use in its own extension, Auggie, DeepSeek TUI) have no
+setting changes, and the idle and cold rollovers as usual. Grok Build reports use in its own transient session-status notification: that status carries the context now in
+use and can carry the window, with the current model's metadata as the window's fallback, which `codync-agent` reads
+as the same per-session evidence. Agents that report no usable usage at all (Cursor, Auggie, DeepSeek TUI) have no
 setting. Checked against each agent's source on 2026-12-08.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another
@@ -494,8 +497,11 @@ to true "does not turn idle compaction on".
   "conversations being compacted over and over" in 2.1.301.
 - One issue reported 211 compactions in a single session.
 
-Group rooms and routines are never compacted early. Most are not revisited, so the cost isn't spent ahead
-of time.
+Routine runs and workflow-step sessions record usage but are never compacted or rolled over: they are per-run and
+disappear when the run drops. Work threads and a bot's long-lived group reply thread follow their bot's setting at
+safe end-of-turn boundaries; a group chat compacts only after a member's whole turn, so attribution in the room is
+never cut mid-speaker. When rollover is due in a thread it is automatic because nobody is watching that chat to edit
+a draft. Its durable handoff is session-tied, accepted exactly once, and includes the triggering turn's final reply.
 
 **Before a host-initiated compaction:**
 
@@ -511,6 +517,8 @@ How the keep-list is passed:
 
 - **Claude:** `/compact <instructions>`, which the SDK turns into `custom_instructions`.
 - **Codex:** `/compact` ignores trailing text, so the keep-list goes in as `compact_prompt` through `CODEX_CONFIG`.
+- **Grok:** `/compact` also ignores trailing instructions, so the refreshed opening is the keep-list channel.
+- **Devin:** no host compact command; its usage informs visibility and its own compaction epochs are respected.
 
 The keep-list:
 

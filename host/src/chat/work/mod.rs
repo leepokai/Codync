@@ -626,6 +626,11 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
     task_of(store, cfg).is_some()
 }
 
+/// Whether the host asked thread `cfg` for its task's report and none has ended the task yet.
+pub fn report_owed(store: &Store, cfg: &BotConfig) -> bool {
+    task_of(store, cfg).is_some_and(|task| task.settling.is_some())
+}
+
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
     let (said, told) = prompts::settle(why);

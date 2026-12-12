@@ -118,11 +118,21 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
             current = answer;
         }
     }
-    // The older `modes` field comes only with the session (`codync_agent::modes`).
+    // The older `modes` field comes only with the session (`codync_agent::modes`). So can the model catalog; when
+    // the selection answer omits it, keep the session's catalog but move its current id to the model whose selection
+    // just succeeded. Metadata such as Grok's per-model context window then describes the model actually in use.
     if current.get("modes").is_none()
         && let Some(modes) = res.get("modes")
     {
         current["modes"] = modes.clone();
+    }
+    if current.get("models").is_none()
+        && let Some(models) = res.get("models")
+    {
+        current["models"] = models.clone();
+    }
+    if selected.is_some() && current["models"].is_object() {
+        current["models"]["currentModelId"] = model.into();
     }
     Ok(current)
 }
@@ -252,6 +262,10 @@ pub(crate) async fn start_agent(
     };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
+    // Grok's current context reading rides its status-line notification, which it sends only to a client that asks.
+    if backend == "grok" {
+        meta.insert("x.ai/statusLine".to_owned(), true.into());
+    }
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
     if background == Background::Reported
         && let Value::Object(asks) = acp::claude::background_tasks_meta()
@@ -320,6 +334,7 @@ impl Conn {
             mode_set: HashSet::new(),
             reports_compaction: false,
             usage: HashMap::new(),
+            context_windows: HashMap::new(),
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,

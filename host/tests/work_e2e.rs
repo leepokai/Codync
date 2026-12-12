@@ -304,6 +304,119 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     assert_eq!(asked.count(), 1, "asked once for its report");
 }
 
+/// A thread whose turn ends over its rollover size while background work still runs can't start over yet: the report
+/// of that work belongs to the conversation that started it. Protection fires once that continuation has ended.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_waiting_on_background_work_keeps_its_full_session() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 100_000})).await;
+    host.reply(&bot, "ADD Review|DETACH:review CONTEXT:150000/200000").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the review, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    release(&host, &bot, "review");
+    task(&host, &bot, "Review", "done").await;
+
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let task_session = prompts
+        .iter()
+        .find(|p| p["text"].as_str().unwrap_or_default().contains("<task_brief"))
+        .and_then(|p| p["session"].as_str())
+        .expect("the task's first prompt is logged");
+    let report_session = prompts
+        .iter()
+        .find(|p| p["text"].as_str().unwrap_or_default().contains("What you left running has ended"))
+        .and_then(|p| p["session"].as_str())
+        .expect("the continuation prompt is logged");
+    assert_eq!(
+        report_session, task_session,
+        "the continuation reported in the session that started the background work: {prompts:?}"
+    );
+}
+
+/// A late full reading while the agent's own report turn is still owed must not roll the thread over first: the
+/// rollover that follows carries that report, not the half-finished state before it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_late_full_reading_waits_for_the_background_report_before_rollover() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 100_000})).await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review GAP:4 CONTEXT:150000/200000").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the workflow, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    release(&host, &bot, "review");
+    wait("the workflow to end", async || {
+        work(&host, &bot)
+            .await
+            .into_iter()
+            .find(|i| i["title"] == "Review" && i["background"].as_array().is_none_or(Vec::is_empty))
+            .map(|_| ())
+    })
+    .await;
+    let during = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    assert!(
+        !during["entries"].as_array().into_iter().flatten().any(|e| e["data"]["handoff"].is_object()),
+        "the report turn is still owed: no rollover yet: {during}"
+    );
+    task(&host, &bot, "Review", "done").await;
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    let handoff = entries["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["data"]["handoff"].is_object())
+        .expect("the rollover follows the report");
+    assert!(
+        handoff["data"]["handoff"]["text"].as_str().unwrap_or_default().contains("Report Review: the workflow passed"),
+        "the handoff carries the finished report: {handoff}"
+    );
+}
+
+/// A full reading emitted inside the agent-owned report turn is still inside that turn even though the host wrote
+/// no prompt for it: rollover follows the report, so the handoff carries it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_full_reading_inside_the_background_report_turn_waits_for_it_before_rollover() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 100_000})).await;
+    host.reply(&bot, "ADD Review|WORKFLOW:review TURN_CONTEXT:150000/200000").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    let thread = working["thread"].clone();
+    let progress = "Report Review: briefed; no chat; started the workflow, waiting for it to finish";
+    wait("the thread's turn to end", async || {
+        finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
+    })
+    .await;
+    release(&host, &bot, "review");
+
+    let done = task(&host, &bot, "Review", "done").await;
+    assert_eq!(done["result"], "Report Review: the workflow passed", "{done}");
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread})).await;
+    let handoff = entries["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["data"]["handoff"].is_object())
+        .expect("the rollover follows the report");
+    assert!(
+        handoff["data"]["handoff"]["text"].as_str().unwrap_or_default().contains("Report Review: the workflow passed"),
+        "the handoff carries the finished report: {handoff}"
+    );
+}
+
 /// Work its agent reports running in the background (Claude's adapter, `asyncTasks`, asked for by a thread only)
 /// holds its task between turns without a word to the thread: it shows on the task, the agent stays, and the turn the
 /// agent begins by itself once that work ends is the thread's, whose last message is the report.

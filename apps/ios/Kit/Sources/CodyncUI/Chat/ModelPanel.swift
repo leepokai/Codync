@@ -222,7 +222,7 @@ struct ModelPanel: View {
     /// is summarized (middle) and the permission control (right): one card.
     @ViewBuilder private var settings: some View {
         let shownOptions = AgentModels.settings(models.catalog, model: model)
-        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || readOnly || compaction != nil || showsFast {
+        if !shownOptions.isEmpty || selected?.optionsError != nil || mode != nil || readOnly || compaction != nil || showsFast || bot?.context?.percent != nil {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(shownOptions) { option in
                     if option.isReasoning {

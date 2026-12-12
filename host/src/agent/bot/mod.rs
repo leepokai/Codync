@@ -54,7 +54,7 @@ pub use commands::{
     CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
     remark_saved as remark_agent_skills,
 };
-pub use compaction::{agents_own_size, offers_threshold};
+pub use compaction::{agents_own_size, context_use, offers_threshold};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, owe_move, owe_switch};
 use inflight::Inflight;
 pub(crate) use inflight::{forget_running_turn, resumable};
@@ -131,9 +131,12 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unfiled: codex_section::Unfiled::default(),
         profile_resend: HashSet::new(),
         compacting: None,
+        compacting_sessions: HashMap::new(),
         raw_prompt: false,
         handoff: None,
-        compaction_notice: None,
+        automatic_handoff: None,
+        automatic_handoff_carried: false,
+        compaction_notice: HashMap::new(),
         dreamer,
         turn_text: None,
         versions,
@@ -249,9 +252,12 @@ pub(crate) struct Conn {
     mode_set: HashSet<String>,
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     reports_compaction: bool,
-    /// Each session's context use and window size at its last `usage_update` that reported use (a stream's
+    /// Each session's context use and window size at its last usage report that reported use (a stream's
     /// provisional zero is skipped, see `record_usage`).
     usage: HashMap<String, (u64, u64)>,
+    /// Each session's context window from model metadata, where the agent reports none in its usage updates
+    /// (Grok Build's `totalContextTokens`).
+    context_windows: HashMap<String, u64>,
     /// Codync's MCP servers each session knows by another name (`codync_agent::mcp_names`), as it was created or loaded with.
     renamed: HashMap<String, Renamed>,
     /// The login profile the process runs on, which isn't removed meanwhile.
@@ -353,12 +359,20 @@ struct Actor {
     profile_resend: HashSet<String>,
     /// The running turn is a compaction the host started (`Some(true)` while the user is away).
     compacting: Option<bool>,
+    /// Session -> whether the host compaction it hasn't reported yet was an idle one. Kept past the compaction
+    /// turn so a completion or usage drop that lands just after it still counts as the host's, and cleared by the
+    /// first ordinary turn of that session that saw no compaction.
+    compacting_sessions: HashMap<String, bool>,
     /// The next prompt goes as it is: a command such as `/compact`, with nothing put before or after it.
     raw_prompt: bool,
     /// What the next prompt carries from the conversation it starts over from.
     handoff: Option<String>,
-    /// The chat line of the last compaction, which a late summary fills in.
-    compaction_notice: Option<String>,
+    /// The session whose running turn settles the durable automatic handoff when its outcome is known.
+    automatic_handoff: Option<String>,
+    /// Whether that turn's own prompt carries the handoff (a resumed one doesn't: the session already heard it).
+    automatic_handoff_carried: bool,
+    /// Session -> its compaction's chat line, which a late summary fills in.
+    compaction_notice: HashMap<String, String>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
     turn_text: Option<String>,
@@ -511,6 +525,9 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
+        // Whether the chain retries here or the turn ends failed, an error answer means the retry composes the
+        // handoff again; a restart before that answer leaves `receiving` intact instead.
+        self.note_automatic_rejection(&done);
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await
         {

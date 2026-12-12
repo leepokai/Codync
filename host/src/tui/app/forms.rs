@@ -676,11 +676,11 @@ mod tests {
         let f = compaction_editor(&mut app, &json!("off"));
         let f = press(&mut app, f, [KeyCode::Right]);
         assert_eq!(f.changes(), json!({"compaction": "early"}), "auto first, then Codync's own");
-        let f = press(&mut app, f, [KeyCode::Right, KeyCode::Right]);
+        let f = press(&mut app, f, [KeyCode::Right, KeyCode::Right, KeyCode::Right]);
         assert_eq!(f.changes(), json!({"compaction": 100_000}));
-        let f = press(&mut app, f, [KeyCode::Left, KeyCode::Left, KeyCode::Left]);
+        let f = press(&mut app, f, [KeyCode::Left, KeyCode::Left, KeyCode::Left, KeyCode::Left]);
         assert_eq!(f.changes(), json!({}));
-        assert_eq!(f.compaction_choices(Scope::Chat).len(), 5, "auto, early, near the limit, 100K, 200K");
+        assert_eq!(f.compaction_choices(Scope::Chat).len(), 6, "auto, early, proactive, near the limit, 100K, 200K");
 
         for (key, next) in [(KeyCode::Right, 200_000), (KeyCode::Left, 100_000)] {
             let f = compaction_editor(&mut app, &json!(150_000));

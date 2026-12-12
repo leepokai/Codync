@@ -14,13 +14,16 @@ const HEADROOM: u64 = 40_000;
 /// The sizes a menu lists are multiples of this; any other size is the user's to type.
 const PRESET_STEP: u64 = 100_000;
 
-/// When the caller compacts a conversation: the user's choice. On the wire `"early"`, `"nearLimit"`, `"off"`, or the
-/// size in tokens; anything else reads as the default.
+/// When the caller compacts a conversation: the user's choice. On the wire `"early"`, `"proactive"`, `"nearLimit"`,
+/// `"off"`, or the size in tokens; anything else reads as the default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Wire", into = "Wire")]
 pub enum Threshold {
     /// At three quarters of the window or 200k, whichever is less; idle compaction and rollovers past 100k.
     Early,
+    /// At 80% of the window or 40k tokens short of it, whichever is less. This is the real percentage policy; unlike
+    /// [`Threshold::Early`], it is not capped at 200k on large windows.
+    Proactive,
     /// At the largest size the window allows ([`sizes`]), never sooner than [`Threshold::Early`].
     NearLimit,
     /// Never: the harness's own compaction, when a turn fills the window, is all there is. The default (the apps call
@@ -45,6 +48,7 @@ enum Wire {
 #[serde(rename_all = "camelCase")]
 enum Name {
     Early,
+    Proactive,
     NearLimit,
     Off,
 }
@@ -54,6 +58,7 @@ impl From<Wire> for Threshold {
         match wire {
             Wire::Tokens(n) => Self::Tokens(n),
             Wire::Name(Name::Early) => Self::Early,
+            Wire::Name(Name::Proactive) => Self::Proactive,
             Wire::Name(Name::NearLimit) => Self::NearLimit,
             Wire::Name(Name::Off) | Wire::Other(_) => Self::Off,
         }
@@ -64,6 +69,7 @@ impl From<Threshold> for Wire {
     fn from(threshold: Threshold) -> Self {
         match threshold {
             Threshold::Early => Self::Name(Name::Early),
+            Threshold::Proactive => Self::Name(Name::Proactive),
             Threshold::NearLimit => Self::Name(Name::NearLimit),
             Threshold::Off => Self::Name(Name::Off),
             Threshold::Tokens(n) => Self::Tokens(n),
@@ -76,6 +82,7 @@ impl Threshold {
     pub fn kind(self) -> &'static str {
         match self {
             Self::Early => "early",
+            Self::Proactive => "proactive",
             Self::NearLimit => "nearLimit",
             Self::Off => "off",
             Self::Tokens(_) => "tokens",
@@ -94,12 +101,19 @@ impl Threshold {
     }
 
     /// The context use that compacts a conversation in a window of `window` tokens at the end of a turn; `None` when
-    /// the user turned that off. A window too small for a size gets Early's.
+    /// the user turned that off.
     pub(super) fn trigger(self, window: u64) -> Option<u64> {
         let early = (window / 4 * 3).min(TURN_END_CAP);
         let max = max_tokens(window);
         match self {
             Self::Early => Some(early),
+            Self::Proactive => {
+                let percentage = window * 4 / 5;
+                let headroom = window.saturating_sub(HEADROOM);
+                // Under the compaction turn's own headroom there is no useful smaller trigger: a rollover can still
+                // start fresh without spending the window on a summary, so the real percentage remains the guard.
+                Some(if headroom == 0 { percentage } else { percentage.min(headroom) })
+            }
             Self::NearLimit => Some(max.map_or(early, |max| max.max(early))),
             Self::Off => None,
             Self::Tokens(n) => Some(max.map_or(early, |max| n.clamp(MIN_TOKENS, max))),
@@ -149,6 +163,7 @@ mod tests {
     fn a_threshold_reads_back_as_written() {
         for (threshold, wire) in [
             (Threshold::Early, json!("early")),
+            (Threshold::Proactive, json!("proactive")),
             (Threshold::NearLimit, json!("nearLimit")),
             (Threshold::Off, json!("off")),
             (Threshold::Tokens(120_000), json!(120_000)),
@@ -175,6 +190,22 @@ mod tests {
         for bad in [40_000, 125_000] {
             assert!(Threshold::Tokens(bad).check().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn proactive_is_the_lower_of_eighty_percent_and_the_headroom() {
+        assert_eq!(Threshold::Proactive.trigger(1_000_000), Some(800_000), "not Early's 200k cap");
+        assert_eq!(Threshold::Proactive.trigger(200_000), Some(160_000), "80% and the headroom meet there");
+        assert_eq!(Threshold::Proactive.trigger(200_002), Some(160_001), "80% truncates only after multiplying");
+        assert_eq!(Threshold::Proactive.trigger(128_000), Some(88_000), "the compaction turn keeps 40k");
+        assert_eq!(Threshold::Proactive.trigger(89_000), Some(49_000), "the headroom is lower below a 200k window");
+        assert_eq!(Threshold::Proactive.trigger(64_000), Some(24_000), "the exact headroom even in a small window");
+        assert_eq!(
+            Threshold::Proactive.trigger(32_000),
+            Some(25_600),
+            "under the headroom the percentage is the only usable guard"
+        );
+        assert_eq!(Threshold::Early.trigger(1_000_000), Some(200_000), "the existing choice is unchanged");
     }
 
     #[test]

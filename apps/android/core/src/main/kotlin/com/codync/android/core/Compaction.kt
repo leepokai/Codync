@@ -17,6 +17,7 @@ import kotlinx.serialization.json.longOrNull
 @Serializable(with = CompactionSerializer::class)
 sealed interface Compaction {
     data object Early : Compaction
+    data object Proactive : Compaction
     data object NearLimit : Compaction
     data object Off : Compaction
     data class Tokens(val tokens: Long) : Compaction
@@ -25,6 +26,7 @@ sealed interface Compaction {
     val label: String get() = when (this) {
         Off -> "Auto (default)"
         Early -> "Early"
+        Proactive -> "Proactive"
         NearLimit -> "Near the limit"
         is Tokens -> sizeLabel(tokens)
     }
@@ -77,6 +79,7 @@ internal object CompactionSerializer : KSerializer<Compaction> {
     override fun serialize(encoder: Encoder, value: Compaction) {
         val wire = when (value) {
             Compaction.Early -> JsonPrimitive("early")
+            Compaction.Proactive -> JsonPrimitive("proactive")
             Compaction.NearLimit -> JsonPrimitive("nearLimit")
             Compaction.Off -> JsonPrimitive("off")
             is Compaction.Tokens -> JsonPrimitive(value.tokens)
@@ -88,6 +91,7 @@ internal object CompactionSerializer : KSerializer<Compaction> {
         if (!wire.isString) wire.longOrNull?.let { return Compaction.Tokens(it) }
         return when (wire.content) {
             "early" -> Compaction.Early
+            "proactive" -> Compaction.Proactive
             "nearLimit" -> Compaction.NearLimit
             else -> Compaction.Off
         }

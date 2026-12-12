@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon'
 import { AnchoredPanel, type MenuItem } from '../../components/Menu'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { contextPercent } from '../../lib/compaction-options'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
@@ -38,7 +39,7 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, context, locked = null, status, trigger = 'chip', startOpen = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -53,6 +54,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
   compaction?: Compaction | null
+  /** This conversation's agent-reported context use and window, shown beside compaction whether or not Codync can compact it. */
+  context?: { used: number; size: number } | null
   /** The footer shows `fast`, `compaction` and `modes` as they are, without changing them (the bot's own settings while
    *  a fallback runs): this says where they change, under them. */
   locked?: string | null
@@ -79,6 +82,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const modelName = options.find((o) => o.id === value)?.label ?? value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown?.name ?? null
+  const contextUsed = contextPercent(context ?? null)
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
   const pickEffort = (o: ModelOption, id: string) => {
     const level = effortSelection(o, id)
@@ -223,16 +227,19 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
-        {locked && (fast || modes || compaction) ? (
+        {locked && (fast || modes || compaction || contextUsed !== null) ? (
           <div className="model-picker-footer locked">
             <div className="model-picker-footer-row">
               {fast ? <StaticChip icon={fast.on ? 'bolt' : undefined} label={tr(fast.on ? 'Fast' : 'Standard')} title={`${tr('Fast mode')}: ${tr(fast.on ? 'Fast' : 'Standard')}\n${locked}`} /> : null}
+              {contextUsed !== null ? (
+                <StaticChip icon="gauge.with.dots.needle.33percent" label={`${contextUsed}%`} title={tr('Context')} className="model-picker-context" />
+              ) : null}
               {compaction ? <StaticChip icon="arrow.down.right.and.arrow.up.left" label={compactionShown(compaction, tr)} title={`${tr('Summarize long chats')}: ${compactionShown(compaction, tr)}\n${locked}`} className="model-picker-compaction" /> : null}
               {modes ? <StaticChip icon={modes.icon} label={modes.label} title={`${tr('Permissions')}: ${modes.label}\n${locked}`} className="model-picker-permissions" /> : null}
             </div>
             <Text size="caption" tone="tertiary">{locked}</Text>
           </div>
-        ) : fast || modes || readOnly || compaction ? (
+        ) : fast || modes || readOnly || compaction || contextUsed !== null ? (
           <div className="model-picker-footer">
             {fast ? (
               <div className="model-picker-speed" role="radiogroup" aria-label={tr('Fast mode')}>
@@ -242,6 +249,12 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                   {tr('Fast')}
                 </button>
               </div>
+            ) : null}
+            {contextUsed !== null ? (
+              <span className="model-picker-footer-menu model-picker-context static" title={tr('Context')}>
+                <Icon name="gauge.with.dots.needle.33percent" size={11} />
+                <Text size="caption" tone="secondary" truncate>{contextUsed}%</Text>
+              </span>
             ) : null}
             {compaction ? (
               <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"

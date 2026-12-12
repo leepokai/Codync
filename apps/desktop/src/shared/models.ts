@@ -115,6 +115,8 @@ export interface Bot {
   compactionTokens: CompactionSizes | null
   /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
   agentCompactSize: number | null
+  /** The main conversation's last agent-reported context use and window; null unless both were reliably reported. */
+  context: { used: number; size: number } | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -244,6 +246,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
     agentCompactSize: raw.agentCompactSize ?? null,
+    context: raw.context && raw.context.used > 0 && raw.context.size > 0 ? { used: raw.context.used, size: raw.context.size } : null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
@@ -494,7 +497,7 @@ export interface ConversationLink {
 }
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
-export type CompactionThreshold = 'early' | 'nearLimit' | 'off' | number
+export type CompactionThreshold = 'early' | 'proactive' | 'nearLimit' | 'off' | number
 
 /** The sizes a chat's window allows: `min`..`max` by `step` tokens, and the few a menu lists. */
 export interface CompactionSizes {
@@ -515,7 +518,7 @@ export interface Compaction {
 export interface HandoffCard {
   /** draft · sent · kept */
   status: string
-  /** cold · away · full */
+  /** cold · away · full · long */
   reason?: string
   text?: string
 }

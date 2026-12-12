@@ -58,7 +58,7 @@ internal class CompactionControl(val choice: Compaction, val bot: Bot?, val sele
 }
 
 /** What the choices do. */
-private const val EXPLANATION = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+private const val EXPLANATION = "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner."
 
 /** A [CompactionText] in the app's language. */
 @Composable private fun shown(text: CompactionText): String = when {
@@ -70,7 +70,7 @@ private const val EXPLANATION = "Auto leaves it to the agent, which summarizes o
 private fun compactionRows(choice: Compaction, tokens: CompactionTokens?, select: (Compaction) -> Unit, custom: () -> Unit): List<MenuItem> {
     // The setting's name and what its choices do, above them: nothing else on a phone says it.
     val header = MenuItem("Summarize long chats", detail = EXPLANATION, enabled = false)
-    val presets = listOf(header) + listOf(Compaction.Off, Compaction.Early, Compaction.NearLimit).mapIndexed { index, preset ->
+    val presets = listOf(header) + listOf(Compaction.Off, Compaction.Early, Compaction.Proactive, Compaction.NearLimit).mapIndexed { index, preset ->
         MenuItem(preset.label, selected = choice == preset, divider = index == 0) { select(preset) }
     }
     if (tokens == null) return presets + MenuItem("Sizes show after the bot's next reply", divider = true, enabled = false)

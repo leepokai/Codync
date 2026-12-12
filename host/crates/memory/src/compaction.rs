@@ -76,6 +76,8 @@ pub struct Conversation {
     pub idle_compacted: bool,
     /// The user chose to carry on over a rollover since its last turn.
     pub rollover_declined: bool,
+    /// A per-run session the caller never compacts or rolls over, however late a usage report arrives.
+    pub ephemeral: bool,
 }
 
 /// What to do with a conversation now.

@@ -26,6 +26,13 @@ impl Hub {
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
+        // The main conversation's last agent-reported context use. Null whenever the agent has not reliably reported
+        // both sides of it; clients must not estimate a percentage.
+        v["context"] = row
+            .session_id
+            .as_deref()
+            .and_then(|session| crate::agent::bot::context_use(&self.store, &cfg.id, session))
+            .map_or(Value::Null, |(used, size)| json!({"used": used, "size": size}));
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();

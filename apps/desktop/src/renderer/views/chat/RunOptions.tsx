@@ -70,6 +70,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
         selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
         pick: (compaction) => save({ compaction }),
       } : null}
+      context={bot.context}
       locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
       status={state && fallbackStatus(state, name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}

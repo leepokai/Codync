@@ -4,11 +4,17 @@ import type { MenuItem } from '../components/Menu'
 const PRESETS: { id: Exclude<CompactionThreshold, number>; title: string }[] = [
   { id: 'off', title: 'Auto (default)' },
   { id: 'early', title: 'Early' },
+  { id: 'proactive', title: 'Proactive' },
   { id: 'nearLimit', title: 'Near the limit' },
 ]
 
 /** A size as the apps show it: thousands of tokens, `120K`. */
 export const sizeLabel = (tokens: number) => `${Math.round(tokens / 1000)}K`
+
+/** The context percentage only when both sides came from the agent; never estimated. */
+export function contextPercent(context: { used: number; size: number } | null): number | null {
+  return context && context.used > 0 && context.size > 0 ? Math.round((context.used / context.size) * 100) : null
+}
 
 /** The pill's text: a preset's English phrase (translated where it shows), or a size as it is; Auto with `own`, the
  *  size the agent compacts at by the user's settings, after Default instead (`Default · 400K`). */

@@ -74,7 +74,7 @@ impl Form {
         runs.fast = !runs.fast;
     }
 
-    /// When Codync summarizes `scope`'s conversation, in the order ← → steps through: the three choices, then the
+    /// When Codync summarizes `scope`'s conversation, in the order ← → steps through: the named choices, then the
     /// sizes a menu lists.
     pub fn compaction_choices(&self, scope: Scope) -> Vec<Threshold> {
         choices(self.sizes(scope))
@@ -118,10 +118,10 @@ impl Form {
     }
 }
 
-/// What a summarize setting steps through: the three choices, then the sizes a menu lists.
+/// What a summarize setting steps through: the named choices, then the sizes a menu lists.
 pub fn choices(sizes: Option<&Sizes>) -> Vec<Threshold> {
     let presets = sizes.iter().flat_map(|s| s.presets.iter().map(|&n| Threshold::Tokens(n)));
-    [Threshold::Off, Threshold::Early, Threshold::NearLimit].into_iter().chain(presets).collect()
+    [Threshold::Off, Threshold::Early, Threshold::Proactive, Threshold::NearLimit].into_iter().chain(presets).collect()
 }
 
 /// The setting `d` (±1) from `now` among `choices`; a size of one's own steps from its place among the presets.
@@ -185,7 +185,7 @@ mod tests {
         let f = press(&mut app, f, Field::Fast(Scope::Threads), &[KeyCode::Char(' ')]);
         let f = press(&mut app, f, Field::Compaction(Scope::Threads), &[KeyCode::Right]);
         let changes = f.changes();
-        assert_eq!((&changes["threadFastMode"], &changes["threadCompaction"]), (&json!(false), &json!("nearLimit")));
+        assert_eq!((&changes["threadFastMode"], &changes["threadCompaction"]), (&json!(false), &json!("proactive")));
         assert!(changes.get("fastMode").is_none() && changes.get("compaction").is_none(), "the chat's stay");
 
         // On another agent the chat's window and Fast mode stay with the chat; off, they go with Thread settings.

@@ -5,6 +5,7 @@
 
 use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
+use crate::chat::handoff;
 use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
 use codync_agent::acp::{Acp, Answer, Attached};
@@ -83,6 +84,9 @@ impl Actor {
         let last_turn = last_turn_at(self.conversation(&kept.session).last_turn, now_ms(), Instant::now());
         conn.loaded.insert(kept.session.clone(), last_turn);
         conn.started = last_turn;
+        if let Some(size) = kept.context_window {
+            conn.context_windows.insert(kept.session.clone(), size);
+        }
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
@@ -107,6 +111,12 @@ impl Actor {
         self.turn = Some(turn);
         self.turn_session = Some(kept.session.clone());
         self.reset_turn_state();
+        if handoff::automatic_pending(&self.hub.store, &self.cfg.id)
+            .is_some_and(|kept_handoff| kept_handoff.receiving.as_deref() == Some(kept.session.as_str()))
+        {
+            self.automatic_handoff = Some(kept.session.clone());
+            self.automatic_handoff_carried = kept.automatic_handoff_carried;
+        }
         self.hidden_turn();
         self.tools.clone_from(&kept.tools);
         self.plan_entry.clone_from(&kept.plan_entry);
@@ -274,6 +284,8 @@ impl Actor {
             message: self.hub.runtime(&self.cfg.id).message,
             renamed: conn.renamed.get(&session).cloned(),
             background: self.hub.runtime(&self.cfg.id).background,
+            automatic_handoff_carried: self.automatic_handoff_carried,
+            context_window: conn.context_windows.get(&session).copied(),
             session,
         };
         let idle = turn.is_none();

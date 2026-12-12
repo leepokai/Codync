@@ -20,7 +20,8 @@ after the workflow's end, as Claude's does once it has read the notice; `STOP`: 
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
-`CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
+`CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does;
+`TURN_CONTEXT:<used>/<size>` reports it inside the agent-owned turn that reports a workflow's end.
 A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
 `QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
 and answers that only the user can decide.
@@ -283,6 +284,8 @@ def work(text, session):
         pathlib.Path("detached.pid").write_text(str(started.pid), encoding="utf-8")
         notes.append("started the review, waiting for it to finish")
         left.update(title=title, again="AGAIN" in brief, detached=True)
+    context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
+    turn_context = re.search(r"TURN_CONTEXT:(\d+)/(\d+)", brief)
     workflow = re.search(r"WORKFLOW:(\w+)", brief)
     if workflow and reports_tasks:
         for update in (
@@ -304,7 +307,9 @@ def work(text, session):
             state = "lost" if "LOST" in brief else "stopped" if "STOP" in brief else "completed"
             threading.Thread(target=run_workflow, daemon=True, args=(
                 session, workflow.group(1), title, state, int(after.group(1)) if after else None,
-                int(gap.group(1)) if gap else 0)).start()
+                int(gap.group(1)) if gap else 0,
+                (int(context.group(1)), int(context.group(2))) if context else None,
+                (int(turn_context.group(1)), int(turn_context.group(2))) if turn_context else None)).start()
         notes.append("started the workflow, waiting for it to finish")
     serve = re.search(r"SERVE:(\d+)", brief)
     if serve and reports_tasks:
@@ -317,7 +322,6 @@ def work(text, session):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
-    context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     if context:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "usage_update", "used": int(context.group(1)), "size": int(context.group(2))}}})
@@ -372,15 +376,22 @@ def listens(port):
         return False
 
 
-def run_workflow(session, name, title, state, after, gap):
+def run_workflow(session, name, title, state, after, gap, context=None, turn_context=None):
     """The workflow `WORKFLOW:<name>` started: it ends once `release-<name>` is there, or `after` seconds; the
-    agent's own turn begins `gap` seconds after its end."""
+    agent's own turn begins `gap` seconds after its end. `context` reports again while that turn is still due,
+    `turn_context` inside that turn."""
     ends = time.monotonic() + after if after else None
     while not pathlib.Path("release-" + name).exists() and not (ends and time.monotonic() > ends):
         time.sleep(0.05)
     ended = workflow_end(title, state)
     send_updates(session, ended[:1])
-    send_updates(session, ended[1:], gap)
+    if context:
+        send_updates(session, [{"sessionUpdate": "usage_update", "used": context[0], "size": context[1]}])
+    own_turn = ended[1:]
+    if turn_context:
+        usage = {"sessionUpdate": "usage_update", "used": turn_context[0], "size": turn_context[1]}
+        own_turn = own_turn[:1] + [usage] + own_turn[1:]
+    send_updates(session, own_turn, gap)
 
 
 def workflow_end(title, state, fails=False):

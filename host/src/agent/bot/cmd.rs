@@ -197,6 +197,8 @@ pub(super) enum Queued {
     /// A compaction the host decided on (see `compaction`); `idle` while the user is away.
     Compact {
         idle: bool,
+        /// The session it was decided for; execution revalidates it is still current.
+        session: String,
     },
     Group(GroupTurn),
 }

@@ -52,7 +52,7 @@ struct CompactionPicker: View {
     }
 
     /// What the choices do.
-    private static let explanation = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+    private static let explanation = "Auto uses the agent's own summarization when it is verified; otherwise Codync protects the chat at Proactive. The other choices have Codync summarize sooner."
 
     /// The full choice, as its menu names it.
     private var label: String { Self.shown(selection.label(own: own)) }

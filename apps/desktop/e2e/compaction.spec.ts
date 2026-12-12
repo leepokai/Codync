@@ -42,7 +42,7 @@ async function expectFooterFits(page: Page) {
 /** The setting as the host keeps it: an update that changes nothing answers with the bot. */
 const stored = async (page: Page, id: string) => (await api<{ bot: Bot }>(page, 'updateBot', { id })).bot.compaction
 
-test('before its first reply a Claude Code bot offers only the three choices, in the middle of the panel footer', async () => {
+test('before its first reply a Claude Code bot offers the four choices, in the middle of the panel footer', async () => {
   const { browser, page } = await attach()
   const name = `Summarize e2e ${Date.now()}`
   let botId: string | undefined
@@ -51,13 +51,13 @@ test('before its first reply a Claude Code bot offers only the three choices, in
     const pill = await settingsMenu(page, name)
     await expect(pill).toHaveText(autoLabel)
     // Its tooltip names the setting and says what the choices do.
-    await expect(pill).toHaveAttribute('title', /^Summarize long chats: .*\nAuto leaves it to the agent/)
+    await expect(pill).toHaveAttribute('title', /^Summarize long chats: .*\nAuto uses the agent's own summarization/)
     // Between Standard | Fast and Permissions, roughly centered in the footer.
     const footer = await page.locator('.model-picker-footer').boundingBox()
     const box = await pill.boundingBox()
     expect(Math.abs(box!.x + box!.width / 2 - (footer!.x + footer!.width / 2))).toBeLessThan(40)
     await pill.click()
-    for (const title of ['Auto (default)', 'Early', 'Near the limit']) await expect(menuRow(page, title)).toBeEnabled()
+    for (const title of ['Auto (default)', 'Early', 'Proactive', 'Near the limit']) await expect(menuRow(page, title)).toBeEnabled()
     await expect(menuRow(page, "Sizes show after the bot's next reply")).toBeDisabled()
     await expect(menuRow(page, 'Set a size')).toHaveCount(0)
     await menuRow(page, 'Early').click()
@@ -87,6 +87,8 @@ test('once the agent tells its window, Set a size lists sizes by 100K and takes 
     await typeMessage(page, 'USAGE 10000 SIZE 1000000')
     await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
     await page.locator('.details-panel .model-picker-field').click()
+    // The read-only context chip uses only the complete usage the agent reported.
+    await expect(page.locator('.model-picker-context')).toHaveText('1%')
     // Auto reads the user's own Claude Code window for the model when they set one (`400K`).
     await expect(pill).toHaveText(autoLabel, { timeout: 20_000 })
     await pill.click()

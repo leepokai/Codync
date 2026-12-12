@@ -51,6 +51,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.59.1
 ### zh-Hant
+- 模型面板會顯示目前對話已用的上下文百分比（只有 agent 回報可靠的用量和上限時才顯示）；沒有內建摘要命令的 agent 快滿時，Codync 會在安全邊界用交接開始新 session，避免半途截斷。
 - 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
 - 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
 - Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。
@@ -96,6 +97,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「壓縮對話」不再只限 Claude Code 和 Codex：其他會回報對話用量的 agent（例如 OpenCode、Qwen Code、Copilot CLI、Gemini CLI）在第一次回覆後也有這個設定，Codync 用它自己的壓縮指令（/compact 或 /compress）；沒有這種指令的 agent 會改出「開始新對話」的卡片。改用備援 agent 時，模型面板會照常顯示 bot 的許可權、快速模式和壓縮對話（只顯示、不能在這裡改），並註明要到設定裡改。
 
 ### en-US
+- The model panel shows how much of the conversation's context is used when the agent reliably reports both usage and window. Agents without their own compact command roll over safely with a handoff before they run out.
 - Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
 - Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.
 - Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.

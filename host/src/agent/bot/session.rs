@@ -50,13 +50,22 @@ impl Actor {
 
     pub(super) fn set_session(&mut self, slot: Option<&str>, sid: Option<&str>) {
         let Some(slot) = slot else {
+            let context_before = self
+                .session_id
+                .as_deref()
+                .and_then(|old| super::compaction::context_use(&self.hub.store, &self.cfg.id, old));
+            let context_after = sid.and_then(|new| super::compaction::context_use(&self.hub.store, &self.cfg.id, new));
             // A thread's new conversation starts empty: its header's ring goes until its agent reports again.
             if self.session_id.as_deref() != sid && crate::store::is_side_id(&self.cfg.id) {
                 crate::chat::work::context_use::forget(&self.hub, &self.cfg.id);
             }
             self.session_id = sid.map(str::to_owned);
-            if let Err(error) = self.hub.store.set_session(&self.cfg.id, sid) {
+            let stored = self.hub.store.set_session(&self.cfg.id, sid);
+            if let Err(error) = stored {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't store the session");
+            } else if context_before != context_after && !crate::store::is_side_id(&self.cfg.id) {
+                // A rollover or a fallback's parked session changes what the main chat's context ring shows.
+                self.hub.emit_bot(&self.cfg.id);
             }
             return;
         };
@@ -89,6 +98,11 @@ impl Actor {
     /// takes folders besides its own.
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
+        // Grok reads its per-session status-line opt-in here; a process started before Codync advertised the
+        // initialize capability can still turn the reading on when its session opens again.
+        if self.cfg.backend == "grok" {
+            merge_session_meta(&mut params, &json!({"clientStatusLine": true}));
+        }
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
@@ -232,6 +246,8 @@ impl Actor {
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
     /// sets `turn_session`.
     async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
+        // No prompt is out in whatever session the last turn used: setup owns this turn's session from here.
+        self.turn_session = None;
         let profile = self.cfg.login_profile.as_deref();
         if !self.cfg.connectors.is_empty()
             || crate::agent::auth::launch_reads_vault(&self.hub.store, &self.cfg.backend, profile)?
@@ -333,7 +349,7 @@ impl Actor {
             };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, &s.system);
+                merge_session_meta(&mut params, &claude_meta(&self.cfg, &s.system));
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -347,6 +363,7 @@ impl Actor {
                     // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
                     // another model, that one, even when the answer lists none.
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
+                        conn.context_windows.remove(&sid);
                         match select_model(&conn.acp, &res, &sid, &self.cfg).await {
                             Ok(selected) => selected,
                             Err(error) => {
@@ -372,9 +389,16 @@ impl Actor {
                     conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
                     watch_servers(conn).await;
+                    self.note_context_window(&sid, &res);
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &not_history {
                         self.on_session_wide(update);
+                    }
+                    // A live reading taken while the session reopened may already have rolled its conversation
+                    // over. Reopening must not send the pending prompt to the session that rollover replaced:
+                    // start this setup again, so the automatic handoff reaches the fresh session instead.
+                    if slot.is_none() && self.session_id.as_deref() != Some(sid.as_str()) {
+                        return Box::pin(self.ensure_session(slot)).await;
                     }
                     if let Some(s) = snapshot {
                         // Its system prompt names the bot and holds memory as rendered, and the conversation keeps
@@ -442,7 +466,7 @@ impl Actor {
     /// Puts the bot's instructions in a session request's `params`, for an agent that takes them there.
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
-            Instructions::ClaudeMeta => params["_meta"] = claude_meta(&self.cfg, system),
+            Instructions::ClaudeMeta => merge_session_meta(params, &claude_meta(&self.cfg, system)),
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}
         }
@@ -457,8 +481,14 @@ impl Actor {
         conn.renamed.insert(sid.clone(), renamed);
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
-        let options = select_model(&conn.acp, res, &sid, &self.cfg).await?;
+        let acp = conn.acp.clone();
+        conn.context_windows.remove(&sid);
+        let options = select_model(&acp, res, &sid, &self.cfg).await?;
+        self.note_context_window(&sid, &options);
         self.note_options(&sid, &options, Listing::Session);
+        if slot.is_some() || self.in_routine() {
+            self.mark_ephemeral_session(&sid);
+        }
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());
@@ -528,6 +558,18 @@ impl Actor {
     }
 }
 
+/// Adds independently namespaced top-level keys to a session request's `_meta`, rather than letting the
+/// instructions of one agent erase the capability another part of the request already set.
+fn merge_session_meta(params: &mut Value, meta: &Value) {
+    if !params["_meta"].is_object() {
+        params["_meta"] = json!({});
+    }
+    let existing = params["_meta"].as_object_mut().expect("object checked above");
+    for (key, value) in meta.as_object().into_iter().flatten() {
+        existing.insert(key.clone(), value.clone());
+    }
+}
+
 /// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own work (routines,
 /// team), `composio` when the bot has its connector on, `memory` whether Codync's memory is on. A plan thread reads
 /// and plans: no routines, team or team management, and the computer only to look at it.
@@ -554,13 +596,14 @@ async fn watch_servers(conn: &mut Conn) {
 const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
 
 /// An agent replays a session's history as `session/update` before it answers a reopen or a fork: drops it, and
-/// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`.
+/// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`, as is a
+/// vendor notification whose contract says it is transient (Grok's attach-time status).
 fn drop_replay(conn: &mut Conn) -> Vec<Update> {
     let mut kept = Vec::new();
     while let Ok(inc) = conn.rx.try_recv() {
         // A request in it is refused as it drops.
         if let Incoming::Update(update) = inc
-            && not_history(&update.event)
+            && (update.transient || not_history(&update.event))
         {
             kept.push(update);
         }
@@ -577,6 +620,18 @@ fn not_history(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_meta_merges_independent_namespaces() {
+        let mut params = json!({"_meta": {"clientStatusLine": true}});
+        merge_session_meta(
+            &mut params,
+            &json!({"systemPrompt": {"append": "Be brief."}, "claudeCode": {"options": {}}}),
+        );
+        assert_eq!(params["_meta"]["clientStatusLine"], true);
+        assert_eq!(params["_meta"]["systemPrompt"], json!({"append": "Be brief."}));
+        assert!(params["_meta"]["claudeCode"]["options"].is_object());
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

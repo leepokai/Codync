@@ -1,6 +1,7 @@
-//! Minimal ACP (Agent Client Protocol) client: JSON-RPC 2.0 over a child process's stdio. `session/update`s arrive
-//! as typed [`events`](crate::events), an unknown kind kept as sent so a newer adapter never breaks reading;
-//! requests from the agent as a [`Request`] that answers itself when dropped unanswered.
+//! Minimal ACP (Agent Client Protocol) client: JSON-RPC 2.0 over a child process's stdio. `session/update`s, and
+//! vendor session notifications this crate knows, arrive as typed [`events`](crate::events), an unknown kind kept as
+//! sent so a newer adapter never breaks reading; requests from the agent as a [`Request`] that answers itself when
+//! dropped unanswered.
 
 use super::process::Process;
 use crate::LockExt;
@@ -73,9 +74,9 @@ impl Started {
 /// What the agent sends the app.
 #[derive(Debug)]
 pub enum Incoming {
-    /// A `session/update`.
+    /// A `session/update`, or a vendor session notification this crate recognizes, as a typed event.
     Update(Update),
-    /// Any other notification.
+    /// A notification this crate does not recognize, as sent.
     Notification { method: String, params: Value },
     /// A request to the app.
     Request(Request),
@@ -553,7 +554,13 @@ fn dispatch(
             calls.update(&mut msg["params"]);
             inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok()
         }
-        (Some(method), _) => inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok(),
+        (Some(method), _) => {
+            if let Some(update) = Update::parse_notification(&method, &msg["params"]) {
+                inbox.send(Incoming::Update(update)).is_ok()
+            } else {
+                inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok()
+            }
+        }
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)

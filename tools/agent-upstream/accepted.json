@@ -57,13 +57,21 @@
     },
     "antigravity-acp": {
       "backend": "antigravity",
-      "version": "1.5.2",
+      "version": "1.5.29",
       "server": "registry",
       "mode": "default",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Antigravity's own call_mcp_tool, not in the model's tool list by name, a row of docs/upstream-agents/antigravity.md",
           "match": "no /read_memory\\$/u tool among"
+        },
+        "stop-subagent": {
+          "reason": "the registry build is agy itself since 1.5.29, and agy acp never runs the subagent's command, so the stop has nothing to stop, a row of docs/upstream-agents/antigravity.md",
+          "match": "timed out waiting for the subagent's command"
+        },
+        "stop-early": {
+          "reason": "the registry build is agy itself since 1.5.29, and agy acp sometimes ignores a cancel sent right after the prompt, so the host's kill ends the turn, a row of docs/upstream-agents/antigravity.md",
+          "match": "s to end \\(the host's kill, not the agent\\)"
         }
       }
     },

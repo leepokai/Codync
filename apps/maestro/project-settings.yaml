@@ -15,7 +15,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags project-settings \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, the skill "animate-expo" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - project-settings
@@ -49,6 +48,8 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "Project agent settings"
     centerElement: true
+    # Below the limits card: about nine swipes, slow on the CI emulator.
+    timeout: 60000
 - assertVisible: "Filter files"
 - scrollUntilVisible:
     element: ".*1 not trusted"
@@ -84,7 +85,9 @@ onFlowComplete:
     centerElement: true
 - tapOn: "Filter files"
 - inputText: "anim"
-- assertVisible: "animate-expo"
+# The keyboard covers the sheet's lower half, where Android leaves the rows out of its tree.
+- scrollUntilVisible:
+    element: "animate-expo"
 - assertNotVisible: "write-swift"
 - assertNotVisible: "CLAUDE.md"
 - takeScreenshot: project-settings-filtered

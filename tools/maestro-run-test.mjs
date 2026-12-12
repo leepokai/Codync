@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, planRuns, readFlow, retryCount } from './maestro-run.mjs'
+import { failedFlows, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -38,6 +38,20 @@ const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, '
 assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
 assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
 
+// A flow with a setup script gets a run of its own, after the shared runs and before those that run alone; the script's
+// `-e` line becomes the run's variables.
+const setupFlow = readFlow('# maestro-run: setup chain-continue-setup.mjs\nappId: x\n---\n- launchApp\n')
+assert.equal(setupFlow.setup, 'chain-continue-setup.mjs')
+assert.equal(read.setup, null)
+const withSetup = planRuns([flow({}, false, 'h', true), { ...flow({}, false, 's'), setup: 'x.mjs' }, flow({}, false, 'a')])
+assert.deepEqual(withSetup.map((r) => [r.flows.map((f) => f.file), r.setup]), [[['a'], null], [['s'], 'x.mjs'], [['h'], null]])
+assert.deepEqual(setupEnv('ready\n-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), { CHAIN_IOS: 'abc', CHAIN_ANDROID: 'd-1' })
+// Ready only on a whole line: a chunk that ends mid-line would cut the last value short.
+assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_AND'), false)
+assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
+assert.equal(setupReady('rea'), false)
+assert.equal(setupReady('ready\n'), true)
+
 // What CI narrows: the flows it can't run, one kind of state at a time, a shard.
 assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)
 assert.equal(read.notInCI, false)
@@ -68,4 +82,12 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
   const used = new Set([text, ...scripts.map((s) => readFileSync(join(dir, s), 'utf8'))].flatMap((t) => t.match(/\b[A-Z][A-Z0-9]*_AGENT\b/g) ?? []))
   for (const name of used) assert.ok(f.env[name], `${file}: its scripts start ${name}; name it in the header as -e ${name}="$PWD/host/tests/…"`)
 }
+
+// Each flow's outcome per attempt for the job summary: from the JUnit report; with none, a failed attempt failed them all.
+const junit = '<testsuite><testcase id="a" name="a"></testcase><testcase id="b" name="b"><failure>x</failure></testcase></testsuite>'
+assert.deepEqual(outcomes(['/f/a.yaml', '/f/b.yaml'], junit, false), [{ flow: 'a.yaml', ok: true }, { flow: 'b.yaml', ok: false }])
+assert.deepEqual(outcomes(['/f/a.yaml'], null, true), [{ flow: 'a.yaml', ok: true }])
+assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+
 console.log('maestro-run: ok')

@@ -9,6 +9,7 @@
 //! never woken and never spends.
 
 use crate::hub::Hub;
+use crate::store::Entry;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,13 +17,8 @@ use std::time::Duration;
 const SWEEP_EVERY: Duration = Duration::from_secs(15);
 
 pub fn start(hub: &Arc<Hub>) {
-    // A host that stopped after firing a message but before handing it to its bot left the durable queued
-    // marker. The actors are fresh now, so handing these on once is safe: a message whose turn had started
-    // is already `sent` and is not here.
-    if let Err(error) = dispatch_pending(hub) {
-        tracing::warn!(error = format!("{error:#}"), "couldn't recover scheduled sends");
-        count_deliver_failure(hub, "lookup");
-    }
+    // The fired schedules a previous host stopped on are handed on with the queued messages, in delivery order
+    // (`chat::messages::hand_on_queued`); only the sweep is left to start here.
     let hub = hub.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(SWEEP_EVERY);
@@ -37,25 +33,33 @@ pub fn start(hub: &Arc<Hub>) {
     });
 }
 
-/// Hands on scheduled messages whose durable flip landed before the last host stopped. Called once at
-/// start, while every actor's live queue is empty; the per-entry ID keeps a retry idempotent.
+/// Hands on the fired schedules whose durable flip landed before the last host stopped, in turn order. The start
+/// hands them on with the queued messages instead (`chat::messages::hand_on_queued`), so a fired schedule and a
+/// message queued after it keep their order; this is the same pass on its own, and what the tests drive.
+#[cfg(test)]
 pub fn dispatch_pending(hub: &Arc<Hub>) -> anyhow::Result<()> {
     for entry in hub.store.scheduled_dispatched()? {
-        let Some(row) = hub.store.bot(&entry.bot_id)? else { continue };
-        if row.deleted || row.config.is_group() || !hub.has_actor(&entry.bot_id) {
-            continue;
-        }
-        if let Err(error) = crate::chat::messages::hand_on(hub, &row.config, &entry) {
-            tracing::warn!(
-                bot = %entry.bot_id,
-                entry = %entry.id,
-                error = format!("{error:#}"),
-                "couldn't recover a scheduled message; it stays held for the next start"
-            );
-            count_deliver_failure(hub, "recover");
-        }
+        dispatch_one(hub, &entry);
     }
     Ok(())
+}
+
+/// [`dispatch_pending`] for one fired schedule. A bot that is gone, a group, or an actor that isn't up leaves the
+/// row held for the next start, as any send into a dead chat would.
+pub(crate) fn dispatch_one(hub: &Arc<Hub>, entry: &Entry) {
+    let Ok(Some(row)) = hub.store.bot(&entry.bot_id) else { return };
+    if row.deleted || row.config.is_group() || !hub.has_actor(&entry.bot_id) {
+        return;
+    }
+    if let Err(error) = crate::chat::messages::hand_on(hub, &row.config, entry) {
+        tracing::warn!(
+            bot = %entry.bot_id,
+            entry = %entry.id,
+            error = format!("{error:#}"),
+            "couldn't recover a scheduled message; it stays held for the next start"
+        );
+        count_deliver_failure(hub, "recover");
+    }
 }
 
 /// Fires every scheduled message whose time has come, oldest first. A bot that has an actor gets its
@@ -87,7 +91,7 @@ pub fn sweep(hub: &Arc<Hub>) -> anyhow::Result<()> {
 
 /// A due message that did not go out (`message_schedule_failed`). `error` is a reason code.
 /// The log above keeps the sentence; the event does not, and it carries no id and no name.
-fn count_deliver_failure(hub: &Hub, error: &'static str) {
+pub(crate) fn count_deliver_failure(hub: &Hub, error: &'static str) {
     let properties = serde_json::json!({"stage": "deliver", "error": error});
     crate::analytics::capture(
         hub,
@@ -178,7 +182,7 @@ mod tests {
             );
         }
 
-        fn schedule(&self, text: &str, in_ms: i64) -> crate::store::Entry {
+        fn schedule(&self, text: &str, in_ms: i64) -> Entry {
             let e = crate::chat::messages::save_scheduled(
                 &self.hub,
                 &self.hub.store.bot("b").unwrap().unwrap().config,
@@ -202,7 +206,7 @@ mod tests {
             self.call("send", json!({"botId": "b", "text": text})).await.unwrap();
         }
 
-        fn message(&self, text: &str) -> crate::store::Entry {
+        fn message(&self, text: &str) -> Entry {
             self.hub
                 .store
                 .history("b", i64::MAX, 50)
@@ -222,7 +226,7 @@ mod tests {
         }
 
         /// The newest notice the chat got, once a background answer lands (bounded).
-        async fn notice(&self) -> Option<crate::store::Entry> {
+        async fn notice(&self) -> Option<Entry> {
             for _ in 0..200 {
                 if let Some(notice) = self.hub.store.last_of_kind(&Lane::main("b"), EntryKind::Notice, 0) {
                     return Some(notice);

@@ -281,7 +281,8 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below.
+        // Approval and choice cards from a previous run can't be honored anymore; the queued and fired messages go
+        // on below, in delivery order.
         let expired = self.store.expire_pending()?;
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {

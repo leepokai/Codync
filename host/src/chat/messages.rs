@@ -126,21 +126,39 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     Ok(())
 }
 
-/// At host start, before any actor runs or work is restored: the user's messages the last host left queued behind a
-/// turn. Read this early so a message this host posts and queues itself as it starts (a waiting task's opening
-/// message) isn't handed on a second time by [`hand_on_queued`].
+/// At host start, before any actor runs or work is restored: the user's messages the last host left waiting, in the
+/// order they were made. Read this early so a message this host posts and queues itself as it starts (a waiting
+/// task's opening message) isn't handed on a second time by [`hand_on_queued`].
+///
+/// A schedule that fired before the last host stopped waits in its own outbox (`scheduledFired`), not in
+/// `queued_at_start`; both lists are in delivery order, so they are merged and sorted here. Handing one list on and
+/// then the other would deliver a later message before the earlier one it answers.
 pub fn left_queued(hub: &Hub) -> Vec<Entry> {
-    hub.store.queued_at_start().unwrap_or_else(|error| {
+    let mut waiting = hub.store.queued_at_start().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read the queued messages");
         Vec::new()
-    })
+    });
+    match hub.store.scheduled_dispatched() {
+        Ok(fired) => waiting.extend(fired),
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read the fired schedules");
+            crate::chat::schedule::count_deliver_failure(hub, "lookup");
+        }
+    }
+    waiting.sort_by_key(|e| (e.turn, e.seq));
+    waiting
 }
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed, as every queued message was before.
+/// ended) is marked failed, as every queued message was before. A fired schedule goes through its own outbox path,
+/// which leaves it held for the next start instead of failing it.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     for e in queued {
+        if e.data["scheduledFired"] == true {
+            crate::chat::schedule::dispatch_one(hub, &e);
+            continue;
+        }
         let outcome = hand_on_again(hub, &e);
         if !matches!(outcome, analytics::QueuedRestore::Sent) {
             let mut data = e.data.clone();
@@ -392,7 +410,8 @@ pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
     // turn of the bot's will ever move it, and until then the outbox below can hand it on after a restart.
     data["status"] = "queued".into();
     // The durable outbox mark: if this host stops between the flip and `hand_on`, the next start hands this
-    // message on exactly once from `dispatch_pending` (`queued_at_start` leaves it to that outbox).
+    // message on exactly once from the restart hand-on (`hand_on_queued`, through `schedule::dispatch_one`), which
+    // sorts it with the ordinary queued messages (`queued_at_start` leaves it to this outbox).
     data["scheduledFired"] = true.into();
     // Remove the scheduling fields: the message is an ordinary queued send from here on.
     if let Some(o) = data.as_object_mut() {
@@ -410,8 +429,9 @@ pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
         // Back on its time rather than lost — the sweep tries again — but only while the queued row is
         // still the one we flipped: any write that landed in the failure window — an edit through
         // `Cmd::Hold`, or an unrelated one such as a reaction — moved the rev, so what it wrote stays
-        // (a rev-blind rollback would stomp it) and the entry waits where that write left it until a
-        // host restart expires it. A rollback that fails outright is said, not swallowed.
+        // (a rev-blind rollback would stomp it) and the entry waits where that write left it. A queued row is
+        // no longer expired at start, so the next host hands this stranded `scheduledFired` row on with the
+        // queued messages (`hand_on_queued`). A rollback that fails outright is said, not swallowed.
         if let Err(rollback) = hub.edit_entry(&e.id, |cur| {
             Ok(cur.rev == turned.rev && cur.data["status"] == "queued" && {
                 cur.data = e.data.clone();
@@ -465,5 +485,22 @@ mod tests {
 
         hand_on_queued(&hub, left);
         assert_eq!(hub.store.entry(&id).expect("still there").data["status"], "queued");
+    }
+
+    /// A restart keeps the order messages were made in: a schedule that fired before the host stopped comes before
+    /// a message queued after it, though the two wait in different outboxes (`scheduledFired` and `queued`).
+    #[test]
+    fn a_fired_schedule_is_handed_on_before_a_message_queued_after_it() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let chat = Lane::main("b1");
+        let fired = hub
+            .add_entry(&chat, EntryKind::User, 2, &json!({"text": "fired", "status": "queued", "scheduledFired": true}))
+            .expect("added");
+        let after =
+            hub.add_entry(&chat, EntryKind::User, 3, &json!({"text": "after", "status": "queued"})).expect("added");
+
+        let ids: Vec<String> = left_queued(&hub).into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, [fired.id, after.id], "delivery order across both outboxes");
     }
 }

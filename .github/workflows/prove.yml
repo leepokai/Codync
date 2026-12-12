@@ -6,7 +6,6 @@ name: Prove
 # is never counted as proven (tools/pr-gate.py). `edited`: the title and the `Prove: N/A` line decide the result.
 on:
   pull_request:
-    branches: [dev]
     types: [opened, synchronize, reopened, edited]
 
 # A newer push to the same PR supersedes the run in progress.

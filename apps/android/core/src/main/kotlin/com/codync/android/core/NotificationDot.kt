@@ -18,7 +18,7 @@ enum class NotificationDot(val wire: String, val label: String) {
     @SerialName("needsYou") NeedsYou("needsYou", "Needs you");
 
     /** It goes once the user opens what it is on (white and red); amber waits for an answer. */
-    val clearsOnOpen: Boolean get() = this != NeedsYou
+    val clearsOnOpen: Boolean get() = this == Unread
 
     /** What UI tests find it by (`dot-unread`). */
     val accessibilityId: String get() = "dot-$wire"

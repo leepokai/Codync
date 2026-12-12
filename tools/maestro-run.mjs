@@ -20,7 +20,7 @@
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
 //   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
-// - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`, `PAIRING_URL`) run without it
+// - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
 // - One Maestro process per Mac: the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
 //

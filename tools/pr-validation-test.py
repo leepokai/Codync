@@ -27,6 +27,12 @@ assert mod.checklist_problems(noted) == [], "a note after an item still counts"
 reworded = ticked.replace("- [x] Targets `dev`", "- [x] Aims at `dev`", 1)
 assert mod.checklist_problems(reworded) == [], "an item the template reworded since still counts"
 
+# The title: commit-msg-test.mjs tests the rules, this that they are reached and explained.
+assert mod.title_problems("fix(host): keep the queue", "dev") == []
+assert mod.title_problems("release: 2.61.2", "main") == []
+bad = mod.title_problems("bugfix: keep the queue", "dev")
+assert len(bad) == 1 and "type(scope)" in bad[0] and "Edit the title" in bad[0], bad
+
 # Secrets: built at run time, so this file holds no secret-shaped string for the check itself to find.
 # Fixed rather than random, so a draw without digits never makes the test flaky.
 mixed = "".join(c + d for c, d in zip("aBcDeFgHiJkLmNoPqRsT", "1234567890" * 2))

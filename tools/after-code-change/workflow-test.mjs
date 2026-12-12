@@ -63,6 +63,13 @@ const held = { status: 'not_ready', pr: 9, head, findings: ['unhandled thread u0
 const shipping = { ...answers({ maestro: [] }), 'gate:1': held, 'gate:2': { ...held, status: 'ready', findings: [] }, 'gate-fix': fixed, merge: { status: 'merged', detail: '' } }
 x = await run({ change: 'ours' }, shipping)
 check(x.result.pr?.merged === true, `a thread answered and resolved lets the gate pass on its next read: ${x.result.next}`)
+// The gate holds a title that isn't a Conventional Commit subject: each step that meets it is told what to do with it.
+check(x.prompts['gate:1'].includes('Conventional Commit subject') && x.prompts['gate:1'].includes('each line of its `title_problems`'), 'the gate step titles the pull request and reports a refused title')
+check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step edits a refused title of our own pull request')
+// The reply's opening words are what pr-gate.py matches: the prompt shows them exactly, with no stray backslash.
+check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
+// A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
+check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
 x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
 check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
 

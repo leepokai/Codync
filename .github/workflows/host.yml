@@ -154,7 +154,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50 # covers the 30 min wait for the dev cloud deploy below
     permissions:
       contents: write
       actions: read
@@ -204,7 +204,7 @@ jobs:
       # The dev channel has no latest mark to hold: the version's own folder first, then `latest/`, each with the
       # update manifests last, as on GitHub. A rebuilt version replaces its files (versions are bumped by hand).
       # A dev host never meets an older dev cloud (#741): the channel waits for the newest dev cloud deploy
-      # (cloudflare-deploy.yml, which a push without cloud/ changes skips) and publishes only if it succeeded, so a
+      # (cloudflare-deploy.yml, which runs on every push and retries what an earlier one left) and publishes only if it succeeded, so a
       # failed cloud deploy holds every host upload after it until it is fixed and rerun.
       - name: Wait for the newest dev cloud deploy
         if: github.ref_type == 'branch'

@@ -68,6 +68,11 @@ extension BotStore {
         }
     }
 
+    /// An installed connector's page; the host starts the connector to list its tools (up to a minute and more).
+    func connectorDetails(_ id: String) async throws -> ConnectorDetails {
+        try await ready().connectorDetails(id)
+    }
+
     public func removeConnector(_ id: String) async throws {
         try await ready().removeConnector(id)
         await refreshPlugins()

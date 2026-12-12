@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Posts the Claude review workflow's findings on its pull request (.github/workflows/claude-review.yml).
 
-Env: REPO, NUMBER, HEAD (the reviewed commit), RESULT ({"findings": [{path, line, body}]}), GH_TOKEN.
+Env: REPO, NUMBER, HEAD (the reviewed commit), MODEL (which one reviewed), RESULT ({"findings": [{path, line, body}]}), GH_TOKEN.
 Each finding becomes a review thread (tools/pr-gate.py holds the merge until it is answered): on its line, else on its
 file, else on the change's first file. Then one review marks HEAD as reviewed, where the next run starts from.
 """
@@ -44,7 +44,7 @@ def places(finding, first):
     ]
 
 
-def post(findings, repo, number, head, api=gh):
+def post(findings, repo, number, head, api=gh, model=""):
     pull = f"repos/{repo}/pulls/{number}"
     first = api(f"{pull}/files?per_page=1")[0]["filename"] if findings else None
     for finding in findings:
@@ -59,9 +59,10 @@ def post(findings, repo, number, head, api=gh):
             api(f"{pull}/comments", body={**last, "commit_id": head})
     api(f"{pull}/reviews", body={
         "commit_id": head, "event": "COMMENT",
-        "body": f"{REVIEWED.format(head)}\nClaude reviewed `{head[:8]}`: {len(findings)} finding(s).",
+        "body": f"{REVIEWED.format(head)}\nClaude ({model or 'unknown model'}) reviewed `{head[:8]}`: {len(findings)} finding(s).",
     })
 
 
 if __name__ == "__main__":
-    post(parse(os.environ.get("RESULT", "")), os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"])
+    post(parse(os.environ.get("RESULT", "")), os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"],
+         model=os.environ.get("MODEL", ""))

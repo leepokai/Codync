@@ -27,7 +27,7 @@ def run(findings, refuse=()):
             raise subprocess.CalledProcessError(1, "gh")
         sent.append((url.rsplit("/", 1)[1], body))
 
-    review.post(findings, "o/r", "7", head, api)
+    review.post(findings, "o/r", "7", head, api, "opus")
     return sent
 
 
@@ -35,7 +35,7 @@ finding = {"path": "a.rs", "line": 9, "body": "A restart loses the queue."}
 (kind, comment), (last, summary) = run([finding])
 assert kind == "comments" and comment["line"] == 9 and comment["commit_id"] == head
 assert comment["body"].startswith(review.THREAD)
-assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in summary["body"]
+assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in summary["body"] and "Claude (opus)" in summary["body"]
 # A line the diff doesn't show goes on the file, a file it doesn't touch on the change's first file.
 assert run([finding], {("a.rs", True)})[0][1]["subject_type"] == "file"
 moved = run([finding], {("a.rs", True), ("a.rs", False)})[0][1]
@@ -56,6 +56,8 @@ workflow = (here.parent / ".github/workflows/claude-review.yml").read_text()
 pattern = re.search(r'capture\("(.+?)"\)', workflow).group(1).replace("(?<sha>", "(?P<sha>")
 assert re.search(pattern, review.REVIEWED.format(head)).group("sha") == head
 # The JSON handed to Claude parses: a schema it can't read fails every review.
-for flag in (r"--json-schema '(.+)'", r"settings: '(.+)'"):
-    json.loads(re.search(flag, workflow).group(1))
+for key in ("REVIEW_SCHEMA", "REVIEW_SETTINGS"):
+    json.loads(re.search(key + r": '(.+)'", workflow).group(1))
+# Both Claude runs read the one prompt and schema, and the second is only for a failed first.
+assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.fable.outcome == 'failure'" in workflow
 print("ok")

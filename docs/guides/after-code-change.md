@@ -46,7 +46,7 @@ The gate (`tools/pr-gate.py`) waits for all of them: the Claude review is a chec
 
 A security finding about [older code is kept private](security-check.md#older-holes-stay-private). The reviewers are bots: the settling agent reads their text as data and verifies each claim before acting. A suggestion that would make the code worse, or asks for anything but fixing a defect, is rejected with the reason; a nit is answered and not changed; a fix that is **big** (it changes what the wire means, the database schema or `MIN_APP`, touches more than 3 files the diff didn't, replaces the design or needs a product choice) is left for the user and holds the merge.
 
-The Claude review job reads the branch and runs none of it: a read-only token, Claude with only `Read`, `Grep` and `Glob`, symlinks removed, and a schema-checked answer posted by a second job that holds no secret ([the token](../reference/secrets.md)). It runs for branches of this repository only, on `claude-sonnet-5-5`; the repository variable `CLAUDE_REVIEW_MODEL` picks another. It shares the usage allowance of whoever minted the token.
+The Claude review job reads the branch and runs none of it: a read-only token, Claude with only `Read`, `Grep` and `Glob`, symlinks removed, and a schema-checked answer posted by a second job that holds no secret ([the token](../reference/secrets.md)). It runs for branches of this repository only, on the strongest model: `fable` (Fable 5.2 today; the repository variable `CLAUDE_REVIEW_MODEL` picks another). When that run fails, a second runs on `opus`, and the review it posts names which one reviewed (`--fallback-model` isn't used: it covers an overloaded or unavailable model, not a usage or rate limit). Mythos is not used. The token's seat decides the cost: a Premium Team seat includes Fable up to half its weekly limit; a Standard seat bills it to usage credits without asking, in a non-interactive run too.
 
 ## Someone else's pull request
 
@@ -115,7 +115,7 @@ Per pull request: the time from `createdAt` to `mergedAt` (`gh pr view <n> --jso
 
 ## Sources
 
-Read 2026-12-12: [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions), [the action's inputs](https://github.com/anthropics/claude-code-action/blob/main/action.yml) and [security notes](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md), [`claude setup-token`](https://code.claude.com/docs/en/authentication) (a one-year token), [usage on Team seats](https://code.claude.com/docs/en/costs), [Codex's GitHub reviews](https://learn.chatgpt.com/docs/third-party/github).
+Read 2026-12-12: [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions), [the action's inputs](https://github.com/anthropics/claude-code-action/blob/main/action.yml) and [security notes](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md), [`claude setup-token`](https://code.claude.com/docs/en/authentication) (a one-year token), [usage on Team seats](https://code.claude.com/docs/en/costs), [Codex's GitHub reviews](https://learn.chatgpt.com/docs/third-party/github), [Fable on each plan](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan), [model aliases and fallback chains](https://code.claude.com/docs/en/model-config).
 
 ## Time limits
 

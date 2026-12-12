@@ -154,6 +154,39 @@ async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     assert_eq!(starts(&folder).len(), 1, "no second agent started");
 }
 
+/// The agent's own question (`elicitation/create`) is asked again as its permission request is: a new card, the old
+/// one marked asked again, the answer reaching the agent once.
+#[tokio::test]
+async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) =
+        kept_bot_with(&host, json!({"command": common::fixture_command("elicitation_agent.py", "")})).await;
+    let pending =
+        |e: &Value| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending";
+    host.call("send", json!({"botId": bot, "text": "ASK_CHOICE"})).await;
+    let first = wait_for(&host, &bot, "the question", pending).await;
+
+    host.restart(|_| {}).await;
+    let again = wait_for(&host, &bot, "the question again", pending).await;
+    assert_ne!(again["id"], first["id"], "a new card");
+    let history = entries(&host, &bot).await;
+    let old = history.iter().find(|e| e["id"] == first["id"]).expect("the first card is in the chat");
+    assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
+    host.call("respondDecision", json!({"entryId": again["id"], "option": "sqlite"})).await;
+    wait_for(&host, &bot, "the answer reaches the agent", says("Reply:")).await;
+    idle(&host, &bot).await;
+    let replies: Vec<Value> = std::fs::read_to_string(folder.join("responses.jsonl"))
+        .expect("the agent logged its reply")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    assert_eq!(replies.len(), 1, "the answer reached the agent once: {replies:?}");
+    assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
+}
+
 /// A host that crashes keeps no agent, so nothing asks its card again: it is plainly expired, and the turn resumes.
 #[tokio::test]
 async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {

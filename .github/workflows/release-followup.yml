@@ -2,14 +2,14 @@ name: Release follow-up
 
 # What a person (or an agent polling for an hour) used to do after a release PR merged into main:
 # - every push to main goes back into dev, and the merged release branch is deleted;
-# - a release run (host, desktop, phone submits, release gate) that fails opens an issue.
+# - a release run (main's deploy and tagging, host, desktop, phone submits, release gate) that fails opens an issue.
 # A conflict going back into dev opens an issue too: that is the one case that needs someone.
 # Why it is built this way: docs/guides/development.md#after-the-merge
 on:
   push:
     branches: [main]
   workflow_run: # zizmor: ignore[dangerous-triggers] -- runs no code of the run: it only opens an issue, for this repository's own runs
-    workflows: ["codync-host", "Release desktop", "Submit iOS", "Submit Android", "Release gate"]
+    workflows: ["Cloudflare deploy", "Auto Tag", "codync-host", "Release desktop", "Submit iOS", "Submit Android", "Release gate"]
     types: [completed]
 
 permissions:
@@ -75,13 +75,15 @@ jobs:
             git push --force-with-lease="$branch:$head" origin ":$branch" || echo "::warning::$branch was not deleted: already gone, or it has moved"
           done
 
-  # The runs of a version tag (head_branch is the tag); dev's and pull requests' runs are theirs to watch. The release
-  # gate is not a tag's run (it follows the uploads and updates `latest` on the default branch): any failure of it counts.
+  # The runs of a version tag (head_branch is the tag), and main's deploy and tagging, without which no tag run ever
+  # starts; dev's and pull requests' runs are theirs to watch. The release gate is not a tag's run (it follows the
+  # uploads and updates `latest` on the default branch): any failure of it counts.
   release-run-failed:
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       ((startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.event == 'push') ||
+      (contains(fromJSON('["Cloudflare deploy", "Auto Tag"]'), github.event.workflow_run.name) && github.event.workflow_run.head_branch == 'main') ||
       github.event.workflow_run.name == 'Release gate')
     runs-on: ubuntu-latest
     permissions:
@@ -94,8 +96,8 @@ jobs:
           TAG: ${{ github.event.workflow_run.head_branch }}
           URL: ${{ github.event.workflow_run.html_url }}
         run: |
-          # The gate's runs sit on the default branch, not a tag: no tag in its title.
-          if [ "$WORKFLOW" = "Release gate" ]; then title="$WORKFLOW failed"; else title="$WORKFLOW failed for $TAG"; fi
+          # The gate's, the deploy's and the tagging's runs sit on main, not a tag: no tag in their title.
+          if [ "$WORKFLOW" = "Release gate" ] || [ "$TAG" = main ]; then title="$WORKFLOW failed"; else title="$WORKFLOW failed for $TAG"; fi
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Failed again: $URL"

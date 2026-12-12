@@ -9,6 +9,16 @@ export async function readPicked(files: File[]): Promise<PickedFile[]> {
 }
 
 /**
+ * What a paste into the message field does with files. `Files` with no DOM files can still be a copied file the
+ * computer reads itself; text with no files is the field's own paste. When both are there, the hook attaches the
+ * files and the field still inserts the text.
+ */
+export function pasteOutcome(types: readonly string[], text: string): 'none' | 'attach' | 'attach-and-text' {
+  if (!types.includes('Files')) return 'none'
+  return text ? 'attach-and-text' : 'attach'
+}
+
+/**
  * ⌘V with files: the computer's own clipboard (real names and contents) when it has them, else the files the
  * paste event held. `held` must be taken while the event runs: its clipboard data is empty once it ends.
  */

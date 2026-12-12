@@ -51,6 +51,17 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    /// Files pasted into a desktop message box. `text` is only for a mixed paste: whether the pasted text stayed in
+    /// the field, never the text itself.
+    ComposerFilesPasted {
+        from: PasteFrom,
+        files: u32,
+        outcome: PasteOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PasteFailure>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<PasteText>,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -425,6 +436,46 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a paste into a message box came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteFrom {
+    Field,
+    Menu,
+    #[serde(other)]
+    Other,
+}
+
+/// How a file paste ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteOutcome {
+    Attached,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why no pasted file was added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteFailure {
+    Unreadable,
+    TooLarge,
+    #[serde(other)]
+    Other,
+}
+
+/// What a mixed paste did with its text; never the text itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteText {
+    Kept,
+    Lost,
     #[serde(other)]
     Other,
 }
@@ -1011,6 +1062,10 @@ mod tests {
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 1, "outcome": "attached", "text": "kept"}),
+                Event::ComposerFilesPasted,
+            ),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,

@@ -305,7 +305,15 @@ impl Requests {
         state.paused.remove(bot);
         state.answering.remove(bot);
         state.control.remove(bot);
-        state.approval_wakes.remove(bot);
+        // An approved send that could not go in this turn (a full sender queue, a notice that could not be saved)
+        // leaves its permit waiting. Keep the wake's epoch with it so a later reply or report turn of the same chain
+        // can spend that approval; the epoch still fences off an older wake after review was turned off and on.
+        // A spent or dropped permit has no wake to keep.
+        let wake_is_live =
+            state.permits.get(bot).is_some_and(|permit| state.approval_wakes.get(bot) == Some(&permit.approved_epoch));
+        if !wake_is_live {
+            state.approval_wakes.remove(bot);
+        }
     }
 
     /// The user sent `actor` a message: that actor's review and permit belong to the message before it, and no
@@ -1049,6 +1057,57 @@ mod tests {
         assert_eq!(requests.claim_approved_send("a", "a", Some(4), "to", "text").unwrap(), Claimed::Ready(refusal));
         assert_eq!(requests.0.locked().messages, 4);
         assert_eq!(requests.claim_approved_send("a", "a", Some(4), "to", "text").unwrap(), Claimed::None);
+    }
+
+    /// An approval whose send could not go in its wake's turn (the sender queue was full, or the notice could not be
+    /// saved) keeps its permit. Ending that turn must not strand it: a later reply or report turn of the same chain
+    /// sends the approved letter. The wake's epoch stays with the unspent permit, so an old wake still cannot spend
+    /// an approval made after review was turned off and on.
+    #[test]
+    fn an_unspent_approval_survives_the_end_of_its_wake_turn() {
+        let requests = Requests::default();
+        requests.set_review_on(true);
+        requests.start_turn("a", 8);
+        let refusal = requests.open_review("a", 8, "text", "to").unwrap();
+        let epoch = requests.enabled_review_epoch().unwrap();
+        requests.approve(refusal).unwrap();
+        assert!(requests.start_approval_wake("a", refusal, epoch));
+        // The sender's waitingRequests is full: the approved send takes no queue place and keeps its permit.
+        for _ in 0..4 {
+            requests.reserve_message("a", Some(4)).unwrap();
+        }
+        let error = requests.claim_approved_send_within("a", "a", Some(4), None, "to", "text").unwrap_err();
+        assert!(matches!(error.downcast_ref(), Some(Full(4))), "{error}");
+        assert_eq!(requests.current_permit("a").unwrap(), refusal);
+        for _ in 0..4 {
+            requests.release_message("a");
+        }
+        requests.end_turn("a");
+
+        // The reply/report turn that follows does not start another approval wake; the delivered approval is still
+        // the one the lead gave, and its letter is the one that goes.
+        requests.start_turn("a", 8);
+        assert_eq!(
+            requests.claim_approved_send_within("a", "a", Some(4), None, "to", "text").unwrap(),
+            Claimed::Ready(refusal),
+            "the later turn must be able to send the approved letter"
+        );
+    }
+
+    /// The other way a delivered approval stays unspent in its wake's turn: the approved letter's notice could not
+    /// be saved, so the permit went back. It must survive the turn's end the same way.
+    #[test]
+    fn a_restored_approval_survives_the_end_of_its_wake_turn() {
+        let (requests, refusal) = a_refused_letter_approved_and_claimed();
+        assert!(requests.restore_unsent_permit("a", refusal));
+        requests.end_turn("a");
+
+        requests.start_turn("a", 8);
+        assert_eq!(
+            requests.claim_approved_send_within("a", "a", None, None, "to", "text").unwrap(),
+            Claimed::Ready(refusal),
+            "the later turn must be able to send the approved letter"
+        );
     }
 
     #[test]

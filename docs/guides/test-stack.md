@@ -198,7 +198,7 @@ macOS runners are scarce (five at once, queues of an hour or more) and [after-co
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
 - `desktop-e2e.yml`: the host and the shards run on `ubuntu-24.04` for a PR into `dev` and on macOS for a release PR, the nightly and manual runs. A Linux run has no System Events, so its specs that need it skip there, and so do `window-minimum.spec.ts` and `window-recovery.spec.ts`, which fail on Linux (the page ends 27px short of the window's minimum height; the app doesn't come back from a crashed page): open bugs, caught on macOS only until fixed.
 
-A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and into `main` also requires the iPhone's (`RELEASE_CHECKS`).
+A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires the [Prove check](#the-prove-check) on a `fix:` PR into `dev` and the iPhone's checks into `main` (`RELEASE_CHECKS`).
 
 ### Stand-in agents
 

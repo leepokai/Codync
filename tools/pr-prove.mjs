@@ -11,12 +11,14 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { classify } from './after-code-change/plan.mjs'
+import { RULES } from './after-code-change/plan.mjs'
 
 const TOOLS = dirname(fileURLToPath(import.meta.url))
 // Files the tests need that the shared classifier doesn't count as unit tests.
 const SUPPORT = /^(cloud|relay|private-relay|discord)\/test\/|^apps\/desktop\/src\/shared\/test-support\/|^tools\/.*-test\.(mjs|py)$/
-const isTest = (path) => classify(path).area === 'unit-tests' || SUPPORT.test(path)
+// The classifier's own unit-test pattern, not `classify`: an earlier rule (desktop main, the wire) would hide a test.
+const UNIT = RULES.find((r) => r.area === 'unit-tests').test
+const isTest = (path) => UNIT.test(path) || SUPPORT.test(path)
 const DOCS = /^docs\/|\.mdx?$/
 
 // A compile or load error is not a failing test: nothing ran against the old code.
@@ -50,7 +52,7 @@ export const withInlineTests = (base, head) => {
 /** The test run one changed file belongs to: {runner, dir, target, name}, or null when no runner here takes it. */
 export const testRun = (path, read, exists) => {
   let m
-  if ((m = path.match(/^apps\/desktop\/((src|tools)\/.+\.test\.(ts|mjs))$/))) return { runner: 'desktop', dir: 'apps/desktop', name: m[1] }
+  if ((m = path.match(/^apps\/desktop\/((src|tools)\/.+\.test\.(ts|mjs)|e2e\/[^/]+\.test\.ts)$/))) return { runner: 'desktop', dir: 'apps/desktop', name: m[1] }
   if ((m = path.match(/^apps\/android\/(core|design|app)\/src\/test\/.+?([^/]+)\.kt$/))) {
     return { runner: 'android', dir: 'apps/android', target: m[1] === 'core' ? ':core:test' : `:${m[1]}:testDebugUnitTest`, name: `*${m[2]}` }
   }
@@ -185,6 +187,10 @@ const putBack = (repo, restore) => {
   }
 }
 
+/** The npm folders among the runs whose dependencies the second run changes. */
+export const reinstall = (runs, restore) =>
+  [...new Set(runs.map((r) => r.dir))].filter((dir) => restore.some((r) => r.path === `${dir}/package.json` || r.path === `${dir}/package-lock.json`))
+
 const block = (title, text) => `${title}\n\n~~~text\n${text}\n~~~\n`
 
 /** Both runs: {state, report}. */
@@ -195,7 +201,15 @@ const prove = (repo) => {
   if (!list.length) return { state: 'unprovable', report: 'No test this check can run changed (iOS, UI-only and end-to-end tests are not run here).\n' }
   const first = list.map((c) => execute(repo, c))
   putBack(repo, restore)
-  const second = list.map((c, i) => (first[i].result === 'passed' ? execute(repo, c) : { result: 'broken', output: '' }))
+  // Cargo and gradle rebuild from what is there; npm runs whatever is installed.
+  const failed = new Map(reinstall(list, restore).flatMap((dir) => {
+    const run = spawnSync('npm', ['ci'], { cwd: join(repo, dir), encoding: 'utf8', maxBuffer: 64 << 20, env: childEnv() })
+    return run.status === 0 ? [] : [[dir, `npm ci with the base's dependencies failed:\n${run.stderr ?? run.error?.message}`]]
+  }))
+  const second = list.map((c, i) => {
+    if (first[i].result !== 'passed') return { result: 'broken', output: '' }
+    return failed.has(c.dir) ? { result: 'broken', output: failed.get(c.dir) } : execute(repo, c)
+  })
   const report = list.map((c, i) => {
     return [`### ${c.title} (in \`${c.dir}\`)`, block(`With the fix: **${first[i].result}**`, telling(first[i].output)),
       second[i].output ? block(`Without the fix: **${second[i].result}**`, telling(second[i].output)) : ''].join('\n\n')

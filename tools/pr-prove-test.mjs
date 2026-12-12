@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commands, outcome, rustTests, testRun, verdict, waiver, withInlineTests } from './pr-prove.mjs'
+import { commands, outcome, reinstall, rustTests, testRun, verdict, waiver, withInlineTests } from './pr-prove.mjs'
 
 const source = `fn a() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn keeps_order() {}\n    #[tokio::test(flavor = "multi_thread")]\n    #[ignore]\n    async fn times_out() {}\n}\n`
 assert.deepEqual(rustTests(source), ['keeps_order', 'times_out'])
@@ -24,6 +24,9 @@ assert.equal(run('host/crates/agent/src/acp/tests.rs').target, '--manifest-path 
 assert.equal(run('apps/android/core/src/test/kotlin/com/codync/WorkTest.kt').target, ':core:test')
 assert.equal(run('apps/ios/Kit/Tests/CodyncKitTests/WorkTests.swift'), null)
 assert.equal(run('host/tests/fixtures/work_agent.py'), null)
+assert.equal(run('apps/desktop/e2e/fixture-command.test.ts').name, 'e2e/fixture-command.test.ts')
+assert.equal(run('apps/desktop/e2e/work.spec.ts'), null)
+assert.deepEqual(reinstall([{ dir: 'cloud' }, { dir: 'apps/desktop' }], [{ path: 'cloud/package-lock.json' }]), ['cloud'])
 assert.equal(commands([run('apps/desktop/src/shared/a.test.ts'), run('apps/desktop/src/shared/b.test.ts')]).length, 1)
 
 assert.equal(outcome('rust', 101, 'error[E0425]: cannot find function\nerror: could not compile `codync-host`'), 'broken')
@@ -82,5 +85,25 @@ got = check(loads, { ...added, body: 'Prove: N/A: new function' })
 assert.equal(got.status, 0)
 assert.match(got.summary, /the author's reason: new function/)
 assert.equal(got.output, 'proven=false\n')
+
+// A desktop main-process fix: its test is one, whatever tier the classifier gives the folder.
+const scratch = mkdtempSync(join(tmpdir(), 'codync-prove-'))
+try {
+  const git = (...args) => execFileSync('git', ['-C', scratch, '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'core.hooksPath=/dev/null', ...args])
+  const write = (path, text) => { mkdirSync(dirname(join(scratch, path)), { recursive: true }); writeFileSync(join(scratch, path), text) }
+  git('init', '-q')
+  write('apps/desktop/src/main/channel/up.ts', 'export const up = false\n')
+  git('add', '-A')
+  git('commit', '-qm', 'base')
+  write('apps/desktop/src/main/channel/up.ts', 'export const up = true\n')
+  write('apps/desktop/src/main/channel/up.test.ts', "import assert from 'node:assert/strict'\nimport { up } from './up.ts'\nassert.equal(up, true)\n")
+  git('add', '-A')
+  git('commit', '-qm', 'fix')
+  const out = spawnSync('node', [script, 'run', scratch], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: '' } })
+  assert.equal(out.status, 0, out.stdout)
+  assert.match(out.stdout, /✅ Proven/)
+} finally {
+  rmSync(scratch, { recursive: true, force: true })
+}
 
 console.log('pr-prove: ok')

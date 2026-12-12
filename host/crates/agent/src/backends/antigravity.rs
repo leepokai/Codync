@@ -320,6 +320,34 @@ pub fn ready(init: &Value) -> bool {
     loaded && resumed && listed
 }
 
+/// Which server the registry build is (`agent_server_started`'s `registry_build`, an analytics category).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistryBuild {
+    /// The `agy` CLI itself (1.5.29 on): started like `agy acp` ([`prepare`]).
+    Cli,
+    /// The older `.par` server, started with its own command.
+    Par,
+}
+
+impl RegistryBuild {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Par => "par",
+        }
+    }
+
+    fn of_args(args: &str) -> Self {
+        if registry_cli_args(args).is_some() { Self::Cli } else { Self::Par }
+    }
+}
+
+/// Which server the registry's current `antigravity-acp` build for this platform is, when it has one.
+pub fn registry_build() -> Option<RegistryBuild> {
+    let agent = registry::agent("antigravity-acp")?;
+    registry::binary_args(&agent).map(|args| RegistryBuild::of_args(&args))
+}
+
 /// The registry build exists only for platforms with a downloadable binary.
 /// An agent with no binary for this platform must not be offered as a build.
 pub fn registry_build_available() -> bool {
@@ -446,6 +474,8 @@ mod tests {
         assert_eq!(cmd.args, "--process-per-session");
         assert_eq!(registry_cli_args("acp"), Some(""));
         assert_eq!(registry_cli_args("acpx --flag"), None);
+        assert_eq!(RegistryBuild::of_args("acp --process-per-session"), RegistryBuild::Cli);
+        assert_eq!(RegistryBuild::of_args(""), RegistryBuild::Par);
         assert_eq!(prepare(Server::Custom, cli.clone(), &profile("/tmp/slot")).expect("kept"), cli);
     }
 

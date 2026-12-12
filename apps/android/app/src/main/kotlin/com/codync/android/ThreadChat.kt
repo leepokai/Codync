@@ -141,9 +141,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }
     val answered = shown
     val pr = if (answered != null && answered.second == task.pr) answered.first.pr else task.pr
-    DisposableEffect(threadId) {
-        threadId?.let(store::watchThread)
-        onDispose { threadId?.let(store::closeThread) }
+    DisposableEffect(bot.id, threadId) {
+        threadId?.let { store.watchThread(bot.id, it) }
+        onDispose { threadId?.let { store.closeThread(bot.id, it) } }
     }
     // Read only while its tab shows: a notification opens another bot's chat on the Bots tab, the Threads tab staying composed.
     val onScreen = LocalTabShown.current
@@ -185,6 +185,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }
     var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    // A thread's chat shows the bot's own rows too (what it put there), so a stored stub opens here as it does there.
+    StoredMessages(store) {
     // Over the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
     val top = if (inDetails) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The header's bottom: it grows with a plan's lines under the title.
@@ -259,6 +261,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
+    }
 }
 
 /**
@@ -301,7 +304,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val own = entry.botId != bot.id
     val saved = entry.savedPlan
     when {
-        own && entry.id == toldId -> FoldedText("What it was told", entry.text)
+        own && entry.id == toldId -> FoldedText("What it was told", entry.stubLabel())
         // A plan thread's save: one compact row that opens that version.
         own && saved != null -> PlanNotice(entry.text, "doc.text") { openPlan(saved.version) }
         // What the host told it later (a new brief) reads as a quote, not as something the user typed.
@@ -313,7 +316,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                     Text(fill(tr("From thread {name}"), "name" to title), style = Type.footnote, color = Palette.tertiary)
                 }
             }
-            SelectionContainer { Text("“${entry.text}”", style = Type.subheadline, color = Palette.secondary) }
+            SelectionContainer { Text("“${entry.stubLabel()}”", style = Type.subheadline, color = Palette.secondary) }
         }
         own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
             // A plan opened from the chat: the chat's last messages, folded above its topic.

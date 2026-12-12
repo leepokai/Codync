@@ -195,6 +195,7 @@ async fn a_new_session_stops_the_running_turn_and_the_queued_message_opens_it() 
     let host = Host::start().await;
     let bot = host.fixture_bot("Fresh", "steer_agent.py", "plain 30").await;
     let (_, second) = queue_behind_a_turn(&host, &bot).await;
+    assert_eq!(status(&host, &bot, &second).await, "queued");
     host.call("newSession", json!({"botId": bot})).await;
     eventually("the queued message started its own turn", Duration::from_secs(20), async || {
         host.requests(&bot, "session/prompt").len() == 2
@@ -204,13 +205,18 @@ async fn a_new_session_stops_the_running_turn_and_the_queued_message_opens_it() 
     assert_eq!(host.requests(&bot, "session/new").len(), 2, "the queued message runs in the new session");
     let prompt = &host.requests(&bot, "session/prompt")[1]["params"]["prompt"][0]["text"];
     assert!(prompt.as_str().unwrap().contains("second"), "{prompt}");
-    // The queued message moved below the New session divider (a new entry; the old one is taken back), and ran there.
-    assert!(gone(&host, &bot, &second).await, "the message left its place above the divider");
-    let chat = entries(&host, &bot).await;
-    let divider = chat.iter().position(|e| e["data"]["newSession"] == true).expect("a New session divider");
-    let moved = chat.iter().position(|e| e["data"]["text"] == "second").expect("the queued message is in the chat");
-    assert!(moved > divider, "the queued message sits below the divider");
-    assert_eq!(chat[moved]["data"]["status"], "sent");
+    // A new session rewrites the queued message below the divider and removes the copy above it.
+    let shown = entries(&host, &bot).await;
+    let moved = shown
+        .iter()
+        .position(|e| e["kind"] == "user" && e["data"]["text"] == "second")
+        .expect("the queued message is still in the chat");
+    shown[..moved]
+        .iter()
+        .rposition(|e| e["data"]["newSession"] == true)
+        .expect("a New session divider above the queued message");
+    assert_eq!(shown[moved]["data"]["status"], "sent");
+    assert!(gone(&host, &bot, &second).await, "the copy from before the divider was removed");
     host.call("stop", json!({"botId": bot})).await;
 }
 

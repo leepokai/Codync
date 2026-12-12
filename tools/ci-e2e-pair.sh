@@ -9,7 +9,13 @@ host="$root/host/target/debug/codync-host"
 # The port tools/ci-e2e-host.sh (or a worktree's sandbox) wrote.
 port=$(jq -r .port "$CODYNC_HOME/sandbox.json")
 pair() {
-  PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl)
+  # The host can miss `pair`'s 20-second answer while the runner is busy (a simulator booting): ask again.
+  PAIRING_URL=
+  for _ in 1 2 3; do
+    PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl) && [ -n "$PAIRING_URL" ] && break
+    sleep 5
+  done
+  [ -n "$PAIRING_URL" ] || { echo "No pairing link from the host on port $port." >&2; return 1; }
   export PAIRING_URL
   # A computer in no account asks before a phone comes in. Answer as a person would, not at once: the flow first checks
   # the phone shows what to compare, which is gone the moment the computer says yes (it waits 90 seconds).

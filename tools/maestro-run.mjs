@@ -134,7 +134,7 @@ function rebootSimulators(ids) {
   if (process.platform !== 'darwin') return
   const known = Object.values(JSON.parse(output('xcrun', ['simctl', 'list', 'devices', '-j'])).devices).flat()
   for (const id of ids.filter((id) => known.some((d) => d.udid === id))) {
-    console.log(`\n== Maestro wrote no report: booting simulator ${id} again`)
+    console.log(`\n== Maestro's driver is gone: booting simulator ${id} again`)
     spawnSync('xcrun', ['simctl', 'shutdown', id], { stdio: 'inherit' })
     spawnSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { stdio: 'inherit' })
   }

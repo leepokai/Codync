@@ -127,7 +127,7 @@ hidden paths; a sandboxed bot's dev servers start under the same policy.
 **Plan threads**: on a computer whose probe is usable, a plan thread runs its agent in its normal mode under
 `PlanReadOnly`; the gate keeps answering requests (outside actions: `git push`, `gh` writes, network writes) but the
 command allow list and the throwaway copy are no longer needed there. On an unsupported computer (Windows, Linux
-without Landlock) the current holds stay (`codync_agent::readonly`), Antigravity no longer picking its `plan` mode.
+with neither bubblewrap nor Landlock) the current holds stay (`codync_agent::readonly`), Antigravity no longer picking its `plan` mode.
 
 **Analytics**: `sandbox_started` (backend, kind: `plan`/`side`/`bot`, support), `sandbox_start_failed` (category),
 `sandbox_lock_restored` (count; Linux), `bot_updated` with `sandbox`; the Antigravity `save_plan` bug keeps a failure

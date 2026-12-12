@@ -31,6 +31,7 @@ mod files;
 mod fork;
 mod held;
 mod inflight;
+mod kimi_env;
 mod launch;
 mod lifecycle;
 mod modes;

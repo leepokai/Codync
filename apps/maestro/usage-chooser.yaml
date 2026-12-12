@@ -49,7 +49,7 @@ onFlowComplete:
     commands:
       - swipe:
           from:
-            text: "Reorder ${output.dragged}"
+            text: "Reorder ${output.dragged}(,.*)?"
           direction: DOWN
           duration: 1500
 - runFlow:

@@ -21,9 +21,9 @@ onFlowComplete:
       platform: iOS
     commands:
       - runScript: icon-badge.js
+      # Started afresh: left running, the app stays on the screen the flow before left it on (a chat hides the tabs).
       - launchApp:
           appId: com.pokai.Codync.ios.dev
-          stopApp: false
           permissions:
             notifications: allow
           arguments:

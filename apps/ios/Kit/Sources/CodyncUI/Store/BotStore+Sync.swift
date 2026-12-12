@@ -159,6 +159,7 @@ extension BotStore {
             windowFloors[id] = nil
             bump(r)
             if selection == id { selection = nil }
+            onBotDeleted?(id)
             onRosterChanged?()
         case let .entry(e):
             if Self.isOutsideLoadedWindow(e, floor: windowFloors[e.botId], held: entries[e.botId]?.contains { $0.id == e.id } == true) {

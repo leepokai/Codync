@@ -62,6 +62,22 @@ private let refused = ConnectorHealth(state: .rejected, status: 401, error: "The
     #expect(ConnectionLines(installed: connector(), details: fine, loading: false).head == "Connected")
 }
 
+@Test func aFailedDetailsRequestIsAProblemNotConnected() {
+    let failed = ConnectionLines(installed: connector(), details: nil, loading: false, requestError: "timed out")
+    #expect(failed == ConnectionLines(head: "Connection problem", detail: "timed out"))
+    #expect(ConnectionLines(installed: connector(), details: nil, loading: true, requestError: "timed out").head == "Checking…")
+    let refusedLines = ConnectionLines(installed: connector(keys: ["K"], needsReconnect: true), details: nil, loading: false, requestError: "timed out")
+    #expect(refusedLines.head == "Needs reconnecting")
+}
+
+@Test func aReconnectSignInFinishesOnlyOnceTheRefusalIsCleared() {
+    #expect(!connector(auth: "signedIn", needsReconnect: true).signInFinished)
+    #expect(connector(auth: "signedIn", needsReconnect: false).signInFinished)
+    #expect(connector(auth: "signedIn").signInFinished)
+    #expect(!connector(auth: "signedOut", needsReconnect: false).signInFinished)
+    #expect(!connector(auth: "none").signInFinished)
+}
+
 @Test func theSetupCardNamesTheInstallAndTheSignIn() throws {
     let d = try details(#"""
     {"id":"c1","name":"A","source":"registry","registryName":"io.example/a","signIn":"oauth","keys":[],"auth":"signedIn",

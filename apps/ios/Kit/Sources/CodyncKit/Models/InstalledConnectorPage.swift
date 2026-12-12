@@ -111,6 +111,10 @@ public extension InstalledConnector {
     /// Whether bots can't use it until it is reconnected: the server refused its key, or its sign-in ended.
     var needsReconnecting: Bool { needsReconnect == true || needsSignIn }
 
+    /// Whether a sign-in started from Reconnect went through: signed in, and no longer refused (the host clears the
+    /// refusal when a sign-in finishes). A host without `needsReconnect` only says signed in.
+    var signInFinished: Bool { auth == "signedIn" && needsReconnect != true }
+
     /// What the library row's Reconnect does, read from the list alone.
     var reconnectAction: ReconnectAction {
         if auth == "signedIn" || auth == "signedOut" { return .signIn }
@@ -131,8 +135,9 @@ public struct ConnectionLines: Equatable, Sendable {
     public var detail: String?
     public var reconnect: ReconnectAction?
 
-    /// `installed`: the library's entry, shown at once; `details`: the page's, once loaded.
-    public init(installed: InstalledConnector?, details: ConnectorDetails?, loading: Bool) {
+    /// `installed`: the library's entry, shown at once; `details`: the page's, once loaded; `requestError`: why asking
+    /// for `details` failed, a problem even when nothing is recorded.
+    public init(installed: InstalledConnector?, details: ConnectorDetails?, loading: Bool, requestError: String? = nil) {
         let health = details?.health ?? installed?.health
         if details?.needsReconnect ?? installed?.needsReconnecting ?? false {
             head = "Needs reconnecting"
@@ -141,7 +146,7 @@ public struct ConnectionLines: Equatable, Sendable {
         } else if loading && details == nil {
             head = "Checking…"
             detail = nil
-        } else if let error = details?.error ?? (health?.state == .failed ? health?.error : nil) {
+        } else if let error = details?.error ?? requestError ?? (health?.state == .failed ? health?.error : nil) {
             head = "Connection problem"
             detail = error
         } else {

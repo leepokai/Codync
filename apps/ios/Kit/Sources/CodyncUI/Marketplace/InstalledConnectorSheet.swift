@@ -5,21 +5,23 @@ import SwiftUI
 /// sign-in ended or its key was refused), how it was set up, the tools a fresh start lists, its last error, and
 /// Remove. Opening it asks the host for `connectorDetails`, which starts the connector, so the tools come in later.
 /// The desktop's InstalledConnectorPage.tsx, Android's InstalledConnectorPage.kt and the terminal UI show the same.
+/// Its state and the host requests live in `InstalledConnectorPageModel`; this renders it and sends intents.
 struct InstalledConnectorSheet: View {
-    let id: String
-    @Environment(BotStore.self) private var model
+    @State private var page: InstalledConnectorPageModel
     @Environment(\.dismissModal) private var dismiss
     private let signInFlow = ConnectorSignInFlow()
-    @State private var details: ConnectorDetails?
-    @State private var loading = true
-    @State private var busy = false
-    @State private var error: String?
     @State private var editingKeys: InstalledConnector?
     @State private var removing = false
 
-    private var installed: InstalledConnector? { model.installedConnectors.first { $0.id == id } }
-    private var name: String { details?.name ?? installed?.name ?? "" }
-    private var lines: ConnectionLines { ConnectionLines(installed: installed, details: details, loading: loading) }
+    init(id: String, store: BotStore) {
+        _page = State(initialValue: InstalledConnectorPageModel(id: id, store: store))
+    }
+
+    private var details: ConnectorDetails? { page.details }
+    private var loading: Bool { page.loading }
+    private var busy: Bool { page.busy }
+    private var installed: InstalledConnector? { page.installed }
+    private var name: String { page.name }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,14 +29,14 @@ struct InstalledConnectorSheet: View {
             form
         }
         .background(Palette.background)
-        .task { await load() }
+        .task { await page.load() }
         .signInCodeDialog(signInFlow.codePrompt)
         .codyncSheet(item: $editingKeys) { c in
-            ConnectorCredentialEditor(connector: c) { Task { await reload() } }
+            ConnectorCredentialEditor(connector: c) { Task { await page.keySaved() } }
         }
         .confirmation(L10n.fill(L10n.tr("Remove {name}?"), ["name": name]), isPresented: $removing,
                       message: "Bots lose this connector, and the keys saved for it are deleted.") {
-            [DialogAction("Remove", destructive: true) { remove() }]
+            [DialogAction("Remove", destructive: true) { page.remove { dismiss() } }]
         }
     }
 
@@ -48,7 +50,7 @@ struct InstalledConnectorSheet: View {
                 CardSection("Setup") { checking("Checking…") }
             }
             if details != nil || loading { tools }
-            if let last = LastError(installed: installed, details: details) { lastError(last) }
+            if let last = page.lastError { lastError(last) }
             CardSection {
                 Button(L10n.tr("Remove"), role: .destructive) { withAnimation(Motion.layout) { removing = true } }
                     .buttonStyle(.plain)
@@ -73,7 +75,7 @@ struct InstalledConnectorSheet: View {
 
     private var connection: some View {
         CardSection("Connection") {
-            let lines = lines
+            let lines = page.lines
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr(lines.head)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
@@ -89,7 +91,7 @@ struct InstalledConnectorSheet: View {
                     .buttonStyle(.primary)
                     .disabled(busy)
             }
-            if let error {
+            if let error = page.actionError {
                 Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled)
             }
         }
@@ -150,60 +152,8 @@ struct InstalledConnectorSheet: View {
         }
     }
 
-    // MARK: Actions
-
-    private func load() async {
-        loading = true
-        details = nil
-        do {
-            let loaded = try await model.connectorDetails(id)
-            details = loaded
-            error = nil
-            // Its check may have just recorded a refused key: the library's row follows.
-            if loaded.needsReconnect != (installed?.needsReconnecting ?? false) { await model.refreshPlugins() }
-        } catch is CancellationError {
-            return
-        } catch {
-            self.error = error.localizedDescription
-        }
-        loading = false
-    }
-
-    /// After a reconnect: the library's list and this page again.
-    private func reload() async {
-        await model.refreshPlugins()
-        await load()
-    }
-
     private func reconnect(_ action: ReconnectAction) {
-        switch action {
-        case .signIn:
-            run { if try await signInFlow.signIn(id) { await reload() } }
-        case .enterKeys:
-            editingKeys = installed
-        case .checkAgain:
-            Task { await reload() }
-        }
-    }
-
-    private func remove() {
-        run {
-            try await model.removeConnector(id)
-            dismiss()
-        }
-    }
-
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        busy = true
-        error = nil
-        Task {
-            do {
-                try await work()
-            } catch {
-                self.error = error.localizedDescription
-            }
-            busy = false
-        }
+        if page.reconnect(action, signIn: { [signInFlow] in try await signInFlow.signIn($0) }) { editingKeys = installed }
     }
 }
 

@@ -59,12 +59,13 @@ extension BotStore {
     }
 
     /// Waits while the user signs in in the computer's browser (the host catches the return).
-    /// A connector set up with a token reads `none` until then, so this waits for `signedIn` itself.
+    /// A connector set up with a token reads `none` until then, and a refused one still reads `signedIn`, so this
+    /// waits for the finished sign-in itself (`signInFinished`: signed in, the refusal cleared).
     public func waitForSignIn(_ id: String) async throws {
         for _ in 0..<150 {
             try await Task.sleep(for: .seconds(2))
             await refreshPlugins()
-            if installedConnectors.first(where: { $0.id == id })?.auth == "signedIn" { return }
+            if installedConnectors.first(where: { $0.id == id })?.signInFinished == true { return }
         }
     }
 

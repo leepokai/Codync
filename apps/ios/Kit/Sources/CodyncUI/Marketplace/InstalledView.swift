@@ -30,7 +30,7 @@ struct InstalledView: View {
         }
         .background(Palette.background)
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id) }
+        .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id, store: model) }
         .codyncSheet(item: $editingKeys) { ConnectorCredentialEditor(connector: $0) { Task { await model.refreshPlugins() } } }
         .signInCodeDialog(signInFlow.codePrompt)
     }

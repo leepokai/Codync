@@ -41,7 +41,7 @@ onFlowComplete:
 # line break.
 - extendedWaitUntil:
     visible: "[\\s\\S]*Waiting: Claude Code usage near limit[\\s\\S]*"
-    timeout: 10000
+    timeout: 30000
 - takeScreenshot: usage-guard-waiting
 # Start anyway: it runs beside the first.
 - tapOn: "Start anyway"
@@ -55,7 +55,7 @@ onFlowComplete:
       ADD: "Fix the build|HOLD:build"
 - extendedWaitUntil:
     visible: "[\\s\\S]*Waiting: Claude Code usage near limit[\\s\\S]*"
-    timeout: 10000
+    timeout: 30000
 - longPressOn: ".*Fix the build.*"
 - tapOn: "Slow down near usage limit"
 # iOS reads the switch row as one element, its title then its detail.

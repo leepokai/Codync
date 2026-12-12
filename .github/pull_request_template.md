@@ -10,7 +10,7 @@ Keep every item and tick its box. When one doesn't apply, tick it anyway and add
 Screenshots and logs: mask every token, key, recovery code, OAuth code and email (at most a prefix like cdy_mcp_••••).
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
 A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
-a sensitive path listed in tools/pr-gate.py), and every Greptile comment is fixed or answered with why not, then resolved.
+a sensitive path listed in tools/pr-gate.py), and every comment by Greptile, Codex and Claude is fixed or answered with why not, then resolved.
 For a feature, reaching that is part of the PR.
 -->
 

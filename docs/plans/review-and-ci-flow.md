@@ -1,11 +1,11 @@
 # Cloud review and CI automation
 
-Decided 2026-12-12. A plan, not a description of the current process: until the new review flow
-merges, [after code change](../guides/after-code-change.md) is what runs.
+Decided 2026-12-12. The cloud review is built and described in
+[after code change](../guides/after-code-change.md); the rows below say what else is still a plan.
 
 | Item | Status |
 |---|---|
-| [Cloud review of a change](#cloud-review-of-a-change) | In progress |
+| [Cloud review of a change](#cloud-review-of-a-change) | Built |
 | [Scanners on each pull request's diff](#security-scanning) | Built |
 | [Older findings kept private](#security-scanning) | Planned |
 | [Whole-repository deep scan](#security-scanning) | Planned, not scheduled |

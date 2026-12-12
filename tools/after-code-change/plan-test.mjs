@@ -29,7 +29,7 @@ check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').j
 
 // Light: nothing that runs in an app, or a small change in one area.
 let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/after-code-change/plan.mjs'])
-check(p.tier === 'light' && !p.e2e.walk, `docs/CI/tools are light with nothing to walk: ${p.tier}`)
+check(p.tier === 'light' && !p.e2e.walk && p.subagents === 0, `docs/CI/tools are light with nothing to walk: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', 'apps/desktop/src/renderer/views/marketplace/connector.test.ts'])
 check(p.tier === 'light', `a small view fix with its unit test is light: ${p.tier}`)
 check(JSON.stringify(p.e2e.specs) === JSON.stringify(['connector-detail.spec.ts', 'connector-sign-in.spec.ts', 'smoke.spec.ts']), `it runs only the connector specs: ${p.e2e.specs}`)
@@ -40,7 +40,7 @@ check(p.tier === 'light' && !p.e2e.walk, `a version bump alone is light: ${p.tie
 
 // Standard: more than a few lines, or more than one area.
 p = run([{ path: 'apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', lines: LIGHT_LINES + 1 }])
-check(p.tier === 'standard', `a bigger view change is standard: ${p.tier}`)
+check(p.tier === 'standard' && p.subagents === 2, `a bigger view change is standard: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/chat/ThreadPr.tsx', 'apps/ios/Kit/Sources/CodyncUI/ThreadPr.swift'])
 check(p.tier === 'standard', `two clients are standard: ${p.tier}`)
 check(p.e2e.specs.includes('thread-pr.spec.ts') && p.e2e.maestro.includes('thread-pr') && p.e2e.maestro.includes('smoke'), `named specs and flows: ${p.e2e.specs} ${p.e2e.maestro}`)
@@ -63,7 +63,7 @@ check(!p.e2e.wholeSuite && p.e2e.specs.join() === 'smoke.spec.ts', `a shared com
 
 // Full: packaging, main process, platform, wire. Platforms widen only for the first three.
 p = run(['apps/desktop/src/main/index.ts'])
-check(p.tier === 'full' && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full' && p.subagents === 4 && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['host/src/compat.rs'])
 check(p.tier === 'full' && p.e2e.platforms === 'this', `the wire is full on this platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['docs/x.md'], { force: 'full' })
@@ -156,10 +156,12 @@ p = run(['apps/maestro/welcome.yaml'], { os: 'win32' })
 check(p.e2e.phone === 'android' && p.e2e.desktop === 'windows', `Windows walks Android and the Windows app: ${p.e2e.phone} ${p.e2e.desktop}`)
 
 const head = 'a'.repeat(40)
-const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [] }
+const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [], head }
 const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [] }
 const ready = { status: 'ready', pr: 7, head, findings: [], detail: '' }
 const red = { status: 'not_ready', pr: 7, head, findings: ['host clippy'], detail: '' }
+const nothing = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
+const fixedOne = { ...nothing, fixed: [{ kind: 'bug', summary: 'lost a file', evidence: 'test', commit: 'abc' }] }
 const gateFix = { applied: ['lost a file'], rerun: [], findings: [{ source: 'claude', summary: 'lost a file', verdict: 'real', fixed: true }], unrelated: [], needsUser: [], tests: 'ok' }
 const replied = { ...gateFix, applied: [], findings: [{ source: 'codex', summary: 'nit', verdict: 'irrelevant', fixed: false }] }
 // Each agent label gets its answer in `answers` (null: it died); the rest get a clean one.
@@ -174,6 +176,8 @@ const flow = async (args, planned, answers = {}) => {
     if (o.label === 'plan') return planned
     if (Object.hasOwn(answers, o.label)) return answers[o.label]
     if (o.label.startsWith('e2e')) return passed
+    if (o.label === 'commit') return { head }
+    if (o.label.startsWith('review')) return nothing
     if (o.label.startsWith('gate-fix')) return gateFix
     if (o.label.startsWith('gate')) return ready
     if (o.label === 'merge') return { status: 'merged', detail: '' }
@@ -187,7 +191,7 @@ const flow = async (args, planned, answers = {}) => {
 const small = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx'])
 const bigger = run([{ path: 'host/src/chat/manage.rs', lines: 80 }])
 let w = await flow({ change: 'fix' }, small)
-check(w.calls.join() === 'plan,e2e:1,docs', `without a pull request: e2e, docs, no local reviewer: ${w.calls}`)
+check(w.calls.join() === 'plan,e2e:1,docs', `our own change has no local reviewer: ${w.calls}`)
 check(w.r.blocked === null && w.r.next.includes('gh pr merge'), `a clean run goes on to the pull request: ${w.r.blocked}`)
 check(w.opts['e2e:1'].model === 'opus' && w.opts.docs.model === 'opus', 'the walk and docs run on Opus')
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
@@ -283,11 +287,27 @@ const all = Object.values(w.prompts).join('\n')
 check(!all.includes('gh pr create') && !all.includes('--delete <branch>') && !all.includes('push -u origin'), 'their pull request gets no second one, and their branch is never deleted')
 for (const label of ['gate:1', 'gate-fix:1']) check(w.prompts[label].includes('HEAD:fix/theirs'), `${label} pushes to their branch`)
 check(w.prompts['gate:1'].includes(`--is-ancestor ${theirs.head} FETCH_HEAD`) && w.prompts.merge.includes('--squash'), 'only the checked head is built on, and it squash-merges')
+// A fork gets no Claude review in the cloud, so their pull request keeps the local reviewer.
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger)
+check(w.calls.join() === 'plan,e2e:1,commit,review,gate:1,docs,merge', `their pull request is reviewed here before it is gated: ${w.calls}`)
+check(w.opts.review.model === 'fable' && w.prompts.review.includes(head) && w.prompts.review.includes('up to 2'), 'the reviewer runs on Fable from the walked commit, with subagents by tier')
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: fixedOne })
+check(w.calls.join().includes('review,e2e:2,gate:1') && w.prompts['e2e:2'].includes('lost a file'), `a reviewer's fix is walked again: ${w.calls}`)
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: fixedOne, 'e2e:2': failing })
+check(!w.calls.some((c) => c.startsWith('gate')) && w.r.blocked.includes('macOS: f'), `a failing second walk opens no pull request: ${w.calls}`)
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: null })
+check(w.calls.includes('review (opus)') && w.prompts['review (opus)'].includes(`git reset --hard ${head}`) && w.r.pr.merged, `a dead Fable reviewer is redone by Opus: ${w.calls}`)
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
+check(!w.calls.includes('merge') && w.r.next.includes('is not merged') && w.r.next.includes('stale rings'), `a big problem leaves a gated pull request that waits: ${w.r.next}`)
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { review: { ...nothing, unchecked: ['the tui'] } })
+check(w.r.blocked.includes('the tui'), `an unfinished review holds the merge: ${w.r.blocked}`)
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { commit: { head: 'nope' } })
+check(!w.calls.includes('review') && w.r.unfinished.includes('commit'), `no snapshot, no review: ${w.calls}`)
 const found = ['security: a.rs:1: unbounded retries']
-w = await flow({ change: 'x', ship: true, check: found }, bigger)
-check(w.calls.includes('gate-fix:1') && w.prompts['gate-fix:1'].includes('MUST CHECK') && w.prompts['gate-fix:1'].includes('unbounded retries'), `the must-check list is settled even when the gate is green: ${w.calls}`)
+w = await flow({ change: 'x', check: found }, bigger)
+check(w.prompts.review.includes('MUST CHECK') && w.prompts.review.includes('unbounded retries'), 'the reviewer gets the must-check list')
 w = await flow({ change: 'x', ship: true, check: found }, run(['docs/a.md']))
-check(!w.calls.includes('merge') && w.r.blocked.includes('unbounded retries'), `docs alone have nobody to settle it, so a must-check list holds the merge: ${w.calls}`)
+check(!w.calls.includes('merge') && w.r.blocked.includes('unbounded retries'), `docs alone have no reviewer, so a must-check list holds the merge: ${w.calls}`)
 
 w = await go({ 'gate:1': red })
 for (const [label, prompt] of Object.entries(w.prompts)) {

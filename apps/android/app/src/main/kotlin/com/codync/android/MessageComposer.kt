@@ -293,7 +293,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             store.importDraftFiles(draftKey, uris, PasteFrom.Menu)
         } })
         plan?.let { add(MenuItem("Plan", icon = "list.bullet.clipboard", action = it)) }
-    } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
+    } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = tr("Add files")) {
         Symbol("plus", size = 20.dp, tint = Palette.text)
     }
 }
@@ -402,9 +402,13 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
     }, Motion.morph(), label = "Ink")
     val width by animateDpAsState(if (state == Trailing.Call) 46.dp else 34.dp, Motion.morph(), label = "Width")
     val (source, pressed) = rememberPress()
+    val interruptLabel = tr("Interrupt")
+    val stopLabel = tr("Stop")
+    val callLabel = tr("Call")
+    val sendLabel = tr("Send")
     Box(modifier.pressScale(pressed).size(width, 34.dp).clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
-        .semantics { contentDescription = when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" } },
+        .semantics { contentDescription = when (state) { Trailing.Interrupt -> interruptLabel; Trailing.Stop -> stopLabel; Trailing.Call -> callLabel; Trailing.Send -> sendLabel } },
         contentAlignment = Alignment.Center) {
         AnimatedContent(state, transitionSpec = { (fadeIn(Motion.morph()) + scaleIn(Motion.morph(), 0.6f)) togetherWith
             (fadeOut(Motion.morph()) + scaleOut(Motion.morph(), 0.6f)) }, label = "Symbol") { shown ->

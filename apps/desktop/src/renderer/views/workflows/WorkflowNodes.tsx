@@ -133,7 +133,7 @@ function Ports({ node }: { node: Node }) {
       ))}
       {outs.map((type) => node.kind === 'condition'
         ? (['yes', 'no'] as Branch[]).map((branch) => (
-          <button key={branch} type="button" className={`workflow-port out ${branch}`} data-port="out" data-node={node.id} data-branch={branch} aria-label={branch === 'yes' ? 'Yes' : 'No'}>
+          <button key={branch} type="button" className={`workflow-port out ${branch}`} data-port="out" data-node={node.id} data-branch={branch} aria-label={branch === 'yes' ? tr('Yes') : tr('No')}>
             <Text size="caption">{branch === 'yes' ? 'Y' : 'N'}</Text>
           </button>
         ))
@@ -173,7 +173,7 @@ function StepResult({ kind, step, now, onRetry, onDecide, onStop }: {
   if (step.status === 'failed') {
     return (
       <VStack gap={4} className="workflow-result">
-        <Text size="caption" tone="danger">{step.error || 'Failed'}</Text>
+        <Text size="caption" tone="danger">{tr(step.error || 'Failed')}</Text>
         <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button>
       </VStack>
     )

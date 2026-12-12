@@ -59,10 +59,11 @@ import kotlinx.coroutines.delay
         if (recording) RecordingPill(dictation, height)
         else Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent), verticalAlignment = Alignment.CenterVertically) {
             val (source, pressed) = rememberPress()
+            val dictateLabel = tr("Dictate")
             Box(Modifier.size(height).pressScale(pressed).clickable(source, null, role = Role.Button) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
                 else permission.launch(Manifest.permission.RECORD_AUDIO)
-            }.semantics { contentDescription = "Dictate" }, contentAlignment = Alignment.Center) {
+            }.semantics { contentDescription = dictateLabel }, contentAlignment = Alignment.Center) {
                 Symbol("mic", size = 18.dp, tint = Palette.secondary)
             }
             DictationEngineMenu(store, height)
@@ -79,7 +80,7 @@ import kotlinx.coroutines.delay
     DropdownMenu({
         listOf(MenuItem("On device", selected = engine == null) { engine = null; choices.dictation = null }) +
             VoiceProvider.entries.map { provider -> MenuItem(provider.title, selected = engine == provider) { engine = provider; choices.dictation = provider } }
-    }, Modifier.height(height).padding(end = 6.dp).width(20.dp), label = "Dictation engine") {
+    }, Modifier.height(height).padding(end = 6.dp).width(20.dp), label = tr("Dictation engine")) {
         Symbol("chevron.up", Modifier.align(Alignment.Center), size = 12.dp, tint = Palette.secondary)
     }
 }
@@ -89,6 +90,8 @@ import kotlinx.coroutines.delay
  * follow the microphone's level; a spinner once a recording waits for its transcript.
  */
 @Composable private fun RecordingPill(dictation: Dictation, height: Dp) {
+    val stopDictatingLabel = tr("Stop dictating")
+    val listeningLabel = tr("Listening")
     Row(Modifier.height(height).clip(Capsule()).background(Palette.bubbleAgent).padding(start = 4.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (dictation.transcribing) {
@@ -97,7 +100,7 @@ import kotlinx.coroutines.delay
         } else {
             val (source, pressed) = rememberPress()
             Box(Modifier.size(height - 8.dp).pressScale(pressed).clip(Capsule()).clickable(source, null, role = Role.Button, onClick = dictation::finish)
-                .semantics { contentDescription = "Stop dictating" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = stopDictatingLabel }, contentAlignment = Alignment.Center) {
                 Symbol("stop.fill", size = 12.dp, tint = Palette.text)
             }
             var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -105,7 +108,7 @@ import kotlinx.coroutines.delay
             val seconds = ((now - dictation.startedAt) / 1000).coerceAtLeast(0)
             Text("%d:%02d".format(seconds / 60, seconds % 60), style = Type.subheadline.monospacedDigit, color = Palette.text)
             LevelDots(dictation.level, speaking = false, working = false, connecting = false,
-                modifier = Modifier.size(32.dp, 12.dp).semantics { contentDescription = "Listening" })
+                modifier = Modifier.size(32.dp, 12.dp).semantics { contentDescription = listeningLabel })
         }
     }
 }

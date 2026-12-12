@@ -61,5 +61,5 @@ for key in ("REVIEW_SCHEMA", "REVIEW_SETTINGS"):
 # Both Claude runs read the one prompt and schema, and the second is only for a failed first.
 # The posted review names the model that ran, a variable's choice included.
 assert "--model ${{ env.REVIEW_MODEL }}" in workflow and "'opus' || env.REVIEW_MODEL }}" in workflow
-assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.fable.outcome == 'failure'" in workflow
+assert workflow.count("${{ env.REVIEW_SCHEMA }}") == 2 and "steps.main.outcome == 'failure'" in workflow
 print("ok")

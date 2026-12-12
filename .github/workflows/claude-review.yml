@@ -26,8 +26,9 @@ jobs:
       group: claude-review-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     env:
-      # The one place the model is picked: set the repository variable to change it (opus stays within a plan's included use).
-      REVIEW_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL || 'fable' }}
+      # The one place the model is picked: set the repository variable to change it. Mythos needs the token's account to
+      # be in Anthropic's Cyber Verification Program; without it this run fails and Opus reviews.
+      REVIEW_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-mythos-5-2' }}
       REVIEW_PROMPT: |
         Review a code change to this repository. The change is in .claude-review/diff.patch (a diff, or the commits
         pushed since the last review); the checkout is the branch with the change applied. AGENTS.md holds the
@@ -57,7 +58,7 @@ jobs:
       pull-requests: read
     outputs:
       head: ${{ steps.diff.outputs.head }}
-      result: ${{ steps.fable.outputs.structured_output || steps.opus.outputs.structured_output }}
+      result: ${{ steps.main.outputs.structured_output || steps.opus.outputs.structured_output }}
       model: ${{ steps.opus.outcome == 'success' && 'opus' || env.REVIEW_MODEL }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -96,10 +97,10 @@ jobs:
             git diff "$BASE...$HEAD" > .claude-review/diff.patch
           fi
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
-      # The strongest model first. --fallback-model only covers an overloaded or unavailable model, never a usage or rate
+      # --fallback-model only covers an overloaded or unavailable model, never a usage or rate
       # limit, so a failed first run is followed by a second one on Opus, and the review says which one reviewed.
-      - name: Review (Fable)
-        id: fable
+      - name: Review
+        id: main
         if: steps.diff.outputs.head
         continue-on-error: true
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -114,9 +115,9 @@ jobs:
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.REVIEW_SCHEMA }}'
-      - name: Review (Opus, because Fable failed)
+      - name: Review (Opus, because the first failed)
         id: opus
-        if: steps.diff.outputs.head && steps.fable.outcome == 'failure'
+        if: steps.diff.outputs.head && steps.main.outcome == 'failure'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

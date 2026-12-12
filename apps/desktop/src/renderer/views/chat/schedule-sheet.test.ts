@@ -160,6 +160,22 @@ test('a picker value is epoch milliseconds in this zone, and an incomplete one i
   assert.equal(parseLocal('2026-13-40T99:99'), null)
 })
 
+test('a minute the clocks skip is not a time the sheet will save', () => {
+  const zone = process.env.TZ
+  try {
+    // A zone that moves its clocks forward loses an hour on its spring day, so `new Date` reads 02:30 back as
+    // 03:30. Saving that would deliver an hour after the minute the sheet shows; the sheet asks for another time.
+    process.env.TZ = 'America/New_York'
+    assert.equal(new Date('2027-03-14T02:30').getHours(), 3, 'this runtime honors TZ')
+    assert.equal(parseLocal('2027-03-14T02:30'), null, 'the skipped minute is refused')
+    assert.equal(parseLocal('2027-03-14T01:30'), new Date(2027, 2, 14, 1, 30).getTime(), 'the minute before is a time')
+    assert.equal(parseLocal('2027-03-14T03:30'), new Date(2027, 2, 14, 3, 30).getTime(), 'the minute after is a time')
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
 test('a save keeps a held message’s own instant unless the user moves the picker', () => {
   const stored = new Date(2026, 5, 15, 14, 30, 50, 321).getTime()
   const picked = '2026-06-15T14:30'

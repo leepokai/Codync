@@ -48,12 +48,24 @@ export function schedulePasted(recalled: string[], typed: string[]): string[] {
 
 /**
  * A `datetime-local` value as epoch milliseconds in this machine's zone.
- * Null while the picker value is incomplete or not a real time.
+ * Null while the picker value is incomplete, not a real time, or a time the clocks skip: a zone that moves forward
+ * loses an hour, and `new Date` reads such a minute back as the one after it. Saving it would deliver at a time the
+ * sheet does not show, so the sheet asks for another one instead.
  */
 export function parseLocal(value: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value)
+  if (!m) return null
   const at = new Date(value).getTime()
-  return Number.isFinite(at) ? at : null
+  if (!Number.isFinite(at)) return null
+  const back = new Date(at)
+  const [year, month, day, hour, minute] = m.slice(1).map(Number)
+  const same =
+    back.getFullYear() === year &&
+    back.getMonth() + 1 === month &&
+    back.getDate() === day &&
+    back.getHours() === hour &&
+    back.getMinutes() === minute
+  return same ? at : null
 }
 
 /** The local minute shown by the desktop time picker. */

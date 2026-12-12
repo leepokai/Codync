@@ -18,11 +18,10 @@ if (tool === 'gh') {
   const rollup = [passed('CI', 'build'), passed('iOS Kit', 'test'), ...[1, 2, 3].map((i) => passed('iOS e2e', `iPhone simulator · ${i} of 3`)),
     passed('iOS e2e', 'iphone-reconnect')]
   if (a[0] === 'pr') out({ headRefOid: st.head, baseRefName: 'main', title: 'release', mergeable: 'MERGEABLE', statusCheckRollup: rollup })
-  // pr-gate.py's review threads: st.threads, Greptile's own, each {isResolved, resolvedBy?, replied?}.
+  // pr-gate.py's review threads: st.threads, Greptile's own, each {isResolved, replied?}.
   if (a[1] === 'graphql') {
     const nodes = (st.threads ?? []).map((t, i) => ({ isResolved: t.isResolved, path: 'cloud/src/index.ts', line: i + 1,
-      resolvedBy: t.resolvedBy ? { login: t.resolvedBy } : null,
-      comments: { nodes: [{ author: { login: 'greptile-apps' }, url: 'u' + i }, ...(t.replied ? [{ author: { login: 'leepokai' }, url: 'r' + i }] : [])] } }))
+      comments: { nodes: [{ author: { login: 'greptile-apps' }, body: 'x', url: 'u' + i }, ...(t.replied ? [{ author: { login: 'leepokai' }, body: 'Fixed in 1a2b3c4: x', url: 'r' + i }] : [])] } }))
     out([{ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } } }])
   }
   if (a.includes('--slurp')) out([[{ user: { login: 'greptile-apps[bot]' }, body: '<!-- greptile_confidence_score:' + st.score + ' -->\nLast reviewed commit: [x](https://github.com/leepokai/codync/commit/' + st.head + ')' }]])

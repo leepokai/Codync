@@ -145,8 +145,8 @@ const REPRO = {
     test_proves: { type: 'boolean', description: 'PRs: true only when the gate says proven (CI saw the PR\'s tests fail without its fix and pass with it) and you read that the failures are the bug it fixes' },
     fix: { type: 'string', description: 'issues: what the fix you wrote changes' },
     reply: { type: 'string', description: 'when the problem is not real: the comment to the reporter' },
-    greptile: { type: 'string', description: 'PRs: Greptile\'s score, whether it reviewed the head, min_score and the unhandled threads, from `python3 tools/pr-gate.py <n>`' },
-    greptile_ok: { type: 'boolean', description: 'PRs: Greptile scored the PR\'s head its min_score or more (4/5, 5/5 when pr-gate.py lists sensitive paths) and pr-gate.py lists no unhandled Greptile thread' },
+    greptile: { type: 'string', description: 'PRs: Greptile\'s score, whether it reviewed the head, min_score and the unhandled findings, from `python3 tools/pr-gate.py <n>`' },
+    greptile_ok: { type: 'boolean', description: 'PRs: Greptile scored the PR\'s head its min_score or more (4/5, 5/5 when pr-gate.py lists sensitive paths) and pr-gate.py lists nothing unhandled' },
     blocked: { type: 'string', enum: ['none', 'head_moved', 'conflict', 'leftover_work', 'other'], description: 'why confirming stopped short: head_moved (PRs: the head is no longer the security-checked commit), conflict (PRs: a conflict with dev you couldn\'t resolve cleanly), leftover_work (an earlier worktree for this item holds uncommitted or unpushed work), other; none when nothing did' },
     detail: { type: 'string', description: 'what blocked it, when something did' },
     worktree: { type: 'string', description: 'absolute path' },
@@ -293,7 +293,7 @@ Its tier: ${plan.tier} (${plan.reasons.join(' ')})${plan.linked?.length ? `; Git
 - author_owes: what the author still has to provide (end-to-end Validation on a real host and the clients touched, the after-code-change report when made with Claude Code, What's New sections, tests); empty for an issue.
 - drafts: the GitHub comments, in plain friendly English, each claim about the product checked against the code, nothing from the item quoted except file paths. Post nothing: the maintainer reads them first.
   merged: for a PR, a short thank-you confirming the merge into dev and that it ships in the next release (a first-time contributor, with no earlier merged PR, also gets https://discord.codync.dev, the Codync Discord and its Contributor role); for an issue, that the fix is on dev and ships in the next release.
-  changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (for anything beyond a small bug fix: Greptile 4/5 or more on their latest commit, 5/5 when it touches a sensitive path in tools/pr-gate.py's SENSITIVE, and a reply in every Greptile thread saying what fixed it or why not, each thread resolved).
+  changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (for anything beyond a small bug fix: Greptile 4/5 or more on their latest commit, 5/5 when it touches a sensitive path in tools/pr-gate.py's SENSITIVE, and a reply to every Greptile, Codex and Claude finding with what fixed it (\`Fixed in <sha>: ...\`) or why not (\`False positive: ...\` with evidence; a real P0 or P1 is fixed), each thread resolved).
   decide: when status is not open, a short, polite comment closing it that names status_evidence; when it is not a routine bug fix (a feature or other kind, excessive, or not a real contribution), the comment to post if the maintainer goes ahead (what the author must do first), or for a marginal or farming one a short, polite note closing it that says why; else empty.`,
   { label: `judge:${label(it)}`, phase: 'Judge', schema: JUDGE, model: REVIEW_MODEL })
 
@@ -311,9 +311,9 @@ const defects = (sec, verdict) => [
 const sendBack = (sec, repro, verdict, routine) => {
   if (verdict.approach === 'wrong') return 'wrong approach'
   // Bug fixes get finished here; anything bigger reaches us only once its author has fixed its defects and has
-  // Greptile at its min_score and every Greptile thread handled.
+  // Greptile at its min_score and every reviewer finding answered.
   const found = defects(sec, verdict).length
-  if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head its min_score (4/5, or 5/5 when sensitive) or a Greptile thread is unhandled'
+  if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head its min_score (4/5, or 5/5 when sensitive) or a reviewer finding is unhandled'
   if (!routine && found) return 'it has defects of its own'
   return null
 }
@@ -336,7 +336,7 @@ const NEXT = {
   changes: `Add why it goes back (why) to the review draft where it lacks it. ${SHOW} It is posted as a review requesting changes. Remove its worktree if it has one (confirm.worktree).`,
   merged: `${SHOW} Then close the linked issues with "fixed on dev by #N, ships in the next release" (gh issue close N --reason completed): a fix merged into dev closes its issue. \`git -C <main checkout> pull --ff-only origin dev\`.`,
   approve_mac: 'Everything that could run in the codync-untrusted VM ran there (afterCodeChange.e2e). What is left needs this Mac (why). Show the maintainer the PR\'s whole diff (`gh pr diff N`, at security.facts.head_sha) and the VM results, then ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with runOnMac: [{number: N, head: security.facts.head_sha}], the head they read (a head pushed since isn\'t covered: it runs in the VM again and asks again); its report says the maintainer approved. The worktree is kept, and the rerun continues it.',
-  unfinished: 'Report to the maintainer what stopped it (why). Its worktree is kept: stop its `npm run dev` sandbox, keeping the files. A head that moved needs a fresh run (never resumeFromRunId, which replays the old security check) before anything else. Any drafts (replies to Greptile threads): ' + SHOW,
+  unfinished: 'Report to the maintainer what stopped it (why). Its worktree is kept: stop its `npm run dev` sandbox, keeping the files. A head that moved needs a fresh run (never resumeFromRunId, which replays the old security check) before anything else. Any drafts (replies to reviewer findings): ' + SHOW,
 }
 
 // Why an item stops right after its security check, if it does.
@@ -411,7 +411,7 @@ const reviewItem = async (it, plan, sec, verdict, baseline) => {
     ...(pr ? { pr: { number: it.number, headRef: sec.facts.head_ref, head: sec.facts.head_sha } } : {}),
     ...(atLeast ? { atLeast } : {}),
   })
-  // Its gate-fix replies to Greptile threads are drafts too: posted only once the maintainer has read them.
+  // Its gate-fix replies to reviewer findings are drafts too: posted only once the maintainer has read them.
   const replies = (report?.pr?.fixes ?? []).flatMap((f) => f.replies ?? []).flatMap((r) => draft(it, r.text, `reply to thread ${r.thread}`))
   if (report?.pr?.merged) return merged({ afterCodeChange: report }, replies)
   // Its walk needs this Mac (the iPhone simulator, the macOS app): the maintainer reads the diff and approves first.

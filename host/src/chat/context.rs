@@ -232,7 +232,8 @@ report: the bot that gave you the task tells the user what matters, so say what 
 and where (files, branch). When you need something only the bot that gave you the task can tell you (what it or the \
 user meant, a choice within the task), ask it with ask_chat instead of stopping; when the user must choose, call \
 request_decision. Neither call waits: the answer comes later as a message of its own, so go on with what doesn't \
-depend on it, or end your turn and your task waits for it. To hand over a file or a page, send_file or \
+depend on it, or end your turn and your task waits for it. When you wait on a long-running process, use bounded waits \
+and inspect what it is doing instead of repeating passive polls. To hand over a file or a page, send_file or \
 publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
 comes up. When you hit a problem and find its cause and fix, or learn how the user wants work done, add it with \
 edit_memory to your task's topic folder (<topic>/decisions.md, or <topic>/feedback/<point>.md: the rule, then Why: \
@@ -669,6 +670,8 @@ mod tests {
             text.starts_with(&(Tag::CodyncInstructions.open() + "\n# Your task\n\nYou are doing one task")),
             "{text}"
         );
+        let guidance = "use bounded waits and inspect what it is doing instead of repeating passive polls";
+        assert_eq!(text.matches(guidance).count(), 1, "{text}");
         for absent in ["Fixer", "Description:", "add_task", "# Other conversations", "# Messages", "# Other computers"]
         {
             assert!(!text.contains(absent), "{absent} in: {text}");

@@ -19,7 +19,7 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
 turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
-times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
+times, `POLL` makes the same tool call with the same input eight times while its output changes, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
 `QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
@@ -325,6 +325,12 @@ def work(text, session):
         for n in range(6):
             send({"method": "session/update", "params": {"sessionId": session, "update": {
                 "sessionUpdate": "tool_call", "toolCallId": f"loop-{n}", "title": "Read the log", "status": "completed"}}})
+    if "POLL" in brief:
+        for n in range(8):
+            send({"method": "session/update", "params": {"sessionId": session, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": f"poll-{n}", "title": "Read the log", "status": "completed",
+                "rawInput": {"shell_id": "shell-1"},
+                "content": [{"type": "content", "content": {"type": "text", "text": f"log line {n}"}}]}}})
     if "COMMAND" in brief:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "tool_call", "toolCallId": "command", "title": LONG_COMMAND, "kind": "execute",
@@ -334,11 +340,17 @@ def work(text, session):
         later = re.search(r"PERMISSION:(\w+)", brief)
         if later:
             hold("HOLD:" + later.group(1))
+    if "PERMISSION_INPUT" in brief:
+        send({"method": "session/update", "params": {"sessionId": session, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "edit", "title": "Run the tests", "status": "in_progress"}}})
     if "PERMISSION" in brief and modes.get(session) == "bypassPermissions":
         notes.append("bypassed")
     elif "PERMISSION" in brief:
+        tool_call = {"toolCallId": "edit", "title": "Run the tests"}
+        if "PERMISSION_INPUT" in brief:
+            tool_call["rawInput"] = {"command": "cargo test"}
         send({"id": "permission", "method": "session/request_permission", "params": {
-            "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
+            "sessionId": session, "toolCall": tool_call,
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
         }})
         while not cancel.is_set() and not permission.wait(0.01):

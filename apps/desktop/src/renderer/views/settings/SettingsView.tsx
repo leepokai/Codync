@@ -3,14 +3,15 @@ import type { Screen } from '@shared/analytics'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { islandLabel } from '@shared/island'
 import { VOICE_SHORTCUTS, VOICE_TAPS, type VoiceShortcut } from '@shared/voice-shortcut'
-import { Button, CardForm, CardSection, ChoicePicker, IconButton, ProgressBar, Switch, ValueRow } from '../../components/Controls'
+import { Button, CardForm, CardSection, ChoicePicker, IconButton, ProgressBar, Stepper, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useModel } from '../../lib/observable'
 import { appLanguages, languageTitle } from '../../../shared/l10n'
 import { useTr } from '../../lib/use-language'
-import { DEFAULT_TEXT_SIZE, prefs, TEXT_SIZES, usePref } from '../../lib/prefs'
+import { MAX_TEXT_SIZE, MIN_TEXT_SIZE, textSizeLabel } from '../../../shared/text-size.ts'
+import { prefs, usePref } from '../../lib/prefs'
 import { useAccount } from '../../store/account'
 import { analytics, openLink, useScreenViewed } from '../../store/analytics'
 import { StoreContext, useApp } from '../../store/context'
@@ -183,11 +184,14 @@ function GeneralSettings() {
           <ChoicePicker selection={appearance} options={[...APPEARANCES]} onChange={(value) => void window.codync.app.setAppearance(value).then(setAppearance)} />
         </ValueRow>
         <ValueRow label="Text size">
-          <ChoicePicker
-            selection={textSize}
-            options={TEXT_SIZES.map((s) => ({ id: s, label: s === DEFAULT_TEXT_SIZE ? tr('{size} pt (Default)').replace('{size}', String(s)) : `${s} pt` }))}
+          <span className="text-size-stepper"><Stepper
+            label="Text size"
+            value={textSize}
+            min={MIN_TEXT_SIZE}
+            max={MAX_TEXT_SIZE}
             onChange={setTextSize}
-          />
+            format={(size) => textSizeLabel(size, tr)}
+          /></span>
         </ValueRow>
         <ValueRow label="Usage icons">
           <ChoicePicker selection={usageIconStyle} options={[{ id: 'character', label: 'Character' }, { id: 'original', label: 'Original' }]} onChange={setUsageIconStyle} />

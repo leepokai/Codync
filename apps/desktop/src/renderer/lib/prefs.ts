@@ -1,4 +1,5 @@
 import type { ThreadGrouping } from '@shared/work'
+import { clampTextSize, DEFAULT_TEXT_SIZE } from '../../shared/text-size.ts'
 import { DEFAULT_PANEL, type PanelLayout } from '../../shared/panel-layout.ts'
 import type { AppLanguage } from '../../shared/l10n'
 import { useSyncExternalStore } from 'react'
@@ -21,26 +22,26 @@ function stored<T>(raw: string | null, fallback: T): T {
 }
 
 /** A per-window preference in localStorage (kit's `@AppStorage`), observable by views. */
-export function pref<T>(key: string, fallback: T) {
+export function pref<T>(key: string, fallback: T, normalize: (value: T) => T = (value) => value) {
   const listeners = new Set<() => void>()
   let value: T = (() => {
     try {
-      return stored(localStorage.getItem(key), fallback)
+      return normalize(stored(localStorage.getItem(key), fallback))
     } catch {
       return fallback
     }
   })()
   window.addEventListener('storage', (e) => {
     if (e.key !== key) return
-    value = stored(e.newValue, fallback)
+    value = normalize(stored(e.newValue, fallback))
     for (const l of listeners) l()
   })
   return {
     get: () => value,
     set(next: T) {
-      value = next
+      value = normalize(next)
       try {
-        localStorage.setItem(key, JSON.stringify(next))
+        localStorage.setItem(key, JSON.stringify(value))
       } catch (error) {
         console.warn('prefs: could not save', key, error)
       }
@@ -65,14 +66,6 @@ export function toggled(list: string[], value: string) {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
 }
 
-export const TEXT_SIZES = [11, 12, 13, 14, 15, 16, 18]
-export const DEFAULT_TEXT_SIZE = 12
-
-/** The next larger (`up`) or smaller size for ⌘+ / ⌘−, staying at either end. */
-export function stepTextSize(size: number, up: boolean) {
-  return (up ? TEXT_SIZES.find((s) => s > size) : [...TEXT_SIZES].reverse().find((s) => s < size)) ?? size
-}
-
 /** Threads' Sort by status became a grouping (2.57.0): a window that had it on starts grouped by status, once. */
 export function moveThreadsByStatus(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = localStorage) {
   try {
@@ -88,7 +81,7 @@ moveThreadsByStatus()
 export type AgentPortrait = 'original' | 'icon'
 
 export const prefs = {
-  textSize: pref('conversationFontSize', DEFAULT_TEXT_SIZE),
+  textSize: pref('conversationFontSize', DEFAULT_TEXT_SIZE, clampTextSize),
   /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
   botsByComputer: pref('botsByComputer', true),
   botsByStatus: pref('botsByStatus', false),
@@ -156,7 +149,7 @@ export const prefs = {
 
 /** The Mac preference supplies one scale for conversation text and app chrome. */
 export function applyTextSize(size: number) {
-  const clamped = Number.isFinite(size) ? Math.min(Math.max(size, 11), 18) : DEFAULT_TEXT_SIZE
+  const clamped = clampTextSize(size)
   document.documentElement.style.setProperty('--scale', String(clamped / DEFAULT_TEXT_SIZE))
   document.documentElement.style.setProperty('--conversation', `${clamped}px`)
   // Match the reference chat at the selected size; keep larger text an explicit preference.

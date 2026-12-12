@@ -49,7 +49,7 @@ pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
                 Err(e) => Err(e),
             },
         };
-        remote.report(&replies);
+        remote.report(&replies).await;
         let replies = replies.unwrap_or_else(|e| match msg.get("id").filter(|id| !id.is_null()) {
             // Only requests get an answer; a failed notification is dropped.
             Some(id) => {
@@ -204,9 +204,10 @@ impl Remote {
         }
     }
 
-    /// Tells the host how the server answered when that isn't what it has recorded (`connectorHealth`), without
-    /// holding up the reply.
-    fn report(&self, result: &Result<Vec<Value>>) {
+    /// Tells the host how the server answered when that isn't what it has recorded (`connectorHealth`). Awaited
+    /// before the reply goes out, so a check that stops this proxy right after (`connectorVerify`) still records it;
+    /// only a change waits, which is rare.
+    async fn report(&self, result: &Result<Vec<Value>>) {
         let Some((state, status)) = outcome(result) else { return };
         let revision = {
             let mut heard = self.heard.locked();
@@ -217,19 +218,16 @@ impl Remote {
             heard.revision.clone()
         };
         let body = json!({"id": self.connector, "authRevision": revision, "state": state, "status": status});
-        let (port, token) = (self.port, self.token.clone());
-        tokio::spawn(async move {
-            let sent = crate::http()
-                .post(format!("http://127.0.0.1:{port}/api/connectorHealth"))
-                .bearer_auth(token)
-                .json(&body)
-                .timeout(Duration::from_secs(10))
-                .send()
-                .await;
-            if let Err(e) = sent {
-                eprintln!("couldn't tell the Codync host how the connector answered: {e}");
-            }
-        });
+        let sent = crate::http()
+            .post(format!("http://127.0.0.1:{}/api/connectorHealth", self.port))
+            .bearer_auth(&self.token)
+            .json(&body)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await;
+        if let Err(e) = sent {
+            eprintln!("couldn't tell the Codync host how the connector answered: {e}");
+        }
     }
 
     /// The connector's URL and headers, with a fresh sign-in token (`stale` forces a refresh).

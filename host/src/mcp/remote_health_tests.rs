@@ -49,14 +49,12 @@ async fn a_refused_key_is_reported_once_and_a_working_one_clears_it() {
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let remote = Remote::new(address.port(), "fixture".into(), "remote".into());
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
-    let settle = || tokio::time::sleep(Duration::from_millis(200));
 
     for _ in 0..2 {
         let mut session = None;
         let sent = remote.forward(&message, &mut session).await.map(Option::unwrap_or_default);
         assert!(sent.as_ref().is_err_and(|e| e.to_string().contains("401")), "the agent hears the 401");
-        remote.report(&sent);
-        settle().await;
+        remote.report(&sent).await;
     }
     let told = reports.locked().clone();
     assert_eq!(told, [json!({"id": "remote", "authRevision": "r1", "state": "rejected", "status": 401})], "once");
@@ -65,8 +63,7 @@ async fn a_refused_key_is_reported_once_and_a_working_one_clears_it() {
     *accepts.locked() = true;
     let mut session = None;
     let sent = remote.forward(&message, &mut session).await.map(Option::unwrap_or_default);
-    remote.report(&sent);
-    settle().await;
+    remote.report(&sent).await;
     assert_eq!(reports.locked().last().unwrap()["state"], "ok", "the working key clears it");
     server.abort();
     let _ = server.await;

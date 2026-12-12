@@ -265,7 +265,13 @@ Each phase is its own PR into `dev`, through after-code-change.
    `approvals_sync_failed` `stale`. Fix the docs that disagree with the code (agent-shim's idle list lacks `Cancel`,
    `Opening`, `spent`; its dev-server and MCP-in-flight lines; `chat-messages.md` on questions). The quick ties that
    close a real loss right away (a stop, rewind or ceiling ties the agent to the host) land here.
-1. **First small step: agent-sent cards handed over when idle.**
+1. **First small step: agent-sent cards handed over. Built.** Found while building it: an idle agent never holds a
+   card of its own (outside a turn its requests are answered at once, `answer_background`, and a turn's end expires
+   its cards), so the `Tie::Card` rows above only ever came from Codync's own approvals; the visible loss was mid-turn,
+   the old card reading expired beside the new one. Built: `idle_tie` counts only `Answer::Codync` cards; the leaving
+   host records the agent's waiting cards (`Kept::cards`), and the next host, once it has taken the agent over, marks
+   them `askedAgain` (status stays `expired`, so older apps still read them as expired: no `minApp` raise; new apps
+   say "Asked again below"); a crash or a failed take-over leaves them plainly expired (`agent_kept_e2e`). As planned:
    - `idle_tie` stops returning `Tie::Card` for `Answer::Agent` permissions and for agent questions. Codync's own
      approvals still tie until phase 2.
    - At start, the old card is marked **void** ("asked again below", a new status clients show like `expired`, no

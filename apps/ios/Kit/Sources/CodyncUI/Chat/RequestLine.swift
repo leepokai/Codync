@@ -83,7 +83,7 @@ enum Request {
             default: L10n.tr("Answered")
             }
         case "cancelled": return L10n.tr("Cancelled")
-        default: return L10n.tr("Expired — the agent moved on")
+        default: return d.askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("Expired — the agent moved on")
         }
     }
 

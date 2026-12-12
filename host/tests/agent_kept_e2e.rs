@@ -119,6 +119,9 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
+/// The card the agent's permission request waits on is asked again by the next host (its shim sends the request
+/// again): a new card, the old one marked asked again (no buttons, never a dead card), the answer reaching the agent
+/// once.
 #[tokio::test]
 async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     if common::python_missing() {
@@ -135,10 +138,44 @@ async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     // Unanswered through a second restart too.
     host.restart(|_| {}).await;
     let card = wait_for(&host, &bot, "the card a third time", move |e| pending(e) && e["id"] != again["id"]).await;
+    let history = entries(&host, &bot).await;
+    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
+    assert_eq!(cards.len(), 3, "{cards:#?}");
+    assert_eq!(cards.iter().filter(|e| pending(e)).count(), 1, "one live card: {cards:#?}");
+    for old in cards.iter().filter(|e| e["id"] != card["id"]) {
+        assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
+    }
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
     assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
+    idle(&host, &bot).await;
+    let answered = entries(&host, &bot).await.iter().filter(|e| says("Answered:")(e)).count();
+    assert_eq!(answered, 1, "the answer reached the agent once");
     assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
+/// A host that crashes keeps no agent, so nothing asks its card again: it is plainly expired, and the turn resumes.
+#[tokio::test]
+async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "ask"})).await;
+    let card =
+        wait_for(&host, &bot, "the card", |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let pid = starts(&folder)[0].clone();
+
+    host.crash();
+    common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    host.restart(|_| {}).await;
+    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    let old = history.iter().find(|e| e["id"] == card["id"]).expect("the card is in the chat");
+    assert_eq!(old["data"]["status"], "expired", "{old}");
+    assert!(old["data"]["askedAgain"].is_null(), "{old}");
 }
 
 #[tokio::test]

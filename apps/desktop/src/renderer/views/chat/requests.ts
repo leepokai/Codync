@@ -29,6 +29,7 @@ export function permissionOutcomeLabel(
   selected: string | undefined,
   options: PermissionOption[] | undefined,
   tr: (s: string) => string,
+  askedAgain = false,
 ): string {
   switch (status) {
     case 'answered': {
@@ -51,7 +52,8 @@ export function permissionOutcomeLabel(
     case 'cancelled':
       return tr('Cancelled')
     default:
-      return tr('Expired')
+      // The last host's card, whose request the agent sent again to the next one: its new card is below.
+      return askedAgain ? tr('Asked again below') : tr('Expired')
   }
 }
 

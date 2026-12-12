@@ -45,8 +45,14 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   lines. An `ack` lower than one already given changes nothing. `Attach { ack }` replays what came after `ack`;
   before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
   host's requests whose answer it hasn't read.
-- The agent's requests that no host answered (a permission card) are sent again to every host that attaches, until
-  one answers. The shim puts back what the agent said of a tool call before into each tool call update and
+- The agent's requests that no host answered (a permission card, a question) are sent again to every host that
+  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
+  them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
+  below", no buttons) beside the new cards the re-sent requests make, reported as `card_asked_again`. A host that
+  can't take the agent over leaves them plainly expired. Nothing of the agent's own ties an idle agent to its host:
+  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards, so only
+  Codync's own approval cards (`Answer::Codync`) tie it, until they become stored actions
+  ([host handoff state](../plans/host-handoff-state.md)). The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
 - **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or

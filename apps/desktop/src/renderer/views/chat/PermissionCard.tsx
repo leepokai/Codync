@@ -180,7 +180,7 @@ export function ParamRows({ params, clamp }: { params: [string, string][]; clamp
 
 function outcome(entry: Entry) {
   const d = entry.data
-  return permissionOutcomeLabel(d.status, d.selected ?? undefined, d.options, trNow)
+  return permissionOutcomeLabel(d.status, d.selected ?? undefined, d.options, trNow, d.askedAgain === true)
 }
 
 export function CodeBox({ text }: { text: string }) {

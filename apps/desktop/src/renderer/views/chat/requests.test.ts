@@ -59,6 +59,8 @@ test('an approval option reads as the agent named it; a blank name falls back to
   assert.equal(permissionOutcomeLabel('answered', 'never', options, tr), '«Never allowed»')
   assert.equal(permissionOutcomeLabel('answered', 'gone', options, tr), '«Answered»')
   assert.equal(permissionOutcomeLabel('cancelled', undefined, options, tr), '«Cancelled»')
+  assert.equal(permissionOutcomeLabel('expired', undefined, options, tr), '«Expired»')
+  assert.equal(permissionOutcomeLabel('expired', undefined, options, tr, true), '«Asked again below»', 'asked again after a restart')
 
   const missing = [{ optionId: 'a1', name: null, kind: 'allow_once' }] as unknown as typeof options
   assert.equal(permissionOptionLabel(missing[0], tr), '«Allow once»')

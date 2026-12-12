@@ -93,6 +93,8 @@ export type AnalyticsEvent =
   | { event: 'screen_viewed'; screen: Screen }
   | { event: 'remote_screen_paused'; screen: 'bot_computer' | 'remote_screen' }
   | { event: 'image_preview_opened' }
+  | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'opened' }
+  | { event: 'file_preview_opened'; kind: 'pdf' | 'text'; outcome: 'failed'; error: 'load' | 'content' }
   | { event: 'image_preview_action'; action: ImageAction; from: ImageFrom; outcome: 'done' | 'failed'; error?: ImageFailure }
   /** A connector's detail sheet opened; nothing connects until Connect. */
   | { event: 'connector_detail_opened'; from: ConnectorFrom; state: 'not_connected' | 'connected' | 'needs_sign_in' | 'needs_runtime' }

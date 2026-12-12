@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, ipcMain, protocol, shell, webFrameMain, type WebContents, type WebFrameMain } from 'electron'
+import { isPreviewURL, previewing, PREVIEW_SCHEME } from './previews'
 import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer } from '../shared/artifacts'
 
 /**
@@ -11,9 +12,9 @@ import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer } from '.
 const KEPT = 50
 const shown = new Map<string, Uint8Array>()
 
-/** Before the app is ready. */
-export function registerArtifactScheme() {
-  protocol.registerSchemesAsPrivileged([{ scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true } }])
+/** Before the app is ready, once: Electron takes the privileged schemes in one call. */
+export function registerContentSchemes() {
+  protocol.registerSchemesAsPrivileged([ARTIFACT_SCHEME, PREVIEW_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true } })))
 }
 
 export function registerArtifacts() {
@@ -65,12 +66,19 @@ export function keepArtifactsInFrame(contents: WebContents) {
     if (isViewer(webFrameMain.fromId(processId, routingId))) loaded = Date.now()
   })
   const follow = (url: string) => {
+    // A link in a previewed PDF opens nothing: the preview covers every artifact while it shows.
+    if (previewing()) return
     if (!followsUser(input, loaded, Date.now())) return
     input = 0
     openWebLink(url)
   }
   contents.on('will-frame-navigate', (event) => {
     const { frame } = event
+    // A previewed file goes nowhere (its PDF viewer's own frames are Chromium's).
+    if (isPreviewURL(frame?.url)) {
+      if (!isPreviewURL(event.url)) event.preventDefault()
+      return
+    }
     if (!isArtifactURL(frame?.url)) return
     if (isArtifactURL(event.url)) {
       // A card can't make itself a viewer.

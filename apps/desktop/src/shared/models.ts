@@ -452,6 +452,8 @@ export interface SharedFile extends Attachment {
   sha256: string
   /** A sound the chat plays in place, as the host stamps it; missing (an older host) means a plain file card. */
   playsInChat?: boolean
+  /** How the app shows it in place, as the host stamps it; missing means download only. */
+  preview?: 'pdf' | 'text'
 }
 
 export const isImageName = (name: string) =>

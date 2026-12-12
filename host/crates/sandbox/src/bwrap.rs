@@ -5,7 +5,9 @@
 //! hidden folders replaced by an empty tmpfs (hidden files by `/dev/null`), and paths revealed inside a hidden
 //! folder bound back. Mounts go shallow to deep, so a deeper rule wins, as on macOS. Locked paths that don't exist
 //! yet can't be mounted over, so they stay with the [`crate::locks::Snapshot`] (as does renaming a folder away
-//! from a locked path inside it).
+//! from a locked path inside it). A hidden path that doesn't exist yet can't be mounted over either: the nearest
+//! folder above it that exists is replaced by a tmpfs with its current entries bound back, then made read-only, so
+//! nothing that appears there later (the hidden path, made by a process outside) is seen inside, as with Landlock.
 //!
 //! With the network off, Codex's seccomp filter (`seccomp.rs` in `codex-rs/linux-sandbox`) is installed before
 //! `bwrap` runs, where Codex installs it in a second stage inside: it refuses every socket but a Unix one and the
@@ -67,6 +69,8 @@ pub(crate) fn support() -> Support {
 enum Rule {
     // A path with several rules keeps the first of these: hiding wins.
     Hide,
+    // The nearest existing folder above a hidden path that doesn't exist yet.
+    Mask,
     Write,
     Read,
     Lock,
@@ -97,10 +101,12 @@ pub(crate) fn argv(bin: &Path, policy: &Policy, argv: &[OsString]) -> Result<Vec
 
 /// The policy's mounts, shallow to deep.
 fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
+    let masks = masks(policy)?;
     let mut rules: Vec<(&Path, Rule)> = policy
         .hidden
         .iter()
         .map(|p| (p.as_path(), Rule::Hide))
+        .chain(masks.iter().map(|p| (p.as_path(), Rule::Mask)))
         .chain(policy.writable.iter().map(|p| (p.as_path(), Rule::Write)))
         // Reading is the default: a readable path matters only inside a hidden one.
         .chain(policy.readable.iter().filter(|p| under(p, &policy.hidden)).map(|p| (p.as_path(), Rule::Read)))
@@ -133,6 +139,10 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
                 ]);
             }
             Rule::Hide => arg(&["--ro-bind".as_ref(), "/dev/null".as_ref(), path.as_ref()]),
+            Rule::Mask => {
+                let parts = mask(policy, path, &meta)?;
+                arg(&parts.iter().map(OsString::as_os_str).collect::<Vec<_>>());
+            }
             Rule::Write => arg(&["--bind".as_ref(), path.as_ref(), path.as_ref()]),
             Rule::Read if !swappable => arg(&["--ro-bind".as_ref(), path.as_ref(), path.as_ref()]),
             Rule::Lock if !swappable && !meta.file_type().is_symlink() => {
@@ -141,6 +151,59 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
             // Left to the snapshot.
             Rule::Read | Rule::Lock => {}
         }
+    }
+    // Last, once every mount inside them is in place.
+    for path in &masks {
+        out.extend(["--remount-ro".into(), path.into()]);
+    }
+    Ok(out)
+}
+
+/// The nearest existing folder above each hidden path that doesn't exist yet (and isn't inside a hidden folder,
+/// which covers it already).
+fn masks(policy: &Policy) -> Result<Vec<PathBuf>, Error> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for hidden in &policy.hidden {
+        if std::fs::symlink_metadata(hidden).is_ok() || under(hidden, &policy.hidden) {
+            continue;
+        }
+        let Some(parent) = hidden.ancestors().skip(1).find(|a| std::fs::symlink_metadata(a).is_ok()) else {
+            continue;
+        };
+        if parent == Path::new("/") || crosses_writable_symlink(parent, &policy.writable) {
+            return Err(Error::Unenforceable(format!(
+                "{} doesn't exist and the folder above it can't be covered",
+                hidden.display()
+            )));
+        }
+        if !out.iter().any(|p| p == parent) {
+            out.push(parent.to_path_buf());
+        }
+    }
+    Ok(out)
+}
+
+/// A tmpfs over `path` with its current entries bound back, each as writable as it was.
+fn mask(policy: &Policy, path: &Path, meta: &std::fs::Metadata) -> Result<Vec<OsString>, Error> {
+    use std::os::unix::fs::PermissionsExt;
+    let io = |e: std::io::Error| Error::Io(path.to_path_buf(), e);
+    let mut out: Vec<OsString> = vec![
+        "--perms".into(),
+        format!("{:o}", meta.permissions().mode() & 0o7777).into(),
+        "--tmpfs".into(),
+        path.into(),
+    ];
+    for entry in std::fs::read_dir(path).map_err(io)? {
+        let child = entry.map_err(io)?.path();
+        let kind = std::fs::symlink_metadata(&child).map_err(io)?.file_type();
+        if kind.is_symlink() {
+            let target = std::fs::read_link(&child).map_err(io)?;
+            out.extend(["--symlink".into(), target.into(), child.into_os_string()]);
+            continue;
+        }
+        let writable =
+            policy.writable.iter().any(|w| child.starts_with(w)) && !policy.locked.iter().any(|l| child.starts_with(l));
+        out.extend([if writable { "--bind" } else { "--ro-bind" }.into(), child.clone().into(), child.into()]);
     }
     Ok(out)
 }
@@ -281,6 +344,32 @@ mod tests {
         let d = dir.display();
         assert!(plan.contains(&format!("--tmpfs {d}/project/keys")), "{plan}");
         assert!(!plan.contains(&format!("--ro-bind {d}/project/keys")), "the hidden folder is bound back: {plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hidden_path_that_doesnt_exist_yet_covers_the_folder_above_it() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("home/project")).unwrap();
+        std::fs::write(dir.join("home/.profile"), "").unwrap();
+        std::os::unix::fs::symlink("project", dir.join("home/link")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .write(dir.join("home/project"))
+            .hide(dir.join("home/.aws"))
+            .hide(dir.join("home/.config/gh"))
+            .resolved()
+            .unwrap();
+        let plan = joined(&mounts(&policy).unwrap());
+        let at = |s: &str| plan.find(s).unwrap_or_else(|| panic!("{s} in {plan}"));
+        let d = dir.display();
+        assert_eq!(plan.matches(&format!("--tmpfs {d}/home ")).count(), 1, "one mask for both: {plan}");
+        let tmpfs = at(&format!("--tmpfs {d}/home "));
+        assert!(tmpfs < at(&format!("--ro-bind {d}/home/.profile {d}/home/.profile")));
+        assert!(tmpfs < at(&format!("--symlink project {d}/home/link")));
+        assert!(tmpfs < at(&format!("--bind {d}/home/project {d}/home/project")));
+        assert!(plan.ends_with(&format!("--remount-ro {d}/home")), "{plan}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

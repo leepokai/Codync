@@ -262,7 +262,31 @@ fn bubblewrap_refuses_writes_to_locked_files_that_exist() {
     assert!(!out.contains("secret"), "a hidden folder shows nothing ({ok}): {out}");
 }
 
-/// A socket the app hides (a Docker socket) can't be reached where the hiding covers sockets.
+/// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
+#[test]
+fn a_hidden_path_made_after_the_start_stays_hidden() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-later");
+    let creds = f.root.join("home/.aws");
+    fs::create_dir_all(f.root.join("home")).unwrap();
+    let policy = f.policy().hide(&creds);
+    let script = format!("sleep 1; cat {}/credentials", creds.display());
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    let wrapped = wrap(&policy, &argv).expect("wrap");
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]).current_dir(&f.project);
+    wrapped.guard.configure(&mut command);
+    let child = command.stdout(std::process::Stdio::piped()).spawn().expect("spawn");
+    fs::create_dir_all(&creds).unwrap();
+    fs::write(creds.join("credentials"), "aws-secret").unwrap();
+    let out = child.wait_with_output().expect("wait");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("aws-secret"));
+}
+
+/// A socket the app hides (a Docker socket) can't be reached where the hiding covers sockets, even inside a
+/// writable folder, while a writable folder reopened inside a hidden one keeps its sockets.
 #[test]
 fn a_hidden_socket_is_out_of_reach() {
     use std::os::unix::net::UnixListener;
@@ -270,14 +294,23 @@ fn a_hidden_socket_is_out_of_reach() {
         return;
     }
     let f = Fixture::new("hidden-socket");
-    let socket = PathBuf::from(format!("/tmp/codync-sbh-{}.sock", std::process::id()));
-    let _ = fs::remove_file(&socket);
+    // Short path: unix socket paths are limited to about 100 bytes.
+    let dir = PathBuf::from(format!("/tmp/codync-sbh-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("bot")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let socket = dir.join("bot/s.sock");
     let _listener = UnixListener::bind(&socket).unwrap();
     let script =
         format!("perl -MIO::Socket::UNIX -e 'exit(IO::Socket::UNIX->new(Peer => \"{}\") ? 0 : 1)'", socket.display());
-    let (ok, out, _) = run(&f.policy().hide(&socket), &f.project, &script);
-    let _ = fs::remove_file(&socket);
-    assert!(!ok, "connected to a hidden socket: {out}");
+    let reach = |policy: Policy| run(&policy, &f.project, &script);
+    let (open, open_out, _) = reach(f.policy().write(&dir));
+    let (hidden, hidden_out, _) = reach(f.policy().write(&dir).hide(&socket));
+    let (reopened, reopened_out, _) = reach(f.policy().hide(&dir).write(dir.join("bot")));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(open, "a socket in a writable folder is reachable: {open_out}");
+    assert!(!hidden, "connected to a hidden socket: {hidden_out}");
+    assert!(reopened, "a writable folder inside a hidden one keeps its sockets: {reopened_out}");
 }
 
 #[cfg(target_os = "macos")]

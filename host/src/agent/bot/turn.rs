@@ -634,9 +634,6 @@ impl Actor {
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.
         let passed = final_text.is_none() && host_turn.is_some();
         // Its card already said the user is needed, so the turn that asked doesn't also say it is done.
-        let waiting =
-            if goes_on == Some(Held::Choice) { Some(WaitingCard::Alerted) } else { self.card_waits(started_at) };
-        let source = alert_source(host_turn);
         if !self.stop_requested
             && !grouped
             && host_turn.is_none_or(HostTurn::alerts)
@@ -647,16 +644,20 @@ impl Actor {
                 (AlertKind::Done, _) => "Finished.".into(),
                 _ => "The agent didn't finish.".into(),
             });
+            let waiting = (kind == AlertKind::Done)
+                .then(|| match goes_on {
+                    Some(Held::Choice) => Some(WaitingCard::Alerted),
+                    _ => self.card_waits(started_at),
+                })
+                .flatten();
             let (kind, source, body) = match waiting {
-                Some(WaitingCard::Alerted) if kind == AlertKind::Done => {
+                Some(WaitingCard::Alerted) => {
                     analytics::alert_skipped(&self.hub, kind);
                     return waits;
                 }
                 // A login, app or key request sends no alert of its own: this one says the user is needed.
-                Some(WaitingCard::Silent(asks)) if kind == AlertKind::Done => {
-                    (AlertKind::NeedsInput, AlertSource::Card, asks)
-                }
-                _ => (kind, source, body),
+                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks),
+                None => (kind, alert_source(host_turn), body),
             };
             push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, source, None);
         }

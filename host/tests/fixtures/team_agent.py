@@ -236,7 +236,7 @@ def prompt(request):
             pass
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if text.split("\n\n")[-1].startswith(("MANAGE ", "TEAM ", "CHAT ")):
+    if text.split("\n\n")[-1].startswith(("MANAGE ", "TEAM ", "CHAT ", "CONNECTORS ")):
         helper, tool, arguments = text.split("\n\n")[-1].split(" ", 2)
         response = mcp_call(helper.lower(), tool, json.loads(arguments))
         reply = ("Refused: " if response.get("isError") else "Done: ") + response["content"][0]["text"]

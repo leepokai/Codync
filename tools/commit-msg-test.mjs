@@ -43,7 +43,7 @@ for (const [title, base] of [
 ]) check(titleProblems(title, base).length === 0, `accepts title: ${title} → ${titleProblems(title, base)}`)
 
 for (const title of ['Fix: keep the queue', 'bugfix: keep the queue', 'Keep the queue', 'Merge the queue fix',
-  'fixup! fix(host): x', '', 'release: 2.61.2']) check(titleProblems(title, 'dev').length > 0, `rejects title: ${title}`)
+  'fixup! fix(host): x', '', 'release: 2.61.2', '#123 Fix the queue', '# fix: x']) check(titleProblems(title, 'dev').length > 0, `rejects title: ${title}`)
 
 if (failures) {
   console.error(`${failures} check(s) failed`)

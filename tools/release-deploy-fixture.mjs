@@ -59,7 +59,7 @@ export const harness = async () => {
     put('cloud/migrations/0001_init.sql', 'create table a (x);\n')
     put('relay/index.ts', 'one\n')
     put('discord/index.ts', 'one\n')
-    for (const t of ['release-deploy.py', 'pr-gate.py']) put(join('tools', t), readFileSync(join(tools, t), 'utf8'))
+    for (const t of ['release-deploy.py', 'pr-gate.py', 'commit-msg.mjs']) put(join('tools', t), readFileSync(join(tools, t), 'utf8'))
     g('add', '-A'); g('commit', '-qm', 'main'); g('push', '-q', 'origin', 'main')
     g('checkout', '-qb', 'release/2.52.1')
     put('cloud/src/index.ts', 'const routes = [\n  ["GET", /^\\/v1\\/health$/, api.health],\n  ["GET", /^\\/v1\\/me$/, api.me],\n  ["POST", /^\\/v1\\/new-thing$/, api.x],\n];\n')

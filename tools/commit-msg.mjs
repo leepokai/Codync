@@ -15,8 +15,10 @@ const HEADER = new RegExp(`^(${TYPES.join('|')})(\\([a-z0-9][a-z0-9,/._ -]*\\))?
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 
 /** What is wrong with `message`, one line each; empty when it follows the rules. */
-export const problems = (message) => {
-  const lines = message.split('\n').filter((line) => !line.startsWith('#'))
+export const problems = (message) => lineProblems(message.split('\n').filter((line) => !line.startsWith('#')))
+
+// The rules on a message's lines once git's `#` comments are gone.
+const lineProblems = (lines) => {
   const subject = lines[0] ?? ''
   if (!subject.trim() || GENERATED.test(subject)) return []
   const found = []
@@ -35,7 +37,7 @@ export const problems = (message) => {
 export const titleProblems = (title, base) => {
   if (base === 'main' || /^(Revert|Reapply) "/.test(title)) return []
   if (!title.trim() || GENERATED.test(title)) return [`Title it \`type(scope): subject\`, type one of ${TYPES.join(', ')}.`]
-  return problems(title)
+  return lineProblems([title]) // no comment stripping: `#123 fix the queue` is a title, not a comment
 }
 
 const main = () => {

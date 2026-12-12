@@ -83,15 +83,19 @@ impl Client {
             body
         };
         let token = self.token().ok_or(NOT_INSTALLED)?;
+        // Who is at this terminal, for the owner's sender profiles (`chat::senders`).
+        let login = crate::chat::senders::own_login();
         let started = std::time::Instant::now();
         let res = loop {
-            let sent = crate::http()
+            let mut request = crate::http()
                 .post(format!("{}/api/{method}", self.base))
                 .bearer_auth(&token)
                 .json(body)
-                .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }))
-                .send()
-                .await;
+                .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }));
+            if let Some(login) = &login {
+                request = request.header(crate::chat::senders::HEADER, login);
+            }
+            let sent = request.send().await;
             match sent {
                 Ok(res) => break res,
                 // Nothing was sent, so any command is safe to repeat while the host comes back.

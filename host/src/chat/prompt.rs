@@ -87,14 +87,19 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     if app.is_none() && (asked.command() || data["from"] == "host") {
         return passed(bot, data, &asked);
     }
+    // Who wrote it, when several people share the computer (`chat::senders`): the user's messages only.
+    let sender = crate::chat::senders::element(data).filter(|_| app.is_none());
     let tag = match app {
         Some(app) => crate::chat::work::external::element(app),
-        None if bot.plain => return asked.plain(),
+        None if bot.plain => {
+            let sender = sender.as_ref().map(ToString::to_string);
+            return sender.into_iter().chain([asked.plain()]).collect::<Vec<_>>().join("\n\n");
+        }
         None => Element::new(Tag::UserMessage),
     };
     let tag = if bot.plain { tag } else { tag.attr("id", &e.id) };
     let replying = replies::note(hub, &bot.id, &data["replyTo"]).filter(|_| !bot.plain);
-    asked.within(tag.children(replying.as_ref())).to_string()
+    asked.within(tag.children(sender.iter().chain(replying.as_ref()))).to_string()
 }
 
 /// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`tell_thread`)
@@ -149,6 +154,24 @@ mod tests {
             json!({"text": "Do y", "from": "host", TOLD: Element::new(Tag::TaskBrief).data("Do y").to_string()});
         let later = hub.add_entry(&chat, EntryKind::User, 7, &later).unwrap();
         assert_eq!(of_entry(&hub, &bot, &later), Element::new(Tag::TaskBrief).data("Do y").to_string(), "its tags");
+    }
+
+    #[test]
+    fn a_message_names_its_sender_first_but_never_before_a_command() {
+        let hub = hub();
+        let bot = bot("b", "Ann", "/tmp");
+        hub.store.save_bot(&bot).unwrap();
+        let chat = Lane::main("b");
+        let sender = json!({"login": "alice", "name": "Alice"});
+        let data = json!({"text": "ship it", "sender": sender});
+        let element = crate::chat::senders::element(&data).unwrap();
+        let sent = hub.add_entry(&chat, EntryKind::User, 1, &data).unwrap();
+        let message = Element::new(Tag::UserMessage).attr("id", &sent.id).child(&element).data("ship it");
+        assert_eq!(of_entry(&hub, &bot, &sent), message.to_string());
+        let plain = BotConfig { plain: true, ..bot.clone() };
+        assert_eq!(of_entry(&hub, &plain, &sent), format!("{element}\n\nship it"));
+        let command = hub.add_entry(&chat, EntryKind::User, 2, &json!({"text": "/compact", "sender": sender})).unwrap();
+        assert_eq!(of_entry(&hub, &bot, &command), "/compact");
     }
 
     #[test]

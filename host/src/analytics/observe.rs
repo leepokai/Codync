@@ -506,6 +506,17 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
         Event::BotQuoted => {
             p.insert("outcome".into(), if answer["warning"].is_null() { "quoted" } else { "unquoted" }.into());
         }
+        // A message a sender profile labeled (`chat::senders`): by the owner's profile, by login alone, or by an
+        // unknown device's own name; never who.
+        Event::MessageSent if !answer["entry"]["data"]["sender"].is_null() => {
+            let sender = &answer["entry"]["data"]["sender"];
+            let how = match (sender["profile"] == true, sender["login"].is_string()) {
+                (true, _) => "profile",
+                (false, true) => "login",
+                (false, false) => "device",
+            };
+            p.insert("sender".into(), how.into());
+        }
         // A message sent before (the same `clientNonce`) is not a new one.
         Event::WorkMessaged if answer["reopened"].is_null() => return None,
         // Whether it moved to another agent, or another login of the same one; never which.

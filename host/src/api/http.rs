@@ -163,15 +163,27 @@ async fn command(
     if !authorized(&hub, &headers, peer) {
         return Err(unauthorized());
     }
-    let body = if body.is_empty() {
+    let mut body = if body.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
     };
+    declare_sender(&headers, &method, &mut body);
     dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
         ApiError(status, message)
     })
+}
+
+/// A loopback client names the person at it once, in its `Codync-User` header, rather than on each `send`
+/// (`chat::senders`): the header becomes `send`'s `sender` unless the body names one.
+fn declare_sender(headers: &HeaderMap, method: &str, body: &mut Value) {
+    let login = headers.get(crate::chat::senders::HEADER).and_then(|v| v.to_str().ok());
+    if method == "send"
+        && let (Some(login), Some(body)) = (login, body.as_object_mut())
+    {
+        body.entry("sender").or_insert_with(|| login.into());
+    }
 }
 
 #[derive(Deserialize)]
@@ -327,6 +339,24 @@ mod tests {
             19222,
         );
         (hub, dir)
+    }
+
+    #[test]
+    fn a_loopback_clients_login_names_the_sender_of_its_messages_only() {
+        let mut headers = HeaderMap::new();
+        headers.insert(crate::chat::senders::HEADER, "alice".parse().unwrap());
+        let mut send = json!({"botId": "a", "text": "hi"});
+        declare_sender(&headers, "send", &mut send);
+        assert_eq!(send["sender"], "alice");
+        let mut named = json!({"botId": "a", "sender": "bob"});
+        declare_sender(&headers, "send", &mut named);
+        assert_eq!(named["sender"], "bob", "the body's own sender stays");
+        let mut other = json!({"botId": "a"});
+        declare_sender(&headers, "stop", &mut other);
+        assert!(other.get("sender").is_none(), "only `send` takes it");
+        let mut plain = json!({"botId": "a"});
+        declare_sender(&HeaderMap::new(), "send", &mut plain);
+        assert!(plain.get("sender").is_none());
     }
 
     #[test]

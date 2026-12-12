@@ -5,9 +5,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,10 +63,15 @@ import com.codync.android.design.*
             Text(tr("Turn on notifications in Settings"), style = Type.footnote, color = Palette.secondary)
         }
         levels || !level.fitsSwitch -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RowLabel("Push notifications", "bell", modifier = Modifier.weight(1f))
-                NotificationLevelMenu(level.wire, NotificationLevel.entries, "Push notifications") { picked ->
-                    picked?.let(onChange)
+            // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                // Its own width, not the line's: the title then shares the line with a menu that fits.
+                RowLabel("Push notifications", "bell", modifier = Modifier.width(IntrinsicSize.Max))
+                Box(Modifier.weight(1f).width(IntrinsicSize.Max), contentAlignment = Alignment.CenterEnd) {
+                    NotificationLevelMenu(level.wire, NotificationLevel.entries, "Push notifications") { picked ->
+                        picked?.let(onChange)
+                    }
                 }
             }
             Text(tr(level.summary), style = Type.footnote, color = Palette.secondary)

@@ -1,0 +1,20 @@
+# Opens `LINK` in the app and waits for `EXPECT` (text on the page it opens). iOS may first ask "Open in “Codync Dev”?";
+# left up, that alert covers the screen for every flow after it on the same phone (one CI shard lost 14 flows to it,
+# 2026-12-12). When the page doesn't come up after the answer, the link goes in once more: iOS no longer asks then.
+appId: com.pokai.Codync.ios.dev
+---
+- openLink: ${LINK}
+- runFlow: open-link-answer.yaml
+- extendedWaitUntil:
+    visible: ${EXPECT}
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: ${EXPECT}
+    commands:
+      - openLink: ${LINK}
+      - runFlow: open-link-answer.yaml
+- extendedWaitUntil:
+    visible: ${EXPECT}
+    timeout: 20000

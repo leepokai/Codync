@@ -6,8 +6,9 @@
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
-//   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more) and
-//   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs).
+//   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
+//   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs) and
+//   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).
 //
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
@@ -78,6 +79,14 @@ export function failedFlows(report) {
     .map((testcase) => testcase.match(/\bname="([^"]*)"/)?.[1]).filter(Boolean)
 }
 
+/**
+ * Whether a Maestro JUnit report says its driver went away mid-run: once it does, every flow after it fails the same
+ * way ("Failed to connect to /127.0.0.1:7001", the iPhone app no longer launching) until the phone starts afresh.
+ */
+export function driverLost(report) {
+  return /Failed to connect to \/127\.0\.0\.1:7001|Unable to launch app|driver not ready in time/.test(report ?? '')
+}
+
 /** `--retries` as a count: a whole number from 0, else an error (the retry loop stops only at exactly 0). */
 export function retryCount(value = '0') {
   if (!/^\d+$/.test(value)) throw new Error(`--retries is a whole number from 0, not ${value}.`)
@@ -104,16 +113,30 @@ function maestro(args, files, retries, results) {
   const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
   for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
     rmSync(report, { force: true })
-    const reporting = retries || results ? ['--format', 'junit', '--output', report] : []
-    const passed = spawnSync('maestro', [...args, ...reporting, ...files], { stdio: 'inherit' }).status === 0
+    const passed = spawnSync('maestro', [...args, '--format', 'junit', '--output', report, ...files], { stdio: 'inherit' }).status === 0
     const text = existsSync(report) ? readFileSync(report, 'utf8') : null
-    if (results) appendFileSync(results, outcomes(files, text, passed).map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
+    const reached = outcomes(files, text, passed)
+    if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
     if (passed) return true
+    // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
+    // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
+    if (reached.every((o) => o.unreported) || driverLost(text)) rebootSimulators(args[args.indexOf('--device') + 1].split(','))
     if (!left) return false
     const failed = text ? failedFlows(text) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
     if (again.length) files = again
     console.log(`\n== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+  }
+}
+
+/** The iPhone simulators among Maestro's `ids`, which are booted again (an Android serial is left as it is). */
+function rebootSimulators(ids) {
+  if (process.platform !== 'darwin') return
+  const known = Object.values(JSON.parse(output('xcrun', ['simctl', 'list', 'devices', '-j'])).devices).flat()
+  for (const id of ids.filter((id) => known.some((d) => d.udid === id))) {
+    console.log(`\n== Maestro wrote no report: booting simulator ${id} again`)
+    spawnSync('xcrun', ['simctl', 'shutdown', id], { stdio: 'inherit' })
+    spawnSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { stdio: 'inherit' })
   }
 }
 
@@ -259,7 +282,7 @@ function lock() {
 async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, results: text, all: flag, ci: flag, 'dry-run': flag } })
+  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
@@ -271,6 +294,12 @@ async function main() {
   const flows = narrow(named, values)
   const retries = retryCount(values.retries)
   if (!flows.length) return console.log('No flow left to run here.')
+  // What couldn't run (CI's pairing failed): each flow gets its line in the results, so the summary names it.
+  if (values['not-run']) {
+    console.error(`\n== Not run (${values['not-run']}): ${flows.map((f) => f.file).join(', ')}`)
+    if (values.results) appendFileSync(values.results, flows.map((f) => `${JSON.stringify({ flow: f.file, ok: false, notRun: values['not-run'], attempt: 0 })}\n`).join(''))
+    process.exit(1)
+  }
   const box = sandbox()
   const ids = values.devices ? values.devices.split(',') : devices(box.name)
   if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)

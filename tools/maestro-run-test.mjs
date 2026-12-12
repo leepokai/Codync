@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { failedFlows, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, narrow, outcomes, planRuns, readFlow, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
 
@@ -91,3 +91,9 @@ assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: fa
 assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
 
 console.log('maestro-run: ok')
+
+// A report whose driver went away mid-run asks for a fresh simulator; an ordinary failure doesn't.
+assert.equal(driverLost('<failure message="Unable to set permissions for app x: Failed to connect to /127.0.0.1:7001"/>'), true)
+assert.equal(driverLost('<failure message="Unable to launch app com.pokai.Codync.ios.dev"/>'), true)
+assert.equal(driverLost('<failure message="Assertion is false: &quot;4 / 12&quot; is visible"/>'), false)
+assert.equal(driverLost(null), false)

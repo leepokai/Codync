@@ -177,10 +177,12 @@ jobs:
         if: ${{ !success() }}
         with:
           name: ios-e2e-shard-${{ matrix.shard }}
-          # Maestro's report per flow (its commands, the screen when one failed) and the host's log.
+          # Maestro's report per flow (its commands, the screen when one failed), the host's log and the app's crash
+          # reports ("App crashed or stopped while executing flow" points at them).
           path: |
             ~/.maestro/tests
             ~/.codync-dev-*/host.log
+            ~/Library/Logs/DiagnosticReports/Codync*
           include-hidden-files: true
           retention-days: 14
 

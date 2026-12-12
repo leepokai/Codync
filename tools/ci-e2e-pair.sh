@@ -6,7 +6,8 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 export CODYNC_HOME
 CODYNC_HOME="$HOME/.codync-dev-$(basename "$root")"
 host="$root/host/target/debug/codync-host"
-port=19300
+# The port tools/ci-e2e-host.sh (or a worktree's sandbox) wrote.
+port=$(jq -r .port "$CODYNC_HOME/sandbox.json")
 pair() {
   PAIRING_URL=$("$host" pair --port "$port" --json | jq -r .pairingUrl)
   export PAIRING_URL
@@ -26,5 +27,6 @@ pair() {
   return "$status"
 }
 
-# Once more with a new code when it fails: nothing else can run unpaired.
-pair || pair
+# Twice more with a new code when it fails: nothing else can run unpaired. When Maestro's driver didn't come up,
+# maestro-run.mjs boots the simulator again before returning, so the next try starts on a working one.
+pair || pair || pair

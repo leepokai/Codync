@@ -14,6 +14,10 @@ assert.doesNotMatch(fail, /\| a \|/)
 // The failure points at the job's own upload: the iPhone's is ios-e2e-shard-<shard>.
 assert.match(fail, /the job's `android-e2e-shard-3` artifact/)
 assert.match(maestroSummary('iPhone simulator · 2 of 5', [{ flow: 'tasks.yaml', ok: false }], 'ios-e2e-shard-2'), /the job's `ios-e2e-shard-2` artifact/)
+// Flows a shard couldn't run (its pairing failed) are named with why, and counted apart.
+const unpaired = maestroSummary('iPhone simulator · 3 of 5', [{ flow: 'welcome.yaml', ok: true }, { flow: 'tasks.yaml', ok: false, notRun: 'pairing the phone with the host failed', attempt: 0 }], 'ios-e2e-shard-3')
+assert.match(unpaired, /^### ❌ iPhone simulator · 3 of 5: 1 of 2 flows failed \(1 not run\)\n/)
+assert.match(unpaired, /\| tasks \(not run: pairing the phone with the host failed\) \| `apps\/maestro\/tasks\.yaml` \|/)
 // No results: the shard stopped first (the emulator died, the job was cancelled).
 assert.match(maestroSummary('Android emulator · 2 of 6', []), /^### ⚠️ Android emulator · 2 of 6: no test results/)
 

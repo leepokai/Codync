@@ -30,9 +30,9 @@ const stopped = (title) => `### ⚠️ ${title}: no test results\nThe shard stop
  */
 export function maestroSummary(title, lines, artifact) {
   const flows = new Map()
-  for (const { flow, ok, unreported } of lines) {
+  for (const { flow, ok, unreported, notRun } of lines) {
     const seen = flows.get(flow) ?? { failedOnce: false }
-    flows.set(flow, { ok, unreported: Boolean(unreported), failedOnce: seen.failedOnce || !ok })
+    flows.set(flow, { ok, unreported: Boolean(unreported), notRun, failedOnce: seen.failedOnce || !ok })
   }
   if (!flows.size) return stopped(title)
   const all = [...flows.entries()].map(([flow, r]) => ({ flow, ...r }))
@@ -41,9 +41,11 @@ export function maestroSummary(title, lines, artifact) {
   const passed = all.length - failed.length
   const flakyLine = flaky.length ? `Passed on a retry (flaky): ${flaky.map((f) => `\`${f.flow}\``).join(', ')}\n` : ''
   if (!failed.length) return `### ✅ ${title}: ${plural(passed, 'flow')} passed${flaky.length ? `, ${flaky.length} flaky` : ''}\n${flakyLine}`
-  const rows = failed.map((f) => `| ${f.flow.replace(/\.yaml$/, '')}${f.unreported ? ' (Maestro wrote no report)' : ''} | \`apps/maestro/${f.flow}\` |`)
+  const note = (f) => (f.notRun ? ` (not run: ${cell(f.notRun, 80)})` : f.unreported ? ' (Maestro wrote no report)' : '')
+  const rows = failed.map((f) => `| ${f.flow.replace(/\.yaml$/, '')}${note(f)} | \`apps/maestro/${f.flow}\` |`)
+  const notRun = failed.filter((f) => f.notRun).length
   return [
-    `### ❌ ${title}: ${failed.length} of ${plural(all.length, 'flow')} failed`,
+    `### ❌ ${title}: ${failed.length} of ${plural(all.length, 'flow')} failed${notRun ? ` (${notRun} not run)` : ''}`,
     '| Flow | File |', '| --- | --- |', ...rows, '',
     flakyLine,
     `Each failed flow ran twice. Maestro's report per flow and the screen at the failure: the job's \`${artifact}\` artifact.\n`,

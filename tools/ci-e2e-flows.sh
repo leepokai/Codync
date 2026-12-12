@@ -23,6 +23,11 @@ if [ "$(uname)" = Darwin ]; then
 fi
 status=0
 run --state clearing "$@" || status=1
-tools/ci-e2e-pair.sh
-run --state keeping "$@" || status=1
+# Unpaired, the rest can't run: each still gets a line in the job summary, saying why.
+if tools/ci-e2e-pair.sh; then
+  run --state keeping "$@" || status=1
+else
+  run --state keeping --not-run "pairing the phone with the host failed" "$@" || true
+  status=1
+fi
 exit "$status"

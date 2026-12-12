@@ -76,21 +76,67 @@ for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.m
 
 
 
-def thread(*authors, resolved=False, by=None):
-    return {"isResolved": resolved, "path": "a.py", "line": 3, "resolvedBy": {"login": by} if by else None,
-            "comments": {"nodes": [{"author": {"login": a} if a else None, "url": f"u{i}"} for i, a in enumerate(authors)]}}
+GREPTILE_P1 = '<a href="#"><img alt="P1" src="https://greptile-static-assets.s3.amazonaws.com/badges/p1.svg?v=9" align="top"></a> **x**'
+GREPTILE_P2 = GREPTILE_P1.replace("P1", "P2").replace("p1", "p2")
+CODEX_P1 = "**<sub><sub>![P1 Badge](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub>  x**"
+ME = "leepokai"
 
 
-# A Greptile thread is handled once resolved, by Greptile itself (it saw the fix) or with someone's reply in it.
-assert gate.unhandled([thread("greptile-apps", "leepokai", resolved=True, by="leepokai"),
-                       thread("greptile-apps", resolved=True, by="greptile-apps[bot]")]) == []
-assert [t["why"] for t in gate.unhandled([thread("greptile-apps"), thread("greptile-apps", "leepokai")])] == \
-    ["unresolved", "unresolved"]
-assert gate.unhandled([thread("greptile-apps", resolved=True, by="leepokai")])[0]["why"].startswith("resolved without")
-# Greptile's own follow-up is no reply, nor is a deleted account's; other reviewers' threads aren't the gate's.
-assert len(gate.unhandled([thread("greptile-apps", "greptile-apps", None, resolved=True, by="leepokai")])) == 1
-assert gate.unhandled([thread("chatgpt-codex-connector"), thread()]) == []
-assert gate.unhandled([thread("greptile-apps")])[0] == {"path": "a.py", "line": 3, "url": "u0", "why": "unresolved"}
+def thread(body, *replies, by="greptile-apps", resolved=True):
+    nodes = [(by, body), *replies]
+    return {"isResolved": resolved, "path": "a.py", "line": 3, "comments": {"nodes": [
+        {"author": {"login": a} if a else None, "body": b, "url": f"https://x/pull/1#discussion_r{i}"}
+        for i, (a, b) in enumerate(nodes)]}}
+
+
+def why(*threads):
+    return [f["why"] for f in gate.unhandled(list(threads), [])]
+
+
+# Every reviewer's thread needs someone else's reply and the resolve; a reviewer resolving it itself is no reply.
+assert why(thread(GREPTILE_P2, (ME, "naming stays, see a.py:3"))) == []
+assert why(thread(GREPTILE_P2)) == ["no reply"]
+assert why(thread(GREPTILE_P2, ("greptile-apps", "withdrawn"), (None, "gone"), ("github-actions", "me too"))) == ["no reply"]
+assert why(thread(GREPTILE_P2, (ME, "no: a.py:3"), resolved=False)) == ["unresolved"]
+assert why(thread("x", by="chatgpt-codex-connector"), thread("x", by="github-actions")) == ["no reply"] * 2
+assert why(thread("x", by=ME)) == []
+# A P0, P1 or unrated finding ends fixed or shown wrong.
+for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-connector"), ("x", "github-actions")):
+    assert why(thread(body, (ME, "won't fix, rare"), by=by))[0].startswith("no reply starting"), by
+    assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
+    assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
+assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
+found = gate.unhandled([thread(GREPTILE_P2), thread(CODEX_P1, by="chatgpt-codex-connector")], [])
+assert [f["severity"] for f in found] == ["P1", "P2"]
+assert found[0]["next"].endswith("then resolve the thread")
+
+
+def comment(body, login="greptile-apps[bot]"):
+    return {"user": {"login": login}, "body": body, "html_url": "https://x/pull/1#issuecomment-1"}
+
+
+# Greptile's findings outside the diff have no thread: each is answered by a comment holding its link.
+link = "https://github.com/leepokai/codync/blob/" + head + "/a.rs#L9"
+outside = comment(f'{gate.OUTSIDE}\n<h3>Comments Outside Diff</h3>\n\n- <img alt="P1" src="b.svg">&nbsp;**x** `a.rs:9` <a href="{link}">go</a>\n')
+assert [(f["severity"], f["path"], f["line"], f["url"]) for f in gate.unhandled([], [outside])] == [("P1", "a.rs", 9, link)]
+assert gate.unhandled([], [outside, comment(f"False positive: {link} is guarded", "github-actions[bot]")]) != []
+assert gate.unhandled([], [outside, comment(f"later: {link}", ME)]) != []
+assert gate.unhandled([], [outside, comment(f"False positive: {link} is guarded at a.rs:3", ME)]) == []
+assert gate.unhandled([], [outside, comment(f"False positive: {link}0 is guarded", ME)]) != []
+# Only what the comment lists now counts, one it can't read holds the merge, and others can't write it.
+assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nNo findings outside the diff remain.")]) == []
+assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"].endswith("issuecomment-1")
+assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
+
+
+def codex(status, login="chatgpt-codex-connector[bot]"):
+    return comment('<!-- codex-review-state:v1 {"code_review":{"status":"%s"}} -->' % status, login)
+
+
+assert gate.codex_running([codex("running")])
+assert not gate.codex_running([codex("running"), codex("completed")])
+assert not gate.codex_running([codex("failed")])
+assert not gate.codex_running([codex("running", "someone")])
 
 # Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
 for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/ci.yml", "cloud/src/index.ts",
@@ -108,7 +154,8 @@ assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
-        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": []}
+        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": [],
+        "codex_running": False}
 
 
 def decided(**change):
@@ -122,9 +169,10 @@ assert decided(missing=["iOS e2e / iPhone simulator · 1 of 3"]) == (False, Fals
 assert decided(greptile={"score": 3, "commit": head, "current": True}) == (False, True, 1)
 assert decided(min_score=5) == (False, True, 1)
 assert decided(min_score=5, greptile={"score": 5, "commit": head, "current": True}) == (True, True, 0)
-# An unhandled Greptile thread holds a passing score.
+# An unhandled finding holds a passing score, into dev and into main; a running Codex review settles nothing.
 assert decided(unhandled=[{"why": "unresolved"}]) == (False, True, 1)
 assert decided(greptile={"score": 5, "commit": old, "current": False}) == (False, False, 2)
+assert decided(codex_running=True) == (False, False, 2)
 # A call that just approved fork runs is never ready: those runs haven't started.
 assert decided(approved=[1, 2]) == (False, False, 2)
 assert decided(running=[3]) == (False, False, 2)

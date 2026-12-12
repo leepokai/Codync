@@ -6,7 +6,7 @@ python3 tools/release-deploy.py relay|discord --merge-commit SHA [--dir WORKTREE
 
 cloud runs before the release PR merges (the merge tags the release and hosts update themselves within minutes, so
 a host must never meet an older cloud): it rechecks the gate on the PR (tools/pr-gate.py: the head is still SHA, CI
-passed, Greptile scored SHA 4/5 or more, every Greptile thread handled; nothing is approved), checks merging main leaves cloud/ as SHA has it,
+passed, Greptile scored SHA 4/5 or more, every reviewer finding handled; nothing is approved), checks merging main leaves cloud/ as SHA has it,
 probes every route in cloud/src/index.ts on the live Worker, applies the pending D1 migrations (restore point
 first), notes the live version, runs `npm run deploy:main` from SHA, and probes again: a new route must answer
 (401 without credentials, not the router's own 404) and an old one as before. relay and discord run after the
@@ -296,7 +296,7 @@ def check_gate(pr, sha, tries=7):
         g = s["greptile"]
         raise Stop("refused", f"PR #{pr}'s gate does not pass on {sha}: ci {s['ci']} {s['failing']}, mergeable "
                               f"{s['mergeable']}, Greptile {g['score']} (needs {s['min_score']}) on {g['commit']}, "
-                              f"{len(s['unhandled'])} unhandled Greptile threads")
+                              f"{len(s['unhandled'])} unhandled reviewer findings")
     return "passed on " + sha
 
 

@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
-Greptile review thread handled.
+reviewer's finding answered.
 
 python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA] [--require-proven]
 
 Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
-no `unhandled` Greptile thread). Exit 1: settled but not ready (a check failed, a conflict with the base, the score
-is lower, or a Greptile thread is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs
-awaiting approval or just approved, or Greptile hasn't reviewed the head commit yet). Exit 3: a GitHub call failed;
-rerun. Exit 4: the head is not --approve-ci's SHA.
+nothing `unhandled`). Exit 1: settled but not ready (a check failed, a conflict with the base, the score is lower, or
+a finding is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or
+just approved, Greptile hasn't reviewed the head commit yet, or a Codex review is still running). Exit 3: a GitHub
+call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
-A Greptile thread is handled once it is resolved and either Greptile resolved it itself (it saw the fix) or someone
-replied in it (what fixed it, or why it isn't fixed): `unhandled` lists the others with the reason.
+Every finding of Greptile, Codex and the Claude review workflow needs a reply from someone else (REVIEWERS), also one
+its reviewer resolved itself. A review thread is handled once it has that reply and is resolved; a finding in
+Greptile's "Comments Outside Diff" comment, which has no thread, once a pull request comment holds its link. A P0, P1
+or unrated finding counts only with a reply that starts `Fixed in <sha>` (it was real) or `False positive:` (with the
+evidence): there is no deferring it. `unhandled` lists what's left, the worst first, with its link and what to do.
 --wait polls every 30 s until settled or SECONDS pass. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
@@ -31,6 +34,17 @@ import time
 
 REPO = "leepokai/Codync"
 GREPTILE = "greptile-apps[bot]"
+CODEX = "chatgpt-codex-connector[bot]"
+# Whose findings need a reply; github-actions posts the Claude review workflow's threads.
+REVIEWERS = ("greptile-apps", "chatgpt-codex-connector", "github-actions")
+# The severity badge each reviewer opens a finding with; a finding without one is treated as P1.
+SEVERITY = re.compile(r'(?:<a href="[^"]*"><img alt="(P\d)" src="https://greptile-static-assets\.s3\.amazonaws\.com/badges/'
+                      r'|\*\*<sub><sub>!\[(P\d) Badge\]\(https://img\.shields\.io/badge/)')
+# A P0 or P1 ends fixed or shown wrong, nothing else; the colon keeps the reason or the sha next to the verdict.
+VERDICT = re.compile(r"(?i)^\s*(fixed in `?[0-9a-f]{7,40}\b|false positive\s*:\s*\S)")
+OUTSIDE = "<!-- greptile_outside_diff -->"
+# One finding of the outside-diff comment: its severity badge, then "**title** `path:line` <a href=permalink>".
+OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
 # Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
@@ -71,7 +85,7 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved path line resolvedBy { login } comments(first: 100) { nodes { author { login } url } } }
+      nodes { isResolved path line comments(first: 100) { nodes { author { login } body url } } }
     } } } }"""
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")
 
@@ -97,26 +111,75 @@ def greptile(comments, head):
     return {"score": None, "commit": None, "current": False}
 
 
-def is_greptile(login):
-    """GraphQL names the bot without the "[bot]" suffix REST gives it."""
-    return (login or "").removesuffix("[bot]") == GREPTILE.removesuffix("[bot]")
+def bot(login):
+    """GraphQL names a bot without the "[bot]" suffix REST gives it."""
+    return (login or "").removesuffix("[bot]")
 
 
-def unhandled(threads):
-    """The Greptile review threads not yet handled, each with why: still open, or resolved with nobody's word on it."""
+def codex_running(comments):
+    """Whether Codex says (in the summary comment only it can write) that its code review hasn't finished."""
+    for c in reversed(comments):
+        state = re.search(r"<!-- codex-review-state:v1 (\{.*?\}) -->", c["body"])
+        if c["user"]["login"] == CODEX and state:
+            return json.loads(state.group(1))["code_review"]["status"] not in (None, "completed", "failed")
+    return False
+
+
+def finding(reviewer, severity, path, line, url, replies, resolved=True):
+    """An `unhandled` entry, or None when the finding is handled; `replies` are the bodies others answered with."""
+    serious = severity not in ("P2", "P3")
+    if not replies:
+        why = "no reply"
+    elif serious and not any(VERDICT.match(body) for body in replies):
+        why = "no reply starting `Fixed in <sha>` or `False positive:`"
+    elif not resolved:
+        why = "unresolved"
+    else:
+        return None
+    how = ("check it against the code: real, fix it and reply `Fixed in <sha>: ...`; wrong, reply "
+           "`False positive: ...` with the evidence (command output, file:line)" if serious else
+           "reply `Fixed in <sha>: ...`, or why not with evidence (command output, file:line)")
+    return {"reviewer": reviewer, "severity": severity, "path": path, "line": line, "url": url, "why": why,
+            "next": how + ("; then resolve the thread" if "#discussion_r" in url else
+                           "; post it as a pull request comment holding this link")}
+
+
+def thread_findings(threads):
+    """The reviewers' review threads not yet handled."""
     out = []
     for t in threads:
         comments = t["comments"]["nodes"]
-        if not comments or not is_greptile((comments[0]["author"] or {}).get("login")):
+        author = bot((comments[0]["author"] or {}).get("login")) if comments else None
+        if author not in REVIEWERS:
             continue
-        logins = [(c["author"] or {}).get("login") for c in comments[1:]]
-        replied = any(login and not is_greptile(login) for login in logins)
-        by_greptile = is_greptile((t.get("resolvedBy") or {}).get("login"))
-        why = ("unresolved" if not t["isResolved"]
-               else None if replied or by_greptile else "resolved without a reply saying what fixed it or why not")
-        if why:
-            out.append({"path": t["path"], "line": t["line"], "url": comments[0]["url"], "why": why})
-    return out
+        replies = [c["body"] for c in comments[1:]
+                   if bot((c["author"] or {}).get("login")) not in ("", *REVIEWERS)]
+        badge = SEVERITY.match(comments[0]["body"])
+        out.append(finding(author, badge and (badge[1] or badge[2]), t["path"], t["line"], comments[0]["url"],
+                           replies, t["isResolved"]))
+    return [f for f in out if f]
+
+
+def outside_findings(comments):
+    """The findings of Greptile's outside-diff comment not yet answered. Greptile edits that one comment on each review,
+    so only what it lists now counts; one it lists in a form not read here counts as unrated."""
+    listed = [c for c in comments if c["user"]["login"] == GREPTILE and c["body"].startswith(OUTSIDE)]
+    if not listed or "No findings outside the diff remain." in listed[-1]["body"]:
+        return []
+    items = [m.groups() for m in OUTSIDE_ITEM.finditer(listed[-1]["body"])]
+    if len(items) < len(re.findall(r"^- <img ", listed[-1]["body"], re.M)) or not items:
+        items.append((None, None, None, listed[-1]["html_url"]))
+    others = [c["body"] for c in comments if bot(c["user"]["login"]) not in REVIEWERS]
+    out = [finding("greptile-apps", severity, path, line and int(line), url,
+                   # The whole link: `#L9` is no answer to `#L90`.
+                   [body for body in others if re.search(re.escape(url) + r"(?![-\w])", body)])
+           for severity, path, line, url in items]
+    return [f for f in out if f]
+
+
+def unhandled(threads, comments):
+    """Every finding still to be dealt with, P0 and P1 first."""
+    return sorted(thread_findings(threads) + outside_findings(comments), key=lambda f: f["severity"] or "P1")
 
 
 def sensitive(paths):
@@ -181,7 +244,7 @@ def decide(s):
         return False, False
     ci_done = (s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and not s["missing"]
                and s["mergeable"] == "MERGEABLE")
-    reviewed = s["greptile"]["current"]
+    reviewed = s["greptile"]["current"] and not s["codex_running"]
     ready = (ci_done and reviewed and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
              and (s["proven"] or not s["require_proven"]))
     return ready, s["ci"] == "fail" or (ci_done and reviewed)
@@ -210,6 +273,7 @@ def state(pr, expected, require_proven=False):
         approved, waiting = waiting, []
     checks, failing = ci(view["statusCheckRollup"])
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
+    comments = [c for page in pages for c in page]
     owner, name = REPO.split("/")
     threads = gh("api", "graphql", "--paginate", "--slurp", "-F", f"owner={owner}", "-F", f"name={name}",
                  "-F", f"number={pr}", "-f", f"query={THREADS}") or []
@@ -224,10 +288,10 @@ def state(pr, expected, require_proven=False):
          "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
-         "greptile": greptile([c for page in pages for c in page], head),
+         "greptile": greptile(comments, head), "codex_running": codex_running(comments),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled([t for page in threads
-                                 for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]])}
+                                 for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]], comments)}
     s["ready"], s["settled"] = decide(s)
     return s
 

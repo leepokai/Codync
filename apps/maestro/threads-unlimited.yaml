@@ -31,11 +31,9 @@ onFlowComplete:
 # From 3, Unlimited is one tap of the pair (Unlimited / Specific number).
 - tapOn: "Unlimited"
 - assertVisible: "Unlimited"
-- scrollUntilVisible:
-    element: "Details"
-    direction: UP
-    timeout: 60000
-- tapOn: "Details"
+# Back to the Details tab by reopening: a swipe up from the top of the sheet drags it shut.
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
 - extendedWaitUntil:
     visible: "1 / ∞"
     timeout: 10000
@@ -75,11 +73,9 @@ onFlowComplete:
     file: subflows/threads-at-once.yaml
     env:
       NUMBER: "12"
-- scrollUntilVisible:
-    element: "Details"
-    direction: UP
-    timeout: 60000
-- tapOn: "Details"
+# Back to the Details tab by reopening: a swipe up from the top of the sheet drags it shut.
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
 - extendedWaitUntil:
     visible: "4 / 12"
     timeout: 10000

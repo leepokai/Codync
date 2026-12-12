@@ -15,18 +15,63 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
     Ok(e)
 }
 
+/// Whether `data` — a message in `cfg`'s chat — is the user's own `/side` question: answered by a throwaway agent,
+/// not a turn of the bot's own, so it isn't queued behind one. Only the user's own typing in a bot's or group's
+/// chat counts: what the host, a call or a card passes on (`from`) and a thread's messages (its brief, words that
+/// reopen it) are never a command.
+pub(crate) fn is_side(cfg: &BotConfig, data: &Value) -> bool {
+    data["from"].is_null() && !cfg.is_thread() && data["text"].as_str().and_then(crate::chat::side::parse).is_some()
+}
+
+/// Whether `data` is the user's own `/plan` command in a bot's chat: it opens a plan thread, not a turn of the
+/// bot's own. A group has none. What the host, a call or a card passes on (`from`) and a thread's messages are
+/// never the command.
+pub(crate) fn is_plan(cfg: &BotConfig, data: &Value) -> bool {
+    data["from"].is_null()
+        && !cfg.is_thread()
+        && !cfg.is_group()
+        && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some()
+}
+
+/// A draft that is only `/new`, the command that starts a new session when it is sent now. With words after it
+/// (`/new fix the tests`) it is ordinary text; a thread and a group have no session to start.
+pub(crate) fn is_new_session_text(text: &str) -> bool {
+    text.trim() == "/new"
+}
+
+/// A bare `/new` starts a fresh session when it is sent now. A row held for later would only reach the agent as an
+/// ordinary turn, so every path that writes or rewrites a scheduled row refuses it with this line.
+pub(crate) const NEW_SESSION_SCHEDULE_REFUSAL: &str = "a /new command starts a new session now; it can't be scheduled";
+
+/// The refusal, as a type, so a caller that reaches it through an actor can pass it on rather than flatten it into
+/// a generic "not waiting" error.
+#[derive(Debug)]
+pub(crate) struct NewSessionScheduleRefusal;
+
+impl std::fmt::Display for NewSessionScheduleRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(NEW_SESSION_SCHEDULE_REFUSAL)
+    }
+}
+
+impl std::error::Error for NewSessionScheduleRefusal {}
+
+/// Refuses `text` for a scheduled row of `cfg`'s chat: a bare `/new` is a session command, not a message to hold.
+pub(crate) fn ensure_schedulable_text(cfg: &BotConfig, text: &str) -> Result<()> {
+    if !cfg.is_thread() && !cfg.is_group() && is_new_session_text(text) {
+        return Err(NewSessionScheduleRefusal.into());
+    }
+    Ok(())
+}
+
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
-    // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
-    // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
-    // messages (its brief, words that reopen it) are never a command.
-    let typed = data["from"].is_null() && !cfg.is_thread();
-    if typed && data["text"].as_str().and_then(crate::chat::side::parse).is_some() {
+    if is_side(cfg, &data) {
         data["side"] = true.into();
     }
     // `/plan <topic>` opens a plan thread (`chat::work::plan`): like `/side`, never a turn of the bot's own.
-    if typed && !cfg.is_group() && data["text"].as_str().and_then(crate::chat::work::plan::parse).is_some() {
+    if is_plan(cfg, &data) {
         data["plan"] = true.into();
     }
     let aside = data["side"] == true || data["plan"] == true;
@@ -49,13 +94,22 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
 
 /// [`post`]'s second half: the saved message `e` goes to the bot's agent, or to a group's members.
 pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
-    // `/side <question>`: answered off to the side, never as a turn the bot's queue has to run.
-    if e.data["side"] == true {
-        crate::chat::side::handle(hub, cfg, e);
+    // A rewind hides the row without changing its status. Sending it would deliver words the user took back.
+    if e.data["removed"] == true {
         return Ok(());
     }
-    if e.data["plan"] == true {
-        crate::chat::work::plan::handle_command(hub, cfg, e);
+    if e.data["side"] == true || e.data["plan"] == true {
+        // `/side` is answered off to the side; `/plan` opens a plan thread. Neither is a turn of the bot's own.
+        if e.data["side"] == true {
+            crate::chat::side::handle(hub, cfg, e);
+        } else {
+            crate::chat::work::plan::handle_command(hub, cfg, e);
+        }
+        // A fired command is marked sent as its answer starts: no bot turn moves its row, and a later start does
+        // not hand it on again (`scheduled_dispatched`, whose recovery runs through this same call).
+        if e.data["status"] == "queued" {
+            mark_sent(hub, e);
+        }
         return Ok(());
     }
     report_skills(hub, cfg, e);
@@ -91,4 +145,237 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
         tracing::warn!(bot = %cfg.id, missing = asked.agent_skills_missing, "the agent's skill files are gone; sent as text");
     }
     crate::analytics::skill_command_sent(hub, asked);
+}
+
+/// The fired aside `e` stops waiting: the current queued row is marked `sent`, as a `/side` typed now is. Fields
+/// written since the flip, including a reaction, stay. A row that is no longer queued is left as it is.
+fn mark_sent(hub: &Hub, e: &Entry) {
+    if let Err(error) = hub.edit_entry(&e.id, |cur| {
+        if cur.data["status"] != "queued" {
+            return Ok(false);
+        }
+        cur.data["status"] = "sent".into();
+        Ok(true)
+    }) {
+        tracing::warn!(error = format!("{error:#}"), entry = %e.id, "couldn't mark a delivered aside as sent");
+    }
+}
+
+/// A message's new text (`updateScheduled`): what the user pasted stays marked only while it is still part of
+/// the message.
+pub fn set_text(data: &mut Value, text: &str) {
+    data["text"] = text.into();
+    merge_pasted(data, &[]);
+}
+
+/// The pasted blocks still inside `data`'s text, in a stable order so two lists compare equal.
+fn pasted_marks(data: &Value) -> Vec<String> {
+    let text = data["text"].as_str().unwrap_or("");
+    let mut marks: Vec<String> = data["pasted"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|block| !block.is_empty() && text.contains(block))
+        .map(str::to_owned)
+        .collect();
+    marks.sort();
+    marks.dedup();
+    marks
+}
+
+/// Unions `incoming` onto the pasted marks `data` already has. An edit sheet sends only the blocks pasted
+/// in that sheet, so this must not replace the stored list with that delta. Marks the current text no
+/// longer contains are dropped, which is what keeps a copied sentence from being read as the user's own.
+pub fn merge_pasted(data: &mut Value, incoming: &[&str]) {
+    let text = data["text"].as_str().unwrap_or("").to_owned();
+    let mut kept: Vec<String> = data["pasted"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|block| !block.is_empty() && text.contains(block))
+        .map(str::to_owned)
+        .collect();
+    for raw in incoming {
+        let block = raw.trim();
+        if block.is_empty() || !text.contains(block) || kept.iter().any(|have| have == block) {
+            continue;
+        }
+        kept.push(block.to_owned());
+    }
+    if kept.is_empty() {
+        if let Some(object) = data.as_object_mut() {
+            object.remove("pasted");
+        }
+    } else {
+        data["pasted"] = kept.into_iter().map(Into::into).collect::<Vec<Value>>().into();
+    }
+}
+
+/// A later `scheduleSend` for a nonce that already has a row. The same words are that row, so a doubled
+/// press is not a second message. Words the user changed after the answer was lost are written onto the
+/// row while it is still scheduled, so the sheet cannot close over the first draft. A row that already
+/// fired is not rewritten.
+pub fn reconcile_nonce_schedule(
+    hub: &Hub,
+    cfg: &BotConfig,
+    existing: Entry,
+    data: &Value,
+    not_before_ms: i64,
+    expected_rev: Option<i64>,
+) -> Result<Entry> {
+    let text = data["text"].as_str().unwrap_or_default();
+    // A retry whose draft was corrected after the answer was lost can rewrite the row's text: the correction must
+    // pass the same session-command rule as the first save.
+    ensure_schedulable_text(cfg, text)?;
+    let mut requested = data.clone();
+    requested["text"] = text.into();
+    let same = existing.data["text"].as_str() == Some(text)
+        && existing.data["notBefore"].as_i64() == Some(not_before_ms)
+        && pasted_marks(&existing.data) == pasted_marks(&requested);
+    // A rewind leaves the status scheduled and marks the row removed: it is no longer waiting to fire. Fired,
+    // cancelled and rewound rows are all refused, so the sheet cannot close over a draft nothing will send.
+    let waiting = existing.data["status"].as_str() == Some("scheduled") && existing.data["removed"] != true;
+    if !waiting {
+        return Err(anyhow!("that message isn't scheduled any more"));
+    }
+    if same {
+        return Ok(existing);
+    }
+    if not_before_ms <= crate::store::now_ms() + SOONEST {
+        return Err(anyhow!("the scheduled time must be at least {} seconds out", SOONEST / 1_000));
+    }
+    // A corrected retry only lands when it carries the revision the correction was based on. Without it -
+    // or with a stale one - the retry is read-only: the row keeps what a newer window wrote, never the
+    // old draft. A lost answer is exactly this case, so the retry must not rewrite the newer words.
+    let base = expected_rev.filter(|rev| *rev == existing.rev);
+    let Some(base) = base else {
+        return Ok(existing);
+    };
+    let mut updated = existing.data.clone();
+    updated["text"] = text.into();
+    updated["notBefore"] = not_before_ms.into();
+    // The retry carries the sheet's whole pasted list, not the delta an edit sends.
+    let marks = pasted_marks(&requested);
+    if marks.is_empty() {
+        if let Some(object) = updated.as_object_mut() {
+            object.remove("pasted");
+        }
+    } else {
+        updated["pasted"] = marks.into_iter().map(Into::into).collect::<Vec<Value>>().into();
+    }
+    hub.flip_scheduled(&existing.id, None, &updated, base)?
+        .ok_or_else(|| anyhow!("that message changed underneath you; take another look"))
+}
+
+/// A scheduled send (`scheduleSend`): the message is saved now, shown in the chat as scheduled, and delivered
+/// later by the sweep (`chat::schedule`) through the ordinary [`post`] path. A group's sends are immediate, so
+/// they can't be scheduled; the time must be at least half a minute out.
+pub fn save_scheduled(
+    hub: &Hub,
+    cfg: &BotConfig,
+    mut data: Value,
+    not_before_ms: i64,
+    expected_rev: Option<i64>,
+) -> Result<Entry> {
+    if cfg.is_group() {
+        return Err(anyhow!("a group's messages send immediately; there is nothing to schedule"));
+    }
+    // A bare `/new` starts a fresh session when it is sent now. A time would only deliver its words to the agent
+    // as an ordinary turn, so no client may create such a row.
+    ensure_schedulable_text(cfg, data["text"].as_str().unwrap_or_default())?;
+    if not_before_ms <= crate::store::now_ms() + SOONEST {
+        return Err(anyhow!("the scheduled time must be at least {} seconds out", SOONEST / 1_000));
+    }
+    data["status"] = "scheduled".into();
+    data["notBefore"] = not_before_ms.into();
+    // The mark travels with it while it waits, so the fire knows to answer it off to the side instead of
+    // queuing `/side <question>` behind the bot's running turn and into its own session.
+    if is_side(cfg, &data) {
+        data["side"] = true.into();
+    }
+    // The mark travels with it while it waits. The fire routes by the text it has then, the same way `/side` does.
+    if is_plan(cfg, &data) {
+        data["plan"] = true.into();
+    }
+    let turn = hub.store.max_turn(&cfg.id) + 1;
+    // One message per `clientNonce`: the lookup and the save are one transaction, so two calls racing on the
+    // same token (a retry whose answer was lost, a double press) cannot both be saved - and delivered twice.
+    let nonce = data["clientNonce"].as_str().unwrap_or_default().to_owned();
+    let (e, saved) = hub
+        .add_entry_once_nonce(&Lane::main(&cfg.id), EntryKind::User, turn, &data, &nonce)
+        .map_err(|error| anyhow!("couldn't save the message: {error:#}"))?;
+    // A retry finds the message the first call saved: it is not a second one, so nothing is marked read again.
+    // A draft the user corrected after the answer was lost is written onto that same row.
+    if !saved {
+        return reconcile_nonce_schedule(hub, cfg, e, &data, not_before_ms, expected_rev);
+    }
+    if let Err(error) = hub.mark_read(&cfg.id) {
+        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't mark bot read after scheduling a send");
+    }
+    Ok(e)
+}
+
+/// How far out a fire time must at least be: anything closer is a send, not a schedule.
+pub const SOONEST: i64 = 30_000;
+
+/// A scheduled message's time has come (`chat::schedule`): it takes its delivery-time place in the chat and
+/// enters the ordinary queue exactly as a message typed now would — a `/side` question is answered off to the side
+/// instead. Returns the entry, or `None` when something else (an edit, a cancel) moved it first.
+pub fn fire_scheduled(hub: &Arc<Hub>, e: &Entry) -> Result<Option<Entry>> {
+    let row = hub.store.bot(&e.bot_id)?.ok_or_else(|| anyhow!("unknown bot"))?;
+    let mut data = e.data.clone();
+    // Routed by what it says when it fires, not only by what it said when it was saved: `updateScheduled` can
+    // edit the text, so a `/side` question scheduled then edited into an ordinary message (or the other way
+    // round) goes where it now belongs.
+    let side = is_side(&row.config, &data);
+    if side {
+        data["side"] = true.into();
+    } else if let Some(o) = data.as_object_mut() {
+        o.remove("side");
+    }
+    let plan = is_plan(&row.config, &data);
+    if plan {
+        data["plan"] = true.into();
+    } else if let Some(o) = data.as_object_mut() {
+        o.remove("plan");
+    }
+    // Queued for both: a `/side` question's row is moved to `sent` by `hand_on` as its answer starts, since no
+    // turn of the bot's will ever move it, and until then the outbox below can hand it on after a restart.
+    data["status"] = "queued".into();
+    // The durable outbox mark: if this host stops between the flip and `hand_on`, the next start hands this
+    // message on exactly once from `dispatch_pending` instead of expiring it with ordinary live-queue sends.
+    data["scheduledFired"] = true.into();
+    // Remove the scheduling fields: the message is an ordinary queued send from here on.
+    if let Some(o) = data.as_object_mut() {
+        o.remove("notBefore");
+        o.remove("scheduledAt");
+    }
+    // A side question or a plan command takes the turn the chat is on, as one typed now does.
+    let turn = if side || plan { hub.store.live_turn(&e.bot_id) } else { hub.store.max_turn(&e.bot_id) + 1 };
+    // One-way at the rev we read: a cancel, an edit — even one that kept it scheduled — that landed since
+    // our snapshot moved the rev, so this refuses and the sweep re-reads and fires what was actually said.
+    let Some(turned) = hub.flip_scheduled(&e.id, Some(turn), &data, e.rev)? else {
+        return Ok(None);
+    };
+    if let Err(error) = hand_on(hub, &row.config, &turned) {
+        // Back on its time rather than lost — the sweep tries again — but only while the queued row is
+        // still the one we flipped: any write that landed in the failure window — an edit through
+        // `Cmd::Hold`, or an unrelated one such as a reaction — moved the rev, so what it wrote stays
+        // (a rev-blind rollback would stomp it) and the entry waits where that write left it until a
+        // host restart expires it. A rollback that fails outright is said, not swallowed.
+        if let Err(rollback) = hub.edit_entry(&e.id, |cur| {
+            Ok(cur.rev == turned.rev && cur.data["status"] == "queued" && {
+                cur.data = e.data.clone();
+                true
+            })
+        }) {
+            tracing::warn!(error = format!("{rollback:#}"), entry = %e.id, "couldn't put a fired message back on its time");
+        }
+        return Err(error);
+    }
+    Ok(Some(turned))
 }

@@ -20,6 +20,13 @@ test('scrolled up, a reply arriving or earlier messages loading above stay still
   assert.deepEqual(freshArrivals(seen, [row('u0', true), row('a'), row('b'), row('reply')], false), [])
 })
 
+test('a scheduled message enters the transcript once', () => {
+  const seen = new Set(['older'])
+  const rows = [row('older'), row('scheduled-1', true)]
+  assert.deepEqual(freshArrivals(seen, rows, true), ['scheduled-1'], 'the fired row is new, so it pops in')
+  assert.deepEqual(freshArrivals(seen, rows, true), [], 'the same id does not pop in again')
+})
+
 test("the computer's copy of a sent message keeps its row and doesn't pop in again", () => {
   const seen = new Set(['a'])
   assert.deepEqual(freshArrivals(seen, [row('a'), row('user-1', true)], true), ['user-1'])

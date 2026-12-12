@@ -142,6 +142,16 @@ export class BotStore extends BotSync {
     if (!files) return this.setError(trNow("This message's files aren't on this device anymore. Delete it and attach them again."))
     const text = entry.data.text ?? ''
     if (!text && !files.length) return
+    // A schedule that never reached the host is tried again at the same time. Sending it now would drop `notBefore`.
+    if (typeof entry.data.notBefore === 'number' && files.length === 0) {
+      this.dropEntry(entry)
+      void this.scheduleSend(text, entry.botId, entry.data.notBefore, {
+        nonce: entry.data.clientNonce,
+        replyTo: entry.data.replyTo,
+        pasted: entry.data.pasted,
+      })
+      return
+    }
     this.dropEntry(entry)
     this.send(text, entry.botId, { files, nonce: entry.data.clientNonce, replyTo: entry.data.replyTo })
   }
@@ -510,19 +520,23 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** A card's button: `entry` shows `choice` as answering (its spinner) while `op` runs. */
-  private answer(entry: Entry, choice: string, op: (c: HostClient) => Promise<unknown>) {
-    if (this.answering.has(entry.id)) return
+  /** A card's button: `entry` shows `choice` as answering (its spinner) while `op` runs. Resolves to whether
+   *  the host took it, for a caller that must wait (the schedule sheet keeps its words until one did). */
+  private answer(entry: Entry, choice: string, op: (c: HostClient) => Promise<unknown>): Promise<boolean> {
+    if (this.answering.has(entry.id)) return Promise.resolve(false)
     this.answering.set(entry.id, choice)
     this.changed()
-    void (async () => {
+    return (async () => {
       try {
         await this.withLink(op, true)
+        return true
       } catch (error) {
         this.lastError = error instanceof Error ? error.message : String(error)
+        return false
+      } finally {
+        this.answering.delete(entry.id)
+        this.changed()
       }
-      this.answering.delete(entry.id)
-      this.changed()
     })()
   }
 
@@ -593,6 +607,12 @@ export class BotStore extends BotSync {
     return pasted
   }
 
+  /** What was pasted into recalled messages now in draft `key`, left where they are: a schedule sheet offers them
+   *  too, and cancelling it must not spend them. */
+  peekRecalledPasted(key: string): string[] {
+    return [...(this.recalledPasted.get(key) ?? [])]
+  }
+
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
   unqueue(entry: Entry, thread?: ThreadRef) {
     const show = (e: Entry) => {
@@ -602,6 +622,141 @@ export class BotStore extends BotSync {
     }
     show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
     this.perform((c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }), true, () => show(entry))
+  }
+
+  /** Schedules a message for later (`scheduleSend`): the tray shows it until the host's sweep delivers it.
+   *  Resolves to whether the host took the draft as asked, and to the row it returned, so the sheet can keep
+   *  that row's revision for a later submit. `baseRev` is that captured revision. Without one the call stays
+   *  read-only: this never reads a revision out of the live mirror. */
+  scheduleSend(text: string, botId: string, notBefore: number, { nonce = crypto.randomUUID(), replyTo = null, pasted = [], baseRev }: { nonce?: string; replyTo?: ReplyQuote | null; pasted?: string[]; baseRev?: number } = {}): Promise<{ accepted: boolean; entry: Entry | null }> {
+    const trimmed = text.trim()
+    if (!trimmed || this.retired) return Promise.resolve({ accepted: false, entry: null })
+    // Blocks the host will keep: trimmed, and still inside the message. A retry sends this whole list.
+    const blocks = pasted.map((block) => block.trim()).filter((block) => block.length > 0 && trimmed.includes(block))
+    this.lastSentNonce = nonce
+    // The revision is the one the sheet captured for this attempt. A retry that has none stays read-only,
+    // including the replay after a dropped link: the closure keeps this value and does not look again.
+    const expectedRev = typeof baseRev === 'number' ? baseRev : undefined
+    const data: Entry['data'] = { text: trimmed, status: 'scheduled', notBefore, clientNonce: nonce }
+    if (blocks.length) data.pasted = blocks
+    if (replyTo) data.replyTo = replyTo
+    this.upsert({
+      id: `local-${nonce}`, seq: Number.MAX_SAFE_INTEGER, botId, rev: 0, kind: 'user',
+      turn: 0, data, createdAt: Date.now(), updatedAt: 0,
+    })
+    this.changed()
+    return (async () => {
+      try {
+        // The host owns the retry and the correction: a nonce with a saved row is answered with that row,
+        // corrected only when the retry carries the revision the correction was based on. The desktop shows
+        // what the host says, and reports whether the host took - it never re-does host logic.
+        const e = await this.withLink((c) => c.scheduleSend(botId, trimmed, notBefore, nonce, replyTo, blocks, expectedRev), true)
+        // The real row may already be in the list (its event arrived first). upsert then takes the
+        // existing-id branch and would leave this attempt's local-${nonce} beside it.
+        const rows = (this.entries.get(botId) ?? []).filter((row) => row.id !== `local-${nonce}`)
+        this.entries.set(botId, rows)
+        // A retry of a schedule below the loaded history is only in `hello.held`: putting that row
+        // into the transcript would leave `loadOlder` asking for rows before its seq and skipping
+        // every message between it and the window. A row already in the window is updated in place.
+        const known = rows.some((row) => row.id === e.id)
+        const floor = this.allEntries(botId).find((row) => row.seq > 0 && row.seq !== Number.MAX_SAFE_INTEGER)?.seq
+        if (!known && floor !== undefined && e.seq > 0 && e.seq < floor) this.trackHeld(e)
+        else this.upsert(e)
+        this.changed()
+        // The answer counts as taken only when it is the draft as asked: a schedule carrying these words,
+        // time and pasted blocks. Anything else is the host answering read-only, so the sheet stays open.
+        const accepted =
+          e.data.status === 'scheduled' &&
+          e.data.text === trimmed &&
+          e.data.notBefore === notBefore &&
+          blocks.every((block) => (e.data.pasted ?? []).includes(block))
+        if (!accepted) return { accepted: false, entry: e }
+        noteActiveDay()
+        return { accepted: true, entry: e }
+      } catch (error) {
+        this.markLocal(nonce, botId, 'failed')
+        this.lastError = error instanceof Error ? error.message : String(error)
+        return { accepted: false, entry: null }
+      }
+    })()
+  }
+
+  /** Edits a message that hasn't gone out: one held for later takes a new text and/or time; one waiting in
+   * the live queue can be edited too, and a time holds it for then. Resolves to whether the host took it. */
+  updateScheduled(entry: Entry, patch: { text?: string; notBefore?: number; pasted?: string[] }): Promise<boolean> {
+    // A schedule sitting below the loaded history is only in `hello.held` (`trackHeld`): putting it into the
+    // transcript would leave `loadOlder` asking for rows before its seq and skipping every message between it
+    // and the window. Both the copy shown now and the computer's own answer go to the held copy the tray shows.
+    const show = (e: Entry) => {
+      const inTranscript = this.entries.get(e.botId)?.some((x) => x.id === e.id) === true
+      if (inTranscript) this.upsert(e)
+      else this.trackHeld(e)
+      this.changed()
+    }
+    // A waiting message given a time leaves the live queue: it shows as held right away.
+    const held = patch.notBefore !== undefined && entry.data.status === 'queued'
+    const { pasted: incoming, ...rest } = patch
+    const blocks = (incoming ?? []).map((block) => block.trim()).filter((block) => block.length > 0)
+    const shownText = typeof rest.text === 'string' ? rest.text : entry.data.text ?? ''
+    const prior = (entry.data.pasted ?? []).filter((block) => shownText.includes(block))
+    const pasted = [...prior, ...blocks.filter((block) => !prior.includes(block))]
+    const shown: Entry['data'] = { ...entry.data, ...rest, ...(held ? { status: 'scheduled' } : {}) }
+    if (pasted.length) shown.pasted = pasted
+    else delete shown.pasted
+    show({ ...entry, data: shown })
+    return this.perform(
+      async (c) => {
+        const e = await c.updateScheduled(entry.botId, entry.id, {
+          ...rest, ...(blocks.length ? { pasted: blocks } : {}), expectedRev: entry.rev,
+        })
+        if (e) show(e)
+      },
+      true,
+      // Only when nothing newer arrived: a refusal because the message moved (it fired, it was taken
+      // back) leaves the newer state standing, not this snapshot. The row the edit was shown on is in the
+      // transcript or in `hello.held` at `entry.rev` until an answer or an event replaces it.
+      () => {
+        const current =
+          this.entries.get(entry.botId)?.find((x) => x.id === entry.id) ??
+          this.hello?.held?.find((x) => x.id === entry.id)
+        if (current?.rev === entry.rev) show(entry)
+      },
+    )
+  }
+
+  /** Takes a scheduled message back (`cancelScheduled`): never delivered. */
+  cancelScheduled(entry: Entry) {
+    // A row below the loaded history is not in the transcript, and its tombstone there would leave
+    // `loadOlder` paging from its seq and skipping what sits between it and the window: what shows such a row
+    // is the tray's `hello.held` copy, which `forgetHeld` takes back. A row the transcript holds gets the
+    // tombstone, which hides it and keeps a stale held snapshot from putting it back.
+    const show = (e: Entry) => {
+      if (this.entries.get(e.botId)?.some((x) => x.id === e.id)) this.upsert(e)
+      this.changed()
+    }
+    // The removed row is hidden from the chat; its old copy in hello.held must leave at the same time.
+    // A row that exists only in `hello.held` has nothing in the transcript for the undo to put back.
+    const heldOnly = this.entries.get(entry.botId)?.some((x) => x.id === entry.id) !== true
+    this.forgetHeld(entry.id)
+    show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
+    this.perform((c) => c.cancelScheduled(entry.botId, entry.id), true, () => {
+      if (this.entries.get(entry.botId)?.find((x) => x.id === entry.id)?.rev === entry.rev) show(entry)
+      // A newer held revision wins (`trackHeld` ignores a stale one). Otherwise the tray gets its copy back.
+      if (heldOnly) this.trackHeld(entry)
+    })
+  }
+
+  /** Delivers a scheduled message right now: it enters the ordinary queue as the sweep would, with the text
+   * the user has just edited when that differs from the saved draft. Its revision goes with it, so a newer
+   * save from another window is not overwritten by this sheet's older words. Resolves to whether the host
+   * took it. */
+  sendScheduledNow(entry: Entry, text?: string, pasted?: string[]): Promise<boolean> {
+    const blocks = (pasted ?? []).map((block) => block.trim()).filter((block) => block.length > 0)
+    return this.answer(entry, 'sendScheduledNow', async (c) => {
+      const e = await c.sendScheduledNow(entry.botId, entry.id, entry.rev, text?.trim(), blocks)
+      this.upsert(e)
+      this.changed()
+    })
   }
 
   /**

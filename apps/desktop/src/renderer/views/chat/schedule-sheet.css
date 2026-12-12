@@ -1,0 +1,62 @@
+/* The scheduled rows in the pending tray, and the "Schedule send…" sheet. */
+
+.queued-scheduled {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  flex: none;
+}
+
+.queued-fire-time {
+  color: var(--text-tertiary, var(--secondary));
+}
+
+/* The preview line is a control: a click unfolds the whole message, a second one folds it back. */
+.queued-preview {
+  cursor: pointer;
+}
+
+.schedule-sheet {
+  width: min(560px, calc(100vw - 48px));
+  overflow-y: auto;
+  gap: 10px;
+}
+
+.schedule-text,
+.schedule-time {
+  /* Inside the sheet, --bubble-user is the field fill (--surface is the group tint). */
+  background: var(--bubble-user);
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--text);
+  font: inherit;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.schedule-text {
+  min-height: min(180px, 40vh);
+  max-height: 50vh;
+}
+
+.schedule-time {
+  resize: none;
+}
+
+.schedule-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.schedule-cancel,
+.schedule-confirm {
+  padding: 8px 16px;
+  border-radius: var(--radius-m);
+}
+
+.schedule-confirm:disabled {
+  opacity: 0.5;
+}

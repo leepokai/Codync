@@ -130,6 +130,52 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
 
 The capsule above the composer isn't an entry: it is the bot's `work`.
 
+## Scheduled messages
+
+*Schedule send…* holds a typed message for a later time: the composer's clock button (a draft, no
+files, a 1:1 chat, the host online — an ordinary send still queues offline, the clock doesn't) opens a
+local-time picker, and the message waits until then. A new delivery time must be more than 30 seconds
+away. A scheduled message carries the active reply
+quote, exactly as a send. There is no second
+queue and no second scheduler: a scheduled message is an ordinary user Entry whose `data.status` is
+`scheduled` with a `notBefore` epoch-ms UTC (`chat/messages::save_scheduled`); a sweep
+(`chat/schedule`, every 15 s) flips due entries to `queued` and hands them on through the ordinary
+`hand_on` path, so batching, ordering behind live sends, turn numbering and bot-state handling are
+the existing code's. A `/side` question keeps that mark from `save_scheduled` and is routed by what it
+says when it fires: it is handed to `chat/side` at the chat's live turn and marked `sent` there, so it
+never queues behind a turn or enters the bot's own session — and an edit that turns a schedule into or
+out of a `/side` question moves it to where its text now belongs. The fire-time turn is allocated at
+fire (`max_turn + 1`), so chat order matches
+delivery order; a restart keeps scheduled entries while expiring queued ones (`expire_pending` only
+fails `queued`), and a host that was down delivers on its next start. Pause: a paused bot is never
+woken (the pause gate lands with its own change; the sweep will hold due messages while paused).
+
+On desktop, the tray above the composer lists live queued messages while the bot works, followed by
+scheduled messages in fire-time order. Click a preview to read the whole message, or use *Copy*.
+On a scheduled row, *Edit*, the clock, and a double-click on the preview open the same sheet with
+the full message and its local fire time. *Save* applies the edits. Changing only the text keeps the
+exact fire time, even in the last 30 seconds before delivery. *Cancel* discards the edits.
+When the row is still in the tray, closing the sheet returns focus to its opener. After a preview
+double-click, focus goes to that row’s *Edit* button. On a live queued row, *Edit* recalls the message to the composer and the
+clock gives it a time. *Send now* and *Remove* work on both kinds. Clearing a scheduled message’s
+time sends it through the ordinary queue. Hosts advertise the schedule controls with `scheduleSend`.
+
+A held message reaches the tray however far back its place in the chat is: the host's `hello` lists every
+entry still `scheduled` in any chat (`hello.held`), and the tray shows what the chat's own loaded window
+does not carry — the window holding the newest entries per bot, an older held message would otherwise be
+missing from the one place it can be seen, edited or taken back, while the sweep still delivered it. An
+entry the chat holds wins over the hello's copy, since an edit, a cancel or the fire itself lands there
+first, and a message taken back is no longer held.
+
+Analytics: `message_scheduled` (`scheduleSend`; `kind`, `agent`, `reply`),
+`message_schedule_edited` (`what`: `time`/`text`), `scheduled_message_removed`,
+`scheduled_message_sent_now`, and `message_schedule_failed` when one of those is refused
+or a due message cannot be handed on (`stage`, `error`; never the message). The delivery
+itself is the ordinary turn's `turn_finished`.
+
+Phones are unaffected by design: their code keys off exact statuses, so a scheduled entry renders
+as a plain bubble (no crash, no tray interference) and the affordance is desktop-only in v1.
+
 ## While it works
 
 The working line under the last message shows the bot's activity; composing a `send_message`

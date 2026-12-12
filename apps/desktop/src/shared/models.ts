@@ -611,6 +611,12 @@ export interface EntryData {
   status?: string
   /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
   removed?: boolean
+  /** user: scheduled for later (`scheduleSend`), as epoch-ms UTC; dropped when the message fires. */
+  notBefore?: number
+  /** user: this scheduled row has been handed to the ordinary queue. A restart uses it to deliver once. */
+  scheduledFired?: boolean
+  /** user: text the user pasted rather than typed. Memory never takes it as their own words. */
+  pasted?: string[]
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
   clientNonce?: string
@@ -967,6 +973,12 @@ export interface Hello {
   workflows?: boolean
   /** Bots have `projects` and `worktreeMode`, and `cwd` is always the bot's own folder. */
   projects?: boolean
+  /** A message can be scheduled for later (`scheduleSend`; the host's sweep delivers it). Missing means it cannot. */
+  scheduleSend?: boolean
+  /** Every message still held for later, in any chat. A held message can sit far outside the chat's loaded
+   * window, where the tray would never see it; this is where it comes from. Missing on an older host, or
+   * when nothing is held. */
+  held?: Entry[]
   /** A new thread may name its place in a git project (`startThread` with `setup.place`). */
   threadPlace?: boolean
   /** Bots have `sharedFolders`, linked into each new worktree of their projects. */

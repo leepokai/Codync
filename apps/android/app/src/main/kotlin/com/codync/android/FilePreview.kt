@@ -180,21 +180,26 @@ private fun File.head(): ByteArray = inputStream().use { input ->
         // ponytail: drawn once at twice the screen's width and scaled, so deep zoom softens; redraw per zoom if it matters.
         val pixels = minOf(constraints.maxWidth, 1024) * 2
         val width = maxWidth
+        val minRatio = constraints.maxWidth * zoom / MAX_PAGE_HEIGHT
         Box(Modifier.horizontalScroll(rememberScrollState())) {
             LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, broken) }
+                itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, minRatio, broken) }
             }
         }
     }
 }
 
-@Composable private fun PdfPage(document: PdfDocument, index: Int, size: Size, pixels: Int, broken: () -> Unit) {
+/** The tallest a page's box gets, in pixels: a layout can't measure one much taller (Compose's `Constraints` hold
+ *  a height under 65535 beside a wide width), so a page claiming more is fitted inside it. */
+private const val MAX_PAGE_HEIGHT = 60_000f
+
+@Composable private fun PdfPage(document: PdfDocument, index: Int, size: Size, pixels: Int, minRatio: Float, broken: () -> Unit) {
     val page by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, document, index, pixels) {
         value = document.render(index, pixels)?.asImageBitmap()
         if (value == null) broken()
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(size.width.toFloat() / size.height).background(Color.White)) {
+    Box(Modifier.fillMaxWidth().aspectRatio((size.width.toFloat() / size.height).coerceAtLeast(minRatio)).background(Color.White)) {
         page?.let { Image(it, contentDescription = "${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
 }

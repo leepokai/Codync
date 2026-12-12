@@ -1,5 +1,5 @@
 //! Launching Google Antigravity through its official `agy acp` server, with the
-//! registry build (`antigravity-acp`, a `.par`) kept as a fallback.
+//! registry build (`antigravity-acp`: the `agy` CLI itself from 1.5.29, a `.par` before) kept as a fallback.
 
 use super::Server;
 use super::search_path::is_executable;
@@ -217,12 +217,18 @@ pub fn command(cli: &Cli) -> Cmd {
 }
 
 /// The launch of `server` on the login `env` holds: stale auth state cleared, and for `agy acp`
-/// its `--gemini-dir`. Fails, so the registry build is tried next, when `agy` can't read the
-/// profile's login.
+/// (the installed CLI, or a registry build that is the same CLI) its `--gemini-dir`. Fails, so the
+/// registry build is tried next, when `agy` can't read the profile's login.
 pub(super) fn prepare(server: Server, cmd: Cmd, env: &[(String, String)]) -> anyhow::Result<Cmd> {
     let home = gemini_home(env);
     if let Some(dir) = gemini_dir(env) {
         clear_stale_auth_state(&dir);
+    }
+    if server == Server::Registry
+        && let Some(rest) = registry_cli_args(&cmd.args)
+    {
+        let acp = acp_command(&cmd.program, home.as_deref());
+        return Ok(Cmd { program: acp.program, args: rest.to_owned() });
     }
     if server != Server::Cli {
         return Ok(cmd);
@@ -243,6 +249,15 @@ fn file_storage_slot(env: &[(String, String)]) -> Option<PathBuf> {
     (var("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == Some("1"))
         .then(|| var("GEMINI_HOME").filter(|v| !v.is_empty()).map(PathBuf::from))
         .flatten()
+}
+
+/// The registry build's arguments after its `acp` subcommand, when it is the `agy` CLI itself
+/// (1.5.29 on, `antigravity acp --process-per-session`), not the older `.par` server: it then
+/// needs `agy acp`'s flags too, or it ignores a login profile's folder and keeps its state apart.
+fn registry_cli_args(args: &str) -> Option<&str> {
+    let args = args.trim_start();
+    let rest = args.strip_prefix("acp")?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
 
 /// `agy acp` on `program`; `--app-data-dir antigravity-acp` keeps its ACP state apart from `antigravity-cli`'s.
@@ -417,6 +432,21 @@ mod tests {
         for server in [Server::Registry, Server::Custom] {
             assert_eq!(prepare(server, par.clone(), &profile("/tmp/slot")).expect("kept"), par);
         }
+    }
+
+    #[test]
+    fn a_registry_build_that_is_the_cli_runs_like_agy_acp() {
+        let cli =
+            Cmd { program: "/agents/antigravity-acp/antigravity".into(), args: "acp --process-per-session".into() };
+        let cmd = prepare(Server::Registry, cli.clone(), &profile("/tmp/slot")).expect("registry cli");
+        assert_eq!(
+            cmd.program,
+            "/agents/antigravity-acp/antigravity acp --gemini-dir /tmp/slot --app-data-dir antigravity-acp"
+        );
+        assert_eq!(cmd.args, "--process-per-session");
+        assert_eq!(registry_cli_args("acp"), Some(""));
+        assert_eq!(registry_cli_args("acpx --flag"), None);
+        assert_eq!(prepare(Server::Custom, cli.clone(), &profile("/tmp/slot")).expect("kept"), cli);
     }
 
     #[test]

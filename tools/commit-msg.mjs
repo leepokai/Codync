@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Checks a commit message against AGENTS.md's commit rules (Conventional Commits); `.githooks/commit-msg` runs it.
 // Usage: node tools/commit-msg.mjs <message file>
+//        PR_TITLE=<title> PR_BASE=<branch> node tools/commit-msg.mjs --title
+// The second checks a pull request's title (tools/pr-validation.py and tools/pr-gate.py run it): one problem a line.
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -26,7 +28,23 @@ export const problems = (message) => {
   return found
 }
 
+/**
+ * What is wrong with a pull request's title. A release into main is titled its own way (`release: 2.61.2`). Of the
+ * subjects git writes itself only a revert's passes: `Merge the fix…` would otherwise skip the Prove check.
+ */
+export const titleProblems = (title, base) => {
+  if (base === 'main' || /^(Revert|Reapply) "/.test(title)) return []
+  if (!title.trim() || GENERATED.test(title)) return [`Title it \`type(scope): subject\`, type one of ${TYPES.join(', ')}.`]
+  return problems(title)
+}
+
 const main = () => {
+  if (process.argv[2] === '--title') {
+    const found = titleProblems(process.env.PR_TITLE ?? '', process.env.PR_BASE)
+    process.stdout.write(found.map((p) => `${p}\n`).join(''))
+    process.exitCode = found.length ? 1 : 0
+    return
+  }
   const found = problems(readFileSync(process.argv[2], 'utf8'))
   if (!found.length) return
   process.stderr.write(`Commit message (AGENTS.md#issues-commits-and-pull-requests):\n${found.map((p) => `  - ${p}`).join('\n')}\n`)

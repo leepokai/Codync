@@ -113,7 +113,9 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "(Save to Files|Save Image)"
           timeout: 20000
-      - tapOn: "Close"
+      # By its spot: asked by name, the viewer's Close behind the share sheet is found instead of the sheet's.
+      - tapOn:
+          point: "90%,12%"
       - tapOn: "Close"
       - extendedWaitUntil:
           visible: ".*Downloaded"

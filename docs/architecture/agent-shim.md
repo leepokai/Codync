@@ -83,7 +83,7 @@ with the host (`unshimmed`).
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no card or question, request, group or routine turn, network rule's ceiling over the work it goes on with
+  no approval card of Codync's own (`Answer::Codync`; the agent's own cards are asked again, above), request, group or routine turn, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
   restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
@@ -138,7 +138,8 @@ bot's agent goes on until a host is back, or for `UNATTENDED` after it.
 
 `cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
 restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
-through two restarts, a crash that resumes as before, a record for another agent or one that can't be read stopping
+through two restarts, the old card of a permission or a question the agent waits on marked asked again after a
+clean restart and left expired after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
 the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
 switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle

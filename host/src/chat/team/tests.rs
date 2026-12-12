@@ -376,6 +376,27 @@ async fn a_request_stopped_while_it_starts_never_runs() {
     f.shutdown().await;
 }
 
+/// A link whose update started before a Stop (the recipient taking the request up) shows the request's status as it
+/// is when written, not the older one it started with.
+#[tokio::test]
+async fn a_link_shows_the_requests_status_when_written() {
+    let f = Fixture::new();
+    let running = f.message("BLOCK running work").unwrap();
+    f.until(|| f.prompts().len() == 1).await;
+    f.stop(&running);
+    f.until(|| f.ended(&running, "cancelled")).await;
+    let link = f.links(&running)[0].id.clone();
+    f.hub
+        .edit_entry(&link, |e| {
+            e.data["conversation"]["status"] = json!("sent");
+            Ok(true)
+        })
+        .unwrap();
+    conversation::show_status(&f.hub, &f.request(&running).id, &[link]);
+    assert!(f.ended(&running, "cancelled"));
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     let f = Fixture::new();

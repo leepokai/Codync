@@ -43,7 +43,10 @@ import com.codync.android.design.*
     }
 }
 
-/** [levels]: the computer filters by level, so the menu; an older one only takes on or off. */
+/**
+ * [levels]: the computer filters by level, so the menu; an older one only takes on or off. A level the switch can't say
+ * keeps its menu while the computer is away and hasn't said it has levels.
+ */
 @Composable internal fun ComputerNotificationsControl(
     level: NotificationLevel,
     levels: Boolean,
@@ -56,7 +59,7 @@ import com.codync.android.design.*
             RowLabel("Push notifications", "bell", chevron = true)
             Text(tr("Turn on notifications in Settings"), style = Type.footnote, color = Palette.secondary)
         }
-        levels -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        levels || !level.fitsSwitch -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RowLabel("Push notifications", "bell", modifier = Modifier.weight(1f))
                 NotificationLevelMenu(level.wire, NotificationLevel.entries, "Push notifications") { picked ->

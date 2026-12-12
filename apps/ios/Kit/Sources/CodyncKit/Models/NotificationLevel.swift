@@ -11,6 +11,9 @@ public enum NotificationLevel: String, Codable, CaseIterable, Sendable {
         self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .all
     }
 
+    /// Whether an on/off switch can say it: the row a computer without levels gets.
+    public var fitsSwitch: Bool { self == .off || self == .all }
+
     public var label: String {
         switch self {
         case .off: "Off"

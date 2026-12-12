@@ -14,5 +14,8 @@ enum class NotificationLevel(val wire: String, val title: String, val detail: St
     @SerialName("important") Important("important", "Important", "Results you're waiting for, and what needs you",
         "Results you're waiting for and what needs you make a sound. The rest arrives silently."),
     @SerialName("needed") Needed("needed", "Only when needed", "Only questions, approvals and errors",
-        "Only questions, approvals and errors make a sound. The rest arrives silently."),
+        "Only questions, approvals and errors make a sound. The rest arrives silently.");
+
+    /** Whether an on/off switch can say it: the row a computer without levels gets. */
+    val fitsSwitch: Boolean get() = this == Off || this == All
 }

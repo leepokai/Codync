@@ -15,6 +15,10 @@ class NotificationLevelTest {
         assertEquals(NotificationLevel.Needed, saved(""","notificationLevel":"needed""""))
     }
 
+    @Test fun `only off and all fit a switch, so a picked level keeps its menu`() {
+        assertEquals(listOf(NotificationLevel.Off, NotificationLevel.All), NotificationLevel.entries.filter { it.fitsSwitch })
+    }
+
     @Test fun `a bot's level is sent, and null clears it on a saved bot`() {
         val bot = Bot("bot", "Scout", notificationLevel = "important", rev = 1)
         val draft = BotDraft.from(bot)

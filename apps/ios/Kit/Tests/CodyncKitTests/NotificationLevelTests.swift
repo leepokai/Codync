@@ -33,6 +33,10 @@ private func object(_ data: Data) throws -> [String: Any] {
     #expect(try object(JSONEncoder().encode(BotUpdate(draft: BotDraft(bot))))["notificationLevel"] is NSNull)
 }
 
+@Test func onlyOffAndAllFitASwitchSoAPickedLevelKeepsItsMenu() {
+    #expect(NotificationLevel.allCases.filter(\.fitsSwitch) == [.off, .all])
+}
+
 @Test func aComputerSaysWhetherItHasLevels() throws {
     let bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"b","notificationLevel":"a-newer-level"}"#.utf8))
     #expect(bot.notificationLevel == .all)

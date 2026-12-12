@@ -1,5 +1,6 @@
 # Opens the Bots tab's filter menu and checks that "Sort by last active" is checked when ON is "true", unchecked when
-# "false", then closes the menu. Tried again with the menu opened afresh, for a change another device just made.
+# "false", then closes the menu. Tried again with the menu opened afresh, for a change another device just made. The
+# iPhone's system menu marks its checked item as selected; Android's reads checked.
 appId: com.pokai.Codync.ios.dev
 ---
 - retry:
@@ -23,7 +24,7 @@ appId: com.pokai.Codync.ios.dev
                 commands:
                   - assertVisible:
                       text: "Sort by last active"
-                      checked: true
+                      selected: true
             - runFlow:
                 when:
                   platform: Android
@@ -41,7 +42,7 @@ appId: com.pokai.Codync.ios.dev
                 commands:
                   - assertNotVisible:
                       text: "Sort by last active"
-                      checked: true
+                      selected: true
             - runFlow:
                 when:
                   platform: Android

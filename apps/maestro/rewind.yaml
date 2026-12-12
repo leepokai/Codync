@@ -45,7 +45,19 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "mode .* · rw-two"
     timeout: 30000
-- longPressOn: "rw-two"
+# iOS reads the whole row as the message, and the press at its middle misses the short bubble at the right edge.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - longPressOn:
+          text: "rw-two"
+          point: "85%,50%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - longPressOn: "rw-two"
 - tapOn: "Rewind to here"
 - assertVisible: "Rewind to this message?"
 - assertVisible: ".*Messages to other bots, tasks, routines and files made since stay.*"

@@ -12,6 +12,9 @@ CI fails a PR that commits images or videos outside the asset folders, or carrie
 A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
 a sensitive path listed in tools/pr-gate.py), and every Greptile comment is fixed or answered with why not, then resolved.
 For a feature, reaching that is part of the PR.
+
+A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack.md#the-prove-check).
+When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows

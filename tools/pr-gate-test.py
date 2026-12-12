@@ -62,6 +62,18 @@ assert gate.missing([kit, reconnect], "main") == ["iOS e2e / iPhone simulator"]
 assert gate.missing([kit, *[{**s, "workflowName": "Other"} for s in shards], reconnect], "main") == [
     "iOS e2e / iPhone simulator"]
 
+# A fix into dev needs its Prove check; only its `proven` job, on a PR that leaves the check alone, counts as proof.
+prove = {**kit, "workflowName": "Prove", "name": "prove"}
+proof = {**kit, "workflowName": "Prove", "name": "proven"}
+assert gate.missing([], "dev", "fix(host): x") == ["Prove / prove"]
+assert gate.missing([{**prove, "conclusion": "SKIPPED"}], "dev", "fix: x") == ["Prove / prove"]
+assert gate.missing([prove], "dev", "Fix(ios)!: x") == []
+assert gate.missing([], "dev", "feat(host): fix x") == []
+assert gate.proven([prove, proof], ["host/src/a.rs"])
+assert not gate.proven([prove, {**proof, "conclusion": "SKIPPED"}], [])
+for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.mjs", "tools/after-code-change/plan.mjs"):
+    assert not gate.proven([proof], [path]), path
+
 
 
 def thread(*authors, resolved=False, by=None):
@@ -96,7 +108,7 @@ assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
-        "approved": [], "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": []}
+        "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": []}
 
 
 def decided(**change):
@@ -121,5 +133,8 @@ assert decided(mergeable="UNKNOWN") == (False, False, 2)
 assert decided(mergeable="CONFLICTING") == (False, True, 1)
 assert decided(ci="fail") == (False, True, 1)
 assert decided(head_moved=True) == (False, True, 4)
+# The shortcut asks for the proof: without it the gate is settled, not ready.
+assert decided(require_proven=True) == (False, True, 1)
+assert decided(require_proven=True, proven=True) == (True, True, 0)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
 print("ok")

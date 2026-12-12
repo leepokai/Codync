@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
@@ -73,7 +74,7 @@ import androidx.compose.ui.semantics.semantics
         BotLimits(state, draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
-            notifyRow(draft, change)
+            notifyRow(state, draft, change)
             if (!inDetails) computerUseRow(state, draft, change)
             manageTeamRow(state, draft, change); reachRows(state, draft, change)
         }
@@ -228,8 +229,17 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
     }
 }
 
-private fun CardRows.notifyRow(draft: BotDraft, change: (BotDraft) -> Unit) =
+private fun CardRows.notifyRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     row { SwitchRow("Notifications", "Get notified when this bot finishes or needs you", draft.notify != false, { change(draft.copy(notify = it)) }) }
+    if (draft.notify == false || !state.notificationLevels) return
+    row {
+        ValueRow("Notification level") {
+            NotificationLevelMenu(draft.notificationLevel, NotificationLevel.entries - NotificationLevel.Off, "Notification level", follow = true) {
+                change(draft.copy(notificationLevel = it?.wire))
+            }
+        }
+    }
+}
 
 private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val screen = state.screen ?: return

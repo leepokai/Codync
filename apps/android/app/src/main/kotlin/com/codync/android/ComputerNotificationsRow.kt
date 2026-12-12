@@ -4,7 +4,9 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,12 +14,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.codync.android.core.NotificationLevel
 import com.codync.android.design.*
 
 /** System permission gates the computer preference without changing its saved value. */
-@Composable internal fun ComputerNotificationsRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
+@Composable internal fun ComputerNotificationsRow(level: NotificationLevel, levels: Boolean, onChange: (NotificationLevel) -> Unit) {
     val context = LocalContext.current
     var permissionResult by remember { mutableStateOf<Boolean?>(null) }
     val allowedOnResume = rememberOnResume {
@@ -29,7 +34,7 @@ import com.codync.android.design.*
         permissionResult = notificationsAllowed(context)
         if (granted) PushDelivery.schedule(context)
     }
-    ComputerNotificationsControl(enabled, permissionResult ?: allowedOnResume, onChange) {
+    ComputerNotificationsControl(level, levels, permissionResult ?: allowedOnResume, onChange) {
         if (!PushPreferences.asked(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             request.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -38,20 +43,31 @@ import com.codync.android.design.*
     }
 }
 
+/** [levels]: the computer filters by level, so the menu; an older one only takes on or off. */
 @Composable internal fun ComputerNotificationsControl(
-    enabled: Boolean,
+    level: NotificationLevel,
+    levels: Boolean,
     allowed: Boolean,
-    onChange: (Boolean) -> Unit,
+    onChange: (NotificationLevel) -> Unit,
     openPermission: () -> Unit,
 ) {
-    if (allowed) {
-        CodyncSwitch(enabled, onChange, Modifier.fillMaxWidth()) {
-            RowLabel("Push notifications", "bell", modifier = Modifier.weight(1f))
-        }
-    } else {
-        Column(Modifier.fillMaxWidth().plainButton(action = openPermission)) {
+    when {
+        !allowed -> Column(Modifier.fillMaxWidth().plainButton(action = openPermission)) {
             RowLabel("Push notifications", "bell", chevron = true)
             Text(tr("Turn on notifications in Settings"), style = Type.footnote, color = Palette.secondary)
+        }
+        levels -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowLabel("Push notifications", "bell", modifier = Modifier.weight(1f))
+                NotificationLevelMenu(level.wire, NotificationLevel.entries, "Push notifications") { picked ->
+                    picked?.let(onChange)
+                }
+            }
+            Text(tr(level.summary), style = Type.footnote, color = Palette.secondary)
+        }
+        else -> CodyncSwitch(level != NotificationLevel.Off, { onChange(if (it) NotificationLevel.All else NotificationLevel.Off) },
+            Modifier.fillMaxWidth()) {
+            RowLabel("Push notifications", "bell", modifier = Modifier.weight(1f))
         }
     }
 }

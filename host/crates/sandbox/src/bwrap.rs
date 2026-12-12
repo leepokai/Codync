@@ -170,7 +170,9 @@ fn masks(policy: &Policy) -> Result<Vec<PathBuf>, Error> {
         let Some(parent) = hidden.ancestors().skip(1).find(|a| std::fs::symlink_metadata(a).is_ok()) else {
             continue;
         };
-        if parent == Path::new("/") || crosses_writable_symlink(parent, &policy.writable) {
+        // A read-only tmpfs over a writable folder would stop every new file there.
+        let writable = policy.writable.iter().any(|root| parent.starts_with(root));
+        if parent == Path::new("/") || writable || crosses_writable_symlink(parent, &policy.writable) {
             return Err(Error::Unenforceable(format!(
                 "{} doesn't exist and the folder above it can't be covered",
                 hidden.display()

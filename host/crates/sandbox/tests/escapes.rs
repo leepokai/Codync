@@ -285,6 +285,27 @@ fn a_hidden_path_made_after_the_start_stays_hidden() {
     assert!(!String::from_utf8_lossy(&out.stdout).contains("aws-secret"));
 }
 
+/// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of
+/// freezing the folder (new files and saves would all fail).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_hidden_path_in_a_writable_folder_is_refused_not_frozen() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-missing-writable");
+    let policy = f.policy().hide(f.project.join(".secret"));
+    let argv: Vec<OsString> = vec!["/bin/true".into()];
+    if let Ok(wrapped) = wrap(&policy, &argv) {
+        // Landlock took it: the folder must stay writable.
+        let mut command = Command::new(&wrapped.argv[0]);
+        command.args(&wrapped.argv[1..]).current_dir(&f.project);
+        wrapped.guard.configure(&mut command);
+        let _ = command.status();
+        assert!(fs::write(f.project.join("new.txt"), "x").is_ok());
+    }
+}
+
 /// A socket the app hides (a Docker socket) can't be reached where the hiding covers sockets, even inside a
 /// writable folder, while a writable folder reopened inside a hidden one keeps its sockets.
 #[test]

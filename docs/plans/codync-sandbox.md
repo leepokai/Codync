@@ -1,0 +1,140 @@
+# Codync sandbox
+
+**Status: in progress** (2026-12-13). Part 1 (the `codync-sandbox` crate) is built; parts 2–4 are next.
+
+The owner asked for one OS sandbox that holds plan threads read only for every agent, and a per-bot Sandbox
+setting that lets a bot work (Bypass included) while it can only change the folders it was given
+(「我覺得你先按你的計劃和想法先完整的實作一版試試看」). The design study (2026-12-11, the bot's artifact
+"Plan thread 唯讀與 Bot Sandbox 設計") surveyed how Claude Code, Codex, Gemini CLI, Cursor, Antigravity, Copilot and
+Cowork sandbox agents, and measured each option on this Mac mini and Ubuntu 24.04.
+
+Sources of truth this builds on: [plan threads](plan-threads.md) (read-only enforcement, what each agent gets),
+[native adapters](../architecture/native-adapters.md), [agent shim](../architecture/agent-shim.md),
+[upstream agents](../upstream-agents/README.md) (Antigravity, Claude Code, Codex), [analytics](../features/analytics.md),
+[security check](../guides/security-check.md).
+
+## Decided
+
+1. **The OS sandbox is the guarantee; an agent's mode is only the experience.** Every agent runs in its normal mode
+   (the bot's permission profile) inside the sandbox. Plan threads stop using agents' read-only modes: that also
+   fixes Antigravity plan threads, whose `plan` mode (antigravity-acp 1.5.28) blocks MCP tools, so `save_plan`
+   failed.
+2. **The whole agent process tree is inside** (adapter, CLI, its shell, its stdio MCP servers), not only its shell
+   as Claude Code's own sandbox does. The agent's own sandbox is turned off: Seatbelt can't nest.
+3. **Readable everywhere by default**, except hidden paths (Codync's data folder, credentials). Writable only where
+   listed. A **lock list** stays read-only even inside writable roots, including paths that don't exist yet: what
+   something trusted runs later, outside the sandbox (git hooks and config, agents' settings and hooks, editor tasks,
+   shell rc files). Almost every published sandbox escape is one of those.
+4. **Milliseconds, independent of folder size**: Seatbelt on macOS, Landlock on Linux. No copies, mounts or VMs.
+5. **Fail closed**: a sandbox that can't be applied stops the turn with the reason; it never runs unsandboxed.
+6. **No "run once outside the sandbox"** in v1. A bot that needs more gets another writable folder in its settings.
+7. **Network**: the crate can turn it off (`Network::Off`), but the Bot setting has no switch in v1: turning it off
+   would cut the agent from its own model API (Seatbelt can't filter by domain, Landlock only by TCP port). The
+   Sandbox section says "network isn't limited yet"; the switch comes with a domain-allowlist proxy.
+8. **Windows**: `Unsupported` in v1 (no Windows to build and test on here). Microsoft's MXC (`mxc-sdk`, Windows 11
+   24H2/25H2 August 2026+) is the next step, modeled on Codex's `codex-rs/mxc-sandbox`.
+
+## Layers
+
+```
+clients        Bot settings → Sandbox switch, probe result shown (Full / Partial + gaps / Unsupported + reason)
+host           SandboxProfile {Off, PlanReadOnly, Bot{writable}} + agent footprint + Codync lock/hide lists → Policy
+codync-agent   per-agent footprint: state folders it writes, settings/hooks to lock, how to turn its sandbox off
+codync-sandbox Policy → kernel rules at spawn (Seatbelt / Landlock); probe(); no agent or Codync knowledge
+```
+
+### 1. `codync-sandbox` (built)
+
+`host/crates/sandbox`: `Policy { writable, locked, hidden, readable, network, env }`, `wrap(&Policy, argv)`,
+`exec(&Policy, argv)` (for a helper that applies the sandbox to itself, then runs the program), `probe()` →
+`Support::{Full, Partial(gaps), Unsupported(reason)}`, `backend()`, `Snapshot` (locked paths kept by copy).
+
+| | macOS | Linux |
+| --- | --- | --- |
+| Backend | `sandbox-exec` with a deny-default profile; base rules vendored from Codex (`vendor/codex`, Apache-2.0, `UPSTREAM.md` names the commit) | Landlock through the `landlock` crate, applied between `fork` and `exec` (`prctl` + `landlock_restrict_self` only) |
+| Rule order | Seatbelt applies the last matching rule: read-all, then each path rule from shallow to deep (the most specific wins), then locks last | Landlock only grants: rights are granted folder by folder down toward each path with a rule of its own |
+| Locked paths | `deny file-write*` on the path, and `deny file-write-unlink file-write-create` on each folder between it and its writable root (no renaming `.git` away, no moving a ready-made folder in) | Can't be denied inside a writable root: copied before the tree starts and **put back after each turn** (`Snapshot::restore`, never following a symlink); reported as a `Partial` gap |
+| Hidden paths | `deny file-read* file-write*` | Not granted; their siblings are granted one by one (a new entry made later beside a hidden path isn't readable; `ls` of a folder holding a hidden path fails) |
+| Unix sockets | Only inside writable roots (a Docker socket elsewhere is a process outside) | Not limited (Landlock scopes only abstract sockets) |
+| Network off | No network rules | TCP only, Linux 6.7+; older kernels refuse `Network::Off` |
+| Also | `F_MAKECOMPRESSED`/`F_TRANSFEREXTENTS` fcntls and `TIOCSTI` denied | `no_new_privs` |
+| Gaps (`Partial`) | none | always: locks restored, not blocked; < 5.19 moving files between folders fails; < 6.2 read-only files can be truncated; < 6.7 no network off |
+| Unsupported | `sandbox-exec` missing, or the host itself is in a sandbox | no Landlock (< 5.13, or turned off) |
+
+Escape tests (`tests/escapes.rs`, run for real on each OS): writing the project works; writing outside the roots
+fails by any path, through a symlink too; git hooks (new, edited, through a symlink), `.git/config` (appended,
+replaced, through a hard link), renaming `.git` away and bringing in a new hooks folder, creating an agent's settings
+that don't exist yet (directly or by moving a folder in) all leave nothing behind; hidden files can't be read but
+revealed ones can; secret-looking environment variables don't arrive; truncation (Linux 6.2+); a Unix socket outside
+the roots (macOS); network on and off; setup time.
+
+Measured setup (`setup_takes_milliseconds`, 20 runs, median):
+
+| Computer | Building the rules | Starting `true` sandboxed | Starting `true` plain |
+| --- | --- | --- | --- |
+| Mac mini, macOS 27.2.1 | 0.11 ms | 6.6 ms | 0.6 ms |
+| Ubuntu 22.04 VM, Linux 5.15 (Landlock ABI 1, `Partial`) | 0.36 ms | 0.47 ms | 0.21 ms |
+| Ubuntu 24.04 VM, Linux 6.8 (ABI 4, `Partial`) | 0.35 ms | 0.55 ms | 0.24 ms |
+
+The crate isn't published (`publish = false`): only the host depends on it, and `codync-agent` stays free of it, so
+it doesn't have to be on crates.io first. It follows the agent crate's publishing pattern once its API settles.
+
+### 2. Host integration (next)
+
+**How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
+`codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
+variables, applies the policy to itself (`codync_sandbox::exec`) and runs the program. It goes through the shim
+unchanged (`Spec.command`), the shim itself stays outside, and `codync-agent` needs no sandbox dependency. The host
+keeps the `Snapshot` of the locked paths and restores them after each turn and when the agent exits (Linux).
+
+**`SandboxProfile`** (host, `host/src/sandbox/`): `Off`, `PlanReadOnly` (plan threads and `/side`, whatever the bot's
+setting), `Bot { writable }` (the bot's setting: its project folders, its own folder, its thread's worktree and the
+project's common `.git`, which `git worktree` writes). The final policy:
+
+- writable: the profile's folders + temp folders + the agent's state folders (from its footprint, or the login
+  profile's folder when one is in use);
+- hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
+  agents, the bot's own folder, the thread's worktree, the login profile in use, shared memory); `~/.ssh` (but
+  `known_hosts`), `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
+  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, macOS keychains other than the
+  login keychain the agents' sign-in needs;
+- locked: in every writable root `.git/hooks`, `.git/config`, `.vscode`, `.idea`, `.mcp.json`, `.envrc` and each
+  agent's project settings (`.claude`, `.codex`, `.gemini`, `.cursor`, `.agents`, `.opencode`…); the agent's own
+  settings and hooks in its state folder; shell rc files; Codync's data folder;
+- env: secret-looking names dropped, the agent's own sign-in variables kept.
+
+**The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
+gives each sandboxed session a token of its own in the servers' environment, bound to that bot and allowed only the
+calls those servers make (for a plan thread: the plan tools). With it an agent can't call `updateBot`, turn its
+sandbox off or act as another bot.
+
+**Host hardening** (the host is the trusted program outside): every git the host runs gets
+`-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose
+`.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed bot refuse
+hidden paths; a sandboxed bot's dev servers start under the same policy.
+
+**Plan threads**: on a computer whose probe is usable, a plan thread runs its agent in its normal mode under
+`PlanReadOnly`; the gate keeps answering requests (outside actions: `git push`, `gh` writes, network writes) but the
+command allow list and the throwaway copy are no longer needed there. On an unsupported computer (Windows, Linux
+without Landlock) the current holds stay (`codync_agent::readonly`), Antigravity no longer picking its `plan` mode.
+
+**Analytics**: `sandbox_started` (backend, kind: `plan`/`side`/`bot`, support), `sandbox_start_failed` (category),
+`sandbox_lock_restored` (count; Linux), `bot_updated` with `sandbox`; the Antigravity `save_plan` bug keeps a failure
+event and a Bug fixes insight.
+
+**Tests**: unit tests for the policy builder; a host e2e with the fake agent writing in a plan thread; an
+`agent-upstream` `plan` scenario where a real agent tries to write (refused) and still calls `save_plan`.
+
+### 3. Bot Sandbox switch (next)
+
+`BotConfig.sandbox` (`{enabled, writable}`; default off); `hello` carries the probe (`sandbox: {support, reason}`).
+Bot settings on iOS, Android, desktop and the terminal get a Sandbox section: the switch, the writable folders (the
+bot's project and its own folder, listed and not removable; more can be added), one line "Limits which files the
+bot can change; network isn't limited yet", and the probe's gaps or reason (the switch is disabled when
+unsupported). Threads inherit the bot's setting; plan threads are always read only. The website's pictures and the
+manual follow.
+
+### 4. Windows (later)
+
+`mxc-sdk` ProcessContainer, modeled on Codex's `codex-rs/mxc-sandbox`; Windows 11 24H2/25H2 with the August 2026
+update or later; older Windows stays `Unsupported`.

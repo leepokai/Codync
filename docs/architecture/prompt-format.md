@@ -133,7 +133,7 @@ frames its own text in one place:
 
 ## Migration
 
-Moving every prompt over is three changes and one leftover:
+Moving every prompt over took four changes, all built:
 
 1. **Built**: `host/src/prompt/` (`Tag`, `Element` with `ours`/`data`/`child`/`guard`, `Nonce`, `note`), its tests,
    the lint, and the sites that were already XML (`handoff`, `ledger`, `catch_up`, `memory_update`,

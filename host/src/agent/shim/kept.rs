@@ -133,12 +133,14 @@ pub(crate) enum Tie {
     Card,
     /// A group turn or a workflow step it answers.
     Request,
+    /// A network rule's ceiling over the work an idle agent goes on with.
+    Ceiling,
     Compaction,
     /// A turn the agent began by itself, which no prompt answer ends.
     AgentTurn,
     /// A steer whose answer the turn's end waits for.
     Steer,
-    /// A stop the agent hasn't answered yet.
+    /// A stop the agent hasn't answered yet (mid-turn: one the user asked for, which the next host would forget).
     Cancel,
     /// A switch or restart it is due for (another agent, model or folder, a stale process, a spent session).
     Restart,
@@ -159,6 +161,7 @@ impl Tie {
             Self::NotResumable => "not_resumable",
             Self::Card => "card",
             Self::Request => "request",
+            Self::Ceiling => "ceiling",
             Self::Compaction => "compaction",
             Self::AgentTurn => "agent_turn",
             Self::Steer => "steer",

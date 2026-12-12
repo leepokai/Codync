@@ -67,7 +67,8 @@ with the host (`unshimmed`).
 
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
-  turn of the agent's own, no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
+  turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
+  next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
@@ -76,8 +77,10 @@ with the host (`unshimmed`).
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no card or question, request, group or routine turn, compaction, steer, turn of the agent's own, and no restart it
-  is due for (`restart_before_turn` / `restart_after_turn`). Its record has no prompt or turn. A thread's idle agent is
+  no card or question, request, group or routine turn, network rule's ceiling over the work it goes on with
+  (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
+  compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
+  restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
   left whenever its task still works (`work::works_on`), else `no_task`: whatever it still runs in the background
   (reported in `runtime.background`, a command beside a server it left listening too, or detached), or nothing, its
   report still to come. The restart is the host's, not the work's end, so what decides whether a turn's end ends the
@@ -101,6 +104,12 @@ with the host (`unshimmed`).
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent
   said meanwhile (a background command's end, a request) is replayed to this host.
+- A turn the user stopped as the host stops loses its in-flight mark, shim or not, so no host resumes what the user
+  stopped (`leave_running`).
+- Messages the user queued behind a turn stay `queued` across the restart: once the actors run, the next host hands
+  each to its bot again, oldest first, behind whatever the bot takes over or resumes (`messages::hand_on_queued`,
+  reported as `queued_message_restored`). Only one with nothing to run in (its bot gone, a thread whose task ended) is
+  marked failed.
 - A taken-over agent's next turn starts a fresh process, set up and loaded by this host (`restart_when_free`), unless
   the agent still runs work in the background then, which a restart would end: that turn goes on in the same agent,
   and the one after checks again.

@@ -163,6 +163,9 @@ pub enum Event {
     OpencodeLoginsImported,
     /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
     LoginTyped,
+    /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
+    /// `reason`, `backend`.
+    ComputerRefused,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -541,6 +544,9 @@ pub enum Event {
     NetworkFailed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
+    /// couldn't (`QueuedRestore`).
+    QueuedMessageRestored,
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
@@ -646,6 +652,7 @@ impl Event {
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
+            Self::ComputerRefused => "computer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
@@ -830,6 +837,7 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::QueuedMessageRestored => "queued_message_restored",
             Self::OwnActionApproval => "own_action_approval",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",

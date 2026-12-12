@@ -27,11 +27,14 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
   const [preview, setPreview] = useState<Preview>({ kind: 'loading', received: 0 })
   const [attempt, setAttempt] = useState(0)
   const reported = useRef(-1)
+  const shown = useRef(false)
   const state = store.fileDownloads.states.get(file.id)
   const busy = state?.kind === 'downloading'
   const online = store.connection.kind === 'online'
 
   useEffect(() => {
+    // Coming back online loads again what failed; a file already on screen stays as it is when the connection drops.
+    if (shown.current) return
     let gone = false
     const client = storeRef.client
     if (!client) {
@@ -42,6 +45,7 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
     void loadPreview(client, entryId, file, () => gone, (received) => !gone && setPreview({ kind: 'loading', received })).then((result) => {
       if (!result || gone) return
       setPreview(result)
+      shown.current = result.kind === 'pdf' || result.kind === 'text'
       if (result.kind === 'loading' || reported.current === attempt || !file.preview) return
       reported.current = attempt
       analytics.track(result.kind === 'failed'

@@ -13,6 +13,9 @@ A PR merges once CI passes, Greptile's confidence score on its latest commit is 
 a sensitive path listed in tools/pr-gate.py), and every Greptile, Codex and Claude comment is answered: `Fixed in <sha>: …`, or `False positive: …` with evidence (a P2 may stay, with why), its thread then resolved.
 For a feature, reaching that is part of the PR.
 
+CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
+at most).
+
 A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack.md#the-prove-check).
 When no test can show that, write a line `Prove: N/A: <why>` under Notes.
 -->

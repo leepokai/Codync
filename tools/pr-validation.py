@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Checks a pull request: its body's Validation section (.github/pull_request_template.md) is filled in, it commits no
+"""Checks a pull request: its title is a Conventional Commit subject (tools/commit-msg.mjs), its body's Validation section (.github/pull_request_template.md) is filled in, it commits no
 screenshots or other images and videos outside the folders that hold them on purpose, and neither its body nor the lines
 its diff adds carry a secret.
 
-PR_BODY=<body> [PR_NUMBER=<n> GITHUB_REPOSITORY=<owner/repo>] python3 tools/pr-validation.py
+PR_TITLE=<title> PR_BASE=<branch> PR_BODY=<body> [PR_NUMBER=<n> GITHUB_REPOSITORY=<owner/repo>] python3 tools/pr-validation.py
 
 With PR_NUMBER the changed files come from the GitHub API (gh), never from checking out the PR's code.
 Exit 0: nothing found. Exit 1: prints each problem (a secret by where it is and its kind, never its value).
@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / ".github/pull_request_template.md"
+COMMIT_MSG = pathlib.Path(__file__).resolve().parent / "commit-msg.mjs"
 ITEM = r"^\s*[-*] \[([ xX])\] (.+)$"
 
 
@@ -116,6 +117,16 @@ def unscanned(files):
             if f["status"] != "removed" and f.get("changes") and "patch" not in f and not MEDIA.search(f["filename"])]
 
 
+def title_problems(title, base):
+    """The commit rules the title breaks, from tools/commit-msg.mjs so they are written once. The title is data: env only."""
+    out = subprocess.run(["node", str(COMMIT_MSG), "--title"], env={**os.environ, "PR_TITLE": title, "PR_BASE": base},
+                         capture_output=True, text=True)
+    lines = out.stdout.splitlines()
+    if out.returncode and not lines:
+        raise RuntimeError(f"tools/commit-msg.mjs failed: {out.stderr}")
+    return [f"Pull request title: {line} Edit the title to fix it (a bug fix is `fix(scope): ...`)." for line in lines]
+
+
 def body_secrets(body):
     return [f"Secret ({kind}) in the PR description, line {n}: mask it (at most a prefix like cdy_mcp_••••) and revoke it"
             for n, line in enumerate(body.splitlines(), 1) for kind in secrets(line)]
@@ -129,7 +140,8 @@ def changed_files(repo, number):
 
 def main():
     body = os.environ.get("PR_BODY", "")
-    found = checklist_problems(body) + body_secrets(body)
+    found = title_problems(os.environ["PR_TITLE"], os.environ["PR_BASE"])
+    found += checklist_problems(body) + body_secrets(body)
     files = changed_files(os.environ["GITHUB_REPOSITORY"], number) if (number := os.environ.get("PR_NUMBER")) else []
     found += file_problems(files)
     notes = [f"Diff too large to scan for secrets: {name}. Check it by hand." for name in unscanned(files)]

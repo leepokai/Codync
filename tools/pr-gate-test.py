@@ -155,7 +155,7 @@ assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": [],
-        "codex_running": False}
+        "codex_running": False, "title_problems": []}
 
 
 def decided(**change):
@@ -184,5 +184,9 @@ assert decided(head_moved=True) == (False, True, 4)
 # The shortcut asks for the proof: without it the gate is settled, not ready.
 assert decided(require_proven=True) == (False, True, 1)
 assert decided(require_proven=True, proven=True) == (True, True, 0)
+# A title the Prove check can't read holds the merge at once; a release into main is titled its own way.
+assert gate.title_problems("fix(host): keep the queue", "dev") == [] == gate.title_problems("release: 2.61.2", "main")
+assert gate.title_problems("bugfix: keep the queue", "dev")
+assert decided(title_problems=["x"]) == (False, True, 1)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
 print("ok")

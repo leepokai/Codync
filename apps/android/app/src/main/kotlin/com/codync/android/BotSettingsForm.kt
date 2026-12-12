@@ -34,9 +34,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
-import com.codync.android.core.MAX_THREADS
-import com.codync.android.core.threadsOfStep
-import com.codync.android.core.threadsStep
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
@@ -73,7 +70,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
-        BotLimits(draft, change)
+        BotLimits(state, draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(draft, change)
@@ -185,20 +182,9 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
     threadSettingsRow(state, store, draft, change, bot)
 }
 
-/** Where the bot works and how many of its threads work at once. */
+/** Where the bot works. */
 private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {
     if (state.botProjects) projectRows(state.bots.firstOrNull { it.id == draft.id }, draft, state.worktreeFill, change, chooseFolder) else workspaceRows(state, draft, change, chooseFolder)
-    // Only from a host that has the box (its bots say).
-    draft.maxThreads?.let { count ->
-        // Unlimited is the step past six, from a host that has it.
-        val top = if (state.unlimitedThreads) MAX_THREADS + 1 else MAX_THREADS
-        row {
-            ValueRow("Threads at once") {
-                Stepper(threadsStep(count), 1..top, { change(draft.copy(maxThreads = threadsOfStep(it))) },
-                    label = { if (it > MAX_THREADS) tr("Unlimited") else "$it" })
-            }
-        }
-    }
     // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one
     // place) and the host has it.
     if (!state.botProjects) draft.threadWorktrees?.takeIf { state.bots.firstOrNull { it.id == draft.id }?.let { it.gitRepo && !it.managedWorkspace } == true }?.let { on ->

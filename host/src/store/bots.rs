@@ -330,7 +330,7 @@ mod tests {
             compaction: codync_mem::compaction::Threshold::Early,
             auto_name: false,
             thread_of: None,
-            max_threads: Some(3),
+            max_threads: None,
             worktree_mode: crate::store::WorktreeMode::SideBySide,
             slow_near_limit: false,
             slow_near_limit_percent: 75,

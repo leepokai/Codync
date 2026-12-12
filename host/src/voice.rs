@@ -127,15 +127,44 @@ fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
     anyhow!(v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned))
 }
 
+/// Waits before asking again after a busy (503) or rate-limited (429) answer.
+const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(2)];
+/// The most of a `Retry-After` that is waited for.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(5);
+
 /// `who` answers: the provider, or the user's own server (`Access::name`).
+/// Busy answers are retried within the request's timeout, never past it.
 async fn send(who: &'static str, req: reqwest::RequestBuilder) -> Result<Value> {
-    let res = req.timeout(TIMEOUT).send().await.map_err(|_| Unreachable(who))?;
+    let (client, req) = req.timeout(TIMEOUT).build_split();
+    let mut req = req.map_err(|_| Unreachable(who))?;
+    let deadline = tokio::time::Instant::now() + req.timeout().copied().unwrap_or(TIMEOUT);
+    let mut waits = RETRY_WAITS.into_iter();
+    let res = loop {
+        let again = req.try_clone();
+        let res = client.execute(req).await.map_err(|_| Unreachable(who))?;
+        let busy = matches!(res.status(), StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS);
+        let Some((mut next, wait)) = again.zip(waits.next()).filter(|_| busy) else { break res };
+        let wait = retry_after(&res).map_or(wait, |after| after.min(RETRY_AFTER_MAX));
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now() + wait);
+        if left < TIMEOUT / 3 {
+            break res;
+        }
+        tokio::time::sleep(wait).await;
+        *next.timeout_mut() = Some(left);
+        req = next;
+    };
     let status = res.status();
     let body = res.bytes().await.unwrap_or_default();
     if !status.is_success() {
         return Err(refused(who, status, &body));
     }
     Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+/// `Retry-After` in seconds (the HTTP-date form is left to the default wait).
+fn retry_after(res: &reqwest::Response) -> Option<Duration> {
+    let secs = res.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
+    Some(Duration::from_secs(secs))
 }
 
 /// A credential for one call's audio session: an `OpenAI` client secret (10 minutes)
@@ -589,6 +618,49 @@ mod tests {
             axum::serve(listener, Router::new().route("/v1/models", routing::get(list))).await.unwrap();
         });
         url
+    }
+
+    /// A Gemini stand-in that answers `busy` (503) to the first `fails` requests, then a transcript;
+    /// its address and the number of requests it got.
+    async fn busy_gemini(fails: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use axum::{Json, Router, http::StatusCode as Code, response::IntoResponse, routing};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        let answer = move || {
+            let n = seen.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < fails {
+                    let busy = json!({"error": {"message": "This model is currently experiencing high demand."}});
+                    return (Code::SERVICE_UNAVAILABLE, Json(busy)).into_response();
+                }
+                Json(json!({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]})).into_response()
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, Router::new().route("/v1beta/models/{call}", routing::post(answer))).await.unwrap();
+        });
+        (url, hits)
+    }
+
+    #[tokio::test]
+    async fn a_busy_gemini_is_asked_again() {
+        let (url, hits) = busy_gemini(1).await;
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let v = send("Gemini", gemini_generate(&access, "gemini-test").json(&json!({}))).await.unwrap();
+        assert_eq!(v["candidates"][0]["content"]["parts"][0]["text"], "hello");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_gemini_that_stays_busy_is_tried_three_times_then_its_message_shown() {
+        let (url, hits) = busy_gemini(usize::MAX).await;
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let e = send("Gemini", gemini_generate(&access, "gemini-test").json(&json!({}))).await.unwrap_err();
+        assert_eq!(e.to_string(), "This model is currently experiencing high demand.");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
     #[tokio::test]

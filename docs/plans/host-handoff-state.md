@@ -47,13 +47,13 @@ proves them first):
 
 | Lost | Why | Seen |
 | --- | --- | --- |
-| A message the user queued behind a running turn is marked **failed**, even when the agent and its turn are kept | `Hub::start` → `expire_pending` fails every `user` entry `status: queued` before any actor starts; the queue itself (`Actor::queue`) is memory | † |
+| A message the user queued behind a running turn is marked **failed**, even when the agent and its turn are kept | `Hub::start` → `expire_pending` fails every `user` entry `status: queued` before any actor starts; the queue itself (`Actor::queue`) is memory | `handoff_e2e`; fixed in phase 0 |
 | Every open card: the agent's permission requests, its questions, `request_decision` cards, plan-start cards, Codync's own approvals | `expire_pending` expires them all; mid-turn the shim re-asks the agent's requests and a **new** card appears, the old one shows expired | code + `agent_kept_e2e` |
 | An idle agent with a card waiting, and everything it ran in the background | `idle_tie` → `Tie::Card` | `turn_kept` `failed` `card`: 0 in the last 30 days, so rare |
 | Codync's own approval in flight (dev server, team change, workflow confirm) | the `oneshot` and the HTTP call die with the process | code |
 | Any agent at all on a crash | no record is written; the shim stops the agent | design |
-| A kept turn the user had asked to stop, or was rewinding: the next host forgets the stop, and the rewind's reply is dropped | `leave_turn` has no tie for `stop_requested`, `cancel_deadline`, `rewinding` | † |
-| A network rule's ceiling over an idle agent's later work: after the restart, its requests are answered under the bot's own mode | `idle_tie` doesn't check `ceilings.holds()`; the ceiling is memory | † |
+| A kept turn the user had asked to stop, or was rewinding: the next host forgets the stop, and the rewind's reply is dropped | `leave_turn` has no tie for `stop_requested`, `cancel_deadline`, `rewinding` | `handoff_e2e`; fixed in phase 0 (a rewind stops the turn, so it is the same tie) |
+| A network rule's ceiling over an idle agent's later work: after the restart, its requests are answered under the bot's own mode | `idle_tie` doesn't check `ceilings.holds()`; the ceiling is memory | unit test; tied in phase 0 (`Tie::Ceiling`) until phase 4 persists ceilings |
 | Mail for a peer that is away (codync-network outbox, 24 h letters), dedupe of letters taken, `asked` | all in `crates/network` `Node` memory | code |
 | Remote-request waits, cloud-assistant replies, request budgets | `chat/team/remote.rs`, `assistant/replies.rs`, `requests.rs` memory | code |
 | Memory write credit for the turn (`chat/memory/turns.rs`: "a host restart forgets turns") | memory | code |
@@ -65,7 +65,16 @@ Failures were `shim_gone` 143 (mid-turn), `no_task` 87, `unclaimed` 70, `no_sess
 `restart` 23, `cancel` 12, `detach` 10, `agent_changed` 10, `unreadable` 8. Separately, `approvals_sync_failed` stage
 `stale` fired 3,865 times. That stage means "at host start a thread's mode didn't match its bot's" (`align_threads`).
 It is a copy of a value kept in two rows and reconciled at start, which is the drift this plan's
-[derive, don't copy](#the-three-classes) rule avoids. Why it fires that often is still to be looked into (phase 0).
+[derive, don't copy](#the-three-classes) rule avoids. Looked into in phase 0: it fires once per thread found
+stale, almost always on the first start after an update (one device: 287 at one start), so it counts the drift a whole
+run piled up. No thread ran with a stale mode: thread actors start in `work::pick_up`, after `align_threads` fixed
+their rows (`handoff_e2e` `a_stale_threads_first_turn_after_a_restart_runs_in_its_bots_mode`). One cause was a bug:
+group chats (side rows, not the box's) were aligned by the threads' rule, so a member with Thread settings' own mode
+had each group chat set to it at every start and set back at its next room turn (`chat::group::chats::sync`); they now
+align as they sync and aren't counted. A thread that ran on an agent lacking its bot's mode id keeps the stand-in's
+equivalent id in its row (`keep_stand_in`), which the next start counts too. The event now carries `freer` (the stale
+row asked nothing while its bot asks), the case that would matter; a later phase reads the thread's mode from its bot
+instead of a copy.
 
 Already done right, and the model for the rest: the task box's undelivered reports (`work::pick_up` re-delivers
 `Task::report`), routines' state (`routines.v1`, `Starting → Pending`), follow-ups, workflow runs and approval steps
@@ -249,7 +258,9 @@ between two processes of the same build, already versioned.
 
 Each phase is its own PR into `dev`, through after-code-change.
 
-0. **Prove the gaps.** Add `agent_kept_e2e` tests that fail on today's code for each † row above: queued message
+0. **Prove the gaps. Built** (`host/tests/handoff_e2e.rs`): queued messages handed on, a stop ties the agent and
+   clears the in-flight mark, `Tie::Ceiling`, group chats aligned as they sync, `stale` with `freer`. The question
+   re-asked as a new card is phase 1's. As planned: Add `agent_kept_e2e` tests that fail on today's code for each † row above: queued message
    failed, stop forgotten, rewind dropped, ceiling lost, question re-asked as a new card. Look into the 3,865
    `approvals_sync_failed` `stale`. Fix the docs that disagree with the code (agent-shim's idle list lacks `Cancel`,
    `Opening`, `spent`; its dev-server and MCP-in-flight lines; `chat-messages.md` on questions). The quick ties that

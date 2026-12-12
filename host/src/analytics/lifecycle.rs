@@ -241,6 +241,16 @@ pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
     capture(hub, Event::LoginTyped, p);
 }
 
+/// `computer_refused`: a bot's `computer` call refused before it ran, `reason` `bot_off` (its Use the computer is off)
+/// or `screen_off` (Remote screen is off where Codync Screen does the work), and the `backend` that would have run it
+/// (`driver`, `helper`). Linux X11 and Sway were refused with `screen_off` before 2.62.0.
+pub fn computer_refused(hub: &Hub, reason: &'static str, backend: &'static str) {
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.into());
+    p.insert("backend".into(), backend.into());
+    capture(hub, Event::ComputerRefused, p);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

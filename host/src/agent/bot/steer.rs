@@ -302,6 +302,8 @@ impl Actor {
             }
             let Some(moved) = self.hub.add_entry(lane, EntryKind::User, old.turn, &data) else { continue };
             let mut gone = old.data;
+            // No longer waiting: the copy below is (a host restart hands on what still reads queued).
+            gone["status"] = json!(RequestStatus::Cancelled);
             gone["removed"] = true.into();
             self.hub.set_entry(entry_id, &gone);
             *entry_id = moved.id;

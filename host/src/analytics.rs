@@ -33,8 +33,9 @@ pub use dream::{
 pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, device_paired, discovery_failed, handshake_failed, host_started,
-    join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
+    cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
+    host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
+    remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
@@ -104,11 +105,38 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
 
+/// What became of a message the user queued behind a turn as the last host stopped (`queued_message_restored`).
+#[derive(Clone, Copy, Debug)]
+pub enum QueuedRestore {
+    /// Handed to its bot's actor, in its place in the queue.
+    Sent,
+    /// Its chat is gone (a deleted bot, a group) or its actor doesn't run: marked failed.
+    NoBot,
+    /// A thread whose task ended since: nothing to answer it in, marked failed.
+    TaskEnded,
+}
+
+/// Reports what became of a message queued as the last host stopped; never its text.
+pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
+    let (outcome, reason) = match outcome {
+        QueuedRestore::Sent => ("sent", None),
+        QueuedRestore::NoBot => ("failed", Some("no_bot")),
+        QueuedRestore::TaskEnded => ("failed", Some("task_ended")),
+    };
+    let mut p = Map::from_iter([("outcome".into(), outcome.into())]);
+    if let Some(reason) = reason {
+        p.insert("reason".into(), reason.into());
+    }
+    capture(hub, Event::QueuedMessageRestored, p);
+}
+
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
 #[derive(Clone, Copy, Debug)]
 pub enum ApprovalsStage {
-    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then.
-    Stale,
+    /// At host start a thread wasn't approved as its bot is (a change the last process didn't pass on); fixed then,
+    /// before its actor starts. `freer`: the stale row's mode asked nothing while its bot's asks, the case that would
+    /// matter were a thread ever to run from a stale row.
+    Stale { freer: bool },
     /// A change of the bot's couldn't be saved to its threads.
     Save,
     /// A running turn's agent didn't switch to the new mode; it is switched again before its next turn.
@@ -123,14 +151,19 @@ pub enum ApprovalsStage {
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
 pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
+    let mut p = Map::new();
     let stage = match stage {
-        ApprovalsStage::Stale => "stale",
+        ApprovalsStage::Stale { freer } => {
+            p.insert("freer".into(), freer.into());
+            "stale"
+        }
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
         ApprovalsStage::Unread => "unread",
     };
-    capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
+    p.insert("stage".into(), stage.into());
+    capture(hub, Event::ApprovalsSyncFailed, p);
 }
 
 /// Reports how one of Codync's own actions was approved, with whether the bot's mode asks nothing (`free`): a card

@@ -40,8 +40,11 @@ onFlowComplete:
 - assertVisible: "Failed to start"
 - takeScreenshot: dev-servers-details
 # On all interfaces: the menu opens it, with Open or, when this computer has several addresses, a row for each. Those
-# leave the app, so they're only read.
-- assertVisible: ":${output.sharedPort}"
+# leave the app, so they're only read. A server not listening yet 5 s after it starts shows Running, and 30 s on the
+# host reads ports only every 10 s: on a slow CI runner the port can come in after the row.
+- extendedWaitUntil:
+    visible: ":${output.sharedPort}"
+    timeout: 30000
 - tapOn: "More actions for shared"
 - assertVisible: "Copy address"
 - runFlow:

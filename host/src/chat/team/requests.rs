@@ -1,9 +1,11 @@
 //! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
-use super::{Back, BotRequest};
+use super::{Back, BotRequest, Starting};
 use crate::LockExt;
+use crate::analytics::{self, Event};
 use anyhow::{Result, bail};
 use codync_network::Access;
+use serde_json::Map;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -111,18 +113,41 @@ impl Requests {
     }
 
     /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling and the chain's hops. None once it
-    /// ended.
+    /// ended, also when the user stopped it while it started: its turn mustn't run.
     pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
-        // Taken out while it is marked: `start` writes entries, which mustn't happen under this lock.
-        let (mut request, _) = {
-            let mut state = self.0.locked();
-            let at = state.open.iter().position(|(r, _)| r.lifetime.request_id == id)?;
-            state.open.remove(at)
-        };
-        request.lifetime.start();
+        let (starting, asked) = self.mark_started(id)?;
+        self.taken_up(id, starting, asked)
+    }
+
+    /// Tells the others request `id` was taken up (`starting`), then hands back what it asks, unless a Stop ended it
+    /// since it was marked.
+    pub(super) fn taken_up(
+        &self,
+        id: &str,
+        starting: Starting,
+        asked: (String, Access, u8),
+    ) -> Option<(String, Access, u8)> {
+        let hub = starting.hub.clone();
+        starting.apply();
+        if self.is_open(id) {
+            return Some(asked);
+        }
+        analytics::capture(&hub, Event::BotRequestStoppedStarting, Map::new());
+        None
+    }
+
+    /// Marks request `id` taken up. It stays among the open requests meanwhile, so a Stop finds and cancels it; what
+    /// starting tells the others runs after this lock is let go (`Starting::apply`).
+    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, Access, u8))> {
+        let mut state = self.0.locked();
+        let (request, started) = state.open.iter_mut().find(|(r, _)| r.lifetime.request_id == id)?;
+        *started = true;
         let asked = (request.lead.clone(), request.access, request.lifetime.hops);
-        self.0.locked().open.push((request, true));
-        Some(asked)
+        Some((request.lifetime.mark_started(), asked))
+    }
+
+    pub(super) fn is_open(&self, id: &str) -> bool {
+        self.0.locked().open.iter().any(|(r, _)| r.lifetime.request_id == id)
     }
 
     /// Request `id`, taken out: the caller ends it.

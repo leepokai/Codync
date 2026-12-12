@@ -222,6 +222,8 @@ pub enum Event {
     BotMessageSent,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
+    /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.61.3).
+    BotRequestStoppedStarting,
     /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
     BotRoundsLimited,
     /// The user wrote in two bots' conversation.
@@ -664,6 +666,7 @@ impl Event {
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
             Self::BotRequestEnded => "bot_request_ended",
+            Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::BotRoundsLimited => "bot_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
             Self::ConversationSessionStarted => "conversation_session_started",

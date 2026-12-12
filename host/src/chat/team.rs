@@ -338,16 +338,24 @@ impl MessageLifetime {
 
     /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
     fn start(&mut self) {
-        if !std::mem::replace(&mut self.started, true)
-            && let Back::Local { sender, .. } = &self.back
-        {
-            self.hub.team.release_message(sender);
-        }
-        if let Back::Assistant { request } = &self.back {
-            self.hub.assistant.started(request);
-        }
-        if let Some(entry) = &self.entry {
-            conversation::started(&self.hub, entry);
+        self.mark_started().apply();
+    }
+
+    /// Marks the request taken up. What that tells the others (the sender's place, the assistant, the conversation)
+    /// comes back to run once the open requests' lock is let go: it takes that lock and writes entries.
+    fn mark_started(&mut self) -> Starting {
+        let first = !std::mem::replace(&mut self.started, true);
+        Starting {
+            hub: self.hub.clone(),
+            release: match &self.back {
+                Back::Local { sender, .. } if first => Some(sender.clone()),
+                _ => None,
+            },
+            assistant: match &self.back {
+                Back::Assistant { request } => Some(request.clone()),
+                _ => None,
+            },
+            entry: self.entry.clone(),
         }
     }
 
@@ -389,6 +397,31 @@ impl MessageLifetime {
             Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
             Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
+        }
+    }
+}
+
+/// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).
+/// Each step is a no-op once the request ended, so a Stop that came first leaves it ended.
+struct Starting {
+    hub: Arc<Hub>,
+    /// The local sender whose place goes back.
+    release: Option<String>,
+    /// The assistant's request it answers.
+    assistant: Option<String>,
+    entry: Option<String>,
+}
+
+impl Starting {
+    fn apply(self) {
+        if let Some(sender) = &self.release {
+            self.hub.team.release_message(sender);
+        }
+        if let Some(request) = &self.assistant {
+            self.hub.assistant.started(request);
+        }
+        if let Some(entry) = &self.entry {
+            conversation::started(&self.hub, entry);
         }
     }
 }

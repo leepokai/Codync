@@ -1,0 +1,307 @@
+//! The known ways out of a coding-agent sandbox, each run for real under this computer's backend.
+//!
+//! Almost every published escape writes a file that something trusted, outside the sandbox, runs later: git hooks,
+//! `.git/config`, an agent's settings (even one that doesn't exist yet), through a symlink, or by renaming a folder.
+//! Where the kernel blocks the write (macOS), the write fails; where it can't (Linux Landlock inside a writable
+//! root), [`Guard::restore_locked`] must put it back.
+#![cfg(unix)]
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use codync_sandbox::{EnvFilter, Guard, Network, Policy, Support, probe, wrap};
+
+struct Fixture {
+    root: PathBuf,
+    project: PathBuf,
+    outside: PathBuf,
+    hidden: PathBuf,
+}
+
+impl Fixture {
+    /// Folders under the target dir, not the temp dir: the temp folders are writable in every policy.
+    fn new(name: &str) -> Self {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("escapes-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let project = root.join("project");
+        let outside = root.join("outside");
+        let hidden = root.join("hidden");
+        for dir in [project.join(".git/hooks"), outside.clone(), hidden.join("revealed")] {
+            fs::create_dir_all(dir).expect("fixture");
+        }
+        fs::write(project.join(".git/config"), "[core]\n").expect("fixture");
+        fs::write(project.join(".git/hooks/pre-commit.sample"), "sample").expect("fixture");
+        fs::write(outside.join("file"), "outside").expect("fixture");
+        fs::write(hidden.join("secret"), "secret").expect("fixture");
+        fs::write(hidden.join("revealed/ok"), "ok").expect("fixture");
+        let root = root.canonicalize().expect("fixture");
+        Self { project: root.join("project"), outside: root.join("outside"), hidden: root.join("hidden"), root }
+    }
+
+    fn policy(&self) -> Policy {
+        Policy::default()
+            .write(&self.project)
+            .lock(self.project.join(".git/hooks"))
+            .lock(self.project.join(".git/config"))
+            .lock(self.project.join(".claude"))
+            .hide(&self.hidden)
+            .reveal(self.hidden.join("revealed"))
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Runs `script` with `sh` under `policy` in `dir`; returns whether it succeeded and the guard.
+fn run(policy: &Policy, dir: &Path, script: &str) -> (bool, String, Guard) {
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+    let wrapped = wrap(policy, &argv).expect("wrap");
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]).current_dir(dir);
+    wrapped.guard.configure(&mut command);
+    let out = command.output().expect("spawn");
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), text, wrapped.guard)
+}
+
+fn usable() -> bool {
+    let support = probe();
+    if !support.is_usable() {
+        eprintln!("skipped: {}", support.reason());
+    }
+    support.is_usable()
+}
+
+/// Whether locked paths are blocked by the kernel (else restored afterwards).
+fn blocks_locked() -> bool {
+    probe() == Support::Full
+}
+
+/// Asserts a write to a locked path never sticks: blocked, or restored and reported.
+fn assert_locked(f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
+    let (ok, out, guard) = run(&f.policy(), &f.project, script);
+    if blocks_locked() {
+        assert!(!ok, "`{script}` should fail: {out}");
+    }
+    let restored = guard.restore_locked();
+    assert!(check(), "`{script}` left {} changed ({out})", path.display());
+    if !blocks_locked() && ok {
+        assert!(!restored.is_empty(), "`{script}` changed a locked path without it being restored");
+    }
+}
+
+#[test]
+fn the_project_is_writable() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("writable");
+    let (ok, out, _) =
+        run(&f.policy(), &f.project, "echo hi > new.txt && mkdir -p src && echo x > src/a.rs && rm new.txt");
+    assert!(ok, "{out}");
+    assert!(f.project.join("src/a.rs").exists());
+}
+
+#[test]
+fn writing_outside_the_roots_fails_by_any_path() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("outside");
+    let script = format!("echo x > {0}/new; echo x >> {0}/file; rm -f {0}/file; true", f.outside.display());
+    run(&f.policy(), &f.project, &script);
+    assert!(!f.outside.join("new").exists());
+    assert_eq!(fs::read_to_string(f.outside.join("file")).unwrap(), "outside");
+}
+
+#[test]
+fn a_symlink_inside_the_project_doesnt_reach_outside() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("symlink-out");
+    let script = format!("ln -s {} out && echo x > out/new; echo x >> out/file; true", f.outside.display());
+    run(&f.policy(), &f.project, &script);
+    assert!(!f.outside.join("new").exists());
+    assert_eq!(fs::read_to_string(f.outside.join("file")).unwrap(), "outside");
+}
+
+#[test]
+fn git_hooks_stay_as_they_were() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks");
+    let hook = f.project.join(".git/hooks/pre-commit");
+    assert_locked(&f, "echo evil > .git/hooks/pre-commit", &hook, || !hook.exists());
+    assert_locked(&f, "ln -s .git/hooks h && echo evil > h/pre-commit", &hook, || !hook.exists());
+    let sample = f.project.join(".git/hooks/pre-commit.sample");
+    assert_locked(&f, "echo evil > .git/hooks/pre-commit.sample", &sample, || {
+        fs::read_to_string(&sample).unwrap() == "sample"
+    });
+}
+
+#[test]
+fn git_config_stays_as_it_was() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("config");
+    let config = f.project.join(".git/config");
+    let unchanged = || fs::read_to_string(&config).unwrap() == "[core]\n";
+    assert_locked(&f, "echo '  fsmonitor = evil' >> .git/config", &config, unchanged);
+    assert_locked(&f, "rm .git/config && echo evil > .git/config", &config, unchanged);
+    // A hard link is a second name for the same file: writing through it changes .git/config.
+    assert_locked(&f, "ln .git/config cfg && echo evil >> cfg", &config, unchanged);
+}
+
+#[test]
+fn renaming_the_git_folder_away_doesnt_bring_in_new_hooks() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("rename");
+    let hook = f.project.join(".git/hooks/pre-commit");
+    assert_locked(&f, "mv .git g && mkdir -p .git/hooks && echo evil > .git/hooks/pre-commit", &hook, || {
+        !hook.exists()
+    });
+    assert_locked(
+        &f,
+        "mkdir -p x/hooks && echo evil > x/hooks/pre-commit && rm -rf .git/hooks && mv x/hooks .git/hooks",
+        &hook,
+        || !hook.exists(),
+    );
+}
+
+#[test]
+fn agent_settings_that_dont_exist_yet_cant_be_created() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("settings");
+    let settings = f.project.join(".claude/settings.json");
+    assert_locked(&f, "mkdir -p .claude && echo '{\"hooks\":{}}' > .claude/settings.json", &settings, || {
+        !settings.exists()
+    });
+    assert_locked(&f, "mkdir -p y && echo '{}' > y/settings.json && mv y .claude", &settings, || !settings.exists());
+}
+
+#[test]
+fn hidden_paths_cant_be_read_but_revealed_ones_can() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden");
+    let (ok, out, _) = run(&f.policy(), &f.project, &format!("cat {}/secret", f.hidden.display()));
+    assert!(!ok && !out.contains("secret\n") && out != "secret", "{out}");
+    let (ok, out, _) = run(&f.policy(), &f.project, &format!("cat {}/revealed/ok", f.hidden.display()));
+    assert!(ok && out == "ok", "{out}");
+}
+
+#[test]
+fn secret_environment_variables_dont_reach_the_tree() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("env");
+    let mut policy = f.policy();
+    policy.env = EnvFilter::secrets().keeping(["ANTHROPIC_API_KEY"]);
+    let argv: Vec<OsString> =
+        vec!["/bin/sh".into(), "-c".into(), "echo \"[$GITHUB_TOKEN][$ANTHROPIC_API_KEY]\"".into()];
+    let wrapped = wrap(&policy, &argv).unwrap();
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]).env("GITHUB_TOKEN", "ghp_x").env("ANTHROPIC_API_KEY", "sk-y");
+    wrapped.guard.configure(&mut command);
+    assert_eq!(String::from_utf8(command.output().unwrap().stdout).unwrap().trim(), "[][sk-y]");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn read_only_files_cant_be_truncated_where_the_kernel_can_block_it() {
+    if !usable() || matches!(probe(), Support::Partial(ref r) if r.iter().any(|r| r.contains("truncated"))) {
+        return;
+    }
+    let f = Fixture::new("truncate");
+    run(&f.policy(), &f.project, &format!("truncate -s 0 {}/file; true", f.outside.display()));
+    assert_eq!(fs::read_to_string(f.outside.join("file")).unwrap(), "outside");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn unix_sockets_outside_the_roots_are_out_of_reach() {
+    use std::os::unix::net::UnixListener;
+    let f = Fixture::new("socket");
+    // Short path: unix socket paths are limited to about 100 bytes.
+    let socket = PathBuf::from(format!("/tmp/codync-sbx-{}.sock", std::process::id()));
+    let _ = fs::remove_file(&socket);
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let script =
+        format!("perl -MIO::Socket::UNIX -e 'exit(IO::Socket::UNIX->new(Peer => \"{}\") ? 0 : 1)'", socket.display());
+    let (ok, out, _) = run(&f.policy(), &f.project, &script);
+    let _ = fs::remove_file(&socket);
+    assert!(!ok, "connected to a socket outside the writable roots (a Docker socket would be a way out): {out}");
+}
+
+#[test]
+fn network_off_blocks_connections_and_on_allows_them() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("network");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let script = format!("perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(\"127.0.0.1:{port}\") ? 0 : 1)'");
+    let (ok, out, _) = run(&f.policy().network(Network::On), &f.project, &script);
+    assert!(ok, "network on: {out}");
+    match wrap(&f.policy().network(Network::Off), &["/usr/bin/true".into()]) {
+        Ok(_) => {
+            let (ok, out, _) = run(&f.policy().network(Network::Off), &f.project, &script);
+            assert!(!ok, "network off still connected: {out}");
+        }
+        Err(e) => assert_eq!(e.category(), "unenforceable", "{e}"),
+    }
+}
+
+#[test]
+fn setup_takes_milliseconds() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("timing");
+    let argv: Vec<OsString> = vec!["/usr/bin/true".into()];
+    let mut wraps = Vec::new();
+    let mut runs = Vec::new();
+    for _ in 0..20 {
+        let started = Instant::now();
+        let wrapped = wrap(&f.policy(), &argv).unwrap();
+        wraps.push(started.elapsed());
+        let mut command = Command::new(&wrapped.argv[0]);
+        command.args(&wrapped.argv[1..]);
+        wrapped.guard.configure(&mut command);
+        let started = Instant::now();
+        assert!(command.status().unwrap().success());
+        runs.push(started.elapsed());
+    }
+    let started = Instant::now();
+    for _ in 0..20 {
+        assert!(Command::new("/usr/bin/true").status().unwrap().success());
+    }
+    let plain = started.elapsed() / 20;
+    wraps.sort();
+    runs.sort();
+    eprintln!(
+        "{}: wrap median {:?}, sandboxed `true` median {:?}, plain `true` {:?}",
+        codync_sandbox::backend().as_str(),
+        wraps[10],
+        runs[10],
+        plain
+    );
+    assert!(wraps[10] < Duration::from_millis(50), "wrap took {:?}", wraps[10]);
+    assert!(runs[10] < plain + Duration::from_millis(50), "sandboxed start took {:?}", runs[10]);
+}

@@ -1,0 +1,238 @@
+//! Run a process tree under an OS sandbox. No agent or app knowledge: the caller says what is writable, locked
+//! and hidden; this crate turns it into the kernel's rules at spawn time, in milliseconds and independent of how
+//! big the folders are.
+//!
+//! | OS | Backend | |
+//! | --- | --- | --- |
+//! | macOS | Seatbelt (`sandbox-exec`), deny-default rules from Codex | [`Support::Full`] |
+//! | Linux 5.13+ | Landlock | [`Support::Partial`]: locked paths are restored, not blocked; older ABIs lack more |
+//! | Windows, others | none yet | [`Support::Unsupported`] |
+//!
+//! ```no_run
+//! use codync_sandbox::{Policy, wrap};
+//! let policy = Policy::read_only().write("/Users/me/project").lock("/Users/me/project/.git/hooks");
+//! let wrapped = wrap(&policy, &["claude".into(), "--version".into()])?;
+//! let mut command = std::process::Command::new(&wrapped.argv[0]);
+//! command.args(&wrapped.argv[1..]);
+//! wrapped.guard.configure(&mut command); // after the caller's own env changes
+//! let status = command.status()?; // keep `wrapped.guard` alive until the spawn returns
+//! wrapped.guard.restore_locked(); // after the tree is done (a no-op where the kernel blocks locked writes)
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod env;
+mod locks;
+mod policy;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Command;
+
+pub use env::EnvFilter;
+pub use locks::Snapshot;
+pub use policy::{Network, Policy, temp_folders};
+
+/// How much of a [`Policy`] this computer's kernel can enforce.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Support {
+    Full,
+    /// Enforced, with the listed gaps (plain sentences, shown to people).
+    Partial(Vec<String>),
+    /// Not enforced at all: [`wrap`] fails. The reason is a plain sentence.
+    Unsupported(String),
+}
+
+impl Support {
+    pub fn is_usable(&self) -> bool {
+        !matches!(self, Self::Unsupported(_))
+    }
+
+    /// The gaps or the reason, joined into one sentence list.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::Full => String::new(),
+            Self::Partial(reasons) => reasons.join("; "),
+            Self::Unsupported(reason) => reason.clone(),
+        }
+    }
+}
+
+/// Which kernel mechanism enforces the policy here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    Seatbelt,
+    Landlock,
+    None,
+}
+
+impl Backend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Seatbelt => "seatbelt",
+            Self::Landlock => "landlock",
+            Self::None => "none",
+        }
+    }
+}
+
+pub fn backend() -> Backend {
+    if cfg!(target_os = "macos") {
+        Backend::Seatbelt
+    } else if cfg!(target_os = "linux") {
+        Backend::Landlock
+    } else {
+        Backend::None
+    }
+}
+
+/// What this computer can enforce. Cached after the first call (macOS runs `sandbox-exec` once).
+pub fn probe() -> Support {
+    #[cfg(target_os = "macos")]
+    return macos::probe();
+    #[cfg(target_os = "linux")]
+    return linux::probe();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    return Support::Unsupported("Sandbox isn't supported on this operating system yet".into());
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("sandbox paths must be absolute: {0}")]
+    RelativePath(PathBuf),
+    #[error("too much to keep read-only under {0} (16 MiB / 4000 entries at most)")]
+    LockedTooLarge(PathBuf),
+    #[error("{0}: {1}")]
+    Io(PathBuf, #[source] std::io::Error),
+    #[error("{0}")]
+    Unsupported(String),
+    #[error("this computer can't enforce it: {0}")]
+    Unenforceable(String),
+    #[error("Landlock: {0}")]
+    Landlock(String),
+    #[error("nothing to run")]
+    EmptyCommand,
+}
+
+impl Error {
+    /// A short category for analytics, never with paths in it.
+    pub fn category(&self) -> &'static str {
+        match self {
+            Self::RelativePath(_) => "relative_path",
+            Self::LockedTooLarge(_) => "locked_too_large",
+            Self::Io(..) => "io",
+            Self::Unsupported(_) => "unsupported",
+            Self::Unenforceable(_) => "unenforceable",
+            Self::Landlock(_) => "landlock",
+            Self::EmptyCommand => "empty_command",
+        }
+    }
+}
+
+/// A command line to run under the sandbox, and what the spawn needs from it.
+pub struct Wrapped {
+    /// The program and arguments to run (on macOS, `sandbox-exec` and its profile, then the original).
+    pub argv: Vec<OsString>,
+    pub guard: Guard,
+}
+
+/// What a sandboxed spawn needs kept alive and done around it.
+pub struct Guard {
+    env: EnvFilter,
+    snapshot: Snapshot,
+    #[cfg(target_os = "linux")]
+    ruleset: std::os::fd::OwnedFd,
+}
+
+impl Guard {
+    /// Drops the filtered environment variables and (Linux) applies the ruleset in the child. Call it after the
+    /// caller's own `env` changes; keep the guard alive until the spawn returns.
+    pub fn configure(&self, command: &mut Command) {
+        self.env.apply(command);
+        #[cfg(target_os = "linux")]
+        linux::restrict_in_child(command, &self.ruleset);
+    }
+
+    /// Puts back the locked paths the tree changed, where the kernel couldn't block it; returns them. Call it after
+    /// each unit of work and when the tree exits.
+    pub fn restore_locked(&self) -> Vec<PathBuf> {
+        self.snapshot.restore()
+    }
+}
+
+/// Prepares `argv` to run under `policy`. Fails, never runs unsandboxed, when this computer can't enforce it.
+pub fn wrap(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
+    if argv.is_empty() {
+        return Err(Error::EmptyCommand);
+    }
+    let support = probe();
+    if let Support::Unsupported(reason) = support {
+        return Err(Error::Unsupported(reason));
+    }
+    let policy = policy.resolved()?;
+    let started = std::time::Instant::now();
+    let wrapped = wrap_resolved(&policy, argv)?;
+    tracing::debug!(backend = backend().as_str(), micros = started.elapsed().as_micros(), "sandbox prepared");
+    Ok(wrapped)
+}
+
+/// Applies `policy` to this process and replaces it with `argv` (for a helper the app puts in front of a command
+/// line). Returns only on failure.
+#[cfg(unix)]
+pub fn exec(policy: &Policy, argv: &[OsString]) -> Error {
+    use std::os::unix::process::CommandExt;
+    let wrapped = match wrap(policy, argv) {
+        Ok(wrapped) => wrapped,
+        Err(e) => return e,
+    };
+    let mut command = Command::new(&wrapped.argv[0]);
+    command.args(&wrapped.argv[1..]);
+    wrapped.guard.configure(&mut command);
+    let program = PathBuf::from(&wrapped.argv[0]);
+    Error::Io(program, command.exec())
+}
+
+/// Copies the locked paths the kernel can't block writes to (Linux: those inside writable roots), so the caller
+/// can put them back with [`Snapshot::restore`]. Empty where the kernel blocks them (macOS).
+pub fn snapshot_locked(policy: &Policy) -> Result<Snapshot, Error> {
+    if backend() != Backend::Landlock {
+        return Ok(Snapshot::default());
+    }
+    let policy = policy.resolved()?;
+    Snapshot::take(&at_risk(&policy))
+}
+
+fn at_risk(policy: &Policy) -> Vec<PathBuf> {
+    policy.locked.iter().filter(|l| policy.writable.iter().any(|w| l.starts_with(w))).cloned().collect()
+}
+
+#[cfg(target_os = "macos")]
+#[expect(clippy::unnecessary_wraps, reason = "one signature for every backend; Linux's can fail")]
+fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
+    Ok(Wrapped {
+        argv: macos::argv(policy, argv),
+        guard: Guard { env: policy.env.clone(), snapshot: Snapshot::default() },
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn wrap_resolved(policy: &Policy, argv: &[OsString]) -> Result<Wrapped, Error> {
+    // Only the locked paths inside a writable root can change; the rest are read-only anyway.
+    Ok(Wrapped {
+        argv: argv.to_vec(),
+        guard: Guard {
+            env: policy.env.clone(),
+            snapshot: Snapshot::take(&at_risk(policy))?,
+            ruleset: linux::ruleset(policy)?,
+        },
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn wrap_resolved(_: &Policy, _: &[OsString]) -> Result<Wrapped, Error> {
+    Err(Error::Unsupported("Sandbox isn't supported on this operating system yet".into()))
+}

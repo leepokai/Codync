@@ -1,0 +1,161 @@
+//! What a sandboxed process tree may touch.
+
+use std::path::{Path, PathBuf};
+
+use crate::env::EnvFilter;
+
+/// Whether the process tree may use the network.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Network {
+    /// Unrestricted.
+    #[default]
+    On,
+    /// No connections in or out (Linux 6.7+ blocks TCP only, see [`crate::probe`]).
+    Off,
+}
+
+/// The rules for one process tree. Everything is readable unless hidden; nothing is writable unless listed.
+///
+/// Precedence, strongest first: `locked` (never written, even inside a writable root, even if it doesn't exist
+/// yet), `writable` and `readable` (reopen a path inside a hidden one), `hidden` (not read), then the defaults.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Policy {
+    /// Folders (or files) the tree may create, change and delete in.
+    pub writable: Vec<PathBuf>,
+    /// Paths that stay read-only even inside a writable root, whether or not they exist yet.
+    pub locked: Vec<PathBuf>,
+    /// Paths the tree can't read (nor write).
+    pub hidden: Vec<PathBuf>,
+    /// Paths inside a hidden one that stay readable.
+    pub readable: Vec<PathBuf>,
+    pub network: Network,
+    /// Environment variables dropped before the tree starts.
+    pub env: EnvFilter,
+}
+
+impl Policy {
+    /// A policy that writes nothing but the per-user temporary folders and the terminal devices.
+    pub fn read_only() -> Self {
+        let mut policy = Self::default();
+        policy.writable.extend(temp_folders());
+        policy
+    }
+
+    /// Adds a writable root.
+    #[must_use]
+    pub fn write(mut self, path: impl Into<PathBuf>) -> Self {
+        self.writable.push(path.into());
+        self
+    }
+
+    /// Adds a locked path.
+    #[must_use]
+    pub fn lock(mut self, path: impl Into<PathBuf>) -> Self {
+        self.locked.push(path.into());
+        self
+    }
+
+    /// Adds a hidden path.
+    #[must_use]
+    pub fn hide(mut self, path: impl Into<PathBuf>) -> Self {
+        self.hidden.push(path.into());
+        self
+    }
+
+    /// Keeps a path inside a hidden one readable.
+    #[must_use]
+    pub fn reveal(mut self, path: impl Into<PathBuf>) -> Self {
+        self.readable.push(path.into());
+        self
+    }
+
+    #[must_use]
+    pub fn network(mut self, network: Network) -> Self {
+        self.network = network;
+        self
+    }
+
+    /// The policy with every path absolute and symlinks resolved, as the kernel sees them
+    /// (`/tmp` is `/private/tmp` on macOS). A path that doesn't exist yet keeps its missing tail.
+    pub(crate) fn resolved(&self) -> Result<Self, crate::Error> {
+        let all = |paths: &[PathBuf]| paths.iter().map(|p| resolve(p)).collect::<Result<Vec<_>, _>>();
+        Ok(Self {
+            writable: dedup(all(&self.writable)?),
+            locked: dedup(all(&self.locked)?),
+            hidden: dedup(all(&self.hidden)?),
+            readable: dedup(all(&self.readable)?),
+            network: self.network,
+            env: self.env.clone(),
+        })
+    }
+}
+
+/// The per-user temporary folders every process expects to write: `$TMPDIR`, `/tmp`, and on macOS the user's
+/// `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).
+pub fn temp_folders() -> Vec<PathBuf> {
+    let mut folders = vec![std::env::temp_dir(), PathBuf::from("/tmp")];
+    if cfg!(target_os = "macos")
+        && let Ok(temp) = std::env::temp_dir().canonicalize()
+        && temp.starts_with("/private/var/folders")
+        && let Some(parent) = temp.parent()
+    {
+        folders.push(parent.to_path_buf());
+    }
+    if cfg!(target_os = "linux") {
+        folders.push(PathBuf::from("/var/tmp"));
+    }
+    folders
+}
+
+/// `path` made absolute with symlinks resolved; the part that doesn't exist yet is appended unchanged.
+pub(crate) fn resolve(path: &Path) -> Result<PathBuf, crate::Error> {
+    if !path.is_absolute() {
+        return Err(crate::Error::RelativePath(path.to_path_buf()));
+    }
+    let mut existing = path.to_path_buf();
+    let mut missing = Vec::new();
+    loop {
+        if let Ok(real) = existing.canonicalize() {
+            let mut out = real;
+            out.extend(missing.iter().rev());
+            return Ok(out);
+        }
+        let Some(name) = existing.file_name().map(ToOwned::to_owned) else { return Ok(path.to_path_buf()) };
+        missing.push(name);
+        if !existing.pop() {
+            return Ok(path.to_path_buf());
+        }
+    }
+}
+
+fn dedup(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolving_a_missing_path_keeps_its_tail_under_the_real_parent() {
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let missing = std::env::temp_dir().join("codync-sandbox-missing-a/b/settings.json");
+        assert_eq!(resolve(&missing).unwrap(), tmp.join("codync-sandbox-missing-a/b/settings.json"));
+    }
+
+    #[test]
+    fn relative_paths_are_refused() {
+        assert!(matches!(resolve(Path::new("a/b")), Err(crate::Error::RelativePath(_))));
+    }
+
+    #[test]
+    fn read_only_writes_only_temp_folders() {
+        let policy = Policy::read_only();
+        assert!(policy.writable.contains(&PathBuf::from("/tmp")));
+        assert!(policy.locked.is_empty() && policy.hidden.is_empty());
+    }
+}

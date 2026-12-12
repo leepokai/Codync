@@ -74,9 +74,13 @@ export function keepArtifactsInFrame(contents: WebContents) {
   }
   contents.on('will-frame-navigate', (event) => {
     const { frame } = event
-    // A previewed file goes nowhere (its PDF viewer's own frames are Chromium's).
-    if (isPreviewURL(frame?.url)) {
-      if (!isPreviewURL(event.url)) event.preventDefault()
+    // While a file is previewed nothing navigates away, the app's page included (a PDF link asks to): only the
+    // preview itself and Chromium's PDF viewer load.
+    if (previewing()) {
+      if (!isPreviewURL(event.url) && !event.url.startsWith('chrome-extension:')) {
+        console.warn('preview: blocked a navigation')
+        event.preventDefault()
+      }
       return
     }
     if (!isArtifactURL(frame?.url)) return

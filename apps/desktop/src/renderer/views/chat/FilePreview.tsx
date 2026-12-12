@@ -93,5 +93,5 @@ function PdfFrame({ fileId, bytes, title }: { fileId: string; bytes: Uint8Array;
       void window.codync.previews.hide(fileId)
     }
   }, [fileId, bytes])
-  return url ? <iframe className="file-preview-pdf" src={url} title={title} /> : null
+  return url ? <iframe className="file-preview-pdf" src={`${url}#toolbar=0`} title={title} /> : null
 }

@@ -163,6 +163,9 @@ pub enum Event {
     OpencodeLoginsImported,
     /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
     LoginTyped,
+    /// A process on `screen.sock` that isn't Codync's: the host refused a helper, or a helper refused a host
+    /// (`screen::peer`): `side`, `reason`, `platform`, `count`.
+    ScreenPeerRefused,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -643,6 +646,7 @@ impl Event {
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
+            Self::ScreenPeerRefused => "screen_peer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",

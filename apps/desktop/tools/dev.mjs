@@ -212,6 +212,10 @@ async function sandbox() {
   cloud = await sandboxCloud({ mode, root, home, port }).catch((e) => fail(`Local cloud: ${e.message}`))
   // CODYNC_VAULT: the credential key goes with the sandbox folder, so Keychain neither keeps it nor asks about it.
   const hostEnv = { ...childEnv(), CODYNC_HOME: home, CODYNC_VAULT: 'folder', ...cloud.hostEnv }
+  // A sandbox's screen.sock gets the stand-in screen helper (e2e/screen-helper-stand-in.mjs), never Codync Screen, which
+  // connects only to Codync Dev's own data folder: the sandbox's development host takes an unsigned helper
+  // (host/src/screen/peer.rs). Production hosts ignore this.
+  hostEnv.CODYNC_SCREEN_HELPER_UNVERIFIED = '1'
   // --cdp: the stand-in agent CLIs lead the host's search path, ahead of the login shell's too
   // (CODYNC_PATH_FIRST), so the specs sign no real agent in (host/tests/fixtures/bin/README.md).
   // They are scripts: not on Windows.

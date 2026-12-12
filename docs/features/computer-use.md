@@ -28,11 +28,23 @@ Desktop setup polls read-only status while open and checks again on focus. Openi
 
 The tools come from [cua-driver](https://github.com/trycua/cua) (MIT), which works on apps in the background: by accessibility element where it can (`element_token` from `get_window_state`), by pixels posted to the app otherwise, and in the foreground only when a call asks for `delivery_mode: "foreground"`. The user's cursor and front app stay theirs.
 
-`host/src/screen/cua.rs` owns it. One daemon serves every bot, started on first use and stopped with whoever started it (`CUA_DRIVER_PARENT_LIVENESS_STDIN`: its stdin closes when the parent ends, crash included). Requests use its line protocol on a private socket (Windows: a random named pipe), with the session `codync-<bot>`. Telemetry and update checks are off.
+`host/src/screen/cua.rs` owns it. Telemetry and update checks are off.
+
+- **macOS**: Codync Screen runs `cua-driver mcp --direct --embedded` on its own stdin and stdout and relays the host's `driverTools` and `driverCall` to it as MCP `tools/list` and `tools/call`. One driver process serves every bot; it exits when Codync Screen does (its stdin closes) and starts again on the next call.
+- **Windows and Linux**: the host starts one daemon for every bot on first use, stopped with the host (`CUA_DRIVER_PARENT_LIVENESS_STDIN`: its stdin closes when the host ends, crash included), and speaks its line protocol with the session `codync-<bot>`: on Linux on a socket in a folder only this user can open (`$XDG_RUNTIME_DIR/codync[-dev]-cua`, mode 0700), on Windows on a named pipe with a random name.
+
+### Who can reach the driver
+
+Whatever reaches the driver acts on the computer with its access, past the host's checks: the bot's *Use the computer* switch, a plan thread's look-only rule and `type_login`'s field check. So the driver is reachable only through the host:
+
+- **macOS** is where this matters: the driver acts with Codync Screen's Screen Recording and Accessibility grants, which no other process of the user has (that is why Codync Screen, not the host, holds them). The driver has no socket at all: only Codync Screen holds its pipes, and Codync Screen answers only a host whose code signature it checks (below). Before 2.62.0 the driver listened on `$TMPDIR/codync[-dev]-cua/cua.sock`, which any process of the same user, an agent's shell commands included, could connect to and drive the computer with those grants.
+- **Linux and Windows** have no OS gate: any process of the user can already capture the screen and send input there (X11, `SendInput`), so the driver adds nothing such a process couldn't do itself. Its endpoint is still kept from other users: the Linux socket's folder is the user's alone, and a Windows pipe created without a security descriptor lets only its owner, administrators and SYSTEM write to it; its random name keeps another process from adding an instance under a name it guessed. Keeping the user's own agents off the screen there is `codync-sandbox`'s job.
+
+`screen.sock` itself is checked both ways ([remote screen](remote-screen.md#who-is-on-screensock)). What these checks can't stop is a process that can write Codync's data folder and so change the host's settings themselves; hiding that folder from agents is also `codync-sandbox`'s job.
 
 | | Who starts the driver | Permissions |
 | --- | --- | --- |
-| macOS | Codync Screen (`apps/screen-macos/Driver.swift`, `driver` request), spawned directly with `CUA_DRIVER_EMBEDDED=1` | Codync Screen's Accessibility and Screen Recording grants: macOS attributes the child to it, so the user grants nothing new and the driver never prompts |
+| macOS | Codync Screen (`apps/screen-macos/Driver.swift`), spawned directly with `CUA_DRIVER_EMBEDDED=1` | Codync Screen's Accessibility and Screen Recording grants: macOS attributes the child to it, so the user grants nothing new and the driver never prompts |
 | Windows | The host, from beside `codync-host.exe` | None; windows running as administrator are out of reach |
 | Linux X11, Sway | The host, from beside `codync-host` (`DISPLAY` filled in when the service has none; Sway gets `CUA_DRIVER_RS_ENABLE_WAYLAND=1`) | None |
 | Linux GNOME, KDE, other Wayland | Not used: bots get Codync Screen's portal tools instead (`helper_tools.rs`: screenshot, click, type… on screenshot pixels) | The Remote screen portal grant |
@@ -72,7 +84,8 @@ Updating the driver: change `driver.json` (version, tag, assets and sums from th
 
 ## Verification
 
-- Host: `cargo test` covers the tool list, result shaping, the line protocol, takeover and the computer lock.
+- Host: `cargo test` covers the tool list, result shaping, the line protocol, takeover, the computer lock and the `screen.sock` peer check (`screen/peer.rs`: an unrelated process of the same user is refused). Codync Screen: `swift test --package-path apps/screen-macos-tests` checks its host check against another real process.
+- macOS, no back door: while a bot uses the computer, no `cua.sock` exists under `$TMPDIR` and `lsof -p <cua-driver pid>` shows only pipes.
 - macOS: with a fresh build, ask a computer-use bot to read a background app's window and click a control in it. The front app must not change and macOS must not ask for any new permission. Take over from the phone mid-task: actions stop, looking still works.
 - Windows and Linux X11: the same task; Linux GNOME still gets the portal tools.
 - `type_login` into a test site's password field, and a refusal for the wrong site or a non-password field.

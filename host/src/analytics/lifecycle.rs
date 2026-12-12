@@ -241,6 +241,18 @@ pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
     capture(hub, Event::LoginTyped, p);
 }
 
+/// `screen_peer_refused`: a process on `screen.sock` that wasn't Codync's helper (`side: host`), or
+/// a host the helper refused before it reached this one (`side: helper`). Never who it was.
+#[cfg(unix)]
+pub fn screen_peer_refused(hub: &Hub, side: crate::screen::PeerSide, reason: crate::screen::PeerRefusal, count: u64) {
+    let mut p = Map::new();
+    p.insert("side".into(), serde_json::json!(side));
+    p.insert("reason".into(), serde_json::json!(reason));
+    p.insert("platform".into(), std::env::consts::OS.into());
+    p.insert("count".into(), count.min(1000).into());
+    capture(hub, Event::ScreenPeerRefused, p);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

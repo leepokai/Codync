@@ -116,6 +116,17 @@ impl Requests {
     /// ended, also when the user stopped it while it started: its turn mustn't run.
     pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
         let (starting, asked) = self.mark_started(id)?;
+        self.taken_up(id, starting, asked)
+    }
+
+    /// Tells the others request `id` was taken up (`starting`), then hands back what it asks, unless a Stop ended it
+    /// since it was marked.
+    pub(super) fn taken_up(
+        &self,
+        id: &str,
+        starting: Starting,
+        asked: (String, Access, u8),
+    ) -> Option<(String, Access, u8)> {
         let hub = starting.hub.clone();
         starting.apply();
         if self.is_open(id) {

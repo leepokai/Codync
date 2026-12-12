@@ -364,10 +364,9 @@ async fn a_request_stopped_while_it_starts_never_runs() {
     f.until(|| f.prompts().len() == 1).await;
     let waiting = f.message("must never run").unwrap();
     let id = waiting["requestId"].as_str().unwrap();
-    let (starting, _) = f.hub.team.mark_started(id).expect("still open");
+    let (starting, asked) = f.hub.team.mark_started(id).expect("still open");
     f.stop(&waiting);
-    starting.apply();
-    assert!(!f.hub.team.is_open(id), "begin sees it gone and runs no turn");
+    assert!(f.hub.team.taken_up(id, starting, asked).is_none(), "begin hands its turn nothing to run");
     assert!(f.hub.team.begin(id).is_none());
     f.until(|| f.hub.team.0.locked().messages == 0).await;
     assert!(f.ended(&running, "cancelled"));

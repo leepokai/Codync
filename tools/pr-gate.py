@@ -5,7 +5,7 @@ reviewer's finding answered.
 python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA] [--require-proven]
 
 Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
-no `unhandled` Greptile thread, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
+nothing `unhandled`, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
 base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, or a finding
 is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
 Greptile hasn't reviewed the head commit yet, or a Codex review is still running). Exit 3: a GitHub call failed;

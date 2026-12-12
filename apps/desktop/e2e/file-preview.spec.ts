@@ -34,11 +34,13 @@ test('a shared PDF or text file opens in the app, its content never run', async 
     await page.keyboard.press('Enter')
     await expect(sheet.locator('.file-preview-pdf')).toHaveAttribute('src', /^codync-preview:/)
     await expect.poll(() => page.frames().some((f) => f.url().startsWith('chrome-extension://'))).toBe(true)
+    // eslint-disable-next-line no-restricted-syntax -- the PDF viewer paints in a frame of its own and says nothing when done
     await page.waitForTimeout(1500)
     if (process.env.PREVIEW_SHOT) await page.screenshot({ path: process.env.PREVIEW_SHOT })
     // The whole page is one link: it opens nothing and leaves the app where it was.
     const app = page.url()
     await sheet.locator('.file-preview-pdf').click()
+    // eslint-disable-next-line no-restricted-syntax -- checks that nothing happens
     await page.waitForTimeout(1500)
     expect(page.url()).toBe(app)
     await expect(sheet.locator('.file-preview-pdf')).toBeVisible()

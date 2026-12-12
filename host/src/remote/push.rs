@@ -634,6 +634,10 @@ mod tests {
         rx
     }
 
+    async fn next(pushes: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), pushes.recv()).await.expect("in time").expect("pushed")
+    }
+
     #[tokio::test]
     async fn each_phone_hears_an_alert_at_its_own_level_and_a_bots_level_beats_it() {
         use NotificationLevel::{All, Important, Needed};
@@ -653,18 +657,18 @@ mod tests {
         let tickets = |quiet: [bool; 3]| {
             ["old-app", "important", "needed"].iter().map(|t| (*t).to_owned()).zip(quiet).collect::<Vec<_>>()
         };
-        let mut b = bot("b1", "Bot", "/tmp");
+        let mut b = bot("level-1", "Bot", "/tmp");
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
-        assert_eq!(silent(&pushes.recv().await.expect("pushed")), tickets([false, true, true]));
+        assert_eq!(silent(&next(&mut pushes).await), tickets([false, true, true]));
 
-        b.id = "b2".into();
+        b.id = "level-2".into();
         b.notification_level = Some(All);
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
-        assert_eq!(silent(&pushes.recv().await.expect("pushed")), tickets([false, false, false]));
+        assert_eq!(silent(&next(&mut pushes).await), tickets([false, false, false]));
 
-        b.id = "b3".into();
+        b.id = "level-3".into();
         b.notification_level = Some(Needed);
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
-        assert_eq!(silent(&pushes.recv().await.expect("pushed")), tickets([true, true, true]));
+        assert_eq!(silent(&next(&mut pushes).await), tickets([true, true, true]));
     }
 }

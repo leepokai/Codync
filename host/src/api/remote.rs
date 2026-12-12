@@ -26,8 +26,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             let name = b["name"].as_str().unwrap_or("iPhone");
             // Left out by apps from before levels: they hear everything.
-            let level = serde_json::from_value::<Option<NotificationLevel>>(b["level"].clone())
-                .context("`level` must be all, important or needed")?;
+            // One this host doesn't know (a newer app's) hears everything rather than nothing.
+            let level =
+                serde_json::from_value::<Option<NotificationLevel>>(b["level"].clone()).unwrap_or_else(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "unknown notification level");
+                    None
+                });
             hub.store.add_push_ticket(ticket, caller.device_key(), push_key, b["ctx"].as_str(), name, level)?;
             json!({})
         }

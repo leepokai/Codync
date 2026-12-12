@@ -14,10 +14,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [dev]
 
-concurrency:
-  group: claude-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 permissions: {}
 
 jobs:
@@ -25,6 +21,10 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.type != 'Bot' && !github.event.pull_request.draft
+    # A newer push replaces the model run; a post already under way finishes, or its threads would be posted twice.
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

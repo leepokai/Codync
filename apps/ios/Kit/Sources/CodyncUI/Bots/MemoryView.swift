@@ -292,9 +292,11 @@ struct MemoryText: View {
             .font(.footnote.monospaced())
             .foregroundStyle(Palette.text)
             .tint(Palette.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // No `contentShape` here: it would take a tap on a link before the link does.
+            // No `contentShape` on the text: it would take a tap on a link before the link does.
             .onTapGesture { edit?() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The blank space beside short lines edits too, from behind the text so links keep their taps.
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { edit?() })
             .environment(\.openURL, OpenURLAction { url in
                 openNote(String(url.absoluteString.dropFirst(Self.scheme.count)))
                 return .handled

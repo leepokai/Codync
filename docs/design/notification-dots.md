@@ -145,6 +145,8 @@ records `dots.since`; what came before it counts as seen.
 
 - **Amber and red always push**: a card waiting on the user (a bot-started thread's card through its bot's chat), a
   failed turn or a failed thread the user started.
+- **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
+  done (`alert_skipped`).
 - **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started.
 - **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it

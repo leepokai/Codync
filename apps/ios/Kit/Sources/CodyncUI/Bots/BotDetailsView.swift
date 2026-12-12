@@ -42,6 +42,9 @@ struct BotDetailsView: View {
     @State private var presence = PagePresence()
     @State private var saving: Task<Void, Never>?
     @State private var template: EditorRequest?
+    /// The memory page's data and the section its tabs picked.
+    @State private var memory: MemoryStore?
+    @State private var memorySection: MemoryCard.Section = .bot
     /// The task whose thread chat is pushed over the pages.
     @State private var thread: WorkTask?
 
@@ -61,6 +64,9 @@ struct BotDetailsView: View {
             .toolbar { actions }
             .navigationBarTitleDisplayMode(.inline)
             .showsSystemBar()
+            // The page scrolls under an opaque bar, so nothing shows between the corner buttons and the pinned tabs.
+            .toolbarBackground(Palette.background, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .navigationDestination(item: $thread) { ThreadChatView(botId: botId, task: $0, showsDetails: false) }
         // What the computer refused here (a message to a thread, a row's action) shows over this sheet, not under it
         // at the root, where the same error clears with this one.
@@ -71,14 +77,15 @@ struct BotDetailsView: View {
 
     private var pages: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                 if let bot { identity(bot) }
-                TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
-                    + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
-                    .padding(.top, 18)
-                page.padding(.top, 20)
-                    .environment(\.cardStyle, .outlined)
-                    .environment(\.noteLines, 2)
+                Section {
+                    page.padding(.top, 12)
+                        .environment(\.cardStyle, .outlined)
+                        .environment(\.noteLines, 2)
+                } header: {
+                    tabs
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
@@ -95,6 +102,18 @@ struct BotDetailsView: View {
         .onAppear { presence.shown = true }
         .onDisappear { presence.shown = false }
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
+    }
+
+    /// The pages' tabs (and the memory page's own), pinned under the corner buttons while the page scrolls.
+    private var tabs: some View {
+        VStack(spacing: 6) {
+            TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
+                + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
+            if tab == .memory { MemoryTabs(botId: botId, memory: memory, section: $memorySection) }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Palette.background)
     }
 
     /// The system bar's corner buttons: Close, and Create template for a bot.
@@ -143,7 +162,7 @@ struct BotDetailsView: View {
         case .library:
             LibraryView(botId: botId, openArtifact: openArtifact)
         case .memory:
-            MemoryCard(botId: botId)
+            MemoryCard(botId: botId, memory: $memory, section: $memorySection)
         case .settings:
             if let draft = Binding($draft) {
                 BotSettingsForm(draft: draft, error: saveError, scrolls: false, inDetails: true)

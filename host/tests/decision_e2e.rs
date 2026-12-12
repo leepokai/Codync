@@ -385,3 +385,34 @@ async fn answering_a_choice_keeps_an_unanswered_permission_in_needs_input() {
     host.status(&bot, "idle").await;
     assert_eq!(host.prompts().len(), 2, "the choice is the next turn");
 }
+
+/// The alert kinds a message's turn sent, the bot's lead status set first for `open_plan`.
+async fn alerts_of(ask: &str) -> Vec<String> {
+    let host = common::host::Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
+    let new = json!({"name": "Ada", "backend": "custom", "command": common::python_agent(&agent)});
+    let bot = host.call("createBot", new).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    host.call("setLead", json!({"botId": bot})).await;
+    let mut events = host.events().await;
+    host.call("send", json!({"botId": bot, "text": ask})).await;
+    let mut kinds = Vec::new();
+    let mut replied = false;
+    loop {
+        // Once the reply is final, a second without news ends the turn's alerts.
+        let wait = Duration::from_secs(if replied { 1 } else { 20 });
+        let Ok(Some(event)) = tokio::time::timeout(wait, events.recv()).await else { break };
+        replied |= event["entry"]["data"]["final"] == true;
+        if event["type"] == "alert" {
+            kinds.push(event["alert"]["kind"].as_str().expect("an alert names its kind").to_owned());
+        }
+    }
+    assert!(replied, "the turn never replied to {ask}");
+    kinds
+}
+
+#[tokio::test]
+async fn a_turn_that_left_a_card_open_alerts_only_that_it_needs_the_user() {
+    assert_eq!(alerts_of("ASK Ship now or wait?|Ship now|Wait").await, ["needsInput"]);
+    assert_eq!(alerts_of(r#"CHAT open_plan {"title": "Ship", "brief": "Plan the release"}"#).await, ["needsInput"]);
+    assert_eq!(alerts_of("REPORT").await, ["done"], "a turn that asks nothing still says it is done");
+}

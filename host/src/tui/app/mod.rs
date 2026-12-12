@@ -248,6 +248,8 @@ pub struct App {
     pub worktree_fill: bool,
     /// `hello.unlimitedThreads`: a bot's threads at once may be Unlimited (`maxThreads` null).
     pub unlimited_threads: bool,
+    /// `hello.maxThreadsLimit`: the most a bot's threads at once may be set to; 6 on a host without it.
+    pub threads_limit: u8,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
@@ -350,6 +352,7 @@ impl App {
             projects: false,
             worktree_fill: false,
             unlimited_threads: false,
+            threads_limit: 6,
             rename_threads: false,
             plan_threads: false,
             thread_options: false,

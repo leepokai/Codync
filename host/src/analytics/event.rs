@@ -174,6 +174,9 @@ pub enum Event {
     OpencodeLoginsImported,
     /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
     LoginTyped,
+    /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
+    /// `reason`, `backend`.
+    ComputerRefused,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -233,6 +236,8 @@ pub enum Event {
     BotMessageSent,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
+    /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.61.3).
+    BotRequestStoppedStarting,
     /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
     BotRoundsLimited,
     /// The user wrote in two bots' conversation.
@@ -293,6 +298,10 @@ pub enum Event {
     /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
     /// | `custom`; `market::unavailable`).
     ConnectorUnavailable,
+    /// A remote connector's sign-in ended on its own, so it shows as signed out until the user signs in again
+    /// (`connector`: catalog name or `custom`; `reason`: `no_refresh_token` | `revoked` | `unregistered` | `keeper`;
+    /// `market::oauth::end`). `no_refresh_token` on a server that offers `offline_access` was fixed in 2.61.3.
+    ConnectorSignInEnded,
     /// A task's turn couldn't go on until the user signs in to its agent, so it waits for them (`agent`, `source`).
     WorkNeedsSignIn,
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
@@ -305,6 +314,9 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
+    /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
+    /// needed" already went (both arrived before 2.61.3; `kind`: `done`; `reason`: `cardWaits`).
+    AlertSkipped,
     /// A phone or desktop app's `hello` got no `welcome` (`reason`: `unsupported_version`, an app from before the
     /// X-Wing handshake; `malformed`; `bad_signature`; `platform`), once per device and reason per UTC day.
     ChannelHandshakeFailed,
@@ -540,6 +552,12 @@ pub enum Event {
     NetworkFailed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// A message the user queued behind a turn as the last host stopped went to its bot from the next host, or
+    /// couldn't (`QueuedRestore`).
+    QueuedMessageRestored,
+    /// A card the agent's request left waiting as the last host stopped, marked asked again once the next host took the
+    /// agent over (its shim sent the request again: a new card beside it).
+    CardAskedAgain,
     /// One of Codync's own actions a bot asked for (a dev server, a team change) went ahead by its mode or waited on a
     /// card (`OwnAction`, `Approved`).
     OwnActionApproval,
@@ -650,6 +668,7 @@ impl Event {
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
+            Self::ComputerRefused => "computer_refused",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
@@ -680,6 +699,7 @@ impl Event {
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
             Self::BotRequestEnded => "bot_request_ended",
+            Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::BotRoundsLimited => "bot_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
             Self::ConversationSessionStarted => "conversation_session_started",
@@ -706,11 +726,13 @@ impl Event {
             Self::LoginProfileSetupFailed => "login_profile_setup_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
+            Self::ConnectorSignInEnded => "connector_sign_in_ended",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
+            Self::AlertSkipped => "alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
@@ -830,6 +852,8 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::QueuedMessageRestored => "queued_message_restored",
+            Self::CardAskedAgain => "card_asked_again",
             Self::OwnActionApproval => "own_action_approval",
             Self::NetworkSession => "network_session",
             Self::AssistantClient => "assistant_client",

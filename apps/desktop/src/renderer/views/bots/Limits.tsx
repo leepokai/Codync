@@ -1,10 +1,13 @@
 import type { Bot, BotDraft } from '@shared/models'
 import { GROUP, NEAR_USAGE, PAUSE, SLOW, WITHOUT_YOU, shown, type Limit, type LimitSpec } from '@shared/limits'
 import { fill } from '@shared/fill'
-import { CardSection, Reveal, Stepper, ValueRow } from '../../components/Controls'
+import { useEffect, useState } from 'react'
+import { CardSection, Reveal, SegmentedChoice, Stepper, ValueRow } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { SEEDED_THREADS } from '@shared/work'
 import { useTr } from '../../lib/use-language'
+import { useStore } from '../../store/context'
 import { SwitchRow } from './parts'
 
 type Set = <K extends keyof BotDraft>(key: K, value: BotDraft[K]) => void
@@ -19,10 +22,13 @@ export function LimitsSection({ draft, saved, set }: { draft: BotDraft; saved: B
   const near = shown(NEAR_USAGE, saved.limits)
   const without = shown(WITHOUT_YOU, saved.limits)
   const usage = saved.slowNearLimit !== null || saved.pauseNearLimit !== null || near.length > 0
-  if (!usage && without.length === 0) return null
+  const threads = saved.maxThreads !== null
+  if (!threads && !usage && without.length === 0) return null
   const setLimit = (key: string, limit: Limit) => set('limits', { ...draft.limits, [key]: limit })
   return (
     <CardSection title="Limits" fold="bot.limits">
+      {/* Only from a host that has the box (its bots say). */}
+      {threads ? <ThreadsAtOnce draft={draft} saved={saved} set={set} /> : null}
       {usage ? <GroupLabel title="Near usage limit" /> : null}
       {saved.slowNearLimit !== null ? (
         <Brake
@@ -46,6 +52,47 @@ export function LimitsSection({ draft, saved, set }: { draft: BotDraft; saved: B
       {without.length ? <GroupLabel title="Work without you" /> : null}
       {without.map((spec) => <LimitRow key={spec.key} spec={spec} limit={limitOf(draft, saved, spec.key)} set={setLimit} />)}
     </CardSection>
+  )
+}
+
+/** Threads at once: Unlimited or a specific number typed in (1 to the host's limit), applied on blur or Return; an empty,
+ * zero or out-of-range entry goes back to the number it was. */
+function ThreadsAtOnce({ draft, saved, set }: { draft: BotDraft; saved: Bot; set: Set }) {
+  const store = useStore()
+  const tr = useTr()
+  const current = draft.maxThreads === undefined ? (saved.maxThreads === 'unlimited' ? null : saved.maxThreads) : draft.maxThreads
+  const [text, setText] = useState('')
+  useEffect(() => setText(current === null ? '' : String(current)), [current])
+  const apply = () => {
+    const n = Number(text)
+    if (/^\d+$/.test(text.trim()) && n >= 1 && n <= store.maxThreadsLimit) set('maxThreads', n)
+    else setText(current === null ? '' : String(current))
+  }
+  return (
+    <VStack gap={16}>
+      <ValueRow label="Threads at once" detail={current === null ? "Every task starts as soon as it's handed over" : 'At most this many run at once; the rest wait'}>
+        {store.unlimitedThreads ? (
+          <SegmentedChoice
+            selection={current === null ? 'unlimited' : 'number'}
+            options={[{ id: 'unlimited', label: 'Unlimited' }, { id: 'number', label: 'Specific number' }]}
+            onChange={(id) => set('maxThreads', id === 'unlimited' ? null : Math.min(SEEDED_THREADS, store.maxThreadsLimit))}
+          />
+        ) : null}
+      </ValueRow>
+      <Reveal show={current !== null}>
+        <ValueRow label="At most">
+          <input
+            className="field-box threads-input"
+            inputMode="numeric"
+            aria-label={tr('At most')}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={apply}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+        </ValueRow>
+      </Reveal>
+    </VStack>
   )
 }
 

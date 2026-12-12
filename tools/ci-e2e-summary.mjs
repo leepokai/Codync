@@ -2,7 +2,7 @@
 // One e2e shard's result as Markdown for its job summary ($GITHUB_STEP_SUMMARY), so a failure shows on the pull
 // request's checks page without opening the log (docs/guides/test-stack.md#in-ci):
 //
-//   node tools/ci-e2e-summary.mjs --title "Android emulator · 3 of 6" --maestro <results.jsonl>
+//   node tools/ci-e2e-summary.mjs --title "Android emulator · 3 of 6" --maestro <results.jsonl> --artifact android-e2e-shard-3
 //   node tools/ci-e2e-summary.mjs --title "Desktop Linux · 1 of 2" --playwright <report.json> [<report.json> …]
 //   --job-status <the job's status so far> keeps a job that failed outside these results from reading as passed.
 //
@@ -24,8 +24,11 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const stopped = (title) => `### ⚠️ ${title}: no test results\nThe shard stopped before its tests reported: see the job's log.\n`
 
-/** Maestro: each flow's last attempt decides it; a flow that failed first and then passed is flaky. */
-export function maestroSummary(title, lines) {
+/**
+ * Maestro: each flow's last attempt decides it; a flow that failed first and then passed is flaky. `artifact` names
+ * the job's upload with Maestro's reports.
+ */
+export function maestroSummary(title, lines, artifact) {
   const flows = new Map()
   for (const { flow, ok, unreported } of lines) {
     const seen = flows.get(flow) ?? { failedOnce: false }
@@ -43,7 +46,7 @@ export function maestroSummary(title, lines) {
     `### ❌ ${title}: ${failed.length} of ${plural(all.length, 'flow')} failed`,
     '| Flow | File |', '| --- | --- |', ...rows, '',
     flakyLine,
-    'Each failed flow ran twice. Maestro\'s report per flow and the screen at the failure: the job\'s `android-e2e-shard-*` artifact.\n',
+    `Each failed flow ran twice. Maestro's report per flow and the screen at the failure: the job's \`${artifact}\` artifact.\n`,
   ].join('\n')
 }
 
@@ -91,11 +94,11 @@ export function withJobStatus(markdown, status) {
 const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim() || null : null)
 
 function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { title: { type: 'string' }, maestro: { type: 'string' }, playwright: { type: 'boolean' }, 'job-status': { type: 'string' } } })
-  if (!values.title || (!values.maestro && !values.playwright)) throw new Error('Usage: node tools/ci-e2e-summary.mjs --title <title> --maestro <results.jsonl> | --playwright <report.json> […]')
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { title: { type: 'string' }, maestro: { type: 'string' }, artifact: { type: 'string' }, playwright: { type: 'boolean' }, 'job-status': { type: 'string' } } })
+  if (!values.title || (!values.maestro && !values.playwright) || (values.maestro && !values.artifact)) throw new Error('Usage: node tools/ci-e2e-summary.mjs --title <title> --maestro <results.jsonl> --artifact <name> | --playwright <report.json> […]')
   if (values.maestro) {
     const text = read(values.maestro)
-    return process.stdout.write(withJobStatus(maestroSummary(values.title, text ? text.split('\n').map((line) => JSON.parse(line)) : []), values['job-status']))
+    return process.stdout.write(withJobStatus(maestroSummary(values.title, text ? text.split('\n').map((line) => JSON.parse(line)) : [], values.artifact), values['job-status']))
   }
   const reports = positionals.map(read).filter(Boolean).map((text) => JSON.parse(text))
   process.stdout.write(withJobStatus(playwrightSummary(values.title, reports), values['job-status']))

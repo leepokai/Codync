@@ -68,6 +68,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var selected: String?
     /// decision: the bot's chat answered a thread's card for the user, on their word in their message `message`.
     public var forUser: ForUser?
+    /// permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again
+    /// to the next one: its new card is below.
+    public var askedAgain: Bool?
     public var command: String?
     public var detail: String?
     public var cwd: String?
@@ -301,7 +304,9 @@ public extension EntryData {
     /// What a decided choice card says: the option picked (marked when the bot answered it for the user), or that
     /// it went unanswered.
     var decisionOutcome: String {
-        guard decisionStatus == .answered else { return L10n.tr("No answer — the bot moved on") }
+        guard decisionStatus == .answered else {
+            return askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("No answer — the bot moved on")
+        }
         let chosen = selected ?? L10n.tr("Answered")
         return forUser == nil ? chosen : "\(chosen) · \(L10n.tr("Answered for you"))"
     }

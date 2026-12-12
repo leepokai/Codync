@@ -130,9 +130,10 @@ class WorkTest {
         assertEquals(listOf(false, false), old.map { it.pinned })
     }
 
-    @Test fun `the ceiling stays within one to six, and one this app can't read is none`() {
+    @Test fun `the ceiling stays within one to 99, and one this app can't read is none`() {
         assertEquals(1, bot(""","maxThreads":0""").maxThreads)
-        assertEquals(6, bot(""","maxThreads":9""").maxThreads)
+        assertEquals(9, bot(""","maxThreads":9""").maxThreads)
+        assertEquals(MAX_THREADS, bot(""","maxThreads":500""").maxThreads)
         assertEquals(3, bot(""","maxThreads":3.0""").maxThreads)
         for (malformed in listOf("\"3\"", "true", "[3]", "{}")) assertNull(malformed, bot(""","maxThreads":$malformed""").maxThreads)
     }
@@ -143,8 +144,6 @@ class WorkTest {
         assertNull("no field: a host before the box", bot().maxThreads)
         assertEquals(JsonNull, BotDraft.from(unlimited).body(null)["maxThreads"])
         assertEquals(UNLIMITED_THREADS, BotDraft.from(unlimited).rebased(BotDraft.from(unlimited), BotDraft.from(unlimited)).maxThreads)
-        assertEquals(listOf(MAX_THREADS + 1, 6), listOf(threadsStep(UNLIMITED_THREADS), threadsStep(6)))
-        assertEquals(listOf(UNLIMITED_THREADS, 6), listOf(threadsOfStep(MAX_THREADS + 1), threadsOfStep(6)))
         val busy = listOf("a", "b", "c", "d").map { task(it, WorkStatus.Working) } + task("w", WorkStatus.Waiting)
         val sections = workSections(busy, UNLIMITED_THREADS)
         assertEquals(listOf<Int?>(null, 0), listOf(sections.atOnce, sections.free))

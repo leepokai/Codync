@@ -227,9 +227,9 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     const working = row(details, 'Threads', 'Audit the repo')
     await expect(working).toHaveAttribute('data-work-status', 'working')
     await expect(working).toContainText(/\d+:\d\d/)
-    // One thread of the three allowed runs; the other two show as free. Nothing waits, so there is no box.
-    await expect(section(details, 'Threads')).toContainText('1 / 3')
-    await expect(section(details, 'Threads').locator('.work-row.free')).toHaveText(['Free', 'Free'])
+    // One thread runs and nothing caps them (the default), so there are no free rows. Nothing waits, so there is no box.
+    await expect(section(details, 'Threads')).toContainText('1 / ∞')
+    await expect(section(details, 'Threads').locator('.work-row.free')).toHaveCount(0)
     await expect(section(details, 'Event box')).toHaveCount(0)
     await expect(section(details, 'Recent')).toHaveCount(0)
     await expect(details.locator('.model-picker-field')).toHaveCount(0)
@@ -379,7 +379,7 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     await closeThread(details)
     await expect(row(details, 'Threads', 'Quick look')).toHaveAttribute('data-work-status', 'working')
     await expect(row(details, 'Recent', 'Quick look')).toHaveCount(0)
-    await expect(section(details, 'Threads')).toContainText('2 / 3')
+    await expect(section(details, 'Threads')).toContainText('2 / ∞')
   } finally {
     await cleanUp(page, botId)
     await browser.close()
@@ -1025,7 +1025,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
   }
 })
 
-test('Settings holds Instructions and Agent first, Threads at once steps between 1 and 6, then Unlimited, and the usage guard turns on', async () => {
+test('Settings holds Instructions and Agent first, Threads at once is Unlimited or a typed number, and the usage guard turns on', async () => {
   const { browser, page } = await attach()
   const name = `Threads at once e2e ${Date.now()}`
   let botId: string | undefined
@@ -1034,25 +1034,23 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
     const details = await openDetails(page, 'Settings')
     await expect(details.locator('.card-section h3')).toHaveText(['Instructions', 'Agent', 'Profile', 'Workspace', 'Limits', 'Activity', 'Connectors', 'Skills'])
 
-    const stepper = details.locator('.value-row', { hasText: 'Threads at once' })
-    await expect(stepper.locator('.stepper-value')).toHaveText('2')
-    await stepper.getByRole('button', { name: 'Decrease' }).click()
-    await expect(stepper.locator('.stepper-value')).toHaveText('1')
-    await expect(stepper.getByRole('button', { name: 'Decrease' })).toBeDisabled()
-    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(1)
-    await stepper.getByRole('button', { name: 'Increase' }).click()
-    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(2)
-
-    // One step past six is Unlimited, the top, saved as null and still there when Settings opens again.
-    for (let n = 0; n < 5; n++) await stepper.getByRole('button', { name: 'Increase' }).click()
-    await expect(stepper.locator('.stepper-value')).toHaveText('Unlimited')
-    await expect(stepper.getByRole('button', { name: 'Increase' })).toBeDisabled()
+    // Threads at once leads the Limits section: a typed number, or Unlimited (null), still there when Settings opens again.
+    const limits = details.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    const threadsInput = limits.getByRole('textbox', { name: 'At most' })
+    await expect(threadsInput).toHaveValue('2')
+    await threadsInput.fill('12')
+    await threadsInput.press('Enter')
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(12)
+    await threadsInput.fill('0')
+    await threadsInput.press('Enter')
+    await expect(threadsInput).toHaveValue('12')
+    await limits.getByRole('tab', { name: 'Unlimited' }).click()
     await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(null)
     await openDetails(page, 'Details')
-    const again = (await openDetails(page, 'Settings')).locator('.value-row', { hasText: 'Threads at once' })
-    await expect(again.locator('.stepper-value')).toHaveText('Unlimited')
-    await again.getByRole('button', { name: 'Decrease' }).click()
-    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(6)
+    const again = (await openDetails(page, 'Settings')).locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
+    await expect(again.getByRole('tab', { name: 'Unlimited' })).toHaveAttribute('aria-selected', 'true')
+    await again.getByRole('tab', { name: 'Specific number' }).click()
+    await expect.poll(async () => (await botState(page, botId!)).maxThreads).toBe(3)
 
     // The Limits section: every brake off unless turned on, each with the number it holds to once it's on.
     const usage = details.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
@@ -1085,7 +1083,7 @@ test('Settings holds Instructions and Agent first, Threads at once steps between
     await expect(tasks).toHaveAttribute('aria-checked', 'false')
     await tasks.click()
     await expect.poll(async () => (await botState(page, botId!)).limits?.waitingTasks).toEqual({ on: true, at: 20 })
-    const atMost = usage.locator('.value-row', { hasText: 'At most' })
+    const atMost = usage.locator('.value-row', { hasText: 'At most' }).filter({ has: page.locator('.stepper-value') })
     await expect(atMost).toHaveCount(1)
     await atMost.getByRole('button', { name: 'Increase' }).click()
     await expect(atMost.locator('.stepper-value')).toHaveText('25')

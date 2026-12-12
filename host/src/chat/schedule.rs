@@ -497,9 +497,10 @@ mod tests {
         );
     }
 
-    /// A restart expires the live queue (a crash's queued sends can't be honored) and keeps scheduled ones.
+    /// A restart keeps the live queue for the next host (a queued message goes to its bot once the actors run) and
+    /// keeps scheduled ones on their time.
     #[test]
-    fn a_restart_keeps_scheduled_messages_while_expiring_queued_ones() {
+    fn a_restart_keeps_scheduled_messages_and_the_live_queue() {
         let store = store_with_bot("b");
         let chat = Lane::main("b");
         let queued =
@@ -512,9 +513,22 @@ mod tests {
                 &json!({"text": "later", "status": "scheduled", "notBefore": crate::store::now_ms() + 60_000}),
             )
             .unwrap();
+        let fired = store
+            .insert_entry(
+                &chat,
+                EntryKind::User,
+                3,
+                &json!({"text": "fired before the stop", "status": "queued", "scheduledFired": true}),
+            )
+            .unwrap();
         store.expire_pending().unwrap();
-        assert_eq!(store.entry(&queued.id).unwrap().data["status"], "failed");
+        assert_eq!(store.entry(&queued.id).unwrap().data["status"], "queued", "the next host hands it on");
         assert_eq!(store.entry(&scheduled.id).unwrap().data["status"], "scheduled", "it fires after the restart");
+        assert_eq!(store.entry(&fired.id).unwrap().data["status"], "queued", "its own outbox recovers it once");
+        let queued_at_start: Vec<String> = store.queued_at_start().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(queued_at_start, [queued.id], "a fired schedule is not handed on twice");
+        let dispatched: Vec<String> = store.scheduled_dispatched().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(dispatched, [fired.id]);
     }
 
     /// The sweep fires due messages oldest-time first, each taking its delivery-time place in the chat.

@@ -183,6 +183,14 @@ pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::Ha
     capture(hub, Event::ChannelHandshakeFailed, p);
 }
 
+/// `alert_skipped`: a finished turn's notification wasn't sent because its own card already asked the user.
+pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
+    let mut p = Map::new();
+    p.insert("kind".into(), serde_json::json!(kind));
+    p.insert("reason".into(), "cardWaits".into());
+    capture(hub, Event::AlertSkipped, p);
+}
+
 /// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
 pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
     let mut p = Map::new();
@@ -231,6 +239,16 @@ pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
     let mut p = Map::new();
     p.insert("outcome".into(), serde_json::json!(outcome));
     capture(hub, Event::LoginTyped, p);
+}
+
+/// `computer_refused`: a bot's `computer` call refused before it ran, `reason` `bot_off` (its Use the computer is off)
+/// or `screen_off` (Remote screen is off where Codync Screen does the work), and the `backend` that would have run it
+/// (`driver`, `helper`). Linux X11 and Sway were refused with `screen_off` before 2.62.0.
+pub fn computer_refused(hub: &Hub, reason: &'static str, backend: &'static str) {
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.into());
+    p.insert("backend".into(), backend.into());
+    capture(hub, Event::ComputerRefused, p);
 }
 
 #[cfg(test)]

@@ -653,6 +653,8 @@ export interface EntryData {
   ownWords?: boolean
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
+  /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
+  askedAgain?: boolean
   command?: string
   detail?: string
   cwd?: string
@@ -987,6 +989,8 @@ export interface Hello {
   threadFolders?: boolean
   /** A bot's `maxThreads` may be null: no limit on its threads at once. */
   unlimitedThreads?: boolean
+  /** The most a bot's `maxThreads` may be; a host without it takes up to 6. */
+  maxThreadsLimit?: number
   /** Work rows name their thread's `model` (and `loginProfile`), which `setThreadModel` switches. */
   threadModel?: boolean
   /** `setThreadModel` also switches the thread's agent and login (`backend`, `loginProfile`). */
@@ -1175,7 +1179,7 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
-  /** The most threads at once, 1 to 6 or null for no limit; left out for a host before the box. */
+  /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
   threadWorktrees?: boolean

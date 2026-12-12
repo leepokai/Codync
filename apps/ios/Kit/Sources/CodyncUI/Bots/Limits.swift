@@ -5,13 +5,20 @@ import SwiftUI
 /// level it acts at (docs/features/usage-limits.md#usage-brakes). Only the ones the host has (its bots say).
 struct BotLimits: View {
     @Binding var draft: BotDraft
+    let unlimitedThreads: Bool
+    let mostThreads: Int
 
     private var nearUsage: [Limit.Key] { Limit.Key.nearUsage.filter { draft.limits?[$0.rawValue] != nil } }
     private var withoutYou: [Limit.Key] { Limit.Key.withoutYou.filter { draft.limits?[$0.rawValue] != nil } }
 
     var body: some View {
-        if draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil {
+        if draft.maxThreads != nil || draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil {
             CardSection("Limits", fold: "bot.limits") {
+                // Only from a host with a box (its bots say).
+                if let threads = draft.maxThreads {
+                    ThreadsAtOnce(limit: Binding(get: { threads }, set: { draft.maxThreads = $0 }),
+                                  unlimitedAllowed: unlimitedThreads, most: mostThreads)
+                }
                 LimitsHeading("Near usage limit")
                 brake("brake-slow", "Slow down near usage limit",
                       detail: "Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
@@ -25,6 +32,7 @@ struct BotLimits: View {
                     ForEach(withoutYou, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
                 }
             }
+            .animation(Motion.layout, value: draft.maxThreads)
             .animation(Motion.layout, value: [draft.slowNearLimit, draft.pauseNearLimit])
             .animation(Motion.layout, value: draft.limits)
         }
@@ -115,5 +123,58 @@ struct LimitControl: View {
         case .minutes: L10n.fill(L10n.tr("{count} min"), ["count": "\(limit.at)"])
         case .count: "\(limit.at)"
         }
+    }
+}
+
+/// A bot's Threads at once: Unlimited or a Specific number typed in, which counts as soon as it is a whole number from
+/// 1 to `most`. Anything else puts the last such number back when the field is left or submitted.
+struct ThreadsAtOnce: View {
+    @Binding var limit: ThreadLimit
+    let unlimitedAllowed: Bool
+    let most: Int
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    private var count: Int? { if case .count(let n) = limit { n } else { nil } }
+
+    var body: some View {
+        if unlimitedAllowed {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.tr("Threads at once")).foregroundStyle(Palette.text)
+                    Text(L10n.tr(count == nil ? "Every task starts as soon as it's handed over"
+                                 : "At most this many run at once; the rest wait"))
+                        .font(.caption).foregroundStyle(Palette.secondary)
+                }
+                // A tap on the choice it already has keeps the number typed.
+                SegmentedChoice(selection: Binding(get: { count != nil }, set: { if $0 != (count != nil) { limit = $0 ? .count(Bot.defaultMaxThreads) : .unlimited } }),
+                                options: [(false, "Unlimited"), (true, "Specific number")])
+            }
+        }
+        if let count {
+            ValueRow(unlimitedAllowed ? "At most" : "Threads at once") {
+                TextField("", text: $text)
+                    .keyboardType(.numberPad).multilineTextAlignment(.trailing).monospacedDigit()
+                    .frame(width: 56).fieldBox()
+                    .focused($typing)
+                    .onSubmit { apply(count) }
+                    .onChange(of: typing) { if !typing { apply(count) } }
+                    // The number pad has no Return and Save doesn't end the typing: a number that fits counts as typed.
+                    .onChange(of: text) { if let typed { limit = .count(typed) } }
+                    .accessibilityIdentifier("threads-at-once")
+            }
+            .onAppear { text = String(count) }
+            .onChange(of: count) { if typed != count { text = String(count) } }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    /// The number in the field, when it is one the host takes.
+    private var typed: Int? { Int(text.trimmingCharacters(in: .whitespaces)).flatMap { (1...most).contains($0) ? $0 : nil } }
+
+    private func apply(_ old: Int) {
+        let n = typed ?? old
+        text = String(n)
+        limit = .count(n)
     }
 }

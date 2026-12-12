@@ -1,6 +1,5 @@
-# Threads at once past six, on the phones: one step past 6 is Unlimited, which the host keeps (reopened Settings still
-# say Unlimited), and then the Threads heading counts against no ceiling (`n / ∞`), with no Free rows: every task added
-# starts at once, so nothing waits in the Event box. One step back is 6 again. The phone must already be signed in and
+# Threads at once on the phones: Unlimited, which the host keeps (reopened Settings still say Unlimited), and then the Threads heading counts against no ceiling (`n / ∞`), with no Free rows: every task added
+# starts at once, so nothing waits in the Event box. Back on Specific number, a typed 12 is the ceiling. The phone must already be signed in and
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`, whose clearState undoes that; the flow makes its own bot there with tasks.js:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
@@ -29,30 +28,12 @@ onFlowComplete:
     element: "Threads at once"
     centerElement: true
     timeout: 60000
-# From 3, four steps up: 4, 5, 6, then Unlimited (the system stepper on iPhone names its buttons by identifier).
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - repeat:
-          times: 4
-          commands:
-            - tapOn:
-                id: "Increment"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - repeat:
-          times: 4
-          commands:
-            - tapOn: "Increase"
+# From 3, Unlimited is one tap of the pair (Unlimited / Specific number).
+- tapOn: "Unlimited"
 - assertVisible: "Unlimited"
-- scrollUntilVisible:
-    element: "Details"
-    direction: UP
-    timeout: 60000
-- tapOn: "Details"
+# Back to the Details tab by reopening: a swipe up from the top of the sheet drags it shut.
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
 - extendedWaitUntil:
     visible: "1 / ∞"
     timeout: 10000
@@ -77,7 +58,7 @@ onFlowComplete:
 - assertNotVisible: "Event box"
 - assertNotVisible: "Cut in"
 - takeScreenshot: threads-unlimited
-# Reopened, the details' Settings still say Unlimited; one step down is 6, which Threads counts against.
+# Reopened, the details' Settings still say Unlimited; Specific number and 12 is what Threads counts against.
 - tapOn: "Close details"
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
@@ -85,24 +66,16 @@ onFlowComplete:
     element: "Threads at once"
     centerElement: true
     timeout: 60000
-- assertVisible: "Unlimited"
+- assertNotVisible: "At most"
+- tapOn: "Specific number"
+# Past six: the number is typed in, up to 99.
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "Decrement"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn: "Decrease"
-- assertNotVisible: "Unlimited"
-- scrollUntilVisible:
-    element: "Details"
-    direction: UP
-    timeout: 60000
-- tapOn: "Details"
+    file: subflows/threads-at-once.yaml
+    env:
+      NUMBER: "12"
+# Back to the Details tab by reopening: a swipe up from the top of the sheet drags it shut.
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
 - extendedWaitUntil:
-    visible: "4 / 6"
+    visible: "4 / 12"
     timeout: 10000

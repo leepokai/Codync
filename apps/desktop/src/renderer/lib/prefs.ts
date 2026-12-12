@@ -119,7 +119,12 @@ export const prefs = {
   /** How the Bots list is laid out: under their computer's heading, and the bots in no section by status. */
   botsByComputer: pref('botsByComputer', true),
   botsByStatus: pref('botsByStatus', false),
-  /** Keep the lead bot pinned at the very top of the Bots list on this device, ahead of the activity bumping. */
+  /**
+   * Keep the lead bot pinned at the very top of the Bots list on this device, ahead of the activity bumping.
+   * Desktop-only presentation: the other clients order the lead like any other bot (the terminal:
+   * host/src/tui/app/navigate.rs, "the lead moves like any bot"; iOS/Android: host-synced drag-to-reorder)
+   * and have no freeze mode.
+   */
   freezeLeadAtTop: pref('freezeLeadAtTop', false),
   /** How the Threads list groups what doesn't need the user: by folder (and routine), by bot, by computer, by status,
    * or not at all. */
@@ -158,7 +163,11 @@ export const prefs = {
   usageIconStyle: pref<'character' | 'original'>('usageIconStyle', 'character'),
   /** The roster marks each bot with its agent's logo while the bots run more than one agent. */
   agentLogos: pref('showAgentLogos', true),
-  /** The roster rows' avatar size (the Bots list's icons), for readability; the agent mark scales with it. Clamped and stepped on read and write, so a stored value is always one the slider can show. On this device only. */
+  /**
+   * The roster rows' avatar size (the Bots list's icons), for readability; the agent mark scales with it. Clamped and
+   * stepped on read and write, so a stored value is always one the slider can show. On this device only.
+   * Desktop-only pixel size: iOS/Android use their native avatar metrics and the terminal draws fixed character cells.
+   */
   rosterIconSize: normalizedPref('rosterIconSize', clampRosterIconSize, DEFAULT_ROSTER_ICON_SIZE),
   /** Each bot's agent picture alone, or the chosen icon large with the agent's logo in the corner. */
   agentPortrait: pref<AgentPortrait>('agentPortrait', 'icon'),

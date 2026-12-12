@@ -111,7 +111,7 @@ import kotlinx.serialization.json.JsonObject
  *  a thread's card for the user (`forUser`), or that it went unanswered. */
 internal val Entry.decisionOutcome: String
     @Composable get() {
-        if (decisionStatus != DecisionStatus.Answered) return tr("No answer — the bot moved on")
+        if (decisionStatus != DecisionStatus.Answered) return if (data.askedAgain) tr("Asked again below") else tr("No answer — the bot moved on")
         val chosen = data.text("selected") ?: tr("Answered")
         return if (data["forUser"] is JsonObject) "$chosen · ${tr("Answered for you")}" else chosen
     }

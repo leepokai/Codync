@@ -130,6 +130,24 @@ pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
     capture(hub, Event::QueuedMessageRestored, p);
 }
 
+/// A card the agent's own request raised (`card_asked_again`'s `kind`).
+#[derive(Clone, Copy, Debug)]
+pub enum CardKind {
+    /// Its `session/request_permission`.
+    Permission,
+    /// Its question (an elicitation).
+    Question,
+}
+
+/// Reports a card marked asked again after a host restart; never its text.
+pub fn card_asked_again(hub: &Hub, kind: CardKind) {
+    let kind = match kind {
+        CardKind::Permission => "permission",
+        CardKind::Question => "question",
+    };
+    capture(hub, Event::CardAskedAgain, Map::from_iter([("kind".into(), kind.into())]));
+}
+
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
 #[derive(Clone, Copy, Debug)]
 pub enum ApprovalsStage {

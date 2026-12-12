@@ -73,6 +73,10 @@ pub(crate) struct Kept {
     pub bot_mode: Option<String>,
     #[serde(default)]
     pub fast_option: Option<Value>,
+    /// The cards the agent's own requests left waiting (permission requests, questions): the shim sends those requests
+    /// again to the next host, which makes new cards, so once it takes the agent over it marks these asked again.
+    #[serde(default)]
+    pub cards: Vec<String>,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -321,6 +325,7 @@ mod tests {
             mode_set: false,
             bot_mode: None,
             fast_option: None,
+            cards: vec!["card-1".into()],
         }
     }
 
@@ -329,6 +334,7 @@ mod tests {
         let saved = serde_json::to_string(&kept(Some("work"))).unwrap();
         let read: Kept = serde_json::from_str(&saved).unwrap();
         assert_eq!(read.profile.as_deref(), Some("work"));
+        assert_eq!(read.cards, ["card-1"], "the cards to mark asked again");
     }
 
     #[test]

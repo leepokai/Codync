@@ -1645,6 +1645,7 @@
   "Edit routine": "ルーチンを編集",
   "Ended with an error ({code}).": "エラーで終了しました ({code})。",
   "Expired — the agent moved on": "期限切れ — エージェントは次に進みました",
+  "Asked again below": "下で改めて尋ねました",
   "For dictation in the message box.": "音声入力用に、メッセージ欄で使います。",
   "Fri": "金",
   "Friday": "金曜日",

@@ -97,22 +97,22 @@ jobs:
           retention-days: 7
 
   iphone:
-    # "iPhone simulator · 2 of 3" on the checks page; tools/pr-gate.py requires every shard on a release pull request.
+    # "iPhone simulator · 2 of 5" on the checks page; tools/pr-gate.py requires every shard on a release pull request.
     name: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: [ios-app, ios-host]
     runs-on: xcode-27
     permissions:
       contents: read
       pull-requests: read
-    # About an hour of flows per shard on 2026-12-12's timings (the whole suite ran past 280 minutes on one simulator),
-    # more when the app freezes and failed flows run twice.
-    timeout-minutes: 180
+    # 35 to 40 minutes of flows per shard on 2026-12-12's timings (the whole suite ran past 280 minutes on one
+    # simulator), more when the app freezes and failed flows run twice.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        # Three: the account's macOS runners are few, and the release pull request runs kit.yml and iphone-reconnect
-        # beside them.
-        shard: [1, 2, 3]
+        # Five, for about 45 minutes a shard: each one more adds only its setup (about 8 minutes: the simulator, the
+        # stand-ins' tools), and macOS jobs run only on release pull requests and at night.
+        shard: [1, 2, 3, 4, 5]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
@@ -161,7 +161,7 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       # A step limit of its own, inside the job's, so a run that goes long still ends with its summary and artifacts.
       - name: Flows on the simulator
-        timeout-minutes: 150
+        timeout-minutes: 90
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: tools/ci-e2e-flows.sh --all --shard "$SHARD" --results "$RUNNER_TEMP/maestro-results.jsonl"

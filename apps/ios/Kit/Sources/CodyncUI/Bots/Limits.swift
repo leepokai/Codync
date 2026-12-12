@@ -133,6 +133,7 @@ struct ThreadsAtOnce: View {
     let unlimitedAllowed: Bool
     let most: Int
     @State private var text = ""
+    @State private var selection: TextSelection?
     @FocusState private var typing: Bool
 
     private var count: Int? { if case .count(let n) = limit { n } else { nil } }
@@ -153,12 +154,14 @@ struct ThreadsAtOnce: View {
         }
         if let count {
             ValueRow(unlimitedAllowed ? "At most" : "Threads at once") {
-                TextField("", text: $text)
+                TextField("", text: $text, selection: $selection)
                     .keyboardType(.numberPad).multilineTextAlignment(.trailing).monospacedDigit()
                     .frame(width: 56).fieldBox()
                     .focused($typing)
                     .onSubmit { apply(count) }
-                    .onChange(of: typing) { if !typing { apply(count) } }
+                    // A tap selects the whole number, so what's typed replaces it: the caret landed before the old
+                    // digit and turned a typed 12 into 13 on an old 3.
+                    .onChange(of: typing) { if typing { selectAll() } else { apply(count) } }
                     // The number pad has no Return and Save doesn't end the typing: a number that fits counts as typed.
                     .onChange(of: text) { if let typed { limit = .count(typed) } }
                     .accessibilityIdentifier("threads-at-once")
@@ -171,6 +174,14 @@ struct ThreadsAtOnce: View {
 
     /// The number in the field, when it is one the host takes.
     private var typed: Int? { Int(text.trimmingCharacters(in: .whitespaces)).flatMap { (1...most).contains($0) ? $0 : nil } }
+
+    /// Selects the field's text once the tap that focused it has placed its caret.
+    private func selectAll() {
+        Task { @MainActor in
+            await Task.yield()
+            selection = TextSelection(range: text.startIndex..<text.endIndex)
+        }
+    }
 
     private func apply(_ old: Int) {
         let n = typed ?? old

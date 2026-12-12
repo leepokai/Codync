@@ -87,6 +87,10 @@ function ThreadsAtOnce({ draft, saved, set }: { draft: BotDraft; saved: Bot; set
             aria-label={tr('At most')}
             value={text}
             onChange={(e) => setText(e.target.value)}
+            // Focusing selects the number, so what's typed replaces it (as on the phones); the click's mouseup would
+            // otherwise drop the selection for a caret.
+            onFocus={(e) => e.currentTarget.select()}
+            onMouseUp={(e) => e.preventDefault()}
             onBlur={apply}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           />

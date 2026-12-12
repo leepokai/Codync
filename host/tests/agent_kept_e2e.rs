@@ -334,3 +334,36 @@ async fn a_kept_session_keeps_the_bots_mode_across_a_host_restart() {
         common::kill(&bg);
     }
 }
+
+/// A bot whose mode the last host didn't pass on to its kept session (the bot's row changed, as a thread's is at host
+/// start to follow its bot) is switched to it before its next turn: the session isn't held as already in the bot's mode.
+#[tokio::test]
+async fn a_kept_session_takes_the_mode_its_bot_has_after_the_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
+    let (bot, folder) = kept_bot_with(&host, fields).await;
+    host.call("send", json!({"botId": bot, "text": "bg"})).await;
+    wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+    idle(&host, &bot).await;
+    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let manual = "UPDATE bots SET config = json_set(config, '$.mode', 'default') WHERE id = ?1";
+        assert_eq!(db.execute(manual, [&bot]).unwrap(), 1);
+    })
+    .await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+    idle(&host, &bot).await;
+
+    assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
+    assert_eq!(switches(&folder), ["bypassPermissions", "default"]);
+    drop(host);
+    common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::kill(&bg);
+}

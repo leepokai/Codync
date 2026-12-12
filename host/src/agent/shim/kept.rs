@@ -67,6 +67,10 @@ pub(crate) struct Kept {
     pub modes: Option<codync_agent::modes::Modes>,
     #[serde(default)]
     pub mode_set: bool,
+    /// The bot's mode `mode_set` was true of: a bot the next host starts in another mode (a change that didn't reach
+    /// this actor, `chat::work::align_threads`) gets that one set on the session before its next turn.
+    #[serde(default)]
+    pub bot_mode: Option<String>,
     #[serde(default)]
     pub fast_option: Option<Value>,
 }
@@ -312,6 +316,7 @@ mod tests {
             background: Vec::new(),
             modes: None,
             mode_set: false,
+            bot_mode: None,
             fast_option: None,
         }
     }

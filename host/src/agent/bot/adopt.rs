@@ -86,7 +86,7 @@ impl Actor {
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
-        hold_session_options(&mut conn, kept);
+        hold_session_options(&mut conn, kept, self.cfg.mode.as_deref());
         // Its login profile isn't removed under it while it runs, as when this host starts one.
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
@@ -277,6 +277,7 @@ impl Actor {
             background: self.hub.runtime(&self.cfg.id).background,
             modes: conn.modes.get(&session).cloned(),
             mode_set: conn.mode_set.contains(&session),
+            bot_mode: self.cfg.mode.clone(),
             fast_option: conn.fast_options.get(&session).cloned(),
             session,
         };
@@ -304,7 +305,8 @@ impl Actor {
 }
 
 /// The kept session's modes and Fast mode option, as the last host held them: the agent doesn't list them again.
-fn hold_session_options(conn: &mut Conn, kept: &Kept) {
+/// The bot's mode counts as set on it only while it is still `mode`, the one the bot works in now.
+fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
     let sid = &kept.session;
     match &kept.modes {
         Some(modes) => {
@@ -312,7 +314,7 @@ fn hold_session_options(conn: &mut Conn, kept: &Kept) {
         }
         None => conn.modes_unread = Some(sid.clone()),
     }
-    if kept.mode_set {
+    if kept.mode_set && kept.bot_mode.as_deref() == mode {
         conn.mode_set.insert(sid.clone());
     }
     if let Some(option) = &kept.fast_option {

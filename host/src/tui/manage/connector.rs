@@ -17,6 +17,8 @@ pub struct ConnectorPage {
     pub page: Value,
     /// `connectorDetails` is on its way (it starts the connector, which can take a while).
     pub loading: bool,
+    /// The number of the latest `connectorDetails` asked for; an answer to an older one is dropped.
+    pub check: u64,
     /// Lines down from the top.
     pub scroll: usize,
     /// Set by the last draw, for clamping the scroll.
@@ -174,6 +176,7 @@ impl App {
             id: id.clone(),
             page: c.clone(),
             loading: true,
+            check: 0,
             scroll: 0,
             max_scroll: Cell::default(),
         }));
@@ -182,21 +185,26 @@ impl App {
 
     /// Asks for connector `id`'s details again; its page says Checking… meanwhile.
     fn load_connector(&mut self, id: &str) {
+        let mut check = 0;
         for o in &mut self.overlays {
             if let Overlay::Connector(p) = o
                 && p.id == id
             {
                 p.loading = true;
+                p.check += 1;
+                check = p.check;
             }
         }
-        self.sheet("connectorDetails", json!({"id": id}), Reply::ConnectorDetails(id.to_owned()));
+        self.sheet("connectorDetails", json!({"id": id}), Reply::ConnectorDetails(id.to_owned(), check));
     }
 
-    /// `connectorDetails`' answer (or why it failed) for the page of connector `id`.
-    pub(in crate::tui) fn connector_loaded(&mut self, id: &str, res: Result<&Value, &str>) {
+    /// `connectorDetails`' answer (or why it failed) to check number `check` for the page of connector `id`; an
+    /// answer to an older check than the page's latest is dropped, so it can't bring back an old error.
+    pub(in crate::tui) fn connector_loaded(&mut self, id: &str, check: u64, res: Result<&Value, &str>) {
         for o in &mut self.overlays {
             if let Overlay::Connector(p) = o
                 && p.id == id
+                && p.check == check
             {
                 p.loading = false;
                 match res {
@@ -368,6 +376,7 @@ mod tests {
             "keys": ["Authorization"]}));
         app.connector_loaded(
             "c1",
+            1,
             Ok(&json!({"id": "c1", "name": "Linear", "needsReconnect": true, "signIn": "key", "auth": "none",
                 "keys": ["Authorization"], "health": {"state": "rejected", "error": "401"}, "tools": []})),
         );
@@ -411,6 +420,22 @@ mod tests {
             let page = app.overlays.iter().any(|o| matches!(o, Overlay::Connector(_)));
             assert_eq!(page, method == "connectorDetails", "{version}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_older_check_answering_last_keeps_the_newer_result() {
+        let mut app = test_app();
+        app.open_connector(&json!({"id": "c1", "name": "Linear"}));
+        app.load_connector("c1");
+        app.connector_loaded(
+            "c1",
+            2,
+            Ok(&json!({"id": "c1", "name": "Linear", "tools": [{"name": "a"}], "error": null})),
+        );
+        app.connector_loaded("c1", 1, Err("connection refused"));
+        let Some(Overlay::Connector(p)) = app.overlays.last() else { panic!("the page is open") };
+        assert!(p.page["error"].is_null(), "the old failure doesn't come back: {}", p.page);
+        assert_eq!(p.page["tools"][0]["name"], "a");
     }
 
     #[tokio::test]

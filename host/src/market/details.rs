@@ -75,10 +75,18 @@ pub async fn details(store: &Store, id: &str, port: u16) -> Result<Value> {
         }));
     }
     let c = super::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("Unknown connector"))?;
-    let (tools, error) = match verify::tools(store, &c, port).await {
+    let checked = verify::tools(store, &c, port).await;
+    checked_page(store, c, checked)
+}
+
+/// The page of `c` after its check answered `checked`. The check may have renewed or ended an OAuth sign-in, so the
+/// connector is read again and `auth` agrees with `health`.
+fn checked_page(store: &Store, c: Connector, checked: Result<Vec<Value>>) -> Result<Value> {
+    let (tools, error) = match checked {
         Ok(tools) => (tools, None),
         Err(e) => (vec![], Some(codync_agent::acp::truncate(&format!("{e:#}"), 300))),
     };
+    let c = super::connectors(store)?.into_iter().find(|saved| saved.id == c.id).unwrap_or(c);
     let mut page = page(store, &c);
     page["toolCount"] = (error.is_none()).then_some(tools.len()).into();
     page["tools"] = tools.iter().take(MAX_TOOLS).map(tool).collect();
@@ -154,6 +162,24 @@ mod tests {
     fn page_of(store: &Store, id: &str) -> Value {
         let c = super::super::connectors(store).expect("read").into_iter().find(|c| c.id == id).expect("saved");
         page(store, &c)
+    }
+
+    #[test]
+    fn a_sign_in_the_check_ended_shows_signed_out() {
+        let c: Connector = serde_json::from_value(json!({
+            "id": "notes", "name": "Notes", "url": "https://notes.example/mcp",
+            "oauth": {"clientId": "ours", "accessToken": "old", "expiresAt": 1},
+        }))
+        .expect("connector");
+        let store = store_with(std::slice::from_ref(&c));
+        // As a renewal the server refused does during the check.
+        super::super::update_connectors(&store, |all| {
+            all[0].oauth.as_mut().expect("oauth").access_token.clear();
+            Ok(())
+        })
+        .expect("sign out");
+        let page = checked_page(&store, c, Err(anyhow!("Sign in to Notes in Extensions first."))).expect("page");
+        assert_eq!((page["auth"].clone(), page["needsReconnect"].clone()), (json!("signedOut"), json!(true)), "{page}");
     }
 
     #[test]

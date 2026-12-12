@@ -130,8 +130,8 @@ pub enum Reply {
     Skills,
     /// A skill's instructions, for the details sheet with that id.
     SkillDetails(String),
-    /// An installed connector's page (`connectorDetails`), by the connector's id.
-    ConnectorDetails(String),
+    /// An installed connector's page (`connectorDetails`), by the connector's id and the page's check number.
+    ConnectorDetails(String, u64),
     /// `credentialUpdateConnector` from a connector's key form (its id): saved like `FieldsSaved`, then its page checks again.
     ConnectorKeysSaved(String),
     Auth(String),

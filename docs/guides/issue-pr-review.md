@@ -26,6 +26,11 @@ Codex (or a person) follows the same steps by hand. Each item ends in one outcom
 pushes to a PR's branch, approves its fork CI runs, asks Greptile for a review and merges, but it posts no comment:
 it returns drafts, and the session shows them to the maintainer and posts them only once they agree.
 
+Every PR into `dev` needs a Conventional Commit title (`type(scope): subject`, the [commit rules](../../AGENTS.md#issues-commits-and-pull-requests),
+written once in `tools/commit-msg.mjs`; a revert's `Revert "…"` or `Reapply "…"` passes too, other subjects git writes (`Merge …`, `fixup! …`) don't, release PRs into `main` are not checked), since
+the [Prove check](test-stack.md#the-prove-check) reads the type: *PR validation* fails otherwise, and so does
+`tools/pr-gate.py` (`title_problems`); the author or the maintainer edits the title.
+
 Every PR, the maintainer's own included, must fill in the template's *Validation* section: every checklist item of
 the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails

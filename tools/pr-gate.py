@@ -5,7 +5,8 @@ Greptile review thread handled.
 python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA] [--require-proven]
 
 Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
-no `unhandled` Greptile thread). Exit 1: settled but not ready (a check failed, a conflict with the base, the score
+no `unhandled` Greptile thread, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
+base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score
 is lower, or a Greptile thread is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs
 awaiting approval or just approved, or Greptile hasn't reviewed the head commit yet). Exit 3: a GitHub call failed;
 rerun. Exit 4: the head is not --approve-ci's SHA.
@@ -24,12 +25,15 @@ its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-pro
 import argparse
 import fnmatch
 import json
+import os
+import pathlib
 import re
 import subprocess
 import sys
 import time
 
 REPO = "leepokai/Codync"
+COMMIT_MSG = pathlib.Path(__file__).resolve().parent / "commit-msg.mjs"
 GREPTILE = "greptile-apps[bot]"
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
@@ -42,7 +46,7 @@ SENSITIVE = (
     ".github/workflows/*", "*/.github/workflows/*", ".githooks/*", ".greptile/*", ".claude/settings.json",
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
-    "tools/pr-gate*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*",
+    "tools/pr-gate*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*",
     "tools/untrusted-vm*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
     "SECURITY.md",
     # Secrets.
@@ -148,6 +152,15 @@ def ci(rollup):
     return ("fail" if failing else "pending" if pending or not seen else "pass"), failing
 
 
+def title_problems(title, base):
+    """The commit rules the title breaks (none for a release into main). The title is data: env only."""
+    out = subprocess.run(["node", str(COMMIT_MSG), "--title"], env={**os.environ, "PR_TITLE": title, "PR_BASE": base},
+                         capture_output=True, text=True)
+    if out.returncode and not out.stdout:
+        raise subprocess.CalledProcessError(out.returncode, out.args, stderr=out.stderr)
+    return out.stdout.splitlines()
+
+
 def passed(rollup):
     """The (workflow, job) of each check run that succeeded."""
     return {(c.get("workflowName"), c.get("name")) for c in rollup
@@ -174,7 +187,7 @@ def proven(rollup, paths):
 
 def decide(s):
     """(ready, settled) from a gathered state."""
-    if s["head_moved"] or s["mergeable"] == "CONFLICTING":
+    if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"]:
         return False, True
     # Runs approved by this call haven't started yet, whatever the rollup says.
     if s["approved"]:
@@ -222,6 +235,7 @@ def state(pr, expected, require_proven=False):
     touched = sensitive(paths)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
+         "title_problems": title_problems(view["title"], view["baseRefName"]),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
          "greptile": greptile([c for page in pages for c in page], head),

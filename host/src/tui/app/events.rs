@@ -479,6 +479,7 @@ impl App {
 mod tests {
     use super::super::{Editor, FIELDS, Field, PendingSend, test_app};
     use super::*;
+    use crate::analytics::reported::LevelPick;
 
     fn entry_event(seq: i64) -> Value {
         json!({"type": "entry", "entry": {"botId": "a", "id": format!("e{seq}"), "seq": seq, "turn": seq,
@@ -492,6 +493,19 @@ mod tests {
     fn connect(app: &mut App, since: i64) {
         app.on_msg(Msg::Connected { since });
         app.on_event(&json!({"type": "hello"}));
+    }
+
+    #[test]
+    fn an_alert_event_toasts_only_at_a_level_that_sounds_for_it() {
+        let mut app = test_app();
+        let alert = json!({"type": "alert", "alert": {"botId": "z", "kind": "done", "title": "Builder",
+            "body": "Done.", "rings": ["all", "important"]}});
+        app.notification_level = LevelPick::Needed;
+        app.on_event(&alert);
+        assert!(app.toasts.is_empty());
+        app.notification_level = LevelPick::All;
+        app.on_event(&alert);
+        assert_eq!(app.toasts.len(), 1);
     }
 
     #[test]

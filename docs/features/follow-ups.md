@@ -23,8 +23,8 @@ On the built-in `routines` MCP server every agent has:
   doesn't reliably know what time it is. The answer has the follow-up (`id`, `at`) and `atLocal`, the time on the
   computer's clock, for the bot to tell the user. Set from a turn of the bot's own chat while some of its own
   tasks are under way (`add_task`'s, waiting or working: `work::reporting`), it also has a `hint` naming them:
-  their reports come to the chat by themselves and the watchdog wakes the bot on a task that loops, keeps failing or
-  stalls between tool calls, so a follow-up that only waits
+  their reports come to the chat by themselves and the watchdog wakes the bot on a task that loops, keeps failing, churns,
+  stalls between tool calls, overruns its time budget or loses its whole fallback chain, so a follow-up that only waits
   on them should be cancelled ([below](#not-for-the-bots-own-tasks)).
 - `cancel_follow_up {id}`. The user's own cancel, from the bot's Details, is the host method `cancelFollowUp`
   ([below](#in-details)).
@@ -45,7 +45,7 @@ routine for anything recurring.
 ### Not for the bot's own tasks
 
 A task the bot added reports back by itself: its report is a turn in the chat when its thread's turn ends
-([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls wakes the bot
+([report](work.md#report)), and one that loops, keeps failing, churns, stalls between tool calls, overruns its time budget or loses its whole fallback chain wakes the bot
 ([watchdog](work.md#watchdog); a tool call that hangs isn't flagged). A follow-up to
 wait for it is polling: it comes at a guessed time, finds the task still working or already reported, and spends
 a turn on nothing. So every place that tells a bot about follow-ups says not to set one for its own task

@@ -328,7 +328,8 @@ fn tasks_hint(reporting: &[(String, String)]) -> Option<String> {
     let tasks: Vec<String> = reporting.iter().map(|(id, title)| format!("\"{title}\" ({id})")).collect();
     Some(format!(
         "Set. You have tasks under way: {}. Each one's report comes to you in this chat when it ends, and Codync's \
-         watchdog wakes you if one loops, keeps failing or stalls between tool calls. If this follow-up only waits \
+         watchdog wakes you if one loops, keeps failing, churns, stalls between tool calls, overruns its time \
+         budget or loses its whole fallback chain. If this follow-up only waits \
          for or checks on them, cancel it with cancel_follow_up; keep it if the user asked you to check back then, or \
          it is about something outside Codync.",
         tasks.join(", ")

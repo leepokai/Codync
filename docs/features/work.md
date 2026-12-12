@@ -1431,35 +1431,57 @@ unless a task was lost.
 ## Watchdog
 
 Every 5 minutes (`work/watch.rs`: one host-wide timer, started by `work::restore`), host code reads the running turn
-of each thread that works on one of a bot's own tasks: its newest 50 entries since the turn began (its runtime's
-`startedAt`), and its cards in the bot's chat (`Store::open_cards`). A routine's run
+of each thread that works on one of a bot's own tasks: its newest 800 entries since the turn began (its runtime's
+`startedAt`; churn needs a stretch of them, not only the last few), and its cards in the bot's chat
+(`Store::open_cards`). A routine's run
 isn't watched: its result has an owner other than the bot's chat. What it flags:
 
 - **looping**: the turn's last 6 tool calls are one call with one result: the same title, output, diffs and
   locations (a title can leave the arguments out: an MCP tool's is its name). Calls with no title of their own
   (`Tool`) never loop, nor does a call run again whose output changes each time (a timing, a temporary path).
 - **failing**: its last 5 tool calls ended `failed`.
+- **churning**: 120 or more finished tool calls in the turn's last 20 minutes, spanning at least 15, at least 85%
+  of them short (under 2 minutes each). Many diverse short calls in rapid succession that don't let up are the shape
+  of a thread that has lost its way — not a loop (the calls differ) and not a stall (something new shows every few
+  seconds), so the other flags never see it. Real work lets up, or runs long calls (a build, a test suite: one call,
+  minutes each), and a bulk burst (a rename across many files) doesn't span the minutes. Once woken for churn, a
+  thread isn't woken for it again for 2 hours: its calls stay many and short however legitimate they are, so without
+  the cooldown a `(pass)` would buy only 5 minutes.
 - **quiet**: no entry of the turn was created or changed for 60 minutes, while no tool call is `pending` or
   `in_progress` (a long build isn't stuck). The hour counts from when the computer last woke, if that is later: a
   look that comes long after the one before means the computer slept.
 - **card**: an approval or choice card of the thread has waited on the user for 2 hours. The user gets one reminder
   per card: the needs-you alert (`AlertKind::NeedsInput`, opening the bot's chat; none when the bot's alerts are off).
 
+Two more flags read no steps, so a thread in any phase can raise them:
+
+- **chain_exhausted**: the thread waits for a usage limit's reset (`awaiting: resend` for a time, not for the
+  network): every agent of its fallback chain failed, and until the first one recovers nothing of it moves — it can
+  wait hours so, looking for all the world as if it were working. The wait for the network is no chain's death, and
+  an outage is plain to the user anyway. One wake per wait: the same reset doesn't wake the bot again, but a death
+  after the next one does — that is the news. A terminal failure that can't even wait ends the task instead, and its
+  report reaches the chat as every report does; this flag is for the deaths that end nothing.
+- **over_budget**: the task has been actively at work for 2 hours — its thread's turn or background work, never a
+  wait on someone (the user, a reset, an answer: those hold the clock, however long they take). The budget is soft:
+  nothing is stopped, the bot is asked once to close the task out, steer it or pass. Two hours because real tasks
+  often take one, so a shorter budget would cry wolf over ordinary work.
+
 On the same beat, apart from the look, the host compares the worktrees of a bot's working threads for conflicts: the
 [overlap notice](#overlap-notice).
 
-Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at so: one whose work runs in the
+Only a thread in the `turn` [phase](#phases-and-whose-move-it-is) is looked at for looping, failing, churning and
+quiet: one whose work runs in the
 background (a build, CI, a workflow, however long) or that waits on someone (a card, a sign-in, its bot's answer, a
-resend) is never flagged, nor is one between turns. The same look holds every working task (any source) whose report
+resend) is never taken for stuck, nor is one between turns. The same look holds every working task (any source) whose report
 the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`) and reports one in no phase found twice
 in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
 This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
 hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet.
 
-**The wake-up.** On `looping`, `failing` or `quiet` the bot gets a host turn in its own chat (`Cmd::Watchdog`,
+**The wake-up.** On any flag the bot gets a host turn in its own chat (`Cmd::Watchdog`,
 `HostTurn::Watchdog`), queued behind the user's messages as a report is: a `<watchdog task="<id>">` saying `Task "<title>" (<id>)
-looks stuck: <the repeated call, the failed calls' titles, or the minutes without a step>`, asking it to look
+looks stuck: <what shows it>`, asking it to look
 (`work_status`, `recall_task`) and do one thing: `tell_thread` what to change, `steer_task` it (stop, or replace the
 brief), or reply `(pass)` if it is fine. A task that ended or left that thread before the turn comes drops it.
 `(pass)` leaves nothing in the chat and alerts no one; another answer alerts like a reply. A task the turn adds
@@ -1484,7 +1506,8 @@ A nap of the thread that runs long by the wall clock means the computer slept: t
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).
 
-**Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`,
+**Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `churning`, `quiet`, `card`, `chain_exhausted`,
+`over_budget`), `action` (`woke`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once
 per thread and reason in a row. Never a title or text. The bot's turn is `turn_finished` `source: watchdog`.
 `CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`).

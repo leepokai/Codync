@@ -44,7 +44,7 @@ export type ImageFrom = 'viewer' | 'menu'
 /** Why a picture copy or download failed: its bytes weren't there, couldn't be converted, the clipboard refused them, or the transfer broke. */
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
-export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
+export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed' | 'container_missing' | 'bridge_missing'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */

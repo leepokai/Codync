@@ -177,6 +177,12 @@ enum Sub {
     /// downloaded update.
     #[command(hide = true)]
     Compat,
+    /// Pipe stdin/stdout to this namespace's loopback API (the desktop's container SSH bridge).
+    #[command(hide = true)]
+    Bridge {
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Show whether the host is installed and running.
     Status {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -477,6 +483,7 @@ async fn host_main() -> Result<()> {
             );
             Ok(())
         }
+        Sub::Bridge { port } => bridge(port).await,
         Sub::Update { check, status, auto, force, target, port, json, worker } => {
             let status = if let Some(auto) = auto {
                 update::set_automatic(auto == "on")?
@@ -681,6 +688,56 @@ async fn shutdown_signal() {
         () = ctrl_c => {}
         () = term => {}
     }
+}
+
+fn joined_io(result: Result<Result<(), std::io::Error>, tokio::task::JoinError>) -> Result<()> {
+    result??;
+    Ok(())
+}
+
+/// Pipes this process's stdin/stdout to the loopback API in its own network namespace. A desktop
+/// reaches a host inside a container through SSH exec with it: inside the container the peer is
+/// loopback, so the API keeps its loopback+token authorization without publishing the port.
+async fn bridge(port: u16) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+
+    let stream = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+        .await
+        .with_context(|| format!("connecting to 127.0.0.1:{port}"))?;
+    let (mut read, mut write) = stream.into_split();
+    let mut input_task = tokio::spawn(async move {
+        let mut stdin = tokio::io::stdin();
+        tokio::io::copy(&mut stdin, &mut write).await?;
+        write.shutdown().await
+    });
+    let mut output_task = tokio::spawn(async move {
+        let mut stdout = tokio::io::stdout();
+        tokio::io::copy(&mut read, &mut stdout).await?;
+        stdout.flush().await
+    });
+    let result = tokio::select! {
+        output = &mut output_task => {
+            input_task.abort();
+            joined_io(output)
+        }
+        input = &mut input_task => {
+            match joined_io(input) {
+                Ok(()) => joined_io(output_task.await),
+                Err(error) => {
+                    output_task.abort();
+                    Err(error)
+                }
+            }
+        }
+    };
+    // stdin is a blocking pipe reader Tokio can't cancel. Once either side is finished the bridge
+    // process itself must go away even if that reader is still parked, or every closed connection
+    // would leave one SSH exec behind. Its output was flushed already; there is no state to drop.
+    if let Err(error) = result {
+        eprintln!("bridge: {error:#}");
+        std::process::exit(1);
+    }
+    std::process::exit(0);
 }
 
 /// Reads the identity and token only; never creates them (that's `serve`'s job).

@@ -403,6 +403,8 @@ pub enum SshProblem {
     Unreachable,
     HostMissing,
     NotInstalled,
+    ContainerMissing,
+    BridgeMissing,
     #[serde(other)]
     Other,
 }
@@ -1106,6 +1108,14 @@ mod tests {
             ),
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "container_missing"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "bridge_missing"}),
                 Event::SshConnectProblem,
             ),
             (

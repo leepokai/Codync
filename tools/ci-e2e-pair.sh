@@ -9,8 +9,8 @@ host="$root/host/target/debug/codync-host"
 # The port tools/ci-e2e-host.sh (or a worktree's sandbox) wrote.
 port=$(jq -r .port "$CODYNC_HOME/sandbox.json")
 pair() {
-  # The flow asks the host for the link right before it types it (signed-out-pairing.js): a link is good for 2 minutes,
-  # and on a busy runner the screens before it took longer.
+  # The flow asks the host for the link right before it types it (signed-out-pairing.js), so
+  # every try has a fresh one.
   # A computer in no account asks before a phone comes in. Answer as a person would, not at once: the flow first checks
   # the phone shows what to compare, which is gone the moment the computer says yes (it waits 90 seconds).
   (

@@ -179,7 +179,7 @@ async fn rejected(path: &std::path::Path) {
                         && result["content"][0]["text"]
                             .as_str()
                             .expect("text is a string")
-                            .contains("isn't available in a routine's run or another bot's request")),
+                            .contains("isn't available in a routine's run")),
                     "{results}"
                 );
                 break;
@@ -228,7 +228,7 @@ async fn a_group_chat_shares_files_in_the_room() {
 }
 
 #[tokio::test]
-async fn routines_and_delegated_turns_cannot_publish_files() {
+async fn routine_runs_cannot_publish_files() {
     let host = Host::start().await;
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
     let created = host.call("createBot", json!({"name":"Recipient", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
@@ -242,17 +242,6 @@ async fn routines_and_delegated_turns_cannot_publish_files() {
         .await;
     host.call("runRoutine", json!({"botId":bot,"id":routine["routine"]["id"]})).await;
     rejected(&results_path).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    std::fs::remove_file(&results_path).unwrap();
-    let caller_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-    let caller = host.call("createBot", json!({"name":"Caller", "backend":"custom", "command":common::python_agent(&caller_agent), "connectors":[], "notify":false})).await;
-    let caller = caller["bot"]["id"].as_str().unwrap();
-    host.call("send", json!({"botId":caller,"text":"warm up"})).await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    host.call("send", json!({"botId":caller,"text":format!("DELEGATE {bot}")})).await;
-    rejected(&results_path).await;
-    let history = host.call("history", json!({"botId":bot})).await;
-    assert!(history["entries"].as_array().unwrap().iter().all(|entry| entry["data"]["files"].is_null()));
 }
 
 #[tokio::test]

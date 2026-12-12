@@ -41,10 +41,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppearancePreferences.initialize(applicationContext)
         ThinkingDetails.initialize(applicationContext)
+        RoutineRuns.initialize(applicationContext)
         NativeAccounts.initialize(this)
         Analytics.start(applicationContext)
         PostQuantumTls.reportOnce { Analytics.capture(AnalyticsEvent.PostQuantumTlsUnavailable(it)) }
-        WhatsNew.start(applicationContext)
+        // Launch arguments for e2e flows (the iPhone's launch arguments), read only in debug builds: the activity is
+        // exported, so another app could otherwise set them.
+        val testing = BuildConfig.DEBUG
+        if (testing) intent.getStringExtra("appLanguage")?.let(AppLanguageStore::launch)
+        WhatsNew.start(applicationContext, if (testing) intent.getStringExtra("whatsNewSeen") else null)
         // Clerk's session, not the UI's copy of it: right as sign-in and sign-out happen.
         Analytics.userId = NativeAccounts::activeUserId
         NotificationDisplay.channels(this)

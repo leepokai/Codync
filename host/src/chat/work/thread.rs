@@ -26,7 +26,6 @@ pub(super) fn writable(task: &Task) -> Result<()> {
     let whose = match &task.source {
         Source::Bot | Source::User => return Ok(()),
         Source::Routine { .. } => "a routine's run",
-        Source::Request { .. } => "another bot's request",
     };
     let why = format!("\"{}\" is {whose}: it can be read and stopped, not written to", task.title);
     Err(Refused::error("read_only", why))
@@ -91,8 +90,8 @@ pub fn written(data: &Value) -> String {
         data["attachments"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect();
     match (text.is_empty(), names.is_empty()) {
         (_, true) => text.to_owned(),
-        (true, false) => format!("[sent files: {}]", names.join(", ")),
-        (false, false) => format!("{text} [sent files: {}]", names.join(", ")),
+        (true, false) => format!("(sent files: {})", names.join(", ")),
+        (false, false) => format!("{text} (sent files: {})", names.join(", ")),
     }
 }
 
@@ -329,7 +328,7 @@ mod tests {
         let refused = |task: &Task| refusal(task).to_string();
         let category = |task: &Task| refusal(task).downcast_ref::<Refused>().map(|refused| refused.category);
         assert_eq!(category(&task(&json!({}))), Some("gone"));
-        assert_eq!(category(&task(&json!({"source": {"kind": "request"}}))), Some("read_only"));
+        assert_eq!(category(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))), Some("read_only"));
         assert_eq!(category(&task(&json!({"status": "waiting", "thread": null}))), Some("not_started"));
         assert_eq!(refused(&task(&json!({}))), "\"Fix login\" ended too long ago to write to: add new work instead");
         hub.store.save_bot(&thread).expect("saved");
@@ -337,10 +336,6 @@ mod tests {
         assert_eq!(
             refused(&task(&json!({"source": {"kind": "routine", "id": "r", "run": "u"}}))),
             "\"Fix login\" is a routine's run: it can be read and stopped, not written to"
-        );
-        assert_eq!(
-            refused(&task(&json!({"source": {"kind": "request"}}))),
-            "\"Fix login\" is another bot's request: it can be read and stopped, not written to"
         );
         assert_eq!(
             refused(&task(&json!({"status": "waiting", "thread": null}))),
@@ -351,11 +346,11 @@ mod tests {
     #[test]
     fn a_message_of_files_alone_is_told_by_their_names() {
         let files = json!([{"name": "shot.png"}, {"name": "log.txt"}]);
-        assert_eq!(written(&json!({"text": "", "attachments": files})), "[sent files: shot.png, log.txt]");
-        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see [sent files: shot.png, log.txt]");
+        assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
+        assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
         let carried_files = carried(&json!({"text": "see", "attachments": files}));
-        assert_eq!(carried_files, "see [sent files: shot.png, log.txt] (those files stayed behind)");
+        assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
         assert_eq!(carried(&json!({"text": "see"})), "see");
     }
 
@@ -410,7 +405,7 @@ mod tests {
         };
         box_of(vec![earlier.clone(), next(&json!({}))]);
         let told = went_on(&hub.store, &cfg).expect("the earlier work");
-        assert!(told.contains("you worked on \"Merge it\" in this thread before") && told.contains("Merged."));
+        assert!(told.contains("You worked on \"Merge it\" in this thread before") && told.contains("Merged."));
         // A thread's first task, or one the user wrote to, has nothing before it to tell of.
         box_of(vec![earlier.clone(), next(&json!({"began": false}))]);
         assert_eq!(went_on(&hub.store, &cfg), None);

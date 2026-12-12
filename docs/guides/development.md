@@ -128,6 +128,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck` | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
 | APNs relay | `cd relay && npm ci && npm test && npm run typecheck` | Separate package from `cloud/` |
+| Dependency vulnerabilities | `git ls-files \| grep -E '(Cargo\.lock\|package-lock\.json\|Package\.resolved\|bun\.lock)$' \| sed 's/^/--lockfile=/' \| xargs osv-scanner scan source --config=osv-scanner.toml` | `brew install osv-scanner`. Fix with the smallest upgrade (in range, then an `overrides` entry or `cargo update -p`); what can't be fixed yet goes in the root `osv-scanner.toml` with a reason and an `effectiveUntil` date |
 
 ### Rust toolchain
 
@@ -149,51 +150,32 @@ git config core.hooksPath .githooks
 
 The same setting turns on `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](build-cache.md)).
 
-Every commit first goes through `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit changes as the index holds them; well under a second), and `commit-msg` checks the message against [the commit rules](../../AGENTS.md#commit--pull-request-guidelines) (`tools/commit-msg.mjs`).
-Then it runs CI's checks for each part a commit touches, so a failure shows up before the push:
-host and the memory crate (`cargo fmt --all --check`, clippy, and the tests with `cargo nextest run --profile precommit`, CI's profile; install it once with `cargo install cargo-nextest --locked`), desktop, cloud,
-relay, discord and private-relay (`npm run typecheck`, `npm test`; the desktop also `npm run lint`; a commit that changes only iPhone, Android or terminal UI sources runs just the desktop's
-`catalogs.test.ts`, which checks their `tr()` phrases against the catalogs), the Android app (detekt, core and app unit tests, and a Kotlin compile of
-the app and its instrumentation tests, with JDK 21; not for its Markdown alone), ShellCheck on the git hooks (when `shellcheck` is installed), SwiftLint on the iPhone app's Swift sources (when `swiftlint` is installed), Linux screen helper formatting, a parse of the macOS
-screen helper's Swift sources (on macOS), the PR validation script against the PR template
-(`tools/pr-validation-test.py`, which no CI job runs), the release workflow and its deploy script (`tools/release-deploy-test.py`
-and `tools/release-pr-test.mjs`, which no CI job runs, when `release-pr.js`, `tools/release-deploy*`, `tools/release-pr-test.mjs`,
-`tools/pr-gate*` or `cloud/src/index.ts` change), the after-change workflow's tier rules and routing, `tools/stop-port.mjs` and the Bash and edit guard hooks
-(`tools/after-change/plan-test.mjs`, `tools/stop-port-test.mjs`, `tools/hooks/bash-guard-test.mjs`, `tools/hooks/edit-guard-test.mjs`, when they, `after-change.js` or
-`.claude/settings.json` change: [after-change tiers](after-change-tiers.md)), the review-issue-pr workflow's tier rules and routing
-(`tools/review-issue-pr/plan-test.mjs` and `workflow-test.mjs`, which no CI job runs, when `tools/review-issue-pr/`,
-`tools/after-change/plan.mjs`, `tools/pr-security-scan.py` or `review-issue-pr.js` change: [issue and PR review](issue-pr-review.md#tiers)), the worktree seeding hook
-(`tools/seed-worktree-test.py`, which no CI job runs, when `tools/seed-worktree*` or `.githooks/post-checkout` change:
-[build cache](build-cache.md)), the dev leftovers cleanup (`tools/cleanup-dev-leftovers-test.py`, which no CI job runs, when
-`tools/cleanup-dev-leftovers*` change: [cleaning up leftovers](dev-app.md#cleaning-up-leftovers)), and the website's user manual (`npm run check:docs` in `web/`: pages
-compile, links and anchors resolve). It checks the staged files only, so other agents' uncommitted edits in the same checkout neither break nor rescue a commit.
-The quick checks run first, each commit in a private copy of its staged tree, so they never wait for another commit. The host and Android
-builds run last, in a copy under `host/target/precommit-snapshot` of the main checkout (beside their build cache, not under `.git`, where cargo takes the folder for a bare repository) shared with its worktrees (only changed files are rewritten, so cargo and Gradle rebuild only what changed),
-one commit at a time under a lock; the host builds into the main checkout's `host/target/precommit`, one warm cache for every worktree. To keep them light:
-the host builds without debug info (a failing test still names its file and line; macOS keeps no object files beside the binaries), only the test
-binaries the commit runs are built, the cache is cleared once it passes 30 GB (cargo never deletes a build's files, and each version bump gives every
-workspace crate new ones; in December 2026 it had grown to 362 GB and 640,000 files, which made a warm host commit take six minutes instead of under one),
-both run under `nice`, and Android's Kotlin compiles inside Gradle's daemon, which quits after ten idle minutes. Its unit tests always run; its end-to-end tests run for the
-areas the commit touches (`host_tests` in the hook: routines, network, the send CLI, memory, calls, threads, teams,
-management, choice cards, workflows, fallbacks, dev servers, the vault, or a changed test and the tests sharing a
-changed fixture), none for areas no end-to-end test covers (the terminal UI, screen, updates, usage, remote,
-analytics, service, Markdown, a version-only Cargo bump), the basic ones (`host/tests/e2e.rs`) for code every
-end-to-end test goes through (the hub, store, API, bot actor, agents, the rest of chat), and all of them only for
-the tests' shared helpers or a dependency change. nextest runs them side by side, two cores per end-to-end test (each starts hosts and agents of its own), retries a flaky one, and stops one that hangs
-(`host/.config/nextest.toml`); the whole run is stopped only after 45 minutes, a backstop for nextest itself
-hanging, since a loaded machine can take well over 15 minutes without anything being stuck. Host CI runs only on pull requests, so a
-host change that skipped end-to-end tests here is fully tested when its PR into `main` opens. The npm checks reuse each package's `node_modules`
-(run `npm ci` there first). Each worker package is checked only when its own folder (or the
-shared relay vectors) changes. The interface catalogs and What's new announcements in
-`apps/ios/Kit/Sources/CodyncKit/Resources/` also run the host and desktop checks, which embed them. On a merge commit it checks only the files that differ from both
-sides (resolved conflicts, or both sides' changes put together); what the merge brings in was checked
-when it landed.
+A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
+changes as the index holds them, invisible or bidi Unicode and secret files such as `.env` or private keys among
+them) and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
+disk). Then the [security scanners](security-check.md#tools) on the staged changes only: `gitleaks` on the staged
+lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner
+that isn't installed is skipped with a warning naming its `brew install`, since CI's *Security scan* runs it on the
+pull request anyway; install them once (`brew install gitleaks actionlint zizmor`). `commit-msg` checks the message against
+[the commit rules](../../AGENTS.md#issues-commits-and-pull-requests) (`tools/commit-msg.mjs`).
+
+Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
+what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
+`host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
+`android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
+`screen-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`), `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](test-stack.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
+`tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
+manual) and `security.yml` (the [security scanners](security-check.md#tools) on what the PR adds) run on every PR. The iPhone's macOS jobs, `kit.yml` (SwiftLint and the Kit tests) and `ios-e2e.yml` (every
+Maestro flow on a simulator, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
+requires them ([phones in CI](test-stack.md#phones-in-ci)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
+(`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements
+(`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
 retry shows as FLAKY), iOS Kit retries a failing test up to twice, Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
-resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds.
+resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds. A PR into `dev` runs no macOS job: the macOS ones wait for the release PR into `main` ([macOS only on release pull requests](test-stack.md#macos-only-on-release-pull-requests)).
 Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
 saves them on `dev` when `host/Cargo.lock`, a `Cargo.toml` or the toolchain changes, so every PR into `dev`
 starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy
@@ -217,9 +199,6 @@ sccache on too. CI sets no wrapper, so a local sccache (`RUSTC_WRAPPER` in your 
 crates compile incrementally and miss it, which turning off costs more than it saves
 ([build cache](build-cache.md#why-workspace-crates-miss-sccache)).
 
-Left to CI: the iOS Kit tests (an iPhone simulator) and the platform builds (Linux screen
-helper: GStreamer development packages; macOS: the `Screen` Xcode target against WebRTC).
-
 The macOS helper's socket lifecycle and candidate rule checks run without capture permissions:
 
 ```sh
@@ -234,7 +213,7 @@ For interface catalogs, supported language choices and translation checks, see [
 
 Follow [UI conventions](../design/ui-conventions.md) for native toolbar behavior and [widget design](../design/mobile-widgets.md) for previews. Widget previews live in `apps/ios/Widgets/WidgetPreviews.swift`.
 
-Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the generated Xcode project), `host/Cargo.toml` and `apps/desktop/package.json` (+ their lock files), and must stay equal (the desktop release workflow fails when the app and host differ): change them only with `tools/bump-version.py` (CLAUDE.md "Versioning"); `python3 tools/bump-version-test.py` checks it.
+Versions are defined in `apps/project.yml` (`MARKETING_VERSION`, also in the generated Xcode project), `host/Cargo.toml` and `apps/desktop/package.json` (+ their lock files), and must stay equal (the desktop release workflow fails when the app and host differ): change them only with `tools/bump-version.py` (AGENTS.md "Versioning & releases"); `python3 tools/bump-version-test.py` checks it.
 
 ## GitHub releases
 
@@ -244,11 +223,11 @@ A release runs through the `release-pr` workflow (`.claude/workflows/release-pr.
 
 1. Reads what `dev` holds against `main`: the version, whether shipped code (`apps/`, `host/`, `packaging/`) changed, `MIN_APP`, `cloud/`, the crates, the store notes and the open PRs into `main`. A `MIN_APP` raise stops it to ask first (rerun with `{allowMinAppRaise: true}`).
 2. Cuts `release/X.Y.Z` from `dev` in the worktree `.claude/worktrees/release`, so other agents' pushes to `dev` don't move the PR's head: what lands on `dev` after the cut ships in the next release. An open `release/X.Y.Z` PR of our own is picked up instead of cutting a new one, and a release PR opened straight from `dev` is closed as superseded; any other PR into `main` is neither gated nor merged, only reported. On that branch it bumps the version when shipped code changed and the version isn't ahead of the latest tag (docs, `web/`, `cloud/`, `relay/` and CI-only releases don't bump, so they get no tag), raises the crates, writes the missing WhatsNew sections, runs the agent check once when shipped code changed (aimock for every covered agent, a real turn only for Cursor: [test stack](test-stack.md#real-agents)) and opens the PR, whose Summary is written for the release page.
-3. Works the gate, at most four rounds: `tools/pr-gate.py` on the head, then every failing check, the findings in Greptile's summary of that head and every unresolved Greptile review thread, whatever commit it was left on (a later push doesn't fix it), are checked against the code and fixed on the release branch, not routed to the owning agent, and those fixes go through `after-change` before the next round commits them; each thread fixed or refuted gets a reply and is resolved, and a known flaky test is rerun once. It stops to ask about a finding that needs a product decision, and stops when the gate still fails after four rounds or when a failing round leaves nothing fixed or rerun.
+3. Works the gate, at most four rounds: `tools/pr-gate.py` on the head, then every failing check, the findings in Greptile's summary of that head and every unresolved Greptile review thread, whatever commit it was left on (a later push doesn't fix it), are checked against the code and fixed on the release branch, not routed to the owning agent, and those fixes go through `after-code-change` before the next round pushes them; each thread fixed or refuted gets a reply and is resolved (the gate holds the merge on any it lists in `unhandled`, and reads them again in the next round without a push), and a known flaky test is rerun once. It stops to ask about a finding that needs a product decision, and stops when the gate still fails after four rounds or when a failing round leaves nothing fixed, rerun or resolved.
 4. Only with `{merge: true}`: when `cloud/` changed, checks before merging that `dev-api` runs it and its changed flows were tested there, and creates the bindings and secrets `main`'s Cloudflare Worker lacks; a prerequisite only the maintainer can create stops it to ask ([releasing cloud changes](environments-and-deployment.md#releasing-cloud-changes)).
 5. Only with `{merge: true}`: when `cloud/` changed, deploys `main`'s cloud from the gated head before merging with `tools/release-deploy.py cloud` ([the deploy script](environments-and-deployment.md#the-deploy-script)), and merges only when it exits 0, since the merge tags the release and hosts must not ship ahead of their cloud; any other exit stops it without merging and says what production went through. Then merges with a merge commit (`gh pr merge --merge --match-head-commit`, never squash: the crate mirrors only fast-forward). If the merge fails after the cloud deployed, it stops and says so: the new cloud stays up, since cloud changes are additive and it serves the hosts already out. Then, in order: deploys `relay/` and `discord/` with the same script when the merge changed them (against `main` before it), stopping at the first that doesn't end deployed or unchanged ([releasing Cloudflare Worker changes](environments-and-deployment.md#releasing-cloudflare-worker-changes)), merges the release branch back into `dev`, watches the tag's release runs and deletes the release branch and its worktree; the main checkout is only fast-forwarded (`pull --ff-only`, never an autostash of other agents' work). A merge whose later steps didn't finish ends as `merged_incomplete`, naming what is left.
 
-Agents never deploy by hand in a release: they only run `tools/release-deploy.py` and read its failures. `node tools/release-pr-test.mjs` checks the workflow's routing with canned agent results, and runs the deploy script through it for real against fake `gh`, `npm` and wrangler and a fake production (`tools/release-deploy-fixture.mjs`, `tools/release-deploy-fake.mjs`: deploy, failed deploy, rollback, a missing new route, failed rollback, moved head, a gate below 4/5, `main` changing `cloud/`, a dirty tree, bad arguments, dry run); `python3 tools/release-deploy-test.py` checks its route parsing and probe verdicts against the real `cloud/src/index.ts`. The pre-commit hook runs both when the workflow, these tools or `cloud/src/index.ts` change ([pre-commit checks](#pre-commit-checks)).
+Agents never deploy by hand in a release: they only run `tools/release-deploy.py` and read its failures. `node tools/release-pr-test.mjs` checks the workflow's routing with canned agent results, and runs the deploy script through it for real against fake `gh`, `npm` and wrangler and a fake production (`tools/release-deploy-fixture.mjs`, `tools/release-deploy-fake.mjs`: deploy, failed deploy, rollback, a missing new route, failed rollback, moved head, a gate below 4/5, an unhandled Greptile thread, `main` changing `cloud/`, a dirty tree, bad arguments, dry run); `python3 tools/release-deploy-test.py` checks its route parsing and probe verdicts against the real `cloud/src/index.ts`. CI runs both on every PR (`tool-tests.yml`).
 
 Auto Tag (`.github/workflows/auto-tag.yml`) creates each `v*` release right after pushing the tag, before the host and desktop jobs upload to it. Releases go up without GitHub's *latest* mark: the release gate gives it to the newest fully uploaded release the App Store's iPhone app and Google Play's Android app work with, so downloads, updaters and Homebrew wait for both stores' reviews when a release needs a newer phone app ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)). Its description comes from `tools/release-notes.sh`: the `## Summary` of the PR that merged the version bump into `main` (or the PR's opening text without that heading), else the `feat`/`fix` commits since the previous tag, followed by GitHub's generated PR list and compare link. Write the release PR's Summary for people reading the release page. The same description is posted to the Discord server's #releases channel through the webhook in the `DISCORD_RELEASES_WEBHOOK` secret (a failed post only leaves a warning on the run); each `@login` there whose GitHub account is linked on the Discord Cloudflare Worker becomes a mention that pings them (`DISCORD_MENTIONS_SECRET`, [discord/README.md](../../discord/README.md)).
 
@@ -267,7 +246,7 @@ The Windows installers are signed by [SignPath](https://signpath.io) with the Si
 
 Only the URL differs between the channels. `install.sh`, the host's updater and the keeper read `CODYNC_RELEASES_URL` (unset: GitHub), and the cloud reads `HOST_RELEASES_URL` (set for dev in `cloud/wrangler.toml`), installs new cloud computers from that channel and gives them its URL. A manifest names its own channel's download URL and a host takes only manifests for its channel, so a dev build never installs on a host that follows GitHub.
 
-The version is `dev`'s real one, the one `main` will release. A new cloud computer installs the channel's latest; one already running only moves to a higher version (before it sleeps, or *Update* from an app). So bump the patch on `dev` when a host change should reach it (`tools/bump-version.py patch`, CLAUDE.md "Versioning"); without a bump the channel's build of that version is replaced and running computers keep theirs.
+The version is `dev`'s real one, the one `main` will release. A new cloud computer installs the channel's latest; one already running only moves to a higher version (before it sleeps, or *Update* from an app). So bump the patch on `dev` when a host change should reach it (`tools/bump-version.py patch`, AGENTS.md "Versioning & releases"); without a bump the channel's build of that version is replaced and running computers keep theirs.
 
 CI uploads with the R2 key `DEV_RELEASES_R2_KEY_ID` / `DEV_RELEASES_R2_SECRET`, which can write that bucket only ([secrets](../reference/secrets.md)). Objects are `no-cache`, so a new build is served at once.
 

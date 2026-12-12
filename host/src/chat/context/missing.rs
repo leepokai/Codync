@@ -16,6 +16,9 @@ pub enum Missing {
     FollowUp,
     /// The bot's box (`work::BRIEF`).
     Work,
+    /// How the bot's own chat tells its conversations apart ([`super::OWN_CHAT`]): the tag a user message comes in,
+    /// another bot's reply. Changed with the prompts' XML tags (docs/architecture/prompt-format.md).
+    Conversations,
 }
 
 impl Missing {
@@ -25,19 +28,30 @@ impl Missing {
             Self::Messages => crate::chat::outbox::instructions(false),
             Self::FollowUp => crate::routines::BRIEF.to_owned(),
             Self::Work => crate::chat::work::BRIEF.to_owned(),
+            Self::Conversations => super::OWN_CHAT.to_owned(),
         };
-        format!("[Codync: {paragraph}]")
+        let heading = match self {
+            Self::Precedence => "The user's settings come first",
+            Self::Messages => "Messages",
+            Self::FollowUp => "Coming back later",
+            Self::Work => "Background work",
+            Self::Conversations => "Other conversations",
+        };
+        crate::prompt::note(crate::prompt::NoteKind::Instructions, &super::section(heading, &paragraph))
     }
 
     /// What `system` lacks: in every chat a bot works in (its own, a group's, a thread's), that the user's own
     /// settings come first; in the bot's own chat (`own_chat`), the rest.
     pub fn of(system: &str, own_chat: bool) -> Vec<Self> {
         let messages = crate::chat::outbox::instructions(false);
+        // Instructions rendered before they had headings open these two with a label and a lowercase letter
+        // ("Coming back later: to look…"), so they're matched past their first letter.
         let lacks = [
             (Self::Precedence, super::PRECEDENCE),
             (Self::Messages, messages.as_str()),
-            (Self::FollowUp, crate::routines::BRIEF),
+            (Self::FollowUp, &crate::routines::BRIEF[1..]),
             (Self::Work, "add_task"),
+            (Self::Conversations, &super::OWN_CHAT[1..]),
         ];
         lacks
             .into_iter()

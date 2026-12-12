@@ -106,6 +106,11 @@ pub struct Bot {
     pub thread_agent: Option<crate::store::Fallback>,
     /// The threads' fallbacks; `None`: the host has no Thread settings.
     pub thread_fallbacks: Option<Vec<crate::store::Fallback>>,
+    /// With Thread settings on, the threads' mode, Fast mode and compaction; `None`: the chat's (Fast mode: on the chat's
+    /// agent only).
+    pub thread_mode: Option<String>,
+    pub thread_fast_mode: Option<bool>,
+    pub thread_compaction: Option<codync_mem::compaction::Threshold>,
     /// The fallback agent it's on now; `None` on its own.
     pub agent_step: Option<String>,
     /// The login profile of that agent the step runs on; `None`: its default one.
@@ -138,6 +143,10 @@ pub struct Bot {
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
     pub group: bool,
+    /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
+    pub conversation: bool,
+    /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
+    pub peer: Option<(String, String)>,
     pub members: Vec<String>,
     /// Where the running turn talks: a chat (`None` = its own).
     pub working_chat: Option<String>,
@@ -358,6 +367,9 @@ impl Bot {
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
             thread_fallbacks: serde_json::from_value(v["threadFallbacks"].clone()).ok(),
+            thread_mode: v["threadMode"].as_str().map(str::to_owned),
+            thread_fast_mode: v["threadFastMode"].as_bool(),
+            thread_compaction: serde_json::from_value(v["threadCompaction"].clone()).ok().flatten(),
             agent_step: v["agentStep"]["agent"].as_str().map(str::to_owned),
             step_login_profile: v["agentStep"]["loginProfile"].as_str().map(str::to_owned),
             step: v["agentStep"]["step"].as_u64().and_then(|s| usize::try_from(s).ok()),
@@ -399,6 +411,11 @@ impl Bot {
             last_message: s("lastMessage"),
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
+            conversation: v["conversation"].is_object(),
+            peer: v["conversation"]["peer"]["id"]
+                .as_str()
+                .zip(v["conversation"]["peer"]["name"].as_str())
+                .map(|(id, name)| (id.to_owned(), name.to_owned())),
             members: strs(&v["members"]),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),

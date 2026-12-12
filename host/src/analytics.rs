@@ -34,7 +34,7 @@ pub use event::Event;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, cloud_keeper_checked,
     cloud_sleep_asked, device_paired, discovery_failed, handshake_failed, host_started, join_from_phone_answered,
-    login_path_checked, phone_connected, push_trimmed, remote_screen_finished,
+    login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
@@ -42,12 +42,13 @@ pub use refused::{Refused, category};
 pub use reported::track;
 pub use side::{SideEnd, side_answered, side_asked};
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, IdleStop, IdleTimer, NetworkWait, Recall, Resend, Retired, Returned, Steer,
-    StepKind, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_switched_by_user, chat_model_picked, context_compacted,
-    context_compaction_failed, fallback_flapped, handoff_carried, memory_notice, message_steered, model_fell_back,
-    network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend, skill_command_sent,
-    stop_forced, thread_phase_invalid, turn_finished,
+    Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, NetworkWait, Recall, Resend,
+    Retired, Returned, Steer, StepKind, TurnEnd, TurnOutcome, TurnSource, agent_command_sent, agent_fell_back,
+    agent_retired, agent_returned, agent_server_started, agent_skills_remarked, agent_switched_by_user,
+    chat_model_picked, context_compacted, context_compaction_failed, conversation_session_started, fallback_flapped,
+    handoff_carried, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
+    plugin_skills_checked, queued_message_recalled, resend, skill_command_sent, stop_forced, thread_phase_invalid,
+    turn_finished,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

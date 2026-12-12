@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.*
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -111,6 +112,8 @@ data class AppState(
     val actualConnection: LinkState = LinkState.Connecting,
     /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
     val selectedBot: String? = null,
+    /** The chat a conversation between bots was opened from: where back goes. */
+    val backTo: String? = null,
     /** A call to start in this bot's chat once it shows ("Talk to Codync"). */
     val callRequest: String? = null,
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
@@ -198,6 +201,8 @@ data class AppState(
     internal val planThreads: Boolean get() = hello?.get("planThreads")?.jsonPrimitive?.booleanOrNull == true
     /** A bot's threads at once may be Unlimited (`hello.unlimitedThreads`, `maxThreads` null). */
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
+    /** The most threads a bot may be set to (`hello.maxThreadsLimit`; 6 from a host before it). */
+    internal val maxThreadsLimit: Int get() = hello?.get("maxThreadsLimit")?.jsonPrimitive?.intOrNull?.coerceIn(1, MAX_THREADS) ?: OLD_MAX_THREADS
     /** The computer's name, as its hello gives it. */
     internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */
@@ -211,6 +216,9 @@ data class AppState(
     internal val picksChatModel: Boolean get() = hello?.get("chatModel")?.jsonPrimitive?.booleanOrNull == true
     /** A thread on its own pick can follow its bot again (`setThreadModel` with `follow`, `hello.threadFollow`); false on older hosts. */
     internal val followsBot: Boolean get() = hello?.get("threadFollow")?.jsonPrimitive?.booleanOrNull == true
+    /** A thread's permissions, Fast mode and summarizing change in its model panel (`setThreadOptions`), and Thread
+     *  settings have their own (`hello.threadOptions`); false on older hosts, which show none of them there. */
+    internal val threadOptions: Boolean get() = hello?.get("threadOptions")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()

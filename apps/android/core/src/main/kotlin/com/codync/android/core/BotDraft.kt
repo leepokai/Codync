@@ -42,7 +42,7 @@ data class BotDraft(
     val compaction: Compaction? = null,
     /** The login profile it runs on; null, sent as null, is the login the computer already has. */
     val loginProfile: String? = null,
-    /** The most threads it runs at once ([Bot.maxThreads], [UNLIMITED_THREADS] sent as null); null where the host has none,
+    /** The most threads it runs at once ([Bot.maxThreads]: a new bot gets the host's default, no ceiling; [UNLIMITED_THREADS] sent as null); null where the host has none,
      *  so it isn't sent. */
     val maxThreads: Int? = null,
     /** A worktree per thread ([Bot.threadWorktrees]); null where the host has none, so it isn't sent. */
@@ -66,6 +66,11 @@ data class BotDraft(
     val threadAgent: Fallback? = null,
     /** The threads' fallbacks; null where the host has no Thread settings, so neither this nor [threadAgent] is sent. */
     val threadFallbacks: List<Fallback>? = null,
+    /** The threads' permissions, Fast mode and summarizing with Thread settings on ([Bot.threadMode]…); each null, left
+     *  out, follows the chat's. */
+    val threadMode: String? = null,
+    val threadFastMode: Boolean? = null,
+    val threadCompaction: Compaction? = null,
 ) {
     /** A saved bot keeps a name; only a new one goes without (the host names it after its first conversations). */
     val isValid: Boolean get() = name.isNotBlank()
@@ -81,14 +86,25 @@ data class BotDraft(
             fallbacks = fallbacks?.behind(Fallback(login.backend, loginProfile = login.loginProfile)))
     }
     /** Thread settings on: its threads start on the bot's own agent, model and fallbacks, for the user to change (on a custom
-     *  command, which the threads' picker doesn't offer, on the first installed agent of [backends]); off: none. */
-    fun withThreadSettings(on: Boolean, backends: List<AgentBackend>): BotDraft = when {
-        !on -> copy(threadAgent = null, threadFallbacks = emptyList())
-        backend != "custom" -> copy(threadAgent = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile),
-            threadFallbacks = fallbacks.orEmpty())
-        else -> (backends.firstOrNull { it.available } ?: backends.firstOrNull())?.let { copy(threadAgent = it.stepOn(emptyList()), threadFallbacks = emptyList()) }
-            ?: this
+     *  command, which the threads' picker doesn't offer, on the first installed agent of [backends]), and from a host that
+     *  has them ([options]) on the chat's permissions, Fast mode (on another agent, off) and summarizing; off: none. */
+    fun withThreadSettings(on: Boolean, backends: List<AgentBackend>, options: Boolean): BotDraft {
+        val threads = when {
+            !on -> return copy(threadAgent = null, threadFallbacks = emptyList(), threadMode = null, threadFastMode = null, threadCompaction = null)
+            backend != "custom" -> copy(threadAgent = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile),
+                threadFallbacks = fallbacks.orEmpty())
+            else -> (backends.firstOrNull { it.available } ?: backends.firstOrNull())
+                ?.let { copy(threadAgent = it.stepOn(emptyList()), threadFallbacks = emptyList()) } ?: return this
+        }
+        return if (!options) threads
+        else threads.copy(threadMode = mode, threadFastMode = fastMode == true && threads.threadAgent?.backend == backend, threadCompaction = compaction)
     }
+    /** The threads' permissions as Thread settings show them: their own, else the chat's. */
+    val threadModeShown: String? get() = threadMode ?: mode
+    /** The threads' Fast mode as Thread settings show it: their own, else the chat's on the chat's agent. */
+    val threadFastShown: Boolean get() = threadFastMode ?: (fastMode == true && threadAgent?.backend == backend)
+    /** When the threads' conversations are summarized: their own, else the chat's (null where Codync doesn't). */
+    val threadCompactionShown: Compaction? get() = compaction?.let { threadCompaction ?: it }
     /** Its threads on [login], as [withAgent] puts the bot on one: a threads' fallback on that login goes ([behind]). */
     fun withThreadAgent(login: Login): BotDraft = if (threadAgent?.login == login) this else {
         val head = threadAgent?.takeIf { it.backend == login.backend }?.copy(loginProfile = login.loginProfile)
@@ -144,11 +160,11 @@ data class BotDraft(
     companion object {
         /** A new bot starts with a random face, like iOS. */
         val AVATAR_COLORS = listOf("black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray")
-        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders")
+        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders", "threadMode", "threadFastMode", "threadCompaction")
         /** Who reaches a bot and the login profile it runs on belong to its computer, not its setup. */
         private val TEMPLATE_SKIPS =
             setOf("id", "pinned", "hidden", "loginProfile", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants",
-                "threadAgent", "threadFallbacks")
+                "threadAgent", "threadFallbacks", "threadMode", "threadFastMode", "threadCompaction")
         private val TemplateJson = Json { prettyPrint = true; prettyPrintIndent = "  " }
         val AVATAR_SHAPES = listOf("blob", "pebble", "squircle", "tablet", "wedge", "hex", "cloud", "teardrop")
 
@@ -161,7 +177,8 @@ data class BotDraft(
             // A host with projects says where threads work: what tells its bots from an older host's.
             projects = bot.projects.takeIf { bot.worktreeMode != null }, worktreeMode = WorktreeMode.of(bot.worktreeMode),
             sharedFolders = bot.sharedFolders,
-            threadAgent = bot.threadAgent, threadFallbacks = bot.threadFallbacks)
+            threadAgent = bot.threadAgent, threadFallbacks = bot.threadFallbacks, threadMode = bot.threadMode,
+            threadFastMode = bot.threadFastMode, threadCompaction = bot.threadCompaction)
     }
 }
 

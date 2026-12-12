@@ -219,7 +219,7 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Not built
 
-- **Limits of an account** of an agent other than Claude Code and Codex: its row says **No reading yet**.
+- **Limits of an account** of an agent other than Claude Code, Codex and Google Antigravity: its row says **No reading yet**.
 - **A second real account on each agent.** Only Claude Code has had two accounts signed in at once here. The
   others are checked as far as the table says.
 - **Adopting a folder the user already has** (`~/.claude-work`) without a new sign-in.
@@ -231,5 +231,5 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 - **Swapping the computer's one login.** Only one account at a time, and it races the agents already running.
 - **A long-lived token in the environment.** Codync would have to keep the token, and the agent can do less with it.
 - **A proxy or account pool.** It calls the provider with the agent's credentials, which the
-  [usage rule](../../CLAUDE.md#architecture) forbids and providers' terms name.
+  [usage rule](../../AGENTS.md#architecture-rules) forbids and providers' terms name.
 - **Each account as its own agent id.** Many places compare agent ids as strings and would break in silence.

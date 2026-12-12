@@ -25,9 +25,10 @@ class OnboardingTest {
             computers = listOf(Computer("waiting-computer-000001", "Mac mini", "fixture-key"), Computer("waiting-computer-000002", "Linux", "fixture-key")))
         compose.setContent { Hosted { CodyncApp(signedOut, emptyMap(), viewModel()) } }
         step()
-        compose.onNodeWithText("Continue with Apple").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Continue with Google").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sign in to keep using your 2 computers", substring = true).performScrollTo().assertIsDisplayed()
+        // The sign-in stays at the bottom, under the welcome that scrolls.
+        compose.onNodeWithText("Continue with Apple").assertIsDisplayed()
+        compose.onNodeWithText("Continue with Google").assertIsDisplayed()
+        compose.onNodeWithText("Your 2 computers stay paired.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Get started").assertDoesNotExist()
     }
 
@@ -93,7 +94,7 @@ class OnboardingTest {
         compose.onNodeWithText("Install Codync\non your computer").assertIsDisplayed()
         compose.onNodeWithText("Connect a computer").assertDoesNotExist()
         compose.onNodeWithText("Copy website link").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sign in there with owner@example.com and it shows up here.").assertIsDisplayed()
+        compose.onNodeWithText("Sign in there with owner@example.com and add it to your account, and it shows up here.").assertIsDisplayed()
     }
 
     @Test fun setupWaitsForTheAccountsAnswerBeforeChoosingAPage() {

@@ -21,6 +21,7 @@ pub use sweep::sweep_loop;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,19 @@ const MAX_TITLE_CHARS: usize = 60;
 pub const UNTITLED: &str = "Voice chat";
 /// The most of a call's messages the host reads or hands an app (`callEntries`), newest first.
 pub const CALL_ENTRIES: i64 = 500;
+/// A voice message's field with what the user said on the call since the bot last heard from it, word for word,
+/// which the bot reads after the voice's words (`chat::prompt::of_message`).
+pub const CALL_WORDS: &str = "callWords";
+
+/// A message's words for what reads them as plain text (a task's brief, a handoff): its text, then what the user said
+/// on the call, word for word, when the voice's words aren't all of it.
+pub fn words_of(data: &Value) -> String {
+    let text = data["text"].as_str().unwrap_or_default();
+    match data[CALL_WORDS].as_str() {
+        Some(said) => format!("{text}\n\nThe user's own words on the call: {said}"),
+        None => text.to_owned(),
+    }
+}
 
 /// One read-modify-write of a call's state at a time (lines and hand-offs arrive together).
 static STATE: Mutex<()> = Mutex::new(());
@@ -364,8 +378,10 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
         .collect();
     lines.reverse();
     let body = lines.join("\n");
-    let raw =
-        crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &format!("The call, oldest first:\n\n{body}")).await?;
+    let raw = {
+        let call = Element::new(Tag::CallTranscript).ours("The call, oldest first:").data(&body).to_string();
+        crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &call).await?
+    };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
     let Some(mut e) = hub.store.entry(&line.id) else { return Ok(()) };
     e.data["text"] = name.into();
@@ -393,6 +409,13 @@ fn parse_title(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_reads_a_voice_message_as_text_gets_the_users_own_words_on_the_call_too() {
+        let said = json!({"text": "Make the home page blue", "from": "voice", CALL_WORDS: "首頁 改成藍色"});
+        assert_eq!(words_of(&said), "Make the home page blue\n\nThe user's own words on the call: 首頁 改成藍色");
+        assert_eq!(words_of(&json!({"text": "hi"})), "hi");
+    }
 
     #[test]
     fn call_ids_are_plain() {
@@ -473,8 +496,8 @@ mod tests {
         let relayed = hub.store.call_entries(&id, "c1", CALL_ENTRIES).unwrap();
         assert_eq!(relayed.len(), 1);
         assert_eq!(relayed[0].data["from"], "voice");
-        let text = relayed[0].data["text"].as_str().unwrap();
-        assert!(text.starts_with("Make the home page blue") && text.contains("«首頁 改成藍色»"), "{text}");
+        assert_eq!(relayed[0].data["text"], "Make the home page blue");
+        assert_eq!(relayed[0].data[CALL_WORDS], "首頁 改成藍色", "the user's own words, beside the voice's");
         assert_eq!(take_said(&hub.store, "c1").unwrap(), "", "the bot already heard it");
 
         let last = json!([{"from": "voice", "text": "Done."}]);

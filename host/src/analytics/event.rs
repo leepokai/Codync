@@ -60,6 +60,10 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    /// A bot's way into a conversation with another bot was clicked.
+    ConversationOpened,
+    /// A routine's line in the chat was opened, standing for one run or several in a row.
+    RoutineNoticeOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
     PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
@@ -157,6 +161,8 @@ pub enum Event {
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
     OpencodeLoginsImported,
+    /// A bot's `type_login` typed a saved login, or why it refused (`screen::login`).
+    LoginTyped,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -214,9 +220,15 @@ pub enum Event {
     ChainContinued,
     /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
-    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
-    /// already left behind (#725), and was refused (`agent`).
-    BotMessageAfterTurn,
+    /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
+    BotRequestEnded,
+    /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
+    BotRoundsLimited,
+    /// The user wrote in two bots' conversation.
+    ConversationMessaged,
+    /// A bot's session in a two-bot conversation opened (`start`: [`ConversationStart`](super::ConversationStart),
+    /// `agent`).
+    ConversationSessionStarted,
     /// `message_bot` was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
@@ -275,6 +287,7 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
+    ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -314,6 +327,14 @@ pub enum Event {
     /// A question the bot asked a thread (`tell_thread`'s `reply`) came out (`outcome`): answered back to the bot's
     /// chat, answered but not delivered there, or its task ended first.
     ThreadReplied,
+    /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
+    ThreadMessaged,
+    /// A thread was told its changes would conflict with another thread's (`files`).
+    ThreadOverlapNoticed,
+    /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
+    ThreadOverlapFailed,
+    /// A thread's wait for another thread's answer ended.
+    ThreadWaitEnded,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's `answer_thread` reached it, or its task ended
@@ -353,6 +374,8 @@ pub enum Event {
     WorkMessaged,
     /// The user switched the model one of their threads runs on (`setThreadModel`, `chat::work::thread_model`).
     ThreadModelSwitched,
+    /// The user changed one of their threads' permissions, Fast mode or compaction (`setThreadOptions`).
+    ThreadOptionsSet,
     /// The user renamed one of their threads (`renameWork`, `chat::work::rename`).
     ThreadRenamed,
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
@@ -488,6 +511,8 @@ pub enum Event {
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
+    /// Show routine runs (Settings → Chat) was switched on this device.
+    RoutineRunsShown,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
     CloudKeeperChecked,
     /// A Codync Cloud computer's host, idle long enough, asked the cloud to put it to sleep (`remote::managed`).
@@ -558,6 +583,8 @@ impl Event {
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
             Self::GroupTaskOpened => "group_task_opened",
+            Self::ConversationOpened => "conversation_opened",
+            Self::RoutineNoticeOpened => "routine_notice_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
@@ -606,6 +633,7 @@ impl Event {
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
+            Self::LoginTyped => "login_typed",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::OwnFolderVersioned => "own_folder_versioned",
@@ -635,7 +663,10 @@ impl Event {
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
-            Self::BotMessageAfterTurn => "bot_message_after_turn",
+            Self::BotRequestEnded => "bot_request_ended",
+            Self::BotRoundsLimited => "bot_rounds_limited",
+            Self::ConversationMessaged => "conversation_messaged",
+            Self::ConversationSessionStarted => "conversation_session_started",
             Self::BotMessageQueueFull => "bot_message_queue_full",
             Self::RoutineProgressSaved => "routine_progress_saved",
             Self::FollowUpSet => "follow_up_set",
@@ -661,6 +692,7 @@ impl Event {
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
+            Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
@@ -674,6 +706,10 @@ impl Event {
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::WorkTold => "work_told",
             Self::ThreadReplied => "thread_replied",
+            Self::ThreadMessaged => "thread_messaged",
+            Self::ThreadOverlapNoticed => "thread_overlap_noticed",
+            Self::ThreadOverlapFailed => "thread_overlap_failed",
+            Self::ThreadWaitEnded => "thread_wait_ended",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::ThreadAnswered => "thread_answered",
@@ -692,6 +728,7 @@ impl Event {
             Self::McpTask => "mcp_task",
             Self::WorkMessaged => "work_messaged",
             Self::ThreadModelSwitched => "thread_model_switched",
+            Self::ThreadOptionsSet => "thread_options_set",
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::GroupTurnLimited => "group_turn_limited",
@@ -767,6 +804,7 @@ impl Event {
             Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
+            Self::RoutineRunsShown => "routine_runs_shown",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",

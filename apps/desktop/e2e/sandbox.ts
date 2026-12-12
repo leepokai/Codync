@@ -148,7 +148,7 @@ export async function attach(): Promise<{ browser: Browser; page: Page }> {
   const { browser, page } = await connect()
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
-  // A sandbox in no account (started without a Clerk test account, as in CI) would open on the welcome: it goes on
+  // A sandbox in no account (started without a Clerk test account, as a fork's CI run is) would open on the welcome: it goes on
   // without one, as its "Continue without an account" does. A signed-in sandbox clears it again (`useWelcomeGate`).
   await setPref(page, 'withoutAccount', true)
   // So would the ask to add a computer in no account, on a signed-in `--cloud` sandbox, and a Ko-fi invitation already up.
@@ -203,9 +203,16 @@ export function useEnglish() {
 
 /** Sets `prefs` for the test; the function it returns puts back what the sandbox had. */
 export async function withPrefs(page: Page, prefs: Record<string, unknown>) {
-  const keys = Object.keys(prefs)
+  const restore = await keepPrefs(page, Object.keys(prefs))
+  for (const [key, value] of Object.entries(prefs)) await setPref(page, key, value)
+  return restore
+}
+
+/** Notes the sandbox's `keys` for a test that changes them through the app (a list option picked in its menu); the
+ * function it returns puts them back. The sandbox keeps its prefs between runs, so a choice left behind changes every
+ * later spec that relies on the default (Group by bot left by one broke plan-threads' folder grouping). */
+export async function keepPrefs(page: Page, keys: string[]) {
   const saved = await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), keys)
-  for (const key of keys) await setPref(page, key, prefs[key])
   return async () => {
     for (const [i, key] of keys.entries()) {
       await page.evaluate(([key, value]) => {

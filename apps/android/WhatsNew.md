@@ -7,6 +7,33 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.61.2
+### zh-Hant
+- 機器人的問題、登入和密碼要求會亮黃點直到回答；密碼和連接器要求 24 小時後過期；修正重啟後 plan 卡在「需要你」。
+- 指令標籤前面加上來源圖示，和電腦版一致。
+- 機器人之間的訊息現在是可以打開、加入的對話；需要更新到這一版。
+- 同一個機器人的 thread 可以互傳訊息。
+- 例行任務連續執行只顯示一行並標上次數，也可在設定隱藏。
+- 模型面板可直接改 thread 的權限、Fast 模式與摘要時機。
+- 確認對話框與錯誤提示改成和 iPhone 一樣，點外面或按返回即可取消。
+- thread 的分支或資料夾移到右上角「⋯」選單，點一下複製路徑。
+- 返回清單時保留搜尋；鍵盤的搜尋鍵會收起鍵盤；選好模型後按一次返回就關閉面板。
+- TalkBack 會分開朗讀面板、對話框與顏色選單裡的每個項目；送出的訊息會平順地滑上去。
+- 「同時幾個 thread」現在預設無上限，也可以改成指定數量（1–99），直接輸入數字；設定移到 Limits 第一列。
+
+### en-US
+- Questions keep the amber dot until answered.
+- Commands show their source's icon.
+- Bot-to-bot messages are a conversation; update required.
+- A bot's threads can message each other.
+- Repeated routine runs take one line.
+- A thread's model panel sets its permissions and Fast mode.
+- Confirmations look like the iPhone's.
+- A thread's folder is in the ⋯ menu.
+- Lists keep their search on Back.
+- TalkBack reads sheets and dialogs item by item.
+- Threads at once is now unlimited by default, or any number from 1 to 99 typed in directly; the setting moved to the top of Limits.
+
 ## 2.60.0
 ### zh-Hant
 - Extensions 的 Login profiles：Claude Code 與 Codex 的「MCP servers」卡，列出所選登入帳號帶進來的 connector 與連線狀態（已連線、需登入、失敗）。

@@ -48,6 +48,14 @@ enum class WaitKind {
 data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? = null, val at: Long? = null)
 
 /**
+ * How a thread is approved: the [mode] it works in on the agent it runs on (its bot's threads', or that agent's stand-in
+ * for it; null: the agent's default), and whether it keeps any of its permissions, Fast mode or summarizing of its own
+ * ([own]: started with them, or picked in its model panel) rather than its bot's threads'.
+ */
+@Serializable
+data class ThreadPermissions(val mode: String? = null, val own: Boolean = false)
+
+/**
  * The fallback step a thread runs on (its row's `fallback`, only while on one): the step, its agent, login and model, the
  * login it fell back from ([head]) and how that rests ([headRest]); [headBack]: that login rests no more, so the thread's
  * next turn goes back to it.
@@ -113,6 +121,16 @@ data class Worktree(val branch: String, val path: String = "")
     fun line(tr: (String) -> String): String = fill(tr("{used} of {size} tokens"), "used" to compactCount(used), "size" to compactCount(size))
 }
 
+/** A card a task waits on, and what it asks: one of an agent to sign in to, an approval's tool sentence (translated
+ *  here) or the card's own words. */
+@Serializable data class TaskCard(val id: String, val agent: String? = null, val tool: String? = null, val title: String? = null) {
+    fun ask(tr: (String) -> String): String? = when {
+        agent != null -> fill(tr("Needs {agent} sign-in"), "agent" to agent)
+        tool != null -> tr(tool)
+        else -> title?.takeIf { it.isNotEmpty() }
+    }
+}
+
 /** One piece of work in a bot's box (`bot.work`). */
 @Serializable
 data class WorkTask(
@@ -173,6 +191,12 @@ data class WorkTask(
     val origin: ThreadOrigin? = null,
     /** Its thread runs on an agent, login or model the user picked for it, not its bot's: it can follow the bot again. */
     val pinned: Boolean = false,
+    /** How its thread is approved, changed in its model panel (`setThreadOptions`); null from an older host. */
+    val permissions: ThreadPermissions? = null,
+    /** Its thread asks its agent for Fast mode; false from an older host. */
+    val fastMode: Boolean = false,
+    /** When its thread's conversation is summarized; null where Codync doesn't, and from an older host. */
+    val compaction: Compaction? = null,
     /** The fallback step its thread runs on; null on its own (and from an older host). Its [runsOn], [model] and
      *  [loginProfile] are that step's then. */
     val fallback: ThreadFallback? = null,
@@ -197,6 +221,8 @@ data class WorkTask(
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
     val planOpen: Boolean = false,
+    /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
+    val card: TaskCard? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -223,21 +249,18 @@ fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkSta
 fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
     WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
 
-/** The most threads a bot may run at once. */
-const val MAX_THREADS = 6
+/** The most threads a bot may be set to run at once (the host's `MAX_THREADS`); a host before `hello.maxThreadsLimit` takes [OLD_MAX_THREADS]. */
+const val MAX_THREADS = 99
+const val OLD_MAX_THREADS = 6
 /** The usage percents a usage brake may start at (the host's `BRAKE_PERCENTS`), in steps of [BRAKE_STEP]. */
 val BRAKE_PERCENTS = 50..95
 const val BRAKE_STEP = 5
 
-/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as. */
+/** How many a bot runs at once unless the user changed it: what a host that sends no `maxThreads` is counted as; also what Specific number starts at. */
 const val DEFAULT_MAX_THREADS = 3
 
 /** [Bot.maxThreads] for a bot with no ceiling: `null` on the wire (`hello.unlimitedThreads`), Unlimited in its settings. */
 const val UNLIMITED_THREADS = 0
-
-/** The settings' stepper: 1 to [MAX_THREADS], then Unlimited one step past on a host that has it. */
-fun threadsStep(maxThreads: Int): Int = if (maxThreads == UNLIMITED_THREADS) MAX_THREADS + 1 else maxThreads
-fun threadsOfStep(step: Int): Int = if (step > MAX_THREADS) UNLIMITED_THREADS else step
 
 /**
  * A bot's `work`, read leniently: a list this app can't read is no tasks, a null field is a missing one, a reason to
@@ -283,14 +306,20 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val hold = PlanHold.of((fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
+            // Its footer's settings, each read on its own: one this app can't read is none.
+            val fastMode = (fields["fastMode"] as? JsonPrimitive)?.booleanOrNull == true
+            val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
+                ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
+            val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
-                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen)
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
+                    fastMode = fastMode, compaction = compaction, card = card)
         }
     }
 }
@@ -618,10 +647,14 @@ data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
 /** The host's own words to a thread (`from: host`), never a message of the user's. */
 val Entry.isToldToThread: Boolean get() = kind == "user" && data.text("from") == "host"
 
+/** The title of the task whose thread sent this message to another thread; null for any other. */
+val Entry.fromThreadTitle: String? get() = (data["fromThread"] as? JsonObject)?.text("title")
+
 /** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
     val kept = entries.filterNot(Entry::isRemoved)
-    val told = kept.firstOrNull(Entry::isToldToThread)
+    // Another thread's message is never what it was told first, even where the transcript starts with one.
+    val told = kept.firstOrNull { it.isToldToThread && it.fromThreadTitle == null }
     return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
 }
 
@@ -694,7 +727,8 @@ enum class ThreadPhase(val wire: String) {
 /** Whom a thread in [ThreadPhase.Awaiting] waits on. */
 @Serializable
 enum class ThreadAwaiting(val wire: String) {
-    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("resend") Resend("resend");
+    @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("thread") Thread("thread"),
+    @SerialName("resend") Resend("resend");
 
     companion object {
         fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }

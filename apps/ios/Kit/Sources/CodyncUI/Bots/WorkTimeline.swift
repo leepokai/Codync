@@ -69,8 +69,7 @@ struct WorkTimeline<Between: View>: View {
 
     private func rows(_ tasks: [WorkTask], in work: WorkSections, as list: WorkRowList = .plain) -> some View {
         ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-            let card = task.status == .needsYou ? model.chat(bot.id).card(for: task) : nil
-            WorkRow(task: task, number: list == .numbered ? index + 1 : nil, outside: list == .outside, subtitle: card?.ask ?? task.line(),
+            WorkRow(task: task, number: list == .numbered ? index + 1 : nil, outside: list == .outside, subtitle: (task.status == .needsYou ? task.card?.ask : nil) ?? task.line(),
                     actions: work.actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit),
                     open: opener(task, counted: list == .outside)) { model.run($0, on: task, of: bot, ask: { question = $0 }, settings: openSettings) }
         }
@@ -127,9 +126,8 @@ private struct OutsideLimitInfo: View {
         IconButton("Outside the thread limit", systemImage: "info.circle") { explaining = true }
             // Its target in a row of the card's height.
             .padding(.vertical, -6)
-            .codyncDialog("Outside the limit", isPresented: $explaining,
-                          message: L10n.tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."),
-                          cancel: "OK") { [] }
+            .notice("Outside the limit", isPresented: $explaining,
+                          message: L10n.tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."))
     }
 }
 

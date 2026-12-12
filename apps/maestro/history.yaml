@@ -48,5 +48,9 @@ onFlowComplete:
     element: "Message 1 opens with 120 tool calls"
     direction: UP
     visibilityPercentage: 50
-    timeout: 180000
+    # About 160 turns up, and a swipe cycle takes 2.6 s on the CI emulator: a short swipe (200 ms) flings several turns
+    # at a time. Not 100, which Maestro turns into a 1 ms swipe that doesn't scroll at all.
+    speed: 80
+    # CI's emulator got from message 160 to message 4 in eight minutes.
+    timeout: 720000
 - takeScreenshot: history-first-message

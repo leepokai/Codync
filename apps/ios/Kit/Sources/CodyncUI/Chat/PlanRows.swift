@@ -66,7 +66,7 @@ struct PlanReadOnlyLine: View {
         .accessibilityLabel(L10n.tr(WorkTask.planReadOnlyLine))
         .accessibilityValue(L10n.tr(task.status.word))
         .accessibilityIdentifier("plan-read-only")
-        .codyncDialog("Read only", isPresented: $explaining, message: L10n.tr((task.hold ?? .mode).explanation), cancel: "OK") { [] }
+        .notice("Read only", isPresented: $explaining, message: L10n.tr((task.hold ?? .mode).explanation))
     }
 }
 

@@ -364,6 +364,27 @@ pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleS
     capture(hub, Event::AgentRetired, p.as_object().cloned().unwrap_or_default());
 }
 
+/// How a bot's session in a two-bot conversation started: a fork of its own chat, or new and why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationStart {
+    Fork,
+    /// The other side is a computer this one doesn't fully trust.
+    LimitedAccess,
+    /// The agent can't fork, or the chat is on a fallback agent.
+    Unsupported,
+    /// The bot's own chat has no session yet.
+    NoSource,
+    /// The agent refused the fork.
+    Failed,
+}
+
+/// `conversation_session_started`.
+pub fn conversation_session_started(hub: &Hub, agent: &str, start: ConversationStart) {
+    let p = json!({"agent": agent, "start": start});
+    capture(hub, Event::ConversationSessionStarted, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `opencode_logins_imported`: the registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s
 /// new logins again ([`Reimport`](codync_agent::opencode::Reimport)), or couldn't look
 /// ([`ReimportFailure`](codync_agent::opencode::ReimportFailure)).
@@ -380,6 +401,11 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
     let mut p = json!({"agent": agent, "server": server});
     if let Some(fallback) = report.fallback {
         p["fallback"] = fallback.as_str().into();
+    }
+    if report.server == Some(codync_agent::backends::Server::Registry)
+        && let Some(build) = codync_agent::backends::antigravity::registry_build()
+    {
+        p["registry_build"] = build.as_str().into();
     }
     capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
 }

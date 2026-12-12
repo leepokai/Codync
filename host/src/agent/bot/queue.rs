@@ -4,9 +4,11 @@ use super::decisions::Picked;
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, NoticeStyle, Queued, RESUME_PROMPT, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
+use crate::chat::group::TurnKind;
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome};
 use crate::hub::BotStatus;
+use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
@@ -29,21 +31,24 @@ impl Actor {
             }
             Cmd::TaskAnswer { prompt, hops } => self.enqueue(Queued::TaskAnswer { prompt, hops }, done_tx).await,
             Cmd::Send { lane, entry_id, mut text } => {
-                // What the user writes to a thread waits behind the turn its card holds: only a press
-                // answers a thread's card, and a message neither answers nor ends it.
-                if self.cfg.is_thread() || !self.try_decision_message(&lane, &entry_id, &mut text) {
+                // What the user writes where a card waits answers it (a thread's too): the agent reads it.
+                if !self.try_decision_message(&lane, &entry_id, &mut text) {
                     self.enqueue(Queued::User { lane, entry_id, text }, done_tx).await;
                 }
             }
             Cmd::Steer { entry_id } => self.steer(entry_id).await,
+            Cmd::PeerGone { thread, data } => work::peer::told_gone(&self.hub, &self.cfg, &thread, data),
             Cmd::Steered { entry_id, outcome } => self.steer_answered(&entry_id, &outcome, done_tx).await,
             Cmd::Unqueue { entry_id } => self.unqueue(&entry_id),
             Cmd::Recall { entry_id, ask, reply } => {
                 let _ = reply.send(self.recall(&entry_id, ask));
             }
             Cmd::Group(turn) => {
-                // The room asks again: this turn answers for any still waiting there.
-                self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
+                // The room asks again: this turn answers for any still waiting there, but not a request, a reply or a
+                // thread's question, which only a turn of its own delivers.
+                self.queue.retain(
+                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
+                );
                 self.enqueue(Queued::Group(turn), done_tx).await;
             }
             // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
@@ -56,13 +61,6 @@ impl Actor {
                     self.cancel_turn().await;
                 }
             }
-            // A thread or a group has no box: dropped, the request is cancelled before it ran.
-            Cmd::BotRequest(request) if self.cfg.is_thread() || self.cfg.is_group() => {
-                tracing::warn!(bot = %self.cfg.id, "a bot request reached a thread or a group");
-                drop(request);
-            }
-            // A task in its box, so the chat stays free.
-            Cmd::BotRequest(request) => work::add_request(&self.hub, &self.cfg.id, request),
             Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
             Cmd::SendToUser { text, quote, reply } => {
@@ -476,8 +474,12 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this.
-                    if turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch) {
+                    // A newer message in the room (or Stop) ended the room turn that queued this. A request, a reply
+                    // or a thread's question is asked all the same, however long it waited behind another turn.
+                    let kind = turn.asked.kind;
+                    if !kind.keeps_its_place()
+                        && (turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch))
+                    {
                         continue;
                     }
                     if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.cfg.owner()) {
@@ -485,12 +487,22 @@ impl Actor {
                         continue;
                     }
                     let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
-                    let reports = (turn.asked.kind == crate::chat::group::TurnKind::Report).then_some(turn.asked.hops);
+                    let carries =
+                        matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
+                            .then_some(turn.asked.hops);
+                    let delivers = turn.asked.delivers.clone();
+                    // Another computer's text holds the turn to what its rules allow: what this one was asked with,
+                    // and what its conversation's other side may do, whoever the turn answers.
+                    let held = crate::chat::team::conversation::ceiling(&self.hub.store, &turn.lane.chat);
+                    self.hub.ceilings.set(&self.cfg.id, crate::access::stricter(turn.asked.access, held));
                     self.active_group = Some(turn);
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
-                        // A task a report's turn adds carries the chain on, as in the bot's own chat.
+                        // A task such a turn adds carries the chain on, as in the bot's own chat.
                         Ok(()) => {
-                            if let Some(hops) = reports {
+                            if let Some(entry) = delivers {
+                                crate::chat::team::delivered(&self.hub, &entry);
+                            }
+                            if let Some(hops) = carries {
                                 self.hub.work.answering(&self.cfg.id, hops);
                             }
                         }
@@ -608,6 +620,18 @@ impl Actor {
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
             self.hub.work.answered(&self.cfg.id);
+            let card_open = self.open_card.is_some();
+            // A request whose turn still waits here is answered by that turn, not by this one's end.
+            let waiting: Vec<&str> = self
+                .queue
+                .iter()
+                .filter_map(|queued| match queued {
+                    Queued::Group(group) => group.asked.request.as_deref(),
+                    _ => None,
+                })
+                .collect();
+            let owner = self.cfg.owner();
+            crate::chat::team::conversation::turn_ended(&self.hub, owner, &turn, &result, card_open, &waiting);
             let _ = turn.reply.send(result);
         }
     }
@@ -626,11 +650,14 @@ impl Actor {
             // continues the chain it was in.
             self.host_turn = Some(HostTurn::FollowUp);
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
-            format!(
-                "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
+            prompt::note(
+                NoteKind::Restart,
+                &format!(
+                    "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
+                ),
             )
         } else {
-            RESUME_PROMPT.to_owned()
+            prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
         if let Err(e) = self.start_turn(lane, &[], &prompt, true, done_tx).await {
             self.start_failed(&e);

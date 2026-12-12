@@ -7,6 +7,7 @@ use role::rules;
 use super::speech::{call_so_far, spoken};
 use super::tools::{runtime, waiting};
 use crate::hub::{BotStatus, Hub};
+use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use crate::voice::Provider;
 use codync_mem::files::{self as mf, MAIN};
@@ -64,7 +65,7 @@ pub async fn instructions(
     let project = super::project::now(crate::agent::workspace::work_folder(cfg)).await;
     let (h, c, l) = (hub.clone(), cfg.clone(), language.map(str::to_owned));
     let sections = tokio::task::spawn_blocking(move || background(&h, &c, l.as_deref())).await.unwrap_or_default();
-    let mut out = vec![rules(hub, cfg, google_search)];
+    let mut out = Vec::new();
     let caps = &CAPS;
     let named = [
         ("Now", "this computer's clock and the user's phone", sections.now, caps.now),
@@ -84,7 +85,8 @@ pub async fn instructions(
             out.push(format!("## {title} (from {from})\n{}", codync_agent::acp::truncate(body, cap(n))));
         }
     }
-    out.join("\n\n")
+    let background = Element::new(Tag::CallBackground).data(&out.join("\n\n"));
+    format!("{}\n\n{background}", rules(hub, cfg, google_search))
 }
 
 #[derive(Default)]
@@ -281,7 +283,7 @@ pub(crate) fn local_time(ms: i64) -> String {
 fn others(hub: &Hub, cfg: &BotConfig) -> String {
     let rows = hub.store.bots().unwrap_or_default();
     rows.iter()
-        .filter(|r| !r.deleted && r.config.id != cfg.id)
+        .filter(|r| !r.deleted && r.config.id != cfg.id && r.config.conversation.is_none())
         .map(|r| {
             let about = r.config.description.trim();
             if about.is_empty() { format!("- {}", r.config.name) } else { format!("- {}: {about}", r.config.name) }
@@ -333,6 +335,7 @@ pub(crate) mod tests {
             id: id.into(),
             kind: BotKind::Agent,
             members: vec![],
+            conversation: None,
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),
@@ -348,6 +351,9 @@ pub(crate) mod tests {
             fallbacks: vec![],
             thread_agent: None,
             thread_fallbacks: Vec::new(),
+            thread_mode: None,
+            thread_fast_mode: None,
+            thread_compaction: None,
             self_fallbacks: true,
             pinned: false,
             position: 0,

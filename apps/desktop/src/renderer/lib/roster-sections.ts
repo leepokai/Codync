@@ -1,17 +1,8 @@
-import { isBelow } from '../../shared/compat.ts'
 import type { Dot } from '../../shared/dot.ts'
 import { chatsDot } from './notification-dot.ts'
 import { orderedSections } from './roster-section-order.ts'
 import { rosterBand } from './computer-roster.ts'
 import { BOT_STATUS_GROUPS, botStatusGroup, type BotStatusGroup } from '../../shared/work.ts'
-
-/** The first host with roster sections. */
-const ROSTER_SECTIONS_HOST = '2.32.0'
-
-/** Whether a host of `version` keeps roster sections (an older one leaves them out). */
-export function hostHasSections(version: string): boolean {
-  return !isBelow(version, ROSTER_SECTIONS_HOST)
-}
 
 /** What placing a bot in the roster reads: its pin, the section the user put it in and its chat's notification dot. */
 interface Placed {

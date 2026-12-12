@@ -185,7 +185,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
             else PrimaryButton("Connect", Modifier.widthIn(min = 160.dp), enabled = busy == null && !blocked, action = ::connect)
         }
     }
-    CodyncDialog(fill(tr("Disconnect {name}?"), "name" to item.title), disconnecting, { disconnecting = false },
+    ConfirmationDialog(fill(tr("Disconnect {name}?"), "name" to item.title), disconnecting, { disconnecting = false },
         message = "Bots lose this connector, and the keys saved for it are deleted.") {
         listOf(DialogAction("Disconnect", destructive = true) { disconnect() })
     }

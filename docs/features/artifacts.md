@@ -22,8 +22,8 @@ The built-in `chat` MCP server has two tools (`host/src/chat/artifacts.rs`):
 
 When to make one is part of every bot's instructions (`chat::outbox::INSTRUCTIONS`): an artifact instead of a long
 message, one artifact per subject, updated rather than made again. A session whose frozen instructions predate
-artifacts is told the current Messages paragraph once in the bot's own chat, recorded in `snapshot.told` until its
-instructions are rendered again (`context::Missing`).
+artifacts is told the current Messages paragraph once in the bot's own chat, recorded in `snapshot.told` until a
+compaction may have dropped it or its instructions are rendered anew (`context::Missing`).
 
 A publish in the bot's own chat, or in a routine run (whose lane is that chat, in the chat or in a task), also posts
 an artifact card there, and one from the bot's chat in a group posts it in that room, signed by the bot (`author`): a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,
@@ -33,8 +33,8 @@ artifact is the bot's: in the bot's Library, its `entryId` its newest card (in t
 update refreshes the artifact's existing card from any chat and answers `quiet: true`, with no such hint.
 
 A message about an artifact is a reply to its card: `replyTo` carries the artifact id and quotes it under its current
-title (`replies::quote`), and the bot reads `[Codync: this is about your artifact "<title>" (id …). Its current HTML is
-<path>; …]` instead of the quoted text (`artifacts::note`).
+title (`replies::quote`), and the bot reads a `<codync_note kind="artifact">` (`This is about your artifact "<title>" (id …). Its current HTML
+is <path>; …`) instead of the quoted text (`artifacts::note`).
 
 ## Host
 
@@ -59,8 +59,7 @@ title (`replies::quote`), and the bot reads `[Codync: this is about your artifac
   like every other change, so the catch-up (`/events?since=`) replays the artifacts changed after the client's cursor.
   Apps upsert what the events bring and fetch the `library` when they show it; one they can't read is skipped
   (no rewind), and older apps ignore it.
-- Additive: no `minApp` change. The apps show the Library only when the host's `hello` version is 2.25.0 or later
-  (an older host has no `library`); cards need no check, since only those hosts post them.
+- Additive: no `minApp` change. Every app, whose `minHost` (2.58.1) is past 2.25.0, shows the Library without a version check (the desktop once the host's `hello` came); cards need no check, since only those hosts post them.
 - Analytics: `artifact_published {change, card, quiet, source}` (and on a failure `outcome: failed` with `error`) and the `library` and `artifact` screens
   ([analytics events](../reference/analytics-events.md)).
 
@@ -85,7 +84,7 @@ All four clients show the same things; layout follows each platform.
     only cancels that, and the artifact stays open.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
     bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card
-    (published in another bot's request) has no message box: there is nothing to reply to. The message goes to the
+    has no message box: there is nothing to reply to. The message goes to the
     chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
     group it is in, `replies::artifact_card_for`).
   - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.

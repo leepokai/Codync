@@ -51,10 +51,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,40 +72,55 @@ import kotlinx.serialization.json.jsonPrimitive
 internal sealed interface ChatItem {
     val id: String
     data class Separator(override val id: String, val at: Long) : ChatItem
-    data class Message(override val id: String, val entry: Entry, val groupStart: Boolean) : ChatItem
+    /** [runs]: how many of one routine's runs in a row the line stands for; [entry] is then the latest. */
+    data class Message(override val id: String, val entry: Entry, val groupStart: Boolean, val runs: Int = 1) : ChatItem
     data class Pending(override val id: String, val send: PendingSend, val groupStart: Boolean) : ChatItem
-    /** Consecutive bot-to-bot exchanges with one peer, as one line. */
-    data class Exchanges(override val id: String, val group: BotExchangeGroup) : ChatItem
+    /** Requests in a row in one conversation between bots, as one line. */
+    data class Conversation(override val id: String, val entries: List<Entry>) : ChatItem
 }
 
 /** The row to bring into view for [target], a row's id or its message's entry id (a user row is keyed by its nonce); null for none. */
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
-    if (target == null) null else indexOfFirst { it.id == target || (it is ChatItem.Message && it.entry.id == target) }.takeIf { it >= 0 }
+    if (target == null) null else indexOfFirst { row ->
+        row.id == target || (row is ChatItem.Message && row.entry.id == target) ||
+            (row is ChatItem.Conversation && row.entries.any { it.id == target })
+    }.takeIf { it >= 0 }
 
-/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. While the bot is [busy], queued
+/** The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs, which
+ *  start a moment more or less than an hour apart, stay together. */
+private const val ROUTINE_RUN_GAP_MS = 65 * 60_000L
+
+/** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Requests in a row in one
+ *  conversation between bots are one line, and so are one routine's runs in a row (up to [ROUTINE_RUN_GAP_MS] apart,
+ *  with no separator between them). While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var last: Long? = null
     var author: String? = null
-    // Exchanges with the same peer in a row collapse into one line; anything shown in between ends the run.
-    val units = mutableListOf<Pair<Long, Any>>()
-    var run = mutableListOf<BotExchange>()
-    fun flush() { if (run.isNotEmpty()) { units += run.first().createdAt to BotExchangeGroup(run); run = mutableListOf() } }
-    for (entry in if (busy) entries.filterNot(Entry::isQueued) else entries) {
-        val exchange = BotExchange.of(entry)
-        if (exchange == null) { flush(); units += entry.createdAt to entry; continue }
-        if (run.isNotEmpty() && run.last().peerId != exchange.peerId) flush()
-        run += exchange
-    }
-    flush()
-    val slots = units + pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
+    val shown = if (busy) entries.filterNot(Entry::isQueued) else entries
+    val slots: List<Pair<Long, Any>> = shown.map { it.createdAt to it } +
+        pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
     for ((at, slot) in slots.sortedBy { it.first }) {
         val id = when (slot) { is Entry -> slot.clientNonce?.takeIf { slot.kind == "user" && it.isNotEmpty() }?.let { "user-$it" } ?: slot.id
-            is BotExchangeGroup -> "x-" + slot.id
             else -> "user-" + (slot as PendingSend).nonce }
+        val previous = out.lastOrNull() as? ChatItem.Message
+        if (slot is Entry && previous != null && slot.routineRun != null && previous.entry.routineRun == slot.routineRun &&
+            at - previous.entry.createdAt <= ROUTINE_RUN_GAP_MS) {
+            out[out.lastIndex] = previous.copy(entry = slot, runs = previous.runs + 1)
+            last = at
+            continue
+        }
+        val conversation = (slot as? Entry)?.conversationLink?.id
+        val run = out.lastOrNull() as? ChatItem.Conversation
+        if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
+            out[out.lastIndex] = run.copy(entries = run.entries + slot as Entry)
+            last = at
+            continue
+        }
         if (last == null || at - last > 3_600_000) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
+        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot as Entry)); author = null; continue }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty(); else -> slot.kind }
@@ -117,13 +128,12 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
                 author = if (who == "user" || slot.kind == "agent") who else null
             }
             is PendingSend -> { out += ChatItem.Pending(id, slot, author != "user"); author = "user" }
-            is BotExchangeGroup -> { out += ChatItem.Exchanges(id, slot); author = null }
         }
     }
     return out
 }
 
-/** The text find searches (iOS `ChatView.findable`): each message's own words, not separators, notices or exchanges. */
+/** The text find searches (iOS `ChatView.findable`): each message's own words, not separators or notices. */
 internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
     items.mapNotNull { item -> (item as? ChatItem.Message)?.takeIf { it.entry.kind == "user" || it.entry.kind == "agent" }?.let { it.id to it.entry.text } }
 
@@ -148,7 +158,10 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group && groupStart) AuthorLabel(entry.data.text("author"), state)
+            if (group && groupStart) entry.data.text("author").let { author ->
+                // The other side of a conversation may not be a bot of this computer.
+                AuthorLabel(author, state, chat?.conversation?.peer?.takeIf { it.id == author }?.name)
+            }
             AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
         }
@@ -191,6 +204,42 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)
 
+/** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). */
+internal fun AppState.authorName(id: String?, fallback: String? = null): String =
+    bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
+
+/** The compact line requests between this chat's bot and another leave in it (iOS `ConversationLinkRow`): who, never
+ *  what. A tap opens their conversation. [entries] is a run of the chat's notices in one conversation, oldest first. */
+@Composable internal fun ConversationLinkRow(entries: List<Entry>, state: AppState, store: AppStore) {
+    val links = entries.mapNotNull { it.conversationLink }
+    val link = links.lastOrNull() ?: return
+    val conversation = state.bots.firstOrNull { it.id == link.id }
+    val peerId = conversation?.members?.firstOrNull { it != entries.first().botId }
+    val peer = state.bots.firstOrNull { it.id == peerId }
+    val waiting = (conversation?.waiting ?: 0) > 0
+    val status = links.state(waiting)
+    val failed = links.failed
+    val lead = fill(tr(links.lead), "count" to links.size.toString())
+    // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
+    val label = listOfNotNull(lead, link.name, status?.let { tr(it) }).joinToString(" ")
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
+        Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
+        if (conversation != null) store.openBot(link.id)
+    }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        if (failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
+        Text(lead, style = Type.footnote,
+            color = if (failed) Palette.danger else Palette.secondary, maxLines = 1)
+        if (peer != null) BotAvatar(peer, state.bots, 18.dp)
+        // The name gives way to the state, never the other way round.
+        Text(link.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
+            color = if (failed) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (status != null) Text("· ${tr(status)}", style = Type.footnote,
+            color = if (waiting) Palette.attention else Palette.secondary, maxLines = 1)
+        Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
+    }
+}
+
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null) {
     val bot = state.bots.firstOrNull { it.id == botId }
@@ -227,25 +276,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     }
 }
 
-/** [marks]: the commands [text] names where they act ([SlashCommands.capsuleWords]); a leading one is [leading]. */
+/** [marks]: the commands [text] names where they act ([SlashCommands.marks]); a leading one is [leading]. */
 @Composable private fun UserText(text: String, quote: ReplyQuote? = null, openQuote: ((String) -> Unit)? = null, leading: LeadingCommand? = null,
-    marks: List<IntRange> = emptyList(), agentRegistry: (String) -> String = { it }) {
+    marks: List<CommandMark> = emptyList(), agentRegistry: (String) -> String = { it }) {
     Column(Modifier.background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (quote != null) QuoteLine(quote.text, open = openQuote?.let { open -> { open(quote.id) } })
         if (leading != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CommandCapsule(leading.command, agentRegistry, Modifier.alignByBaseline())
             val lead = text.length - leading.rest.length
-            if (leading.rest.isNotEmpty()) Text(capsuleMarked(leading.rest, marks.drop(1).map { (it.first - lead)..(it.last - lead) }), Modifier.alignByBaseline(), style = Type.body, color = Palette.text)
-        } else if (text.isNotEmpty()) Text(capsuleMarked(text, marks), style = Type.body, color = Palette.text)
-    }
-}
-
-/** [text] with each skill it names later on ([marks]) set off on the capsule's fill (iOS `UserBubble.words`). */
-@Composable private fun capsuleMarked(text: String, marks: List<IntRange>): AnnotatedString {
-    val fill = Palette.field
-    return buildAnnotatedString {
-        append(text)
-        marks.forEach { addStyle(SpanStyle(background = fill, fontWeight = FontWeight.Medium), it.first, it.last + 1) }
+            val later = marks.drop(1).map { it.copy(range = (it.range.first - lead)..(it.range.last - lead)) }
+            if (leading.rest.isNotEmpty()) CapsuleWords(leading.rest, later, agentRegistry, Modifier.alignByBaseline())
+        } else if (text.isNotEmpty()) CapsuleWords(text, marks, agentRegistry)
     }
 }
 
@@ -282,10 +323,9 @@ private val Entry.userWrote: Boolean get() = data["from"]?.jsonPrimitive?.conten
  * composer showed it; a skill later on is set off in the text. [bot]'s commands count ([inThread]: as its threads offer them; a
  * thread's entry carries the thread's id, not its bot's).
  */
-internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<IntRange>> {
+internal fun sentCommands(entry: Entry, bot: Bot?, state: AppState, inThread: Boolean): Pair<LeadingCommand?, List<CommandMark>> {
     val commands = if ('/' in entry.text && bot != null) SlashCommands.all(bot, state, inThread) else emptyList()
-    val later = entry.userWrote && SlashCommands.readsMidText(state.hello?.text("version"))
-    return SlashCommands.leading(entry.text, commands) to SlashCommands.capsuleWords(entry.text, commands, later)
+    return SlashCommands.leading(entry.text, commands) to SlashCommands.marks(entry.text, commands, later = entry.userWrote)
 }
 
 /** The messages [AnalyticsEvent.CommandBubbleUnresolved] was sent for this run: a row comes back as it scrolls into view. */
@@ -484,14 +524,18 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
         .groupBy({ it["emoji"]?.jsonPrimitive?.contentOrNull.orEmpty() }, { it["bot"]?.jsonPrimitive?.contentOrNull.orEmpty() })
 
 /** A routine's line in the main chat: tapping it opens Routines on that routine; a failed run the user can run again
- *  has a retry button. */
-@Composable internal fun RoutineNotice(entry: Entry, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
+ *  has a retry button. [runs] runs in a row share one line. */
+@Composable internal fun RoutineNotice(entry: Entry, runs: Int, retrying: Boolean, retry: () -> Unit, open: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-        Row(Modifier.plainButton(action = open).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.plainButton(action = {
+            Analytics.capture(AnalyticsEvent.RoutineNoticeOpened(runs))
+            open()
+        }).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Symbol("clock.arrow.circlepath", size = 15.dp, tint = Palette.secondary)
-            Text(tr(entry.text.ifEmpty { "Routine" }), style = Type.footnote, color = Palette.secondary)
+            Text(tr(entry.text.ifEmpty { "Routine" }), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+            if (runs > 1) Text("($runs)", style = Type.footnote.monospacedDigit, color = Palette.tertiary)
         }
         if (entry.data["retry"]?.jsonPrimitive?.booleanOrNull == true) {
             if (retrying) Spinner(14.dp)

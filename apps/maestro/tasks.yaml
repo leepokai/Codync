@@ -248,7 +248,9 @@ onFlowComplete:
 - tapOn: "Stop"
 - assertVisible: "Stop this task\\?"
 - assertVisible: "What it already changed stays."
-- tapOn: "Cancel"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
 - assertVisible: "Work · .*"
 - tapOn: "Stop"
 - tapOn:
@@ -267,7 +269,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "1 / 1"
     direction: UP
-# Threads at once, in Settings, is the ceiling Threads counts against (the system stepper on iPhone, ours on Android).
+# Threads at once, in Settings, is the ceiling Threads counts against (a number typed into its field).
 # The page is still settling after Try again moved the row. Each scroll here waits for the page to settle, which on a
 # busy emulator takes most of the default 20 s for the few it needs.
 - waitForAnimationToEnd
@@ -276,18 +278,11 @@ onFlowComplete:
     element: "Threads at once"
     centerElement: true
     timeout: 60000
-# The iPhone's stepper names its buttons by identifier (their text is the value); ours on Android by label.
+# The number is typed in (a new bot would be Unlimited; this one is at 1).
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "Increment"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn: "Increase"
+    file: subflows/threads-at-once.yaml
+    env:
+      NUMBER: "2"
 - scrollUntilVisible:
     element: "Details"
     direction: UP
@@ -339,6 +334,7 @@ onFlowComplete:
 - assertNotVisible: "Stop"
 # A task's choice card is in the chat too, saying where it comes from, without the row for the user's own words
 # (typing doesn't answer a task): an option answers it.
+# The choice reaches the thread as the user's own message, so what it reports is its answer to that.
 - runScript:
     file: tasks.js
     env:
@@ -352,7 +348,7 @@ onFlowComplete:
 - tapOn:
     id: decision-option-0
 - extendedWaitUntil:
-    visible: "Relayed: Report Pick a branch.*"
+    visible: "Relayed: Thread A: same session.*"
     timeout: 20000
 # A routine's run is read only: its thread has no composer, says why, and Stop (asking first) ends the run.
 - runScript:

@@ -74,8 +74,8 @@ dev = proc("node --experimental-strip-types tools/dev.mjs --cdp", cwd=f"{gone}/a
 electron = proc("/repo/apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .", cwd=f"{gone}/apps/desktop")
 # A removed worktree a host moved to its trash.
 trashed = proc("node server.js", cwd="/h/.codync-dev/worktrees-trash/1234/web")
-# The shared Android emulator, started from a worktree that went since: its program is the SDK's.
-emulator = proc("/u/Library/Android/sdk/emulator/qemu/qemu-system-aarch64-headless -avd codync_worktree", cwd=gone)
+# A worktree's Android emulator, started from a worktree that went since: its program is the SDK's.
+emulator = proc("/u/Library/Android/sdk/emulator/qemu/qemu-system-aarch64-headless -avd codync-gone", cwd=gone)
 shell = proc(f"/bin/zsh -c cd {gone}; ls", cwd=gone)
 # An agent whose worktree went, and the MCP server it runs itself.
 agent = proc("/opt/bin/claude --print", cwd=gone)
@@ -83,14 +83,17 @@ mcp = proc("node /opt/mcp/server.js", cwd=gone, ppid=agent["pid"])
 alive = proc(f"{there}/apps/desktop/build/native/codync-host serve")
 kept = proc("/repo/.claude/worktrees/kept/x")
 app = proc("/Applications/Codync Dev.app/Contents/Resources/codync-host serve")
-everything = [host, helper, vite, claude_wt, npm, dev, electron, trashed, emulator, shell, agent, mcp, alive, kept, app]
+# A sandbox of a worktree that is still there, run from the gone one's build (`CODYNC_HOST_BIN`).
+borrower = proc(f"{gone}/apps/desktop/build/native/codync-host serve --port 19327", cwd=f"{there}/apps/desktop")
+everything = [host, helper, vite, claude_wt, npm, dev, electron, trashed, emulator, shell, agent, mcp, alive, kept, app, borrower]
 mod.HOST_HOMES = (P("/h/.codync"), P("/h/.codync-dev"))
 found = mod.stray_processes(everything, roots, exists)
 assert found == [host, helper, vite, claude_wt, npm, dev, electron, trashed], [p["command"] for p in found]
 assert mod.gone_worktree(gone, roots, exists) and not mod.gone_worktree(there, roots, exists), "its top folder too"
 assert mod.program(dev["command"], dev["cwd"]) == f"{gone}/apps/desktop/tools/dev.mjs"
 assert mod.runs_from(host, gone) and not mod.runs_from(emulator, gone) and mod.works_in(emulator, gone)
-assert mod.leftovers_in(everything, P(gone)) == [host, helper, vite, npm, dev, electron]
+assert mod.leftovers_in(everything, P(gone), roots, exists) == [host, helper, vite, npm, dev, electron]
+assert mod.leftovers_in(everything, P(there), roots, exists) == [alive, borrower], "it goes with the worktree it works in"
 
 # Half removed: `.git` gone, or pointing to a record git no longer has; a running task's folder stays.
 with tempfile.TemporaryDirectory() as scratch:
@@ -134,10 +137,11 @@ with tempfile.TemporaryDirectory() as scratch:
     mod.with_lock("x.lock", lambda: done.append("stale"))
     assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
 
-# Devices: only the shared worktree AVD; a booted sandbox simulator only once its sandbox isn't running.
-assert mod.shared_emulators({"emulator-5554": "codync_api36", "emulator-5556": "codync_worktree"}) == ["emulator-5556"]
-booted = [{"name": f"Codync {n}", "state": s} for n, s in [("up", "Booted"), ("down", "Booted"), ("none", "Booted"), ("off", "Shutdown")]]
+# Devices: a worktree's AVD and a booted sandbox simulator only once its sandbox isn't running; your own AVD never.
 ports = {"up": 1, "down": 2, "off": 3}
+avds = {"emulator-5554": "codync_api36", "emulator-5556": "codync-up", "emulator-5558": "codync-down", "emulator-5560": "codync-none"}
+assert mod.idle_emulators(avds, ports.get, lambda port: port == 1) == ["emulator-5558"]
+booted = [{"name": f"Codync {n}", "state": s} for n, s in [("up", "Booted"), ("down", "Booted"), ("none", "Booted"), ("off", "Shutdown")]]
 idle = mod.idle_simulators(booted + [{"name": "iPhone 17", "state": "Booted"}], ports.get, lambda port: port == 1)
 assert [d["name"] for d in idle] == ["Codync down"], idle
 
@@ -146,6 +150,8 @@ task, kept_task = "0a1b2c3d-0000-4000-8000-000000000001", "0a1b2c3d-0000-4000-80
 names = ["Codync gone", f"Codync {task}", f"Codync {kept_task}", "Codync Dev", "iPhone 17", "Codync fix-x"]
 picked = [d["name"] for d in mod.orphan_simulators([{"name": n} for n in names], lambda name: name == kept_task)]
 assert picked == [f"Codync {task}"], picked
+gone_avds = mod.orphan_avds(["codync-gone", f"codync-{task}", f"codync-{kept_task}", "codync_api36", "codync_worktree", "codync-fix-x"], lambda name: name == kept_task)
+assert gone_avds == [f"codync-{task}"], gone_avds
 
 # A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
 with tempfile.TemporaryDirectory() as bin_dir:
@@ -177,7 +183,7 @@ with tempfile.TemporaryDirectory() as scratch:
 
     # A scratch repository: merged, rebased (same patches) and unmerged work.
     repo = scratch / "repo"
-    # The script's own git: without git's hook variables (the pre-commit hook runs this), which would point it here.
+    # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
     git = lambda cwd, *a: mod.git(cwd, *a).stdout  # noqa: E731
     repo.mkdir()
     git(repo, "init", "-q", "-b", "dev")

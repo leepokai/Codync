@@ -1,0 +1,9 @@
+# Threads at once, in a bot's Settings, set to a typed number (Specific number must be chosen): `NUMBER` is the count.
+# The field applies when it is submitted, and a number past what the host allows goes back to the old one.
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn:
+    id: "threads-at-once"
+- eraseText: 3
+- inputText: ${NUMBER}
+- pressKey: Enter

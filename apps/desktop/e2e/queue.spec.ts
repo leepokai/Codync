@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { canSteer } from '../src/renderer/views/chat/queued-messages.ts'
 import { canRecall } from '../src/shared/recall.ts'
 import { api, attach, steerBot, typeMessage } from './sandbox.ts'
 
@@ -61,8 +60,6 @@ test('a message sent while the bot works waits above the composer, then goes out
   const name = `Queue e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    const { version } = await api<{ version: string }>(page, 'hello', {})
-    test.skip(!canSteer(version), `the sandbox host (${version}) can't steer yet`)
     const bot = await steerBot(page, name, 30)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()

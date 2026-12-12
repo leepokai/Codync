@@ -28,6 +28,7 @@ mod elicitations;
 mod fallback;
 mod fast_mode;
 mod files;
+mod fork;
 mod held;
 mod inflight;
 mod launch;
@@ -126,13 +127,13 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         routine_timed_out: false,
         session_fresh: false,
         model_moved: false,
+        fork_failed: false,
         unfiled: codex_section::Unfiled::default(),
         profile_resend: HashSet::new(),
         compacting: None,
         raw_prompt: false,
         handoff: None,
         compaction_notice: None,
-        applied_system: HashMap::new(),
         dreamer,
         turn_text: None,
         versions,
@@ -202,7 +203,7 @@ pub(crate) enum Instructions {
     ClaudeMeta,
     /// ACP `systemPrompt` (append), which the agent keeps across compaction.
     SystemPrompt,
-    /// A `<bot-profile>` block before the first message, sent again after a compaction.
+    /// A `<bot_profile>` block before the first message, sent again after a compaction.
     FirstMessage,
 }
 
@@ -343,9 +344,11 @@ struct Actor {
     /// The chain moved the bot to another model on its login (`settle_model`): the session it reopens next is set to
     /// that model even when the agent's answer lists none.
     model_moved: bool,
+    /// A conversation chat's fork didn't open: its next session starts new.
+    fork_failed: bool,
     /// The new Codex sessions that aren't in Codex's Codync section yet.
     unfiled: codex_section::Unfiled,
-    /// Sessions that compacted away the `<bot-profile>` their first message carried; their next prompt carries
+    /// Sessions that compacted away the `<bot_profile>` their first message carried; their next prompt carries
     /// a fresh one.
     profile_resend: HashSet<String>,
     /// The running turn is a compaction the host started (`Some(true)` while the user is away).
@@ -356,8 +359,6 @@ struct Actor {
     handoff: Option<String>,
     /// The chat line of the last compaction, which a late summary fills in.
     compaction_notice: Option<String>,
-    /// Session -> the instructions this process last handed Claude as its system prompt.
-    applied_system: HashMap<String, String>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
     /// The user's words for this turn (None for a hidden turn or one not from the user); feeds memory.
     turn_text: Option<String>,
@@ -650,7 +651,7 @@ impl Actor {
 }
 
 /// Told to a bot whose turn the previous host process cut off (Grok Bot's upgrade resume).
-const RESUME_PROMPT: &str = "[Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.]";
+const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
 
 /// How long a cancelled turn may take to wind down before its agent process is stopped.
 const CANCEL_GRACE: Duration = Duration::from_secs(15);

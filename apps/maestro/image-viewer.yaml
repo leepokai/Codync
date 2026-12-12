@@ -62,11 +62,16 @@ onFlowComplete:
     timeout: 10000
 - doubleTapOn:
     point: "50%,55%"
-# "Copied" shows for 1.5 s: don't wait for the screen to settle first.
 - tapOn:
     text: "Copy image"
     waitToSettleTimeoutMs: 300
-- assertVisible: "Copied"
+# "Copied" shows for 1.5 s (so the tap doesn't wait for the screen to settle), less than a tap takes on the CI
+# emulator: Android checks it in ImageViewerTest (on a controlled clock), and composer-paste-image pastes the copy.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Copied"
 - longPressOn:
     point: "50%,55%"
 - assertVisible: "Copy image"

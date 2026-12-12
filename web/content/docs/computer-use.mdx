@@ -109,7 +109,7 @@ Bots don't get tools to bring an app to the front, quit apps, read your clipboar
 
 ### The rules
 
-- **One at a time.** A bot's [threads](/docs/conversations#work) can use the computer too (its [routine](/docs/routines) runs and other bots' requests are done in threads, so its chat stays free), but only one bot or thread drives it at once. The first to use it keeps it until it finishes what it's doing or is stopped, or until it stops to ask you something (an approval, a choice, a sign-in): while it waits for you, another one waiting can use the computer, and the first takes it back when it next needs it, waiting its turn if it's taken. Another one that tries waits up to two minutes, its chat showing who has the computer ("Waiting: Mika is using this computer"), then is told so and does something else first. Bots on your other computers that ask a bot here follow the same rule.
+- **One at a time.** A bot's [threads](/docs/conversations#work) can use the computer too (its [routine](/docs/routines) runs are done in threads, so its chat stays free), but only one bot or thread drives it at once. The first to use it keeps it until it finishes what it's doing or is stopped, or until it stops to ask you something (an approval, a choice, a sign-in): while it waits for you, another one waiting can use the computer, and the first takes it back when it next needs it, waiting its turn if it's taken. Another one that tries waits up to two minutes, its chat showing who has the computer ("Waiting: Mika is using this computer"), then is told so and does something else first. Bots on your other computers that ask a bot here follow the same rule.
 - **You come first.** While you've taken over from your phone, bots can only look until you hand back control.
 - **Approvals still apply.** The bot's [Permissions](/docs/bots#permissions) (its agent's mode) cover each action.
 
@@ -120,7 +120,7 @@ While a bot uses the computer, the **Computer** button in its chat pulses. Tap i
 ### Platform notes
 
 - **macOS:** bots use Codync Screen's Screen recording and control permissions, so macOS asks for nothing new.
-- **Windows:** windows of apps running as administrator are out of reach. Typing saved sign-ins isn't available on Windows yet.
+- **Windows:** windows of apps running as administrator are out of reach. To type a saved sign-in, the app with the sign-in field has to be in front.
 - **Linux with X11 or Sway:** the computer-use tools need libX11, libXi and libxkbcommon.
 - **Linux with GNOME, KDE or another Wayland desktop:** bots get a simpler set of tools that take screenshots and click and type on screen positions, using the screen you shared in Computer access.
 - **Linux remote screen:** Codync Screen needs glibc 2.39 or later and GStreamer 1.22 or later with the base, good and bad plugins (plus the ugly plugins for the x264 encoder on a computer without a hardware H.264 encoder, and the libnice plugin: on Debian and Ubuntu, `gstreamer1.0-plugins-ugly` and `gstreamer1.0-nice`); a desktop with a screen-sharing dialog (GNOME, KDE) also needs PipeWire and xdg-desktop-portal, while a plain X display needs neither. The install script, Homebrew and `codync-host update` put it next to the host.

@@ -197,6 +197,19 @@ extension AppLanguageTests {
         store.removeObject(forKey: AppLanguage.storageKey)
     }
 
+    @Test func theAppsOwnChoiceIsReadOnceAndFollowsAChange() {
+        let before = AppLanguage.preference()
+        defer { AppLanguage.setPreference(before) }
+        AppLanguage.setPreference(.ko)
+        #expect(AppLanguage.preference() == .ko)
+        #expect(AppLanguage.preference(in: AppLanguage.defaults) == .ko)
+        // Kept: a later write behind its back isn't read again for every string.
+        AppLanguage.defaults.set(AppLanguage.de.rawValue, forKey: AppLanguage.storageKey)
+        #expect(AppLanguage.preference() == .ko)
+        AppLanguage.setPreference(.fr)
+        #expect(AppLanguage.preference() == .fr)
+    }
+
     @Test func followUpNoticesTranslateAroundTheWaitAndKeepTheNote() {
         func hant(_ text: String) -> String { L10n.tr(text, preference: .zhHant, systemIsChinese: false) }
         #expect(hant("Follow-up in 1 minute: Settings") == "1 分鐘後跟進：Settings")

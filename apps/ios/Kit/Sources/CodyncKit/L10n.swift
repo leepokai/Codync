@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 
 /// Which Chinese writing the interface uses. Traditional is its own table, not a conversion of Simplified.
 public enum ChineseScript: Sendable {
@@ -49,14 +50,31 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable, Hashable 
         return shared
     }
 
-    public static func preference(in store: UserDefaults = defaults) -> AppLanguage {
+    /// The choice in `defaults`, read once and then kept: every `L10n.tr` asks for it, and building the App Group's
+    /// UserDefaults for each string held the main thread for seconds on a long screen (the iPhone CI's "main thread
+    /// busy" hangs, 2026-12-12). `setPreference` keeps it in step.
+    private static let chosen = Mutex<AppLanguage?>(nil)
+
+    /// The choice in `store`; without one, the app's own (`defaults`, kept after its first read).
+    public static func preference(in store: UserDefaults? = nil) -> AppLanguage {
         _ = LanguageUpdates.shared.revision
-        return AppLanguage(rawValue: store.string(forKey: storageKey) ?? "") ?? .system
+        if let store { return stored(in: store) }
+        return chosen.withLock { kept in
+            if let kept { return kept }
+            let read = stored(in: defaults)
+            kept = read
+            return read
+        }
     }
 
-    public static func setPreference(_ language: AppLanguage, in store: UserDefaults = defaults) {
-        store.set(language.rawValue, forKey: storageKey)
+    public static func setPreference(_ language: AppLanguage, in store: UserDefaults? = nil) {
+        (store ?? defaults).set(language.rawValue, forKey: storageKey)
+        if store == nil { chosen.withLock { $0 = language } }
         LanguageUpdates.shared.changed()
+    }
+
+    private static func stored(in store: UserDefaults) -> AppLanguage {
+        AppLanguage(rawValue: store.string(forKey: storageKey) ?? "") ?? .system
     }
 
     public static func systemIsChinese(languages: [String] = Locale.preferredLanguages) -> Bool {

@@ -27,9 +27,13 @@ test("the user edits the bot's MEMORY.md in place, writes a note, and edits, ren
     await expect(field).toBeHidden()
     await expect.poll(main).toContain('Likes green tea')
 
-    // Escape gives the draft up.
+    // A draft outlives a look at another tab; Escape gives it up.
     await details.getByRole('button', { name: 'Edit', exact: true }).click()
     await field.fill('thrown away')
+    await details.getByRole('tab', { name: 'About you', exact: true }).click()
+    await details.getByRole('tab', { name: 'This bot', exact: true }).click()
+    await expect(field).toHaveValue('thrown away')
+    await field.focus()
     await field.press('Escape')
     await expect(field).toBeHidden()
     await expect(details.getByText('Likes green tea')).toBeVisible()

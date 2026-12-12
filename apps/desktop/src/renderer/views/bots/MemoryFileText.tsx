@@ -22,10 +22,21 @@ export function useMemoryFile(memory: MemoryStore, shared: boolean, name: string
 
 type SetDetail = ReturnType<typeof useMemoryFile>[1]
 
+type Draft = { content: string; base: string | null }
+
+/** Unsaved drafts, kept while their page is away: another tab or bot unmounts it. */
+const drafts = new Map<string, Draft>()
+
 /** Editing a file whole. A save is made over what the editing started from; when the file changed meanwhile the draft
  * stays, beside the file as it is now. */
 export function useFileEdit(memory: MemoryStore, shared: boolean, name: string, detail: MemoryFileDetail | null, setDetail: SetDetail) {
-  const [draft, setDraft] = useState<{ content: string; base: string | null } | null>(null)
+  const key = `${memory.botId} ${shared} ${name}`
+  const [draft, setShown] = useState(() => drafts.get(key) ?? null)
+  const setDraft = (next: Draft | null) => {
+    if (next) drafts.set(key, next)
+    else drafts.delete(key)
+    setShown(next)
+  }
   const [conflict, setConflict] = useState<{ content: string | null; hash: string | null } | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const { busy, error, run } = useBusyAction()
@@ -52,7 +63,7 @@ export function useFileEdit(memory: MemoryStore, shared: boolean, name: string, 
   return {
     name, draft, conflict, warnings, error, busy: busy !== null, cancel, save,
     start: () => { if (detail) open(detail.content, detail.hash) },
-    type: (content: string) => setDraft((d) => d && { ...d, content }),
+    type: (content: string) => { if (draft) setDraft({ ...draft, content }) },
     useTheirs: () => { if (conflict) open(conflict.content, conflict.hash) },
   }
 }

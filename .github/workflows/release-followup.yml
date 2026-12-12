@@ -8,7 +8,7 @@ name: Release follow-up
 on:
   push:
     branches: [main]
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs no code of the run: it only opens an issue, for this repository's own runs
     workflows: ["codync-host", "Release desktop", "Submit iOS", "Submit Android", "Release gate"]
     types: [completed]
 
@@ -33,7 +33,7 @@ jobs:
         with:
           ref: dev
           fetch-depth: 0
-          token: ${{ secrets.TAP_TOKEN }}
+          token: ${{ secrets.TAP_TOKEN }} # zizmor: ignore[artipacked] -- kept to push the merge to dev; no step uploads the checkout
       - name: Merge main into dev
         id: merge
         run: |
@@ -77,6 +77,7 @@ jobs:
   release-run-failed:
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       ((startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.event == 'push') ||
       github.event.workflow_run.name == 'Release gate')
     runs-on: ubuntu-latest

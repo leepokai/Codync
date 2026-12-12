@@ -10,9 +10,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.62.0
 ### zh-Hant
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
+- 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
+- 機器人問你問題時，不再多推一則「Task complete」。
 
 ### en-US
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
+- Each computer's push notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. A bot can have its own level in its profile.
+- A bot that asks you a question no longer also sends "Task complete".
 
 ## 2.61.2
 ### zh-Hant

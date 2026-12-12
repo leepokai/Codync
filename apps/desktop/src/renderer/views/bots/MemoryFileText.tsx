@@ -6,7 +6,7 @@ import { useTr } from '../../lib/use-language'
 import type { MemoryFileDetail, MemoryStore } from '../../store/memory-store'
 import { ErrorText, Field, useBusyAction } from '../marketplace/pieces'
 import { ConflictBox, SaveButton } from './MemoryEditors'
-import { fileLines, warningTexts } from './memory-edits'
+import { dropSaved, fileLines, warningTexts } from './memory-edits'
 
 /** A memory file as it is now, read again whenever the memory is; and how to say what a save just wrote. */
 export function useMemoryFile(memory: MemoryStore, shared: boolean, name: string) {
@@ -57,7 +57,9 @@ export function useFileEdit(memory: MemoryStore, shared: boolean, name: string, 
     // What was saved shows at once, and the next edit is over it: the file is only read again after the memory is.
     const { content } = draft
     setDetail((d) => d && { ...d, content, hash: result.hash })
-    cancel()
+    dropSaved(drafts, key, draft)
+    setShown(null)
+    setConflict(null)
     setWarnings(warningTexts(result.warnings))
   }
   return {

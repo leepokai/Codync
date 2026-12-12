@@ -101,3 +101,8 @@ export function skipReason(reason: string) {
     default: return "Couldn't import"
   }
 }
+
+/** Drops the draft a save wrote. One typed since (the page was left and opened again while it saved) stays. */
+export const dropSaved = <T>(drafts: Map<string, T>, key: string, sent: T) => {
+  if (drafts.get(key) === sent) drafts.delete(key)
+}

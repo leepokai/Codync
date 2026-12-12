@@ -45,7 +45,7 @@ export class FakeHost {
     this.network = new DemoNetwork(computer, (network) => this.emit({ type: 'network', network }))
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: 'unlimited' as const, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
+      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: null, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90 }
       this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)

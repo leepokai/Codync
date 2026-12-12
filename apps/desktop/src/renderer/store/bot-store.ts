@@ -332,6 +332,11 @@ export class BotStore extends BotSync {
     return this.hello?.planThreads === true
   }
 
+  /** The host filters notifications by level, and a bot can set its own. */
+  get notificationLevels() {
+    return this.hello?.notificationLevels === true
+  }
+
   /** A bot's threads at once may be Unlimited here (`maxThreads` null). */
   get unlimitedThreads() {
     return this.hello?.unlimitedThreads === true

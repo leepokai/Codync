@@ -275,6 +275,24 @@ public extension SharedStore.Context {
         return names.map { (id: $0.key, name: $0.value) }.sorted { $0.name < $1.name }
     }
 
+    /// Computers saved a push switch (`notifications`) before levels: off stays off, on is the default, and the
+    /// old field goes. Every account context in `suite`, restored or not; it must run before anything saves computers.
+    static func convertPushSwitches(suite: String = SharedStore.appGroup) {
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        for key in defaults.dictionaryRepresentation().keys
+        where key == "computers" || (key.hasPrefix("account.") && key.hasSuffix(".computers")) {
+            guard let data = defaults.data(forKey: key),
+                  var computers = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+                  computers.contains(where: { $0["notifications"] != nil }) else { continue }
+            for index in computers.indices where computers[index].removeValue(forKey: "notifications") as? Bool == false {
+                computers[index]["notificationLevel"] = NotificationLevel.off.rawValue
+            }
+            do { defaults.set(try JSONSerialization.data(withJSONObject: computers), forKey: key) } catch {
+                log.error("Cannot convert the push switches: \(error.localizedDescription)")
+            }
+        }
+    }
+
     /// 2.28.0 kept one push switch for every computer (`notificationsEnabled` in `defaults`). Switched off, it
     /// becomes the switch of every computer saved in `contexts`; the old key goes either way, so this runs once.
     static func splitPushSwitch(from defaults: UserDefaults, into contexts: [Self]) {
@@ -282,7 +300,7 @@ public extension SharedStore.Context {
         defer { defaults.removeObject(forKey: key) }
         guard defaults.object(forKey: key) as? Bool == false else { return }
         for context in contexts {
-            context.computers = context.computers.map { var computer = $0; computer.notifications = false; return computer }
+            context.computers = context.computers.map { var computer = $0; computer.notificationLevel = .off; return computer }
         }
     }
 }

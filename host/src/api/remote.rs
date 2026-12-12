@@ -7,6 +7,7 @@ use crate::hub::{BotStatus, Hub};
 use crate::remote::cloud::TokenChange;
 use crate::remote::crypto;
 use crate::store::DeviceSource;
+use crate::store::NotificationLevel;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
@@ -24,7 +25,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 crypto::check_kem_public(&crypto::unb64(k)?).context("`pushKey` must be an X-Wing key")?;
             }
             let name = b["name"].as_str().unwrap_or("iPhone");
-            hub.store.add_push_ticket(ticket, caller.device_key(), push_key, b["ctx"].as_str(), name)?;
+            // Left out by apps from before levels: they hear everything.
+            // One this host doesn't know (a newer app's) hears everything rather than nothing.
+            let level =
+                serde_json::from_value::<Option<NotificationLevel>>(b["level"].clone()).unwrap_or_else(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "unknown notification level");
+                    None
+                });
+            hub.store.add_push_ticket(ticket, caller.device_key(), push_key, b["ctx"].as_str(), name, level)?;
             json!({})
         }
         "unregisterDevice" => {
@@ -210,7 +218,7 @@ mod tests {
         };
         hub.store.put_device(&phone).unwrap();
         hub.store.put_device(&Device { key: "other".into(), ..phone.clone() }).unwrap();
-        hub.store.add_push_ticket("t1", "me", None, None, "Phone").unwrap();
+        hub.store.add_push_ticket("t1", "me", None, None, "Phone", None).unwrap();
         let me = Caller::Device { key: "me".into(), scopes: phone.scopes.clone() };
 
         assert!(call(&hub, &me, "forgetDevice", json!({"key": "other"})).await.unwrap().is_break());

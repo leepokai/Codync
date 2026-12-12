@@ -230,12 +230,12 @@ import Testing
         BotStore(computer: saved, storage: storage) { _ in FakeRemote(.ready(.direct)) }
     }
     defer { account.retire() }
-    account.setNotifications(saved.id, false)
-    #expect(storage.computers.first?.notifications == false)
-    #expect(account.store(for: saved.id)?.computer.notifications == false)
-    account.setNotifications(saved.id, true)
-    #expect(storage.computers.first?.notifications == nil)
-    #expect(account.store(for: saved.id)?.computer.notifications == nil)
+    account.setNotificationLevel(saved.id, .off)
+    #expect(storage.computers.first?.notificationLevel == .off)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == .off)
+    account.setNotificationLevel(saved.id, .all)
+    #expect(storage.computers.first?.notificationLevel == nil)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == nil)
 }
 
 

@@ -116,12 +116,13 @@ final class PushRegistrar {
     }
 
     /// Sends our ticket to a computer whenever we have both a token and a connection to it; a computer
-    /// whose switch is off in Computer management is asked to stop alerting this phone.
+    /// set to Off in Computer management is asked to stop alerting this phone.
     func syncDevice(with store: BotStore) {
         let id = store.computer.id
         stores[id] = WeakStore(store: store)
         LiveActivities.shared.resume(with: store)
-        guard store.computer.notifications ?? true else {
+        let level = store.computer.notificationLevel ?? .all
+        guard level != .off else {
             registrations[id]?.cancel()
             registrations[id] = Task { [weak store] in
                 do { try await store?.client?.unregisterDevice() } catch {
@@ -146,7 +147,7 @@ final class PushRegistrar {
                 try Task.checkCancellation()
                 guard let client = store?.client else { return }
                 try await client.registerDevice(ticket: ticket, relay: SharedStore.relayURL, name: UIDevice.current.name,
-                                                pushKey: identity.pushKey, ctx: storage.id)
+                                                pushKey: identity.pushKey, ctx: storage.id, level: level)
                 log.info("device registered with a computer")
             } catch is CancellationError {
                 return

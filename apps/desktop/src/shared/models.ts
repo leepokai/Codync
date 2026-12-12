@@ -1,3 +1,4 @@
+import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
@@ -76,6 +77,8 @@ export interface Bot {
   /** The computer's box for threads without a bot: an agent on its own. Never a bot to the user. */
   plain: boolean
   notify?: boolean | null
+  /** This bot's level on every device; unset follows each device's own. */
+  notificationLevel?: NotificationLevel | null
   connectors: string[]
   skills: string[]
   /** The `/` commands of the agent it runs on now, as the agent lists them; none for a group. */
@@ -223,6 +226,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     hidden: raw.hidden ?? false,
     plain: raw.plain === true,
     notify: raw.notify ?? null,
+    notificationLevel: raw.notificationLevel ?? null,
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
@@ -1006,6 +1010,8 @@ export interface Hello {
   threadFollow?: boolean
   /** Plan threads: `/plan`, `readPlan`, and plan rows on `work` (`plans.ts`). */
   planThreads?: boolean
+  /** `registerDevice` takes a `level` and a bot takes `notificationLevel`. */
+  notificationLevels?: boolean
   /** A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`; work rows carry
    *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
    *  `threadCompaction`). */
@@ -1162,6 +1168,7 @@ export interface BotDraft {
   section?: string | null
   hidden?: boolean
   notify?: boolean | null
+  notificationLevel?: NotificationLevel | null
   connectors?: string[]
   skills?: string[]
   computer?: boolean
@@ -1223,6 +1230,7 @@ export function draftOf(bot: Bot): BotDraft {
     pinned: bot.pinned,
     hidden: bot.hidden,
     notify: bot.notify ?? null,
+    notificationLevel: bot.notificationLevel ?? null,
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,

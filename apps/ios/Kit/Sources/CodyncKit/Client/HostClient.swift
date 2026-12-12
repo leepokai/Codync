@@ -55,7 +55,7 @@ public struct Empty: Codable, Sendable {
 /// A full editor update must explicitly clear a previous model override.
 struct BotUpdate: Encodable {
     let draft: BotDraft
-    private enum CodingKeys: String, CodingKey { case model, mode, loginProfile, threadAgent }
+    private enum CodingKeys: String, CodingKey { case model, mode, loginProfile, threadAgent, notificationLevel }
 
     func encode(to encoder: Encoder) throws {
         try draft.encode(to: encoder)
@@ -63,6 +63,8 @@ struct BotUpdate: Encodable {
         if draft.model == nil { try container.encodeNil(forKey: .model) }
         if draft.mode == nil { try container.encodeNil(forKey: .mode) }
         if draft.loginProfile == nil { try container.encodeNil(forKey: .loginProfile) }
+        // Follow device; a computer without levels ignores the key.
+        if draft.notificationLevel == nil { try container.encodeNil(forKey: .notificationLevel) }
         // Thread settings off, on a host that has it; an older one gets neither key.
         if draft.threadAgent == nil, draft.threadFallbacks != nil { try container.encodeNil(forKey: .threadAgent) }
     }
@@ -644,9 +646,14 @@ public extension HostClient {
     }
 
     /// Push tickets are bound to this device's key; `pushKey` lets the host seal notification text (§6.7).
-    func registerDevice(ticket: String, relay: String, name: String, pushKey: String?, ctx: String) async throws {
-        struct Body: Encodable { var ticket: String; var relay: String; var name: String; var pushKey: String?; var ctx: String }
-        let _: Empty = try await call("registerDevice", Body(ticket: ticket, relay: relay, name: name, pushKey: pushKey, ctx: ctx))
+    /// `level` is what the computer sends this device; a computer without levels ignores it.
+    func registerDevice(ticket: String, relay: String, name: String, pushKey: String?, ctx: String,
+                        level: NotificationLevel) async throws {
+        struct Body: Encodable {
+            var ticket: String; var relay: String; var name: String; var pushKey: String?; var ctx: String; var level: NotificationLevel
+        }
+        let _: Empty = try await call("registerDevice", Body(ticket: ticket, relay: relay, name: name, pushKey: pushKey,
+                                                             ctx: ctx, level: level))
     }
 
     /// Stops this device's alerts: notifications switched off in the app, or the phone signed out.

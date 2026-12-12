@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Bot
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.Computer
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -57,7 +58,7 @@ class PushTest {
             PushService.receive(context, data)
             assertTrue(manager.activeNotifications.none { it.tag == tag })
             PushDelivery.foreground = false
-            local.saveComputers(listOf(computer.copy(notifications = false)))
+            local.saveComputers(listOf(computer.copy(notificationLevel = NotificationLevel.Off)))
             PushService.receive(context, data)
             assertTrue(manager.activeNotifications.none { it.tag == tag })
         } finally {

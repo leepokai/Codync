@@ -66,7 +66,12 @@ final class NotificationService: UNNotificationServiceExtension {
         let interaction = INInteraction(intent: intent, response: nil)
         interaction.direction = .incoming
         interaction.donate(completion: nil)
-        return (try? content.updating(from: intent)) ?? content
+        let updated = (try? content.updating(from: intent)) ?? content
+        // A silent alert stays silent: the converted content is not trusted to keep its level.
+        guard content.interruptionLevel == .passive, let quiet = updated.mutableCopy() as? UNMutableNotificationContent else { return updated }
+        quiet.interruptionLevel = .passive
+        quiet.sound = nil
+        return quiet
     }
 
     private static func person(_ bot: Bot, computerId: String, image: INImage?) -> INPerson {

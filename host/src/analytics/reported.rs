@@ -238,6 +238,12 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
+    FilePreviewOpened {
+        kind: PreviewKind,
+        outcome: PreviewOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PreviewFailure>,
+    },
     /// `ask`: which invitation (1 for the first); older clients don't say.
     KofiInviteShown {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -924,6 +930,34 @@ pub enum VoiceNoteFailure {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewKind {
+    Pdf,
+    Text,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewOutcome {
+    Opened,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a preview failed: the file didn't arrive whole, or its content can't be shown (damaged, locked, not UTF-8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewFailure {
+    Load,
+    Content,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a computer couldn't be added to the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1042,6 +1076,10 @@ mod tests {
             (
                 json!({"event": "voice_note_played", "app": "desktop", "outcome": "failed", "error": "load"}),
                 Event::VoiceNotePlayed,
+            ),
+            (
+                json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
+                Event::FilePreviewOpened,
             ),
             (json!({"event": "screen_viewed", "app": "tui", "screen": "bot_details"}), Event::ScreenViewed),
             (

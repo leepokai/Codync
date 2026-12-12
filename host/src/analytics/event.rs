@@ -449,6 +449,8 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// A shared PDF or text file shown in the app, or why it couldn't be (`kind`, `outcome`).
+    FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
     BotQuoted,
     CredentialSaved,
@@ -778,6 +780,7 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
             Self::CredentialSaved => "credential_saved",
             Self::CredentialsReset => "credentials_reset",

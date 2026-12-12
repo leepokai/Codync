@@ -2969,5 +2969,8 @@
   "{tokens} tokens, over the {cap} cap": "{tokens} トークン, 上限 {cap} を超えています",
   "Messaged": "メッセージ送信済み",
   "Message from": "メッセージの送信元",
-  "{count} messages with": "{count} 件のメッセージ："
+  "{count} messages with": "{count} 件のメッセージ：",
+  "Couldn't open the file": "ファイルを開けませんでした",
+  "Can't preview this file here": "このファイルはここではプレビューできません",
+  "Connect to this computer to preview the file.": "ファイルをプレビューするには、このコンピュータに接続してください。"
 }

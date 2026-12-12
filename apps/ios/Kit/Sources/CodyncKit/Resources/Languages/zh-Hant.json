@@ -2969,5 +2969,8 @@
   "{tokens} tokens, over the {cap} cap": "{tokens} 個 token，超過 {cap} 的上限",
   "Messaged": "已傳訊息",
   "Message from": "訊息來自",
-  "{count} messages with": "{count} 則訊息往來："
+  "{count} messages with": "{count} 則訊息往來：",
+  "Couldn't open the file": "無法開啟檔案",
+  "Can't preview this file here": "這個檔案無法在此預覽",
+  "Connect to this computer to preview the file.": "請連上這台電腦以預覽檔案。"
 }

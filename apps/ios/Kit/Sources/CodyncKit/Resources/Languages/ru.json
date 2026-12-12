@@ -2969,5 +2969,8 @@
   "{tokens} tokens, over the {cap} cap": "Токенов: {tokens}, больше лимита {cap}",
   "Messaged": "Написано",
   "Message from": "Сообщение от",
-  "{count} messages with": "Сообщений: {count} —"
+  "{count} messages with": "Сообщений: {count} —",
+  "Couldn't open the file": "Не удалось открыть файл",
+  "Can't preview this file here": "Предпросмотр этого файла здесь недоступен",
+  "Connect to this computer to preview the file.": "Подключитесь к этому компьютеру, чтобы посмотреть файл."
 }

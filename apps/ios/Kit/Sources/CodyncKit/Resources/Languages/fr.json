@@ -2969,5 +2969,8 @@
   "{tokens} tokens, over the {cap} cap": "{tokens} jetons, au-delà de la limite de {cap}",
   "Messaged": "Écrit",
   "Message from": "Message de",
-  "{count} messages with": "{count} messages avec"
+  "{count} messages with": "{count} messages avec",
+  "Couldn't open the file": "Impossible d’ouvrir le fichier",
+  "Can't preview this file here": "Aperçu impossible pour ce fichier ici",
+  "Connect to this computer to preview the file.": "Connectez-vous à cet ordinateur pour prévisualiser le fichier."
 }

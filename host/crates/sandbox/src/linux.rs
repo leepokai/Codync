@@ -37,8 +37,19 @@ pub(crate) fn abi() -> i64 {
     })
 }
 
+/// Bubblewrap where it can run; else Landlock, whose gaps then say what bubblewrap would close and why it can't.
 pub(crate) fn probe() -> Support {
-    support(abi())
+    match crate::bwrap::status() {
+        Ok(_) => crate::bwrap::support(),
+        Err(why) => match support(abi()) {
+            Support::Partial(mut reasons) => {
+                reasons.insert(0, format!("Landlock is used, as {why}"));
+                Support::Partial(reasons)
+            }
+            Support::Unsupported(reason) => Support::Unsupported(format!("{reason}, and {why}")),
+            Support::Full => Support::Full,
+        },
+    }
 }
 
 fn support(abi: i64) -> Support {

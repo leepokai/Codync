@@ -245,6 +245,41 @@ fn read_only_files_cant_be_truncated_where_the_kernel_can_block_it() {
     assert_eq!(fs::read_to_string(f.outside.join("file")).unwrap(), "outside");
 }
 
+/// Bubblewrap mounts an existing locked file read-only, so a write fails at once instead of being undone later.
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_refuses_writes_to_locked_files_that_exist() {
+    if codync_sandbox::backend() != codync_sandbox::Backend::Bubblewrap {
+        eprintln!("skipped: {}", probe().reason());
+        return;
+    }
+    let f = Fixture::new("bwrap-locked");
+    let config = f.project.join(".git/config");
+    let (ok, out, _) = run(&f.policy(), &f.project, "echo '[alias] x = !evil' >> .git/config");
+    assert!(!ok, "{out}");
+    assert!(!fs::read_to_string(&config).unwrap().contains("evil"));
+    let (ok, out, _) = run(&f.policy(), &f.project, &format!("ls -A {}", f.hidden.display()));
+    assert!(!out.contains("secret"), "a hidden folder shows nothing ({ok}): {out}");
+}
+
+/// A socket the app hides (a Docker socket) can't be reached where the hiding covers sockets.
+#[test]
+fn a_hidden_socket_is_out_of_reach() {
+    use std::os::unix::net::UnixListener;
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let f = Fixture::new("hidden-socket");
+    let socket = PathBuf::from(format!("/tmp/codync-sbh-{}.sock", std::process::id()));
+    let _ = fs::remove_file(&socket);
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let script =
+        format!("perl -MIO::Socket::UNIX -e 'exit(IO::Socket::UNIX->new(Peer => \"{}\") ? 0 : 1)'", socket.display());
+    let (ok, out, _) = run(&f.policy().hide(&socket), &f.project, &script);
+    let _ = fs::remove_file(&socket);
+    assert!(!ok, "connected to a hidden socket: {out}");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn unix_sockets_outside_the_roots_are_out_of_reach() {

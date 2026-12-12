@@ -1,0 +1,268 @@
+//! Linux: bubblewrap (`bwrap`), Codex's Linux sandbox (`vendor/codex/UPSTREAM.md`), used wherever it can run.
+//!
+//! The tree runs in new user, PID and IPC namespaces with a mount namespace built from the policy: the whole disk
+//! read-only (`--ro-bind / /`), writable roots bound read-write, locked paths inside them bound read-only again,
+//! hidden folders replaced by an empty tmpfs (hidden files by `/dev/null`), and paths revealed inside a hidden
+//! folder bound back. Mounts go shallow to deep, so a deeper rule wins, as on macOS. Locked paths that don't exist
+//! yet can't be mounted over, so they stay with the [`crate::locks::Snapshot`] (as does renaming a folder away
+//! from a locked path inside it).
+//!
+//! With the network off, Codex's seccomp filter (`seccomp.rs` in `codex-rs/linux-sandbox`) is installed before
+//! `bwrap` runs, where Codex installs it in a second stage inside: it refuses every socket but a Unix one and the
+//! calls that use them, so `bwrap` needs no network namespace (whose setup the filter would refuse).
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+use crate::policy::{Network, Policy};
+use crate::{Error, Support};
+
+/// Where `bwrap` is looked for: system folders only, never a folder on `PATH` a user or an agent could write to.
+const SYSTEM_BINS: &[&str] = &["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap", "/usr/sbin/bwrap"];
+
+/// The command that installs it, named when it is missing.
+pub(crate) const INSTALL: &str = "sudo apt install bubblewrap";
+
+/// Whether `bwrap` can run here, and where it is; why not, otherwise.
+pub(crate) fn status() -> &'static Result<PathBuf, String> {
+    static STATUS: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    STATUS.get_or_init(|| {
+        let Some(bin) = SYSTEM_BINS.iter().map(PathBuf::from).find(|p| p.is_file()) else {
+            return Err(format!("bubblewrap isn't installed (`{INSTALL}`)"));
+        };
+        // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
+        // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
+        let probe = Command::new(&bin)
+            .args(["--unshare-user", "--unshare-pid", "--unshare-ipc", "--ro-bind", "/", "/", "--proc", "/proc"])
+            .args(["--dev", "/dev", "--", "/bin/true"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output();
+        match probe {
+            Ok(out) if out.status.success() => Ok(bin),
+            Ok(out) => {
+                let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                Err(format!(
+                    "bubblewrap can't create the namespaces it needs here ({said}); on Ubuntu 24.04 and later, \
+                     AppArmor restricts unprivileged user namespaces"
+                ))
+            }
+            Err(e) => Err(format!("bubblewrap didn't start: {e}")),
+        }
+    })
+}
+
+/// The one gap left with bubblewrap.
+pub(crate) fn support() -> Support {
+    Support::Partial(vec![
+        "settings files that don't exist yet (an agent's or git's) are removed after each turn instead of refused"
+            .into(),
+    ])
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rule {
+    // At one depth: hide first, then open up, then lock.
+    Hide,
+    Write,
+    Read,
+    Lock,
+}
+
+/// `bwrap` and its arguments for running `argv` under `policy` (resolved).
+pub(crate) fn argv(bin: &Path, policy: &Policy, argv: &[OsString]) -> Result<Vec<OsString>, Error> {
+    let mut out: Vec<OsString> = vec![bin.into()];
+    let mut push = |args: &[&OsStr]| out.extend(args.iter().map(|a| a.to_os_string()));
+    push(&["--new-session".as_ref(), "--die-with-parent".as_ref()]);
+    push(&["--ro-bind".as_ref(), "/".as_ref(), "/".as_ref()]);
+    push(&["--dev".as_ref(), "/dev".as_ref(), "--bind-try".as_ref(), "/dev/shm".as_ref(), "/dev/shm".as_ref()]);
+    push(&["--proc".as_ref(), "/proc".as_ref()]);
+    out.extend(mounts(policy)?);
+    let tail: [&OsStr; 7] = [
+        "--unshare-user".as_ref(),
+        "--unshare-pid".as_ref(),
+        "--unshare-ipc".as_ref(),
+        "--cap-drop".as_ref(),
+        "ALL".as_ref(),
+        "--".as_ref(),
+        argv[0].as_ref(),
+    ];
+    out.extend(tail.iter().map(|a| a.to_os_string()));
+    out.extend(argv[1..].iter().cloned());
+    Ok(out)
+}
+
+/// The policy's mounts, shallow to deep.
+fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
+    let mut rules: Vec<(&Path, Rule)> = policy
+        .hidden
+        .iter()
+        .map(|p| (p.as_path(), Rule::Hide))
+        .chain(policy.writable.iter().map(|p| (p.as_path(), Rule::Write)))
+        // Reading is the default: a readable path matters only inside a hidden one.
+        .chain(policy.readable.iter().filter(|p| under(p, &policy.hidden)).map(|p| (p.as_path(), Rule::Read)))
+        // Locked paths outside the writable roots are read-only anyway.
+        .chain(policy.locked.iter().filter(|p| under(p, &policy.writable)).map(|p| (p.as_path(), Rule::Lock)))
+        .collect();
+    rules.sort_by_key(|(path, rule)| (path.components().count(), *rule));
+    rules.dedup_by_key(|(path, _)| *path);
+
+    let mut out: Vec<OsString> = Vec::new();
+    let mut arg = |parts: &[&OsStr]| out.extend(parts.iter().map(|a| a.to_os_string()));
+    for &(path, rule) in &rules {
+        let Ok(meta) = std::fs::symlink_metadata(path) else { continue };
+        // A path the tree can swap for a symlink would move the mount elsewhere (Codex fails the same way).
+        let swappable = crosses_writable_symlink(path, &policy.writable);
+        match rule {
+            Rule::Hide if swappable => {
+                return Err(Error::Unenforceable(format!("{} crosses a symlink in a writable folder", path.display())));
+            }
+            Rule::Hide if meta.is_dir() => {
+                // Folders opened again inside can be walked into, nothing else.
+                let opened =
+                    rules.iter().any(|(other, r)| *r != Rule::Hide && other.starts_with(path) && *other != path);
+                arg(&[
+                    "--perms".as_ref(),
+                    if opened { "111" } else { "000" }.as_ref(),
+                    "--tmpfs".as_ref(),
+                    path.as_ref(),
+                ]);
+            }
+            Rule::Hide => arg(&["--ro-bind".as_ref(), "/dev/null".as_ref(), path.as_ref()]),
+            Rule::Write => arg(&["--bind".as_ref(), path.as_ref(), path.as_ref()]),
+            Rule::Read if !swappable => arg(&["--ro-bind".as_ref(), path.as_ref(), path.as_ref()]),
+            Rule::Lock if !swappable && !meta.file_type().is_symlink() => {
+                arg(&["--ro-bind".as_ref(), path.as_ref(), path.as_ref()]);
+            }
+            // Left to the snapshot.
+            Rule::Read | Rule::Lock => {}
+        }
+    }
+    Ok(out)
+}
+
+fn under(path: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| path.starts_with(root) && path != root)
+}
+
+/// Whether a folder between a writable root and `path` (or `path` itself) is now a symlink.
+fn crosses_writable_symlink(path: &Path, writable: &[PathBuf]) -> bool {
+    path.ancestors()
+        .take_while(|a| writable.iter().any(|root| a.starts_with(root) && a != root))
+        .any(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
+}
+
+/// The seccomp filter for `policy`, when its network is off.
+pub(crate) fn filter(policy: &Policy) -> Result<Option<seccompiler::BpfProgram>, Error> {
+    if policy.network == Network::On {
+        return Ok(None);
+    }
+    network_off().map(Some).map_err(|e| Error::Unenforceable(format!("seccomp: {e}")))
+}
+
+/// Codex's `NetworkSeccompMode::Restricted`: no socket but a Unix one, none of the calls that use one, and no
+/// `ptrace`, `process_vm_*`, `request_key` or `io_uring`.
+fn network_off() -> Result<seccompiler::BpfProgram, seccompiler::Error> {
+    use seccompiler::{SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule};
+    use std::collections::BTreeMap;
+
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+    for nr in [
+        libc::SYS_ptrace,
+        libc::SYS_process_vm_readv,
+        libc::SYS_process_vm_writev,
+        libc::SYS_request_key,
+        libc::SYS_io_uring_setup,
+        libc::SYS_io_uring_enter,
+        libc::SYS_io_uring_register,
+        libc::SYS_connect,
+        libc::SYS_accept,
+        libc::SYS_accept4,
+        libc::SYS_bind,
+        libc::SYS_listen,
+        libc::SYS_getpeername,
+        libc::SYS_getsockname,
+        libc::SYS_shutdown,
+        libc::SYS_sendto,
+        libc::SYS_sendmmsg,
+        libc::SYS_recvmmsg,
+        libc::SYS_getsockopt,
+        libc::SYS_setsockopt,
+    ] {
+        rules.insert(nr, vec![]);
+    }
+    let unix_only = || -> Result<SeccompRule, seccompiler::Error> {
+        let not_unix = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, libc::AF_UNIX as u64)?;
+        Ok(SeccompRule::new(vec![not_unix])?)
+    };
+    rules.insert(libc::SYS_socket, vec![unix_only()?]);
+    rules.insert(libc::SYS_socketpair, vec![unix_only()?]);
+    let arch = if cfg!(target_arch = "x86_64") {
+        seccompiler::TargetArch::x86_64
+    } else if cfg!(target_arch = "aarch64") {
+        seccompiler::TargetArch::aarch64
+    } else {
+        return Err(seccompiler::Error::Backend(seccompiler::BackendError::InvalidTargetArch(
+            std::env::consts::ARCH.into(),
+        )));
+    };
+    let filter = SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(libc::EPERM as u32), arch)?;
+    filter.try_into().map_err(seccompiler::Error::Backend)
+}
+
+/// Installs `filter` in the child, after `fork` and before `exec` (`prctl` and `seccomp` only).
+pub(crate) fn filter_in_child(command: &mut Command, filter: &seccompiler::BpfProgram) {
+    use std::os::unix::process::CommandExt;
+    let filter = filter.clone();
+    // SAFETY: the closure only makes the `prctl` and `seccomp` system calls on memory prepared before the fork.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            seccompiler::apply_filter(&filter).map_err(|e| std::io::Error::other(e.to_string()))
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn joined(args: &[OsString]) -> String {
+        args.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn deeper_rules_are_mounted_after_the_ones_above() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["project/.git/hooks", "data/bots/one", "data/token-dir"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::read_only()
+            .write(dir.join("project"))
+            .lock(dir.join("project/.git/hooks"))
+            .lock(dir.join("project/.mcp.json"))
+            .hide(dir.join("data"))
+            .reveal(dir.join("data/bots/one"))
+            .resolved()
+            .unwrap();
+        let plan = joined(&mounts(&policy).unwrap());
+        let at = |s: &str| plan.find(s).unwrap_or_else(|| panic!("{s} in {plan}"));
+        let d = dir.display();
+        assert!(at(&format!("--perms 111 --tmpfs {d}/data")) < at(&format!("--ro-bind {d}/data/bots/one")));
+        assert!(at(&format!("--bind {d}/project {d}/project")) < at(&format!("--ro-bind {d}/project/.git/hooks")));
+        assert!(!plan.contains(".mcp.json"), "a missing locked path is the snapshot's: {plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_network_off_filter_builds() {
+        assert!(network_off().is_ok());
+    }
+}

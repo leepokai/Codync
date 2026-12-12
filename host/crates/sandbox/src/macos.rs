@@ -87,7 +87,11 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         sections.push(match rule {
             Rule::Read => format!("(allow file-read* (subpath (param \"{key}\")))"),
             Rule::Write => format!("(allow file-read* file-write* (subpath (param \"{key}\")))"),
-            Rule::Hide => format!("(deny file-read* file-write* (subpath (param \"{key}\")))"),
+            // A hidden socket can't be connected to either (a Docker socket inside a writable folder).
+            Rule::Hide => format!(
+                "(deny file-read* file-write* (subpath (param \"{key}\")))\n\
+                 (deny network-outbound (remote unix-socket (subpath (param \"{key}\"))))"
+            ),
         });
     }
     for root in &policy.writable {

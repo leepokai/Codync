@@ -1,5 +1,5 @@
 //! The model lists this computer read, kept per agent and login profile (`kv` `models.<backend>/<profile>`): reading
-//! one starts the agent and switches it to each model (seconds), so a model panel opens on the kept one at once.
+//! one starts the agent (seconds), so a model panel opens on the kept one at once.
 
 use super::models::models;
 use crate::analytics::{self, Event};

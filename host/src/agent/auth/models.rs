@@ -43,6 +43,17 @@ impl InFlight {
 /// Discover the agent's advertised models in an isolated, prompt-free session.
 /// This uses the same credentials as actual bot sessions and never reads project files.
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
+    models_probing(hub, backend, login_profile, None).await
+}
+
+/// [`models`], with `probe`'s own reasoning settings read before the discovery session closes: one model switch
+/// (none when it's the session's current model). Every other model keeps the session's own settings.
+pub async fn models_probing(
+    hub: &crate::hub::Hub,
+    backend: &str,
+    login_profile: Option<&str>,
+    probe: Option<&str>,
+) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
     let Started { acp, mut inbox, report, .. } = start_with(&hub.store, backend, login_profile, &[]).await?;
@@ -62,7 +73,23 @@ pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<
                 }
             }
         };
-        codync_agent::acp::models::catalog(&acp, &session, backend).await
+        let mut catalog = codync_agent::acp::models::catalog(&acp, &session, backend).await?;
+        // Cursor's entries are exact already (`cursor/list_available_models`), and a session without a model
+        // setting can't be switched: both keep the scan's values. Anything else is probed in one switch.
+        let probeable = backend != "cursor" && codync_agent::acp::models::model_config(&session).is_some();
+        if let Some(model) = probe.filter(|_| probeable)
+            && let Some(entry) =
+                catalog["models"].as_array_mut().and_then(|models| models.iter_mut().find(|m| m["id"] == model))
+        {
+            match codync_agent::acp::models::probe(&acp, &session, model).await {
+                Ok(options) => entry["options"] = json!(options),
+                Err(error) => {
+                    entry["options"] = json!([]);
+                    entry["optionsError"] = format!("Couldn't load model settings: {error}").into();
+                }
+            }
+        }
+        Ok::<_, anyhow::Error>(catalog)
     })
     .await;
     acp.kill().await;

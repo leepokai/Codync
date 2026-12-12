@@ -7,9 +7,10 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 /// The catalog of `backend`'s models in `session` (a `session/new` answer), for an app's model settings:
-/// `{models: [{id, name, description, options}], currentModelId, defaultModelOptions, fastMode, modes}`. Settings
-/// that depend on the model are read by switching a session meant for this alone to each model in turn: never a
-/// session that does work.
+/// `{models: [{id, name, description, options}], currentModelId, defaultModelOptions, fastMode, modes}`.
+/// Listing never switches the session's model: one switch per model is a round trip of its own (Devin lists over
+/// a thousand variants, each switch a network call, so the scan never finished in time). Every model starts with
+/// the session's own reasoning settings; [`probe`] reads one model's own when a choice is really checked.
 pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value> {
     let options = if backend == "cursor" {
         acp.request("cursor/list_available_models", json!({})).await.unwrap_or_default()
@@ -18,41 +19,32 @@ pub async fn catalog(acp: &Acp, session: &Value, backend: &str) -> Result<Value>
     };
     let mut catalog = model_catalog(session, &options);
     catalog["modes"] = crate::modes::Modes::from_session(session, backend).map_or(json!([]), |m| m.catalog());
-    if backend != "cursor" {
-        discover_options(acp, session, &mut catalog).await?;
-    }
     Ok(catalog)
 }
 
-/// Probe model-dependent settings in the disposable discovery session, never in a bot's session.
-async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value) -> Result<()> {
-    let Some(sid) = session["sessionId"].as_str() else { return Ok(()) };
-    let Some(config) = model_config(session).and_then(|c| c["id"].as_str()) else { return Ok(()) };
-    let current = catalog["currentModelId"].clone();
-    let Some(models) = catalog["models"].as_array_mut() else { return Ok(()) };
-    for model in models {
-        let response = if model["id"] == current {
-            session.clone()
-        } else {
-            match acp
-                .request(
-                    "session/set_config_option",
-                    json!({"sessionId": sid,
-                "configId": config, "value": model["id"]}),
-                )
-                .await
-            {
-                Ok(response) => response,
-                Err(error) => {
-                    model["options"] = json!([]);
-                    model["optionsError"] = format!("Couldn't load model settings: {error}").into();
-                    continue;
-                }
-            }
-        };
-        model["options"] = json!(reasoning_options(&response));
+/// One model's reasoning settings as the session reports them once switched to it: a single
+/// `session/set_config_option` in the disposable discovery session, never in a bot's session. The session's
+/// current model needs no switch: its settings are the session's already.
+pub async fn probe(acp: &Acp, session: &Value, model: &str) -> Result<Vec<Value>> {
+    if current_model(session).as_deref() == Some(model) {
+        return Ok(reasoning_options(session));
     }
-    Ok(())
+    let Some(sid) = session["sessionId"].as_str() else { bail!("the session answer has no sessionId") };
+    let Some(config) = model_config(session).and_then(|c| c["id"].as_str()) else {
+        bail!("the session lists no model setting")
+    };
+    let response =
+        acp.request("session/set_config_option", json!({"sessionId": sid, "configId": config, "value": model})).await?;
+    Ok(reasoning_options(&response))
+}
+
+/// The session's current model id (`configOptions` first, the older `models` else).
+fn current_model(session: &Value) -> Option<String> {
+    if let Some(config) = model_config(session) {
+        text(&config["currentValue"])
+    } else {
+        text(&session["models"]["currentModelId"])
+    }
 }
 
 /// Only reasoning belongs here: permission/mode and Fast mode have their own controls.
@@ -114,9 +106,8 @@ fn model_catalog(session: &Value, options: &Value) -> Value {
         }
     }
     let mut models = Vec::new();
-    let current = if let Some(config) = model_config(session) {
+    if let Some(config) = model_config(session) {
         collect(&config["options"], &mut models);
-        text(&config["currentValue"])
     } else {
         for model in session["models"]["availableModels"].as_array().into_iter().flatten() {
             if let Some(id) = text(&model["modelId"])
@@ -126,8 +117,8 @@ fn model_catalog(session: &Value, options: &Value) -> Value {
                     "description": text(&model["description"])}));
             }
         }
-        text(&session["models"]["currentModelId"])
-    };
+    }
+    let current = current_model(session);
     let initial_options = reasoning_options(session);
     for model in &mut models {
         let own = model_options(options, model["id"].as_str().unwrap_or_default());
@@ -215,21 +206,52 @@ fn collect_values(options: &Value, out: &mut Vec<Value>) {
 mod tests {
     use super::*;
 
+    /// The fixture's session: `first` current, an `unavailable` one, and `second` (whose own default is `high`).
+    fn fixture_session(models: usize) -> Value {
+        let mut options = vec![json!({"value": "first"}), json!({"value": "unavailable"}), json!({"value": "second"})];
+        options.extend((0..models).map(|i| json!({"value": format!("model-{i}")})).collect::<Vec<_>>());
+        json!({"sessionId": "s1", "configOptions": [
+            {"id": "model", "category": "model", "type": "select", "currentValue": "first", "options": options},
+            {"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
+             "options": [{"value": "medium"}, {"value": "high"}]}
+        ]})
+    }
+
     #[tokio::test]
-    async fn an_unavailable_model_keeps_other_models_and_their_options() {
+    async fn a_scan_lists_every_model_on_the_sessions_own_settings_without_switching() {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/model_options_agent.py");
         let command = crate::shell::python(&fixture);
         let (acp, _inbox) = Acp::spawn(&command, env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
-        let session = json!({"sessionId": "s1", "configOptions": [{"id": "model", "category": "model",
-            "type": "select", "currentValue": "first", "options": [
-                {"value": "first"}, {"value": "unavailable"}, {"value": "second"}]}]});
+        // Devin's list passes a thousand variants: the scan's cost can't depend on how many there are.
+        let session = fixture_session(1200);
         let catalog = catalog(&acp, &session, "test").await.unwrap();
-        acp.kill().await;
-        assert_eq!(catalog["models"].as_array().unwrap().len(), 3);
-        assert!(catalog["models"][1]["optionsError"].as_str().unwrap().contains("model not available"));
-        assert_eq!(catalog["models"][1]["options"], json!([]));
-        assert_eq!(catalog["models"][2]["options"][0]["default"], "high");
+        assert_eq!(catalog["models"].as_array().unwrap().len(), 1203);
+        assert!(catalog["models"].as_array().unwrap().iter().all(|m| m["optionsError"].is_null()));
+        assert_eq!(catalog["models"][2]["options"][0]["default"], "medium", "the session's own, not probed");
         assert_eq!(catalog["defaultModelOptions"], true);
+        // One probe is one switch, and an unavailable model's failure is its own.
+        assert_eq!(probe(&acp, &session, "second").await.unwrap()[0]["default"], "high");
+        let error = probe(&acp, &session, "unavailable").await.unwrap_err().to_string();
+        assert!(error.contains("model not available"), "{error}");
+        acp.kill().await;
+    }
+
+    #[tokio::test]
+    async fn probing_the_current_model_never_switches() {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/counting_models_agent.py");
+        let command = crate::shell::python(&fixture);
+        let count_file = std::env::temp_dir().join(format!("codync-probe-count-{}", std::process::id()));
+        let _ = std::fs::remove_file(&count_file);
+        let env = [("COUNT_FILE".to_owned(), count_file.to_string_lossy().into_owned())];
+        let (acp, _inbox) = Acp::spawn(&command, env!("CARGO_MANIFEST_DIR"), &env).unwrap();
+        let session = fixture_session(1200);
+        catalog(&acp, &session, "test").await.unwrap();
+        probe(&acp, &session, "first").await.unwrap();
+        probe(&acp, &session, "second").await.unwrap();
+        acp.kill().await;
+        // Two probes of three-plus-1200 models: exactly one switch (the non-current one), not 1202.
+        assert_eq!(std::fs::read_to_string(&count_file).unwrap_or_default(), "1");
+        let _ = std::fs::remove_file(&count_file);
     }
 
     #[test]

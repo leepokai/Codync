@@ -99,6 +99,73 @@ async fn agent_models_scopes_discovery_by_login_profile() {
 }
 
 #[tokio::test]
+async fn agent_models_lists_over_a_thousand_models_without_switching_the_session() {
+    if common::python_missing() {
+        return;
+    }
+    let shim_root = std::env::temp_dir().join(format!("codync-agent-models-many-{}", uuid::Uuid::new_v4()));
+    let count_file = shim_root.join("switches");
+    // Devin's account passes a thousand variants: discovery once switched the session to each in turn, a network
+    // call apiece, and never finished in the minute it has. The list's cost can't depend on how many there are.
+    let host = devin_host(
+        &shim_root,
+        &[("E2E_MANY_MODELS", OsStr::new("1200")), ("E2E_SWITCH_COUNT", count_file.as_os_str())],
+    )
+    .await;
+    let started = std::time::Instant::now();
+    let catalog = host.call("agentModels", json!({"backend": "devin"})).await;
+    let elapsed = started.elapsed();
+    assert_eq!(model_ids(&catalog).len(), 1200);
+    assert!(
+        elapsed < std::time::Duration::from_secs(30),
+        "the minute the agent has is unrelated to the model count: {elapsed:?}"
+    );
+    assert!(
+        !count_file.exists() || std::fs::read_to_string(&count_file).unwrap_or_default() == "0",
+        "no model switches: discovery reads the session alone"
+    );
+    // Every model carries the session's own reasoning settings until one is really probed.
+    let first = &catalog["models"][0];
+    assert_eq!(first["options"][0]["id"], "effort");
+    assert_eq!(first["options"][0]["default"], "medium");
+    let _ = std::fs::remove_dir_all(&shim_root);
+}
+
+#[tokio::test]
+async fn model_options_are_checked_against_the_named_models_own_values() {
+    if common::python_missing() {
+        return;
+    }
+    let shim_root = std::env::temp_dir().join(format!("codync-agent-models-options-{}", uuid::Uuid::new_v4()));
+    let count_file = shim_root.join("switches");
+    let host =
+        devin_host(&shim_root, &[("E2E_MANY_MODELS", OsStr::new("3")), ("E2E_SWITCH_COUNT", count_file.as_os_str())])
+            .await;
+    let lead = host.bot("Lead", "approveAll").await;
+    host.call("updateBot", json!({"id": lead, "manageTeam": true})).await;
+    let create = |name: &str, effort: &str| {
+        json!({"botId": lead, "name": "create_bot", "arguments": {"name": name, "agent": "devin",
+            "model": "variant-1", "modelOptions": {"effort": effort}}})
+    };
+
+    // `medium` is valid on the session's current variant-0, but variant-1 offers only `high`. Checking the
+    // unprobed session settings would accept this and save a bot its agent later refuses to start.
+    let err = host.refused("manageCall", create("Invalid", "medium")).await;
+    assert!(err.contains("effort must be one of: high"), "{err}");
+    assert!(!host.snapshot().await["bots"].as_array().unwrap().iter().any(|b| b["name"] == "Invalid"));
+
+    let made = host.call("manageCall", create("Probed", "high")).await;
+    assert_eq!(made["bot"]["model"], "variant-1");
+    assert_eq!(made["bot"]["modelOptions"]["effort"], "high");
+    assert_eq!(
+        std::fs::read_to_string(&count_file).unwrap_or_default(),
+        "2",
+        "each validation probes only the named model once; listing never switches"
+    );
+    let _ = std::fs::remove_dir_all(&shim_root);
+}
+
+#[tokio::test]
 async fn agent_models_holds_login_profile_against_removal_until_discovery_finishes() {
     if common::python_missing() {
         return;

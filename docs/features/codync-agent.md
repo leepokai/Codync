@@ -332,9 +332,11 @@ this: [a login that stops working](marketplace.md#a-login-that-stops-working).
 ## Models, reasoning and Fast mode
 
 - **Models** (`acp/models.rs`): `catalog` builds an agent's model list from a `session/new` answer (its
-  `configOptions`, or the older `models` field), with each model's reasoning settings. Settings that depend on the
-  model are read by switching a session **made for this alone** to each model in turn, never a session that does
-  work. Cursor lists them only through its own `cursor/list_available_models`, and names a variant
+  `configOptions`, or the older `models` field), never switching the session's model: one switch per model is a
+  round trip of its own, and an agent listing over a thousand variants (Devin) would never finish in time. Every
+  model starts with the session's own reasoning settings; `probe` reads one model's own with a single switch in
+  the session **made for this alone** (never one that does work), when a saved choice is checked against them.
+  Cursor lists them only through its own `cursor/list_available_models`, and names a variant
   `model[effort=high,fast=true]` (`cursor_variant`). `check_options` refuses a setting the model doesn't list. In
   the apps: [model selection](marketplace.md#model-selection).
 - **Fast mode** (`config.rs`): Claude's (`fast`) and Codex's (`fast-mode`) session option, a boolean or an on/off

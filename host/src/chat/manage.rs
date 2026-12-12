@@ -387,8 +387,18 @@ async fn check_model_options(
         return Ok(());
     };
     // A fresh list: a value the agent added or dropped since an old one was read is judged by what it offers now.
-    let fresh =
-        crate::agent::auth::shared_models(hub, backend, login_profile, crate::agent::auth::ModelListWanted::Fresh);
+    // A named model is judged by its own settings, probed in the discovery session (the list's other entries carry
+    // the session's own, which may not be its); the default model's are the session's already, so the shared list does.
+    let fresh: std::pin::Pin<Box<dyn Future<Output = Result<Value>> + Send + '_>> =
+        match model.filter(|m| !m.is_empty()) {
+            Some(model) => Box::pin(crate::agent::auth::models_probing(hub, backend, login_profile, Some(model))),
+            None => Box::pin(crate::agent::auth::shared_models(
+                hub,
+                backend,
+                login_profile,
+                crate::agent::auth::ModelListWanted::Fresh,
+            )),
+        };
     let catalog = match tokio::time::timeout_at(deadline, fresh).await {
         Ok(Ok(catalog)) => catalog,
         Ok(Err(e)) => {

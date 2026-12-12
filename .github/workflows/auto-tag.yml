@@ -3,7 +3,7 @@ name: Auto Tag
 # Starts when main's Cloudflare deploy ends and only goes on when it succeeded: a failed deploy tags nothing, so no
 # host ships ahead of its cloud (#741). The version is whatever main's project file says: no change to it, no tag.
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- only a push run of this repository on main starts the job; it checks out that commit of main
     workflows: ["Cloudflare deploy"]
     types: [completed]
     branches: [main]
@@ -14,7 +14,10 @@ permissions:
 
 jobs:
   tag:
-    if: github.event.workflow_run.conclusion == 'success'
+    # A fork can name a workflow and a branch alike: only this repository's own push deploy tags.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

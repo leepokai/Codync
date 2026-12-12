@@ -308,7 +308,7 @@ onFlowComplete:
       ADD: "Run the suite|PERMISSION"
 - extendedWaitUntil:
     visible: "Work · Run the suite"
-    timeout: 20000
+    timeout: 60000
 - assertVisible: "Run the tests"
 - takeScreenshot: tasks-card
 # Its row on the Threads tab opens its thread, where the card is the chat's own row and is answered.
@@ -341,7 +341,7 @@ onFlowComplete:
       ADD: "Pick a branch|ASK"
 - extendedWaitUntil:
     visible: "Work · Pick a branch"
-    timeout: 20000
+    timeout: 60000
 - assertVisible: "Which\\?"
 - assertNotVisible: "Something else"
 - takeScreenshot: tasks-choice

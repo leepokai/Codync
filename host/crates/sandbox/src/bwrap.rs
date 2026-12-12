@@ -65,7 +65,7 @@ pub(crate) fn support() -> Support {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rule {
-    // At one depth: hide first, then open up, then lock.
+    // A path with several rules keeps the first of these: hiding wins.
     Hide,
     Write,
     Read,
@@ -107,7 +107,8 @@ fn mounts(policy: &Policy) -> Result<Vec<OsString>, Error> {
         // Locked paths outside the writable roots are read-only anyway.
         .chain(policy.locked.iter().filter(|p| under(p, &policy.writable)).map(|p| (p.as_path(), Rule::Lock)))
         .collect();
-    rules.sort_by_key(|(path, rule)| (path.components().count(), *rule));
+    // By path within a depth, so a path's rules are neighbours and `dedup` leaves it one.
+    rules.sort_by_key(|&(path, rule)| (path.components().count(), path, rule));
     rules.dedup_by_key(|(path, _)| *path);
 
     let mut out: Vec<OsString> = Vec::new();
@@ -258,6 +259,28 @@ mod tests {
         assert!(at(&format!("--perms 111 --tmpfs {d}/data")) < at(&format!("--ro-bind {d}/data/bots/one")));
         assert!(at(&format!("--bind {d}/project {d}/project")) < at(&format!("--ro-bind {d}/project/.git/hooks")));
         assert!(!plan.contains(".mcp.json"), "a missing locked path is the snapshot's: {plan}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_path_hidden_and_locked_stays_hidden_whatever_else_is_at_its_depth() {
+        let dir = std::env::temp_dir().join(format!("codync-bwrap-same-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["project/keys", "project/other"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let dir = dir.canonicalize().unwrap();
+        let policy = Policy::default()
+            .write(dir.join("project"))
+            .hide(dir.join("project/keys"))
+            .lock(dir.join("project/keys"))
+            .hide(dir.join("project/other"))
+            .resolved()
+            .unwrap();
+        let plan = joined(&mounts(&policy).unwrap());
+        let d = dir.display();
+        assert!(plan.contains(&format!("--tmpfs {d}/project/keys")), "{plan}");
+        assert!(!plan.contains(&format!("--ro-bind {d}/project/keys")), "the hidden folder is bound back: {plan}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

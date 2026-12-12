@@ -430,6 +430,8 @@ public struct Hello: Codable, Sendable {
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
     public var threadKeepDays: Int?
+    /// Devices and bots may be given a notification level. Missing on older hosts, which only have on and off.
+    public var notificationLevels: Bool?
     /// The apps given MCP access can be listed and revoked here (`mcpClients`, `mcpClientRevoke`). Missing on older hosts.
     public var mcpAccess: Bool?
     /// A bot chat's message box picks its agent, login and model with `setChatModel`. Missing on older hosts: it saves
@@ -530,6 +532,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var pinned: Bool?
     public var hidden: Bool?
     public var notify: Bool?
+    /// This bot's level on every device; nil follows each device's own (sent as null by `BotUpdate`).
+    public var notificationLevel: NotificationLevel?
     public var connectors: [String]?
     public var skills: [String]?
     public var computer: Bool?
@@ -606,6 +610,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         pinned = bot.pinned
         hidden = bot.hidden
         notify = bot.notify
+        notificationLevel = bot.notificationLevel
         connectors = bot.connectors
         skills = bot.skills
         computer = bot.computer
@@ -684,7 +689,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks);
         follow(\.threadMode); follow(\.threadFastMode); follow(\.threadCompaction); follow(\.pinned); follow(\.hidden)
-        follow(\.notify); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
+        follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)

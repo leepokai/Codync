@@ -382,8 +382,24 @@ private struct ComputerNotificationsRow: View {
 
     var body: some View {
         Group {
-            if allowed == true {
-                Toggle(isOn: Binding(get: { store.computer.notifications ?? true }, set: { app.setNotifications(store.computer.id, $0) })) {
+            if allowed == true, store.hello?.notificationLevels == true {
+                let level = store.computer.notificationLevel ?? .all
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        RowLabel("Push notifications", systemImage: "bell")
+                        Spacer(minLength: 0)
+                        ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
+                                     options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
+                            .accessibilityIdentifier("computer.notificationLevel")
+                    }
+                    Text(L10n.tr(level.summary))
+                        .font(.footnote)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if allowed == true {
+                Toggle(isOn: Binding(get: { store.computer.notificationLevel != .off },
+                                     set: { app.setNotificationLevel(store.computer.id, $0 ? .all : .off) })) {
                     RowLabel("Push notifications", systemImage: "bell")
                 }
                 .toggleStyle(.codync)

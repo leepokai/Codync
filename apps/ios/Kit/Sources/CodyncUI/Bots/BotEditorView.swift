@@ -266,7 +266,16 @@ struct BotSettingsForm: View {
 
             CardSection("Activity", fold: "bot.activity") {
                 SwitchRow("Notifications", detail: "Get notified when this bot finishes or needs you",
-                          isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))
+                          isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }).animation(Motion.layout))
+                if draft.notify ?? true, model.hello?.notificationLevels == true {
+                    ValueRow("Notification level") {
+                        ChoicePicker(selection: $draft.notificationLevel,
+                                     options: [(id: NotificationLevel?.none, label: "Follow device")]
+                                         + NotificationLevel.botLevels.map { (id: $0, label: $0.label) },
+                                     detail: { $0?.detail ?? "Each device's own setting" })
+                    }
+                    .transition(.opacity)
+                }
                 if model.screen != nil, !inDetails {
                     SwitchRow("Use the computer", detail: model.screen?.controlReady != true
                         ? "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."

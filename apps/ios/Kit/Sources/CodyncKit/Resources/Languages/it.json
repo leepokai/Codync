@@ -1507,7 +1507,7 @@
   "sets up on first use": "si configura al primo utilizzo",
   "signed in": "accesso effettuato",
   "skills": "skill",
-  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab cambia · ↵ aggiungi / accedi · ^x rimuovi · ^r aggiorna · esc",
+  "tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc": "tab cambia · ↵ apri / aggiungi · ^e riconnetti · ^x rimuovi · ^r aggiorna · esc",
   "tab switch · ↵ details · ^x remove · esc close": "tab cambia · ↵ dettagli · ^x rimuovi · esc chiudi",
   "tab switch · ↵ install / sign in · ^r refresh · esc close": "tab cambia · ↵ installa / accedi · ^r aggiorna · esc chiudi",
   "the left ⌘": "il ⌘ sinistro",

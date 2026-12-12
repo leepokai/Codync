@@ -714,7 +714,7 @@
   "Paste any MCP server's config": "Вставьте конфигурацию любого сервера MCP",
   "Loading the registry…": "Загрузка реестра…",
   "tab switch · ↵ install / sign in · ^r refresh · esc close": "tab переключить · ↵ установить / войти · ^r обновить · esc закрыть",
-  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab переключить · ↵ добавить / войти · ^x удалить · ^r обновить · esc",
+  "tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc": "tab переключить · ↵ открыть / добавить · ^e переподключить · ^x удалить · ^r обновить · esc",
   "tab switch · ↵ details · ^x remove · esc close": "tab переключить · ↵ детали · ^x удалить · esc закрыть",
   "Sign in": "Войти",
   "No matching time zones": "Нет подходящих часовых поясов",

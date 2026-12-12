@@ -714,7 +714,7 @@
   "Paste any MCP server's config": "Collez la configuration d’un serveur MCP",
   "Loading the registry…": "Chargement du registre…",
   "tab switch · ↵ install / sign in · ^r refresh · esc close": "tab changer · ↵ installer / se connecter · ^r actualiser · esc fermer",
-  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab changer · ↵ ajouter / se connecter · ^x supprimer · ^r actualiser · esc",
+  "tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc": "tab changer · ↵ ouvrir / ajouter · ^e reconnecter · ^x supprimer · ^r actualiser · esc",
   "tab switch · ↵ details · ^x remove · esc close": "tab changer · ↵ détails · ^x supprimer · esc fermer",
   "Sign in": "Se connecter",
   "No matching time zones": "Aucun fuseau horaire correspondant",

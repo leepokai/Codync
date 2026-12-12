@@ -714,7 +714,7 @@
   "Paste any MCP server's config": "MCP サーバーの設定を貼り付けます",
   "Loading the registry…": "レジストリをロード中…",
   "tab switch · ↵ install / sign in · ^r refresh · esc close": "タブスイッチ · ↵ インストール/サインイン · ^r 更新 · Esc 閉じる",
-  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "タブ切り替え · ↵ 追加/サインイン · ^x 削除 · ^r 更新 · Esc",
+  "tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc": "タブ切り替え · ↵ 開く/追加 · ^e 再接続 · ^x 削除 · ^r 更新 · Esc",
   "tab switch · ↵ details · ^x remove · esc close": "タブスイッチ · ↵ 詳細 · ^x 削除 · Esc 閉じる",
   "Sign in": "サインイン",
   "No matching time zones": "一致するタイムゾーンがありません",

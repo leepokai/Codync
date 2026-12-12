@@ -714,7 +714,7 @@
   "Paste any MCP server's config": "MCP 서버 구성 붙여넣기",
   "Loading the registry…": "레지스트리를 불러오는 중…",
   "tab switch · ↵ install / sign in · ^r refresh · esc close": "tab 전환 · ↵ 설치 / 로그인 · ^r 새로고침 · esc 닫기",
-  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "tab 전환 · ↵ 추가 / 로그인 · ^x 제거 · ^r 새로고침 · esc",
+  "tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc": "tab 전환 · ↵ 열기 / 추가 · ^e 다시 연결 · ^x 제거 · ^r 새로고침 · esc",
   "tab switch · ↵ details · ^x remove · esc close": "tab 전환 · ↵ 상세 정보 · ^x 제거 · esc 닫기",
   "Sign in": "로그인",
   "No matching time zones": "일치하는 시간대가 없습니다",

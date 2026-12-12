@@ -714,7 +714,7 @@
   "Paste any MCP server's config": "粘贴任意 MCP 服务器的配置",
   "Loading the registry…": "正在加载注册表…",
   "tab switch · ↵ install / sign in · ^r refresh · esc close": "Tab 切换 · ↵ 安装 / 登录 · ^r 刷新 · Esc 关闭",
-  "tab switch · ↵ add / sign in · ^x remove · ^r refresh · esc": "Tab 切换 · ↵ 添加 / 登录 · ^x 移除 · ^r 刷新 · Esc",
+  "tab switch · ↵ open / add · ^e reconnect · ^x remove · ^r refresh · esc": "Tab 切换 · ↵ 打开 / 添加 · ^e 重新连接 · ^x 移除 · ^r 刷新 · Esc",
   "tab switch · ↵ details · ^x remove · esc close": "Tab 切换 · ↵ 详情 · ^x 移除 · Esc 关闭",
   "Sign in": "登录",
   "No matching time zones": "没有匹配的时区",

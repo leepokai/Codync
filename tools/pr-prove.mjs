@@ -22,7 +22,8 @@ const DOCS = /^docs\/|\.mdx?$/
 // A compile or load error is not a failing test: nothing ran against the old code.
 const JS_BROKEN = /ERR_MODULE_NOT_FOUND|ERR_UNSUPPORTED_DIR_IMPORT|SyntaxError: |Cannot find (module|package)|Failed to (resolve import|load url)/
 const RUNNERS = {
-  rust: { broken: /could not compile|^error(\[E\d+\])?: /m, failed: /^test .+ \.\.\. FAILED$/m },
+  // `ran`: a test behind another OS's cfg is filtered out, and cargo still exits 0.
+  rust: { broken: /could not compile|^error(\[E\d+\])?: /m, failed: /^test .+ \.\.\. FAILED$/m, ran: /^test result: \w+\. [1-9]/m },
   android: { broken: /Compilation (failed|error)|^e: /m, failed: / > .+ FAILED$/m },
   desktop: { broken: JS_BROKEN },
   cloud: { broken: JS_BROKEN, failed: /AssertionError|^\s*×/m },
@@ -34,12 +35,14 @@ const RUNNERS = {
 export const rustTests = (source) =>
   [...source.matchAll(/#\[(?:\w+::)?test(?:\([^\]]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/g)].map((m) => m[1])
 
-const INLINE = /^#\[cfg\(test\)\]\nmod \w+ \{$/m
+const INLINE = /^#\[cfg\(test\)\]\n(pub(\([^)]*\))? )?mod \w+ \{$/m
 
 /** `base` with the test module at the end of `head` in place of its own, or null when `head` has none. */
 export const withInlineTests = (base, head) => {
   const at = head.search(INLINE)
-  if (at < 0) return null
+  // Only a module that runs to the end of the file: code after it would bring the fix back with it.
+  const tail = head.slice(at).trimEnd()
+  if (at < 0 || tail.search(/^\}$/m) !== tail.length - 1) return null
   const own = base.search(INLINE)
   return (own < 0 ? `${base}\n` : base.slice(0, own)) + head.slice(at)
 }
@@ -91,10 +94,10 @@ const argv = ({ runner, target, names }) => {
   }
 }
 
-/** What one run of one command says: passed, failed (a test ran and failed) or broken (nothing to go by). */
+/** What one run of one command says: passed, failed (a test ran and failed), broken (nothing to go by) or none (no test ran). */
 export const outcome = (runner, status, output) => {
-  if (status === 0) return 'passed'
-  const { broken, failed } = RUNNERS[runner]
+  const { broken, failed, ran } = RUNNERS[runner]
+  if (status === 0) return !ran || ran.test(output) ? 'passed' : 'none'
   // Cargo, gradle and vitest name each failing test, and print `error:` lines beside them: the name wins, and
   // without one nothing ran.
   if (failed?.test(output)) return 'failed'
@@ -102,7 +105,8 @@ export const outcome = (runner, status, output) => {
 }
 
 /** The verdict from each command's {with, without} outcomes: proven, not_proven, broken_with_fix or unprovable. */
-export const verdict = (results) => {
+export const verdict = (all) => {
+  const results = all.filter((r) => r.with !== 'none')
   if (results.some((r) => r.with !== 'passed')) return 'broken_with_fix'
   if (results.some((r) => r.without === 'failed')) return 'proven'
   return results.length && results.every((r) => r.without === 'passed') ? 'not_proven' : 'unprovable'
@@ -159,7 +163,9 @@ const scan = (repo) => {
     if (tested) runs.push(...[testRun(path, read, exists)].filter(Boolean))
     restore.push({ status, path, content: tested ? inline : null })
   }
-  return { runs, restore, code: changed.some((c) => !isTest(c.path) && !DOCS.test(c.path)) }
+  // A change to nothing but a file's own test module puts nothing back: there is no fix to take away.
+  const code = restore.some((r) => !DOCS.test(r.path) && (r.content === null || r.content !== read(r.path)))
+  return { runs, restore, code }
 }
 
 // The commands run the pull request's code: it gets no way to the job's summary, outputs or environment files.

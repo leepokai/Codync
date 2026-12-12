@@ -64,7 +64,7 @@ RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "ios"), ("iOS e2e", "iphone-r
 # A `fix:` title, whose Prove check must pass (prove.yml's own condition).
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")
 # What decides a Prove result: a pull request that edits any of it could write its own, so it is never `proven`.
-PROVE_PATHS = (".github/*", "tools/pr-prove*", "tools/after-code-change/plan.mjs", "tools/temp-home*")
+PROVE_PATHS = (".github/workflows/*", ".github/actions/*", "tools/pr-prove*", "tools/after-code-change/plan.mjs", "tools/temp-home*")
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $endCursor) {

@@ -175,14 +175,14 @@ failed, so the reviewer reads them: a failure that isn't the bug proves nothing.
 | Proven | A test fails without the fix | passes, and so does `Prove / proven` |
 | Nothing to prove | Only tests and docs changed | passes |
 | Not proven | The tests pass without the fix too | fails, whatever the description says |
-| Cannot be proven | Only compile or load errors without the fix, or no test it can run | fails, unless the description has a line `Prove: N/A: <why>` |
+| Cannot be proven | Only compile or load errors without the fix, or no test it can run (none that the runner's OS compiles) | fails, unless the description has a line `Prove: N/A: <why>` |
 
 It runs Rust tests in `host/`, the desktop app's `node --test`, the tests of `cloud/`, `relay/`, `private-relay/` and
 `discord/`, Android unit tests and `tools/*-test.{mjs,py}`; never iOS, Playwright or Maestro (no macOS runner, no app).
 Other titles run nothing, so a reviewer treats a bug fix under another type as a finding.
 
 The workflow runs the base branch's copy of the script, but GitHub takes the workflow file from the pull request, and
-the PR's tests run in the same job. So a PR that edits `.github/`, the script or the helpers it runs is never counted
+the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
 as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
 a hostile author: that is the [security check](security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
 PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#steps)) accepts only a proven one.

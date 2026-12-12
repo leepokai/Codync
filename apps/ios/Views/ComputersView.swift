@@ -386,12 +386,20 @@ private struct ComputerNotificationsRow: View {
             // A level the switch can't say keeps its menu while the computer is away and hasn't said it has levels.
             if allowed == true, store.hello?.notificationLevels == true || !level.fitsSwitch {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 12) {
-                        RowLabel("Push notifications", systemImage: "bell")
-                        Spacer(minLength: 0)
-                        ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
-                                     options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
-                            .accessibilityIdentifier("computer.notificationLevel")
+                    let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
+                                              options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
+                        .accessibilityIdentifier("computer.notificationLevel")
+                    // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            RowLabel("Push notifications", systemImage: "bell").fixedSize()
+                            Spacer(minLength: 0)
+                            picker.fixedSize()
+                        }
+                        VStack(alignment: .trailing, spacing: 8) {
+                            RowLabel("Push notifications", systemImage: "bell").frame(maxWidth: .infinity, alignment: .leading)
+                            picker
+                        }
                     }
                     Text(L10n.tr(level.summary))
                         .font(.footnote)

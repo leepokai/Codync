@@ -8,8 +8,10 @@ use crate::acp::content_text;
 use serde_json::Value;
 
 pub(crate) mod claude;
+pub(crate) mod devin;
 mod task;
 pub use claude::Subagent;
+pub use devin::SubagentEnd;
 pub use task::{Task, TaskChange, TaskEnd, TaskKind};
 
 /// One `session/update`: the session it is about and what it says.
@@ -127,6 +129,12 @@ pub struct ToolCall {
     pub parent: Option<String>,
     /// What this call, a subagent's launch, says about its subagent (Claude's adapter only).
     pub subagent: Option<Subagent>,
+    /// The agent id of the subagent whose work this call mirrors (Devin's adapter only). Not a tool call's
+    /// id, unlike `parent`.
+    pub parent_agent: Option<String>,
+    /// A mirrored subagent's end this update reports (Devin's adapter only): the update's `id` is the
+    /// subagent's agent id, not a tool call's.
+    pub subagent_end: Option<SubagentEnd>,
     /// The tool's input as the agent sent it (ACP's `rawInput`; the whole `input` of a native tool call).
     pub input: Option<Value>,
 }
@@ -145,6 +153,8 @@ impl ToolCall {
             locations: Some(&u["locations"]).filter(|l| !l.is_null()).cloned(),
             parent: claude::parent(u),
             subagent: claude::subagent(u),
+            parent_agent: devin::parent_agent(u),
+            subagent_end: devin::subagent_end(u),
             input: Some(&u["rawInput"]).filter(|v| !v.is_null()).cloned(),
         }
     }

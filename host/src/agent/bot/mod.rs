@@ -157,6 +157,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        ended_subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
         done_tx: None,
@@ -398,6 +399,10 @@ struct Actor {
     prompt_call: Option<String>,
     seg: Seg,
     tools: HashMap<String, String>,
+    /// Mirrored subagents (Devin's adapter) whose end already arrived, by agent id: whether they succeeded.
+    /// The mirror may report a call of theirs only after their end; one that then appears closes at once
+    /// rather than spinning until the turn's end. Kept across turns: the end is final whenever it is learned.
+    ended_subagents: HashMap<String, bool>,
     /// A thread's: the sessions its agent ran detached in when its task's round began, which aren't what the task
     /// leaves running (`left_running`, #634). Kept while the task goes on with what a turn left running.
     detached_before: Option<Vec<i32>>,

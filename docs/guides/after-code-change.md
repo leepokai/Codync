@@ -6,7 +6,7 @@ Every code change of our own goes through this, from the moment it is written. I
 2. **One review.** One reviewer reads the diff once, and fixes the bugs, gaps and refactors it can prove. A big problem it leaves for you.
 3. **Walk it again**, only if the reviewer changed code. Fix what fails and go on: it doesn't go back to the reviewer.
 4. **Docs**, last, on the final code.
-5. **Pull request into `dev`, until it merges.** The full tests and Greptile run in the cloud. What fails is fixed (by the writer's side, never the reviewer again), checked locally and pushed, until [the gate](clean-code.md#into-dev-through-a-pull-request) passes; then it merges. It stops and reports instead after three rounds of fixes, or when a failure isn't this change's (`dev` has it too): that one is left alone. A problem the reviewer left for you still holds the merge: the pull request waits, green, for your answer. So does a walk in which no check ran (every one `not_run`).
+5. **Pull request into `dev`, until it merges.** The full tests and Greptile run in the cloud. Once every check and reviewer is in, what fails is fixed together (by the writer's side, never the reviewer again), checked locally and pushed once, until [the gate](clean-code.md#into-dev-through-a-pull-request) passes; then it merges. It stops and reports instead after three rounds of fixes, or when a failure isn't this change's (`dev` has it too): that one is left alone. A problem the reviewer left for you still holds the merge: the pull request waits, green, for your answer. So does a walk in which no check ran (every one `not_run`).
 
 ## Running it
 

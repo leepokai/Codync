@@ -1,6 +1,6 @@
 # Usage limits
 
-What the apps show about plan limits, read on the host from the agents on the computer. Each agent's reader is in the `codync-agent` crate (`host/crates/agent/src/usage/`, its `usage` feature); which agents are read, when, and what the apps get is the host's (`host/src/usage/`). A reading never starts a model turn, and the host calls no provider API with an agent's login (Cursor's dashboard is the one exception, see [Cursor usage](marketplace.md#cursor-usage)).
+What the apps show about plan limits, read on the host from the agents on the computer. Each agent's reader is in the `codync-agent` crate (`host/crates/agent/src/usage/`, its `usage` feature); which agents are read, when, and what the apps get is the host's (`host/src/usage/`). A reading never starts a model turn, and the host calls no provider API with an agent's login except Cursor's and Devin's account services (see [Cursor usage](marketplace.md#cursor-usage) and [Devin usage](marketplace.md#devin-usage)).
 
 ## Which agents show
 
@@ -11,7 +11,7 @@ Every Usage screen can list the agents that can report on this computer, each wi
 - **One order per computer:** `setUsageOrder {ids}` saves `usage.order`, and the host sorts `services` and `providers` by it, so every Usage screen, the menu bar and the terminal UI follow. The notch island's list and the widgets' headline stay tightest first, and the widgets' other rows follow the order. An agent the order doesn't name follows the others in `READERS` order. The switches and the order live behind one button on each Usage screen; in the terminal, `J` and `K` move a row in the chooser.
 - **Reading follows the list:** an agent nobody runs or asked for is never started, and its saved login is never read. One that becomes wanted (a new bot's, one just turned on) is read right away instead of at the next five-minute poll, through `Hub::usage_wake`.
 - **Hidden isn't unread:** an agent a bot still runs keeps being read while hidden, because work (`usage::above`, `usage::background_waits`) and fallbacks (`rest::reset_time`) go by its limits. `hub.usage` holds every reading; the apps get `Usage::visible()`, and a thread's header ring ([a thread's header](work.md#a-threads-header)) none of a hidden agent either.
-- **Listed:** wanted, holding a reading, its CLI installed (`backends::installed`), or something to read without the CLI (`Reader::found_without_cli`: Cursor's saved login, a JetBrains IDE's quota file).
+- **Listed:** wanted, holding a reading, its CLI installed (`backends::installed`), or something to read without the CLI (`Reader::found_without_cli`: Cursor's or Devin's saved login, a JetBrains IDE's quota file).
 
 On the wire, `usage` gains `services: [{id, name, shown, registry?}]` next to `providers`, which leaves out the hidden agents. A host older than the chooser sends no `services`, and the apps then show no switches. A shown agent with no reading says **No reading yet**: signed out, or nothing to report. Providers and services carry the agent's ACP `registry` id when it has one, and clients draw its logo by `registry ?? id`.
 
@@ -36,12 +36,15 @@ first, each with its own windows. An agent on one login looks as it always did.
   renamed, removed, signed in or signed out (a turn refused for auth too) changes its row right away
   (`usage::login_profiles_changed`), and a new row is read without waiting for the poll; so is a default login that
   has no reading yet. The default logins' names follow each sign-in refresh.
-- **How they're read:** the same local reading as the default login, with the agent's own variable pointing its CLI at
-  the profile's folder (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under
-  `CODEX_HOME`, and for Antigravity `agy usage --json` on a copy of the profile's CLI token, or the registry build's
-  `/usage` under `GEMINI_HOME` for a login only that build signed in ([Antigravity](#an-agents-own-slash-command)). The profile can't be removed while that check runs (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs on (the
-  status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). No provider API is called. The other agents'
-  accounts list with **No reading yet**.
+- **How they're read:** the same reading as the default login, with the profile's folder in the agent's own variable
+  (`Reader::read_profile`): `claude -p /usage` under `CLAUDE_CONFIG_DIR`, `codex app-server` under `CODEX_HOME`,
+  Devin's saved credential under `XDG_DATA_HOME`, and for Antigravity `agy usage --json` on a copy of the profile's
+  CLI token, or the registry build's `/usage` under `GEMINI_HOME` for a login only that build signed in
+  ([Antigravity](#an-agents-own-slash-command)). The profile can't be removed while that check runs
+  (`login_profiles::hold`). Claude's status line and rate-limit events land on the row of the login their session runs
+  on (the status line hook sends `CODYNC_AGENT_ACCOUNT` as `?loginProfile=`). The host calls no provider API for
+  Claude, Codex or Antigravity; Devin makes the same account-service request as its default login, with the
+  profile's own token. The other agents' accounts list with **No reading yet**.
 - **A row with nothing read** says **No reading yet**; so does the default login when only an account has numbers,
   and the agent's row in the chooser while none of its logins has any.
 - **What goes by them:** the bot's [usage brakes](#usage-brakes) (`usage::above` past the bot's percent: a stale
@@ -152,6 +155,7 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 | Codex | the CLI's `account/rateLimits/read` ([Codex usage](marketplace.md#codex-usage)) | a real login |
 | Google Antigravity | `agy usage --json` (agy 1.5.22 or later) for a login `agy` signed in: a CLI token file, or the default login's OS keychain; the registry build's (`antigravity-acp`) `/usage` for a login only that build signed in, once it is downloaded (`agy acp` has none); else, for the default login, the running app's language server. Login profiles read the same way from their own folder, never from the app | a real login (default login: `agy usage` and ACP) |
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
+| Devin | the saved CLI login, then its account service ([Devin usage](marketplace.md#devin-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
 | Grok Build | the `x.ai/billing` ACP extension | the 1.0.75 binary's strings; no login |
@@ -183,7 +187,7 @@ The report is Markdown meant for people, so an update can change it; `parse` is 
 
 ### Failures
 
-`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
+`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot), read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), or ask Devin's account service, and for each login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Devin's `credentials` means its saved login can't be read in the shape the reader knows, and `request` means the service didn't answer or refused the request; neither category carries the token, address or response. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
 
 ### Copilot's log files
 
@@ -197,7 +201,7 @@ Only what's been looked at, as of 2026-11-06. None of these were run against a l
 |---|---|
 | Factory Droid, MiniMax Code, Gemini CLI | Plan limits exist, but only in the TUI. A PTY reader would type into it, where a command it doesn't know goes to the model. Never `gemini -p "/stats"`: that's a real turn. |
 | Qoder | `get_usage_info` is in a newer SDK than the registry's CLI, and starting it outside the SDK's daemon is unverified. |
-| Cline, Devin | Plan numbers only through their HTTP APIs. |
+| Cline | Plan numbers only through its HTTP API. |
 | CodeBuddy Code, WorkBuddy, Cortex Code | Nothing found outside their websites. Their bundles weren't searched in full. |
 | Qwen Code, Poolside, Pi, DeepSeek Harness, goose | Session tokens only, or bring-your-own-key with no plan. |
 | Doubao | No usage command in `doubao --help`. Plan numbers weren't searched beyond that. |

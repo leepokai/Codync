@@ -54,10 +54,11 @@ that isn't signed in to it; oh-my-pi keeps its logins in a database; Hermes buil
 Rules that hold for every agent:
 
 - **The agent signs in and out itself**, through its CLI or its ACP server. For an account, Codync never stores a
-  token, never uses one, and never asks the provider who it is: the name shown comes from the login's own files
-  (`.claude.json`, the ID token in `auth.json`, the claims of a saved ChatGPT token, `google_accounts.json`), or is
-  "Login profile 2" where they don't say. The user can name any login profile, the default one too
-  (`renameLoginProfile`).
+  token, never uses one to sign the agent in or out, and never asks the provider who it is: the name shown comes
+  from the login's own files (`.claude.json`, the ID token in `auth.json`, the claims of a saved ChatGPT token,
+  `google_accounts.json`), or is "Login profile 2" where they don't say. The user can name any login profile, the
+  default one too (`renameLoginProfile`). A usage reader that documents otherwise (Devin's) reads the login only for
+  that reading.
 - **One account is one slot.** Bots on the same account share it. A second copy of a login would sign the first one
   out when its token is renewed.
 - **`HOME` stays.** Replacing it would hide the Keychain and the logins of `git`, `ssh` and `gh`.
@@ -219,7 +220,8 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Not built
 
-- **Limits of an account** of an agent other than Claude Code, Codex and Google Antigravity: its row says **No reading yet**.
+- **Limits of an account** of an agent other than Claude Code, Codex, Google Antigravity and Devin: its row says **No reading yet**.
+- **Devin account profiles on Windows.** Devin account profiles are read on Unix through `XDG_DATA_HOME`; the Windows CLI keeps its login in `%APPDATA%` rather than following that variable, so a second Devin account cannot currently sign in there on Windows.
 - **A second real account on each agent.** Only Claude Code has had two accounts signed in at once here. The
   others are checked as far as the table says.
 - **Adopting a folder the user already has** (`~/.claude-work`) without a new sign-in.

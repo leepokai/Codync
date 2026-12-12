@@ -6,11 +6,14 @@ import { maestroSummary, playwrightSummary, withJobStatus } from './ci-e2e-summa
 const pass = maestroSummary('Android emulator · 1 of 6', [{ flow: 'a.yaml', ok: true, attempt: 1 }, { flow: 'b.yaml', ok: false, attempt: 1 }, { flow: 'b.yaml', ok: true, attempt: 2 }])
 assert.match(pass, /^### ✅ Android emulator · 1 of 6: 2 flows passed, 1 flaky\n/)
 assert.match(pass, /flaky\): `b\.yaml`/)
-const fail = maestroSummary('Android emulator · 3 of 6', [{ flow: 'a.yaml', ok: true }, { flow: 'tasks.yaml', ok: false }, { flow: 'tasks.yaml', ok: false }, { flow: 'c.yaml', ok: false, unreported: true }])
+const fail = maestroSummary('Android emulator · 3 of 6', [{ flow: 'a.yaml', ok: true }, { flow: 'tasks.yaml', ok: false }, { flow: 'tasks.yaml', ok: false }, { flow: 'c.yaml', ok: false, unreported: true }], 'android-e2e-shard-3')
 assert.match(fail, /^### ❌ Android emulator · 3 of 6: 2 of 3 flows failed\n/)
 assert.match(fail, /\| tasks \| `apps\/maestro\/tasks\.yaml` \|/)
 assert.match(fail, /\| c \(Maestro wrote no report\) \| `apps\/maestro\/c\.yaml` \|/)
 assert.doesNotMatch(fail, /\| a \|/)
+// The failure points at the job's own upload: the iPhone's is ios-e2e-shard-<shard>.
+assert.match(fail, /the job's `android-e2e-shard-3` artifact/)
+assert.match(maestroSummary('iPhone simulator · 2 of 5', [{ flow: 'tasks.yaml', ok: false }], 'ios-e2e-shard-2'), /the job's `ios-e2e-shard-2` artifact/)
 // No results: the shard stopped first (the emulator died, the job was cancelled).
 assert.match(maestroSummary('Android emulator · 2 of 6', []), /^### ⚠️ Android emulator · 2 of 6: no test results/)
 

@@ -59,8 +59,10 @@ SENSITIVE = (
 )
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main
-# (docs/guides/test-stack.md#phones-in-ci).
-RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "ios"), ("iOS e2e", "iphone-reconnect"))
+# (docs/guides/test-stack.md#phones-in-ci). A sharded job's checks are named "<job> · <i> of <n>" (SHARD): it has
+# passed once each of its n shards has.
+RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"))
+SHARD = re.compile(r"^(.+) · \d+ of (\d+)$")
 # A `fix:` title, whose Prove check must pass (prove.yml's own condition).
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")
 # What decides a Prove result: a pull request that edits any of it could write its own, so it is never `proven`.
@@ -154,8 +156,14 @@ def passed(rollup):
 
 def missing(rollup, base, title=""):
     """The checks a pull request into `base` needs that haven't passed yet ("workflow / job")."""
-    need = RELEASE_CHECKS if base == "main" else (("Prove", "prove"),) if FIX.match(title) else ()
-    return [f"{w} / {j}" for w, j in need if (w, j) not in passed(rollup)]
+    done = passed(rollup)
+    if base != "main":
+        return ["Prove / prove"] if FIX.match(title) and ("Prove", "prove") not in done else []
+    runs = [c for c in rollup if c.get("__typename") == "CheckRun"]
+    shards = {(c.get("workflowName"), m[1]): int(m[2]) for c in runs if (m := SHARD.match(c.get("name") or ""))}
+    names = [(w, [f"{j} · {i} of {shards[w, j]}" for i in range(1, shards[w, j] + 1)] if (w, j) in shards else [j])
+             for w, j in RELEASE_CHECKS]
+    return [f"{w} / {name}" for w, jobs in names for name in jobs if (w, name) not in done]
 
 
 def proven(rollup, paths):

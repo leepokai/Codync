@@ -46,12 +46,21 @@ assert gate.ci([greptile_check]) == ("pending", [])
 
 # A release pull request needs the iPhone's macOS checks passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
-ios = {**kit, "workflowName": "iOS e2e", "name": "ios"}
+shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
 reconnect = {**kit, "workflowName": "iOS e2e", "name": "iphone-reconnect"}
 assert gate.missing([ok], "dev") == []
-assert gate.missing([ok, kit, ios], "main") == ["iOS e2e / iphone-reconnect"]
-assert gate.missing([kit, ios, {**reconnect, "conclusion": "SKIPPED"}], "main") == ["iOS e2e / iphone-reconnect"]
-assert gate.missing([kit, ios, reconnect], "main") == []
+assert gate.missing([ok, kit, *shards], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, *shards, {**reconnect, "conclusion": "SKIPPED"}], "main") == ["iOS e2e / iphone-reconnect"]
+assert gate.missing([kit, *shards, reconnect], "main") == []
+# Every shard the names count must pass; none started yet is the job missing.
+running = {**shards[1], "status": "IN_PROGRESS", "conclusion": None}
+assert gate.missing([kit, shards[0], running, shards[2], reconnect], "main") == ["iOS e2e / iPhone simulator · 2 of 3"]
+assert gate.missing([kit, shards[0], reconnect], "main") == ["iOS e2e / iPhone simulator · 2 of 3",
+                                                             "iOS e2e / iPhone simulator · 3 of 3"]
+assert gate.missing([kit, reconnect], "main") == ["iOS e2e / iPhone simulator"]
+# The same name in another workflow doesn't count.
+assert gate.missing([kit, *[{**s, "workflowName": "Other"} for s in shards], reconnect], "main") == [
+    "iOS e2e / iPhone simulator"]
 
 # A fix into dev needs its Prove check; only its `proven` job, on a PR that leaves the check alone, counts as proof.
 prove = {**kit, "workflowName": "Prove", "name": "prove"}
@@ -109,7 +118,7 @@ def decided(**change):
 
 
 assert decided() == (True, True, 0)
-assert decided(missing=["iOS e2e / ios"]) == (False, False, 2)
+assert decided(missing=["iOS e2e / iPhone simulator · 1 of 3"]) == (False, False, 2)
 assert decided(greptile={"score": 3, "commit": head, "current": True}) == (False, True, 1)
 assert decided(min_score=5) == (False, True, 1)
 assert decided(min_score=5, greptile={"score": 5, "commit": head, "current": True}) == (True, True, 0)

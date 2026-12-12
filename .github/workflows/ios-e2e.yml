@@ -3,9 +3,9 @@ name: iOS e2e
 # The iPhone app's end-to-end tests on macOS runners (docs/guides/test-stack.md#phones-in-ci): every Maestro flow CI
 # can run on a simulator, and the reconnect test. Only on release pull requests (dev into main) and every night on dev:
 # a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os),
-# so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires both jobs on a
-# pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this file: a schedule only runs from the
-# default branch (`main`), which doesn't have this file until the next release.
+# so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires every simulator
+# shard and the reconnect test on a pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this
+# file: a schedule only runs from the default branch (`main`), which doesn't have this file until the next release.
 on:
   pull_request:
     branches: [main]
@@ -30,16 +30,14 @@ env:
   MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
 
 jobs:
-  ios:
+  # The app and the host are built once, side by side, for every simulator job: each shard building its own took
+  # about 35 minutes of a macOS runner before its first flow. The shards test the commit the app was built from.
+  ios-app:
     # Xcode 27: the Swift 6.3 compiler on macos-26 (Xcode 26.6) crashes on ComputersView.swift.
     runs-on: xcode-27
-    permissions:
-      contents: read
-      pull-requests: read
-    # The app builds in about 25 minutes and the host, without a cache, in 20; then every flow, on one simulator. The
-    # first full run (2026-12-12) was still running them at the old 4 hours and the cancelled job's log was lost, so
-    # the flows get a step limit of their own, which ends the step with its log and artifacts, inside GitHub's 6 hours.
-    timeout-minutes: 360
+    timeout-minutes: 45
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
@@ -47,25 +45,38 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
-      - name: Boot a simulator
-        # tools/maestro-run.mjs looks for the booted `Codync <checkout folder>`.
+      # Built for the shards' simulator model (not booted here), so only its architecture is compiled; tar keeps the
+      # bundle's symlinks and executable bits, which an artifact alone loses.
+      - name: Build the app
         run: |
-          DEVICE=$(xcrun simctl create "Codync $(basename "$PWD")" "iPhone 17")
-          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$DEVICE" -b
-      - name: Build and install the app
-        run: |
+          DEVICE=$(xcrun simctl create "Codync build" "iPhone 17")
           xcodegen generate --spec apps/project.yml
           xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
             -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
           app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
-          xcrun simctl install "$DEVICE" "$app"
+          tar -C "$(dirname "$app")" -cf "$RUNNER_TEMP/ios-app.tar" "$(basename "$app")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-e2e-app
+          path: ${{ runner.temp }}/ios-app.tar
+          if-no-files-found: error
+          # "Re-run failed jobs" reruns a simulator job on it within a week.
+          retention-days: 7
+
+  # The macOS debug host the shards pair with (tools/ci-e2e-host.sh then skips its own build).
+  ios-host:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
@@ -75,6 +86,60 @@ jobs:
           shared-key: mobile-e2e-macos
           # Saved at night, on the default branch, where a release pull request can read it.
           save-if: ${{ github.event_name == 'schedule' }}
+      - name: Build the host
+        working-directory: host
+        run: cargo build --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-e2e-host
+          path: host/target/debug/codync-host
+          if-no-files-found: error
+          retention-days: 7
+
+  iphone:
+    # "iPhone simulator · 2 of 5" on the checks page; tools/pr-gate.py requires every shard on a release pull request.
+    name: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+    needs: [ios-app, ios-host]
+    runs-on: xcode-27
+    permissions:
+      contents: read
+      pull-requests: read
+    # 35 to 40 minutes of flows per shard on 2026-12-12's timings (the whole suite ran past 280 minutes on one
+    # simulator), more when the app freezes and failed flows run twice.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Five, for about 45 minutes a shard: each one more adds only its setup (about 8 minutes: the simulator, the
+        # stand-ins' tools), and macOS jobs run only on release pull requests and at night.
+        shard: [1, 2, 3, 4, 5]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.ios-app.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-e2e-app
+          path: ${{ runner.temp }}
+      # Where tools/ci-e2e-host.sh and ci-e2e-pair.sh run it from; it then skips its own build.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-e2e-host
+          path: host/target/debug
+      - name: Boot a simulator and install the app
+        # tools/maestro-run.mjs looks for the booted `Codync <checkout folder>`.
+        run: |
+          DEVICE=$(xcrun simctl create "Codync $(basename "$PWD")" "iPhone 17")
+          xcrun simctl bootstatus "$DEVICE" -b
+          mkdir "$RUNNER_TEMP/app"
+          tar -C "$RUNNER_TEMP/app" -xf "$RUNNER_TEMP/ios-app.tar"
+          xcrun simctl install "$DEVICE" "$(find "$RUNNER_TEMP/app" -maxdepth 1 -name '*.app' | head -1)"
       # What the stand-in screen helper needs (remote-screen.yaml): ffmpeg, and werift from apps/desktop's packages
       # (no install scripts: Electron's download isn't needed).
       - name: Install the stand-ins' tools
@@ -85,20 +150,34 @@ jobs:
         env:
           # The host looks up a thread's pull request with gh (thread-pr.yaml); read-only, for this job only.
           GH_TOKEN: ${{ github.token }}
-        run: tools/ci-e2e-host.sh
+        run: |
+          chmod +x host/target/debug/codync-host
+          tools/ci-e2e-host.sh
       - name: Install Maestro
         run: |
           curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
           echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-      - name: Every flow CI can run, on the simulator
-        timeout-minutes: 280
-        run: tools/ci-e2e-flows.sh --all
+      # A step limit of its own, inside the job's, so a run that goes long still ends with its summary and artifacts.
+      - name: Flows on the simulator
+        timeout-minutes: 90
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: tools/ci-e2e-flows.sh --all --shard "$SHARD" --results "$RUNNER_TEMP/maestro-results.jsonl"
+      # The failed flows on the checks page, without opening the log; also when the job was cut off.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
+          JOB_STATUS: ${{ job.status }}
+          ARTIFACT: ios-e2e-shard-${{ matrix.shard }}
+        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !success() }}
         with:
-          name: ios-e2e
+          name: ios-e2e-shard-${{ matrix.shard }}
+          # Maestro's report per flow (its commands, the screen when one failed) and the host's log.
           path: |
             ~/.maestro/tests
             ~/.codync-dev-*/host.log

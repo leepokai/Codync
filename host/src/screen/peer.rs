@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Why a peer was refused, as `screen_peer_refused` reports it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     /// The kernel couldn't say who the peer is (it may have quit already).

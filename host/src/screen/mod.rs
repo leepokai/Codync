@@ -203,6 +203,9 @@ pub struct Screen {
     /// Reports a refused peer (`screen_peer_refused`); set by [`serve_helpers`].
     #[cfg(unix)]
     on_refused: std::sync::OnceLock<RefusalReport>,
+    /// The peers this host refused, by reason, so a retrying one is reported now and then.
+    #[cfg(unix)]
+    refusals: Mutex<HashMap<peer::Refusal, helper::RefusalTally>>,
 }
 
 impl Screen {
@@ -223,6 +226,8 @@ impl Screen {
             helper_pid: std::sync::atomic::AtomicU32::new(0),
             #[cfg(unix)]
             on_refused: std::sync::OnceLock::new(),
+            #[cfg(unix)]
+            refusals: Mutex::default(),
         }
     }
 

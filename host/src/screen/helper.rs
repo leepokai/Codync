@@ -74,6 +74,20 @@ pub enum PeerSide {
     Helper,
 }
 
+/// How often the host logs and reports one kind of refused peer: a process that retries every few
+/// seconds (a helper left over from another build) would otherwise fill the log and analytics.
+#[cfg(unix)]
+const REFUSAL_REPORT_EVERY: Duration = Duration::from_mins(10);
+
+/// The peers refused for one reason.
+#[cfg(unix)]
+#[derive(Default)]
+pub(super) struct RefusalTally {
+    /// Refused since the last report.
+    unreported: u64,
+    reported: Option<std::time::Instant>,
+}
+
 /// Accepts screen helpers on `~/.codync/screen.sock`. The newest connection that passes
 /// [`super::peer`]'s check wins; one that fails is closed unread and never displaces the current helper.
 #[cfg(unix)]
@@ -117,7 +131,7 @@ pub async fn serve_helpers(hub: Arc<crate::hub::Hub>) {
                 let checked = if unverified { Ok(()) } else { super::peer::check_helper(&stream, spawned) };
                 match checked {
                     Ok(()) => drop(tokio::spawn(run_link(screen.clone(), stream))),
-                    Err(reason) => screen.refused(PeerSide::Host, reason),
+                    Err(reason) => screen.refused(reason),
                 }
             }
             Err(error) => {
@@ -408,10 +422,22 @@ fn tune(screen: Arc<Screen>, link: Arc<Link>, session: String, previous: Profile
 
 #[cfg(unix)]
 impl Screen {
-    /// A peer this host refused: logged, and reported.
-    fn refused(&self, side: PeerSide, reason: super::peer::Refusal) {
-        tracing::warn!(?reason, "refused a process on screen.sock that isn't Codync's screen helper");
-        self.report_refusal(side, reason, 1);
+    /// A peer this host refused: logged and reported, the first right away and then the count since,
+    /// at most once per [`REFUSAL_REPORT_EVERY`] for each reason (refusals after the last report of a
+    /// burst go uncounted).
+    fn refused(&self, reason: super::peer::Refusal) {
+        let count = {
+            let mut tallies = self.refusals.locked();
+            let tally = tallies.entry(reason).or_default();
+            tally.unreported += 1;
+            if tally.reported.is_some_and(|at| at.elapsed() < REFUSAL_REPORT_EVERY) {
+                return;
+            }
+            tally.reported = Some(std::time::Instant::now());
+            std::mem::take(&mut tally.unreported)
+        };
+        tracing::warn!(?reason, count, "refused a process on screen.sock that isn't Codync's screen helper");
+        self.report_refusal(PeerSide::Host, reason, count);
     }
 
     fn report_refusal(&self, side: PeerSide, reason: super::peer::Refusal, count: u64) {

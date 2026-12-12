@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
+import { BOT_LEVELS } from '@shared/alerts'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
 import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
-import { CardSection, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
+import { CardSection, ChoicePicker, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
@@ -297,6 +298,15 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
 
         <CardSection title="Activity" fold="bot.activity">
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />
+          {(draft.notify ?? true) && store.notificationLevels ? (
+            <ValueRow label="Notification level">
+              <ChoicePicker
+                selection={draft.notificationLevel ?? 'follow'}
+                options={BOT_LEVELS}
+                onChange={(level) => set('notificationLevel', level === 'follow' ? null : level)}
+              />
+            </ValueRow>
+          ) : null}
           {store.screen && !inspector ? (
             <SwitchRow
               title="Use the computer"

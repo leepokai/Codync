@@ -8,7 +8,7 @@ use super::{Actor, NoticeStyle};
 use crate::agent::login_profiles::Login;
 use crate::analytics::{self, Event};
 use crate::market::agent_sign_in;
-use crate::remote::push::{self, AlertKind};
+use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{Lane, now_ms};
 use serde_json::json;
 use std::time::Duration;
@@ -114,6 +114,7 @@ impl Actor {
                 &title,
                 &held.needs().unwrap_or_default(),
                 AlertKind::NeedsInput,
+                AlertSource::Card,
                 None,
             );
         }

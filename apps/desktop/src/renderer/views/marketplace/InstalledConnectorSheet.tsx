@@ -5,10 +5,11 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
+import { useModel } from '../../lib/observable'
 import { fill } from '@shared/fill'
 import { ConnectorCredentialEditor } from './CredentialsView'
-import { installedStatus, lastError, reconnectAction, signInLabel, sourceLabel, type InstalledStatus } from './installed-connector'
-import { errorText, market, needsReconnect, type ConnectorDetails, type InstalledConnector } from './market-models'
+import { signInLabel, sourceLabel, type InstalledStatus } from './installed-connector'
+import type { ConnectorDetails, InstalledConnector } from './market-models'
 import { AppLogo, ErrorText, FormSheet, ServiceLogo } from './pieces'
 import { usePlugins } from './plugins'
 
@@ -25,53 +26,19 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
   const store = useStore()
   const tr = useTr()
   const plugins = usePlugins(store)
-  const [details, setDetails] = useState<ConnectorDetails | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [replacingKey, setReplacingKey] = useState(false)
+  const [model] = useState(() => plugins.connectorPage(connector))
+  const page = useModel(model)
   const [removing, setRemoving] = useState(false)
-  // The listing as it is now, so a Reconnect done here shows at once.
-  const current = plugins.installedConnectors.find((c) => c.id === connector.id) ?? connector
-
-  const load = async () => {
-    setLoading(true)
-    try {
-      const loaded = await market.connectorDetails(await store.ready(), connector.id)
-      setDetails(loaded)
-      // Its check may have just recorded a refused key: the library's row follows.
-      if (loaded.needsReconnect !== needsReconnect(current)) void plugins.refresh()
-    } catch (e) {
-      setError(errorText(e))
-    }
-    setLoading(false)
-  }
-
-  const reconnect = async () => {
-    const action = reconnectAction(current, details)
-    if (action === 'replaceKey') return setReplacingKey(true)
-    setBusy(true)
-    setError(null)
-    try {
-      if (action === 'signIn' && !(await plugins.signIn(connector.id))) return
-      await plugins.refresh()
-      await load()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   useEffect(() => {
     // The row's Reconnect starts once the page has its check: a key editor opened as this page mounts closes at once.
-    void load().then(() => (startReconnect ? reconnect() : undefined))
+    void page.load().then(() => (startReconnect ? page.reconnect() : undefined))
     // Once, as it opens.
   }, [])
 
-  const status = installedStatus(current, details, loading)
+  const { current, details, busy, status } = page
   const [head, detail] = statusLines(status, tr)
-  const errorLine = lastError(details)
+  const errorLine = page.lastError
   return (
     <SheetPage className="connector-detail">
       <ModalHeader title="" />
@@ -87,12 +54,12 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
               <Text weight="medium" tone="text">{head}</Text>
               {detail ? <Text size="callout" tone="secondary">{detail}</Text> : null}
             </VStack>
-            {busy ? <Spinner /> : status.kind === 'reconnect' ? <Button onClick={() => void reconnect()}>{tr(reconnectLabel(current, details))}</Button> : null}
+            {busy ? <Spinner /> : status.kind === 'reconnect' ? <Button onClick={() => void page.reconnect()}>{tr(page.action === 'checkAgain' ? 'Check again' : 'Reconnect')}</Button> : null}
           </HStack>
-          {error ? <ErrorText text={error} /> : null}
+          {page.actionError ? <ErrorText text={page.actionError} /> : null}
         </CardSection>
         {details ? <SetupSection details={details} /> : null}
-        <ToolsSection details={details} loading={loading} />
+        <ToolsSection details={details} loading={page.loading} />
         {errorLine ? (
           <CardSection title="Last error">
             <Text size="callout" tone="secondary" className="connector-error">{errorLine}</Text>
@@ -109,21 +76,12 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
         actions={[{ title: 'Remove', destructive: true, action: onRemove }]}
         onClose={() => setRemoving(false)}
       />
-      <FormSheet open={replacingKey} onClose={() => setReplacingKey(false)}>
-        {replacingKey ? (
-          <ConnectorCredentialEditor
-            connector={current}
-            onSaved={() => void plugins.refresh().then(load)}
-          />
-        ) : null}
+      <FormSheet open={page.replacingKey} onClose={() => page.closeKeyEditor()}>
+        {page.replacingKey ? <ConnectorCredentialEditor connector={current} onSaved={() => void page.keySaved()} /> : null}
       </FormSheet>
     </SheetPage>
   )
 }
-
-/** The Reconnect button's words: a connector with nothing to re-enter is only checked again. */
-const reconnectLabel = (c: InstalledConnector, details: ConnectorDetails | null) =>
-  reconnectAction(c, details) === 'checkAgain' ? 'Check again' : 'Reconnect'
 
 function statusLines(status: InstalledStatus, tr: (s: string) => string): [string, string | null] {
   switch (status.kind) {

@@ -17,15 +17,16 @@ export const SIGN_IN_ENDED = 'The sign-in ended. Reconnect so bots can use it.'
 
 /**
  * `details` once it loaded, else the listing `c` (which has no tools check): Reconnect when its sign-in ended or its
- * server refused the key, a problem when its last connection or the page's own check failed.
+ * server refused the key, a problem when its last connection, the page's own check or its request
+ * (`requestError`) failed.
  */
-export function installedStatus(c: InstalledConnector, details: ConnectorDetails | null, loading: boolean): InstalledStatus {
+export function installedStatus(c: InstalledConnector, details: ConnectorDetails | null, loading: boolean, requestError: string | null = null): InstalledStatus {
   const needsReconnect = details?.needsReconnect ?? listedNeedsReconnect(c)
   const health = details ? details.health : c.health
   if (needsReconnect) return { kind: 'reconnect', detail: health?.error ?? SIGN_IN_ENDED }
   if (loading && !details) return { kind: 'checking' }
   const error = health?.state === 'failed' ? health.error : null
-  const problem = details?.error ?? error
+  const problem = details?.error ?? requestError ?? error
   if (problem) return { kind: 'problem', detail: problem }
   return { kind: 'connected' }
 }

@@ -16,6 +16,7 @@ test('a key the server refused reads Reconnect, not healthy', () => {
 })
 
 test('the card checks, then says what the check found', () => {
+  assert.deepEqual(installedStatus(listed(), null, false, 'unknown method'), { kind: 'problem', detail: 'unknown method' }, 'a failed request is no Connected')
   assert.deepEqual(installedStatus(listed(), null, true), { kind: 'checking' })
   assert.deepEqual(installedStatus(listed(), page(), false), { kind: 'connected' })
   assert.deepEqual(installedStatus(listed(), page({ error: 'Connector setup timed out.', toolCount: null }), false), { kind: 'problem', detail: 'Connector setup timed out.' })

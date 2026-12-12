@@ -59,6 +59,12 @@ export interface ConnectorDetails {
 
 export const needsSignIn = (c: InstalledConnector) => c.auth === 'signedOut'
 
+/**
+ * A sign-in just started has finished: signed in, and no longer refused (the host clears that when a sign-in lands).
+ * A connector still signed in but refused would otherwise read finished before its new sign-in did.
+ */
+export const signInFinished = (c: InstalledConnector | undefined) => c?.auth === 'signedIn' && c.needsReconnect !== true
+
 /** Reconnect: its sign-in ended or its server refused the key (a host without `needsReconnect`: signed out). */
 export const needsReconnect = (c: InstalledConnector) => c.needsReconnect ?? needsSignIn(c)
 

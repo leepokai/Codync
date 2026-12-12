@@ -139,6 +139,10 @@ impl Actor {
     }
 
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
+    ///
+    /// `pause_epoch` is the generation this work was admitted under. A read here would compare the epoch with
+    /// itself: a pause and a resume during setup would both be invisible. The caller passes a fresh read only
+    /// when it is deciding now (a resume, a compaction, a task report).
     pub(super) async fn start_turn(
         &mut self,
         lane: Lane,
@@ -146,6 +150,7 @@ impl Actor {
         text: &str,
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
+        pause_epoch: u64,
     ) -> Result<()> {
         self.begin_task_source();
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
@@ -162,6 +167,8 @@ impl Actor {
         }
         self.lane = lane.clone();
         self.turn = Some(turn);
+        // The generation this turn was admitted under. A later pause notice compares against it.
+        self.turn_epoch = Some(pause_epoch);
         // Only the user's own words feed memory: not another bot's, a room's or a routine's.
         let from_user = !hidden && self.source() == TurnSource::User;
         // A group chat's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
@@ -177,11 +184,14 @@ impl Actor {
         if hidden {
             self.hidden_turn();
         } else {
-            self.relay_turn(&lane, entry_ids, text).await;
+            self.relay_turn(&lane, entry_ids, text, pause_epoch).await;
         }
         // A reply turn is marked only once its prompt is out and its replies are relayed (`queue`): a restart before
         // that sends them again from their notices, and resuming as well would hand them over twice.
         self.set_inflight(self.resumes() && self.reply_hops.is_none());
+        // The restart mark is saved. This turn has not returned to the command loop, so a pause
+        // notification stays unread and a crash leaves the mark set.
+        super::race_gate::wait("after_inflight_marked").await;
         // A message the host wrote in the user's place (`from: host`) isn't the user asking.
         let typed = |id: &&String| self.hub.store.entry(id).is_some_and(|e| e.data["from"] != "host");
         let message = if from_user { entry_ids.iter().rev().find(typed).cloned() } else { None };
@@ -309,8 +319,30 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
-        // Written before this returns, so a Stop right after is sent after the prompt.
-        let answer = acp.session(&sid).prompt(prompt).await?;
+        // Admission is the last gate before the prompt. A pause that began during session setup has closed it, and
+        // one that begins after this point waits until the prompt has reached the agent before it returns.
+        super::race_gate::wait("before_prompt_admission").await;
+        let admission = self
+            .hub
+            .pause
+            .admit_prompt(self.cfg.owner(), pause_epoch)
+            .ok_or_else(|| anyhow!(super::PAUSED_BEFORE_PROMPT))?;
+        // Written before this returns, so a Stop right after is sent after the prompt. A broken pipe must not
+        // strand the actor and every later pause behind this admitted write.
+        let written = tokio::time::timeout(crate::hub::PROMPT_WRITE_TIMEOUT, acp.session(&sid).prompt(prompt)).await;
+        let Ok(answer) = written else {
+            if let Some(conn) = self.conn.take() {
+                conn.acp.kill().await;
+            } else {
+                acp.kill().await;
+            }
+            return Err(anyhow!(
+                "the agent didn't accept the prompt within {}s",
+                crate::hub::PROMPT_WRITE_TIMEOUT.as_secs()
+            ));
+        };
+        let answer = answer?;
+        drop(admission);
         self.prompt_id = Some(answer.id());
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
@@ -512,7 +544,7 @@ impl Actor {
             // Stop or Remove since took it back).
             _ if self.stop_requested
                 && self.stopped_for_message
-                && self.queue.iter().any(|q| matches!(q, Queued::User { .. })) => {}
+                && self.queue.iter().any(|q| matches!(&q.item, Queued::User { .. })) => {}
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
             (_, "cancelled") | (Err(_), _) => self.stop_notice("Stopped.", "cancelled"),
             (Ok(_), _) if self.stop_requested => self.stop_notice("Stopped.", "cancelled"),
@@ -626,7 +658,7 @@ impl Actor {
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
         // A room turn's news comes from the group once the room is done (see `group`).
-        let more = self.queue.iter().any(|q| matches!(q, Queued::User { .. }));
+        let more = self.queue.iter().any(|q| matches!(&q.item, Queued::User { .. }));
         // It held back its only answer, a reaction: it said nothing, so there is nothing to tell either.
         let held_back = final_text.is_none() && matches!(reacted, Reacted::Refused);
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.

@@ -134,6 +134,15 @@ def log(name, value):
 def new_session():
     global count
     count += 1
+    # A test can hold session setup open by putting `setup-barrier` in the folder: this says when it is waiting and
+    # goes on once the file is gone.
+    barrier = pathlib.Path("setup-barrier")
+    if barrier.exists():
+        waiting = pathlib.Path("setup-barrier-waiting")
+        waiting.write_text("", encoding="utf-8")
+        while barrier.exists() and not cancel.wait(0.01):
+            pass
+        waiting.unlink(missing_ok=True)
     return f"s{os.getpid()}-{count}"
 
 
@@ -544,8 +553,14 @@ def answer(text, session):
         return elsewhere("Request", text)
     command = re.search(r"^(ADD|STEER|TELL|ANSWER|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
+        # A user message can hold this turn open (`HOLD:<name>`), the way a routine brief does,
+        # so a test can queue more work behind it. No `HOLD:` and this returns at once.
+        # A reply turn quotes the request, which may itself say HOLD:. The profile mentions the
+        # reply header without a request id, so only a real reply is skipped.
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
-        hold(text, "PAUSE")
+        if not re.search(r"replied to your message_bot request [0-9a-f]{8}-", text):
+            hold(text)
+            hold(text, "PAUSE")
         # A tag's own lines (Codync's `<codync_note>` around a resume) aren't words.
         words = [line for line in text.strip().splitlines() if not re.fullmatch(r"</?[a-z_]+( [^>]*)?>", line)]
         return "reply: " + words[-1]
@@ -682,6 +697,7 @@ for line in sys.stdin:
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).
         text = check(params["prompt"][0]["text"])
+        log("steering.jsonl", {"text": text})
         if asked_of(text):
             threading.Thread(target=answer_asked, args=(params["sessionId"], asked_of(text)), daemon=True).start()
         else:

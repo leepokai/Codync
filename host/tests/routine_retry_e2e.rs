@@ -144,6 +144,11 @@ async fn a_session_cut_short_by_the_time_limit_is_not_left_open() {
     // Past the moment the agent would have opened it.
     tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(agent_events(&host, &bot, "late"), 0, "the agent opened a session the host never learned of");
+    // The next run pays a cold process start inside the same limit: 2 s is enough for a start on a Mac, not on a
+    // loaded Windows runner, so only the retry gets headroom.
+    let longer = json!({"id": id, "botId": bot, "name": "slow", "instruction": "slow start",
+        "triggers": [{"type": "webhook"}], "timeoutSeconds": 30});
+    host.call("saveRoutine", longer).await;
     let retried = host.call("retryRoutineRun", json!({"botId": bot, "runId": failed["id"]})).await;
     assert_eq!(run(&host, &bot, &id, "succeeded").await["id"], retried["run"]["id"]);
 }

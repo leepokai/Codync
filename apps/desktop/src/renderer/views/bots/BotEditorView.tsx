@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
-import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
+import { draftOf, isGroup, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -296,6 +296,17 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         {saved ? <LimitsSection draft={draft} saved={saved} set={set} /> : null}
 
         <CardSection title="Activity" fold="bot.activity">
+          {/* From a host that has it, and not for a group: a group has no agent to pause. The switch is the pause
+              itself (`setPaused`, as the row menu is), not part of the profile: a whole-row save must never carry a
+              flag built from a snapshot another device has moved past. */}
+          {saved && store.hasBotPause && !isGroup(saved) ? (
+            <SwitchRow
+              title="Paused"
+              detail="It answers nothing and spends nothing until you resume it: new messages are refused, and its queued routine runs are cancelled."
+              on={saved.paused}
+              onChange={(on) => store.setPaused(saved, on)}
+            />
+          ) : null}
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />
           {store.screen && !inspector ? (
             <SwitchRow
@@ -317,7 +328,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {[...store.bots.values()].some((b) => b.manageTeam !== null) ? (
             <SwitchRow
               title="Manage the team"
-              detail="Let this bot create bots and change any bot's setup, its own included. The bots it creates can too."
+              detail="Let this bot create bots, change any bot's setup including its model and fallbacks, and pause or resume it. The bots it creates can too."
               on={draft.manageTeam ?? false}
               onChange={(on) => set('manageTeam', on)}
             />

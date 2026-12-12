@@ -50,3 +50,41 @@ impl Hub {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use crate::remote::identity::Identity;
+    use crate::store::Store;
+    use serde_json::json;
+
+    /// A lead change rewrites whole rows (the lead flag is one field): a pause saved before it must survive, in the
+    /// store and at the gate, or picking a lead would unpause a bot and let it spend.
+    #[test]
+    fn a_lead_change_keeps_a_newer_pause() {
+        let dir = std::env::temp_dir().join(format!("codync-lead-pause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        for (id, lead) in [("a", true), ("b", false)] {
+            let cfg: BotConfig = serde_json::from_value(json!({
+                "id": id, "name": id, "backend": "claude", "cwd": dir.to_string_lossy(), "lead": lead,
+            }))
+            .unwrap();
+            store.save_bot(&cfg).unwrap();
+        }
+        let hub = Hub::new(store, "lead-pause".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        // Pause "a" the way a pause does: the flag saved, then the gate closed.
+        let mut paused = hub.store.bot("a").unwrap().unwrap().config;
+        paused.paused = true;
+        hub.store.save_bot(&paused).unwrap();
+        hub.pause.block("a");
+        assert!(hub.paused("a") && hub.pause.blocked("a"), "paused before the lead change");
+
+        hub.make_lead("b").unwrap();
+
+        assert!(hub.store.bot("a").unwrap().unwrap().config.paused, "the whole-row save kept the newer pause");
+        assert!(hub.paused("a") && hub.pause.blocked("a"), "and the gate is still closed");
+        assert!(!hub.store.bot("b").unwrap().unwrap().config.paused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

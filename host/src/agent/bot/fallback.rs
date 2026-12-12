@@ -58,6 +58,8 @@ struct Attempt {
     lane: Lane,
     entries: Vec<String>,
     text: String,
+    /// The generation the turn was admitted under. A retry uses this, not a generation read when the next agent starts.
+    epoch: u64,
 }
 
 /// The running turn's place in the chain.
@@ -189,7 +191,7 @@ impl Actor {
     }
 
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
-    pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
+    pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str, epoch: u64) {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: the agents they already failed on stay passed.
             self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
@@ -200,7 +202,10 @@ impl Actor {
         }
         self.relay.new_attempt();
         self.relay.line = None;
-        self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
+        self.relay.carried = None;
+        self.relay.handing_off = false;
+        self.relay.attempt =
+            Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned(), epoch });
         let now = now_ms();
         let target = self.pick_step(now);
         self.left_signed_out_before(target, now);
@@ -633,8 +638,17 @@ impl Actor {
             self.relay.stopped = Some((reason, rest.map(|r| r.until)));
             self.close_attempt(true);
             self.relay.retrying = true;
-            match self.start_turn(attempt.lane.clone(), &attempt.entries, &attempt.text, false, done_tx).await {
+            match self
+                .start_turn(attempt.lane.clone(), &attempt.entries, &attempt.text, false, done_tx, attempt.epoch)
+                .await
+            {
                 Ok(()) => return true,
+                Err(e) if e.to_string() == super::PAUSED_BEFORE_PROMPT => {
+                    // This attempt reached no agent, but an earlier one of the same turn did (`relay.failed`): the
+                    // request it carries may already have been worked on.
+                    self.start_paused(true);
+                    return true;
+                }
                 Err(e) => {
                     let Some(r) = fallback::reason::of(&e) else {
                         self.start_failed(&e);
@@ -765,9 +779,69 @@ impl Actor {
 
     /// A turn that couldn't start: on the next agent if one can take it, otherwise the failure as usual.
     pub(super) async fn start_error(&mut self, error: anyhow::Error, done_tx: &mpsc::UnboundedSender<Done>) {
+        // A pause is not a failing agent: no fallback may take the turn, since that would spend during the pause.
+        // The admission error stays authoritative even when a quick resume has already changed the current flag.
+        let refused = error.to_string() == super::PAUSED_BEFORE_PROMPT;
+        if refused || self.paused() || self.hub.pause.blocked(self.cfg.owner()) {
+            self.start_paused(refused);
+            return;
+        }
         if !self.fall_back(&error, done_tx).await {
             self.start_failed(&error);
         }
+    }
+
+    /// A turn whose setup outlived the start of a pause ended before any prompt: what it carried is refused as a
+    /// paused turn, not reported as an agent failure.
+    ///
+    /// `refused_before_prompt`: this attempt was refused at admission, the last gate before the prompt
+    /// (`Pause::admit_prompt`), so this attempt reached no agent. The request it carried hears that it never started
+    /// only when the whole turn is that: a turn with a failed earlier attempt (a fallback retry, `relay.failed`) may
+    /// have run there, and a turn whose start failed after its prompt was admitted may have reached the agent. Both
+    /// keep `complete_group`'s settlement: the request did not finish, and partial work may have happened.
+    fn start_paused(&mut self, refused_before_prompt: bool) {
+        if self.turn.is_some() {
+            self.report_turn(true, None, "paused");
+        }
+        if refused_before_prompt
+            && self.relay.failed.is_empty()
+            && let Some(id) = self.active_group.as_ref().and_then(|turn| turn.asked.request.clone())
+            && let Some(request) = self.hub.team.take(&id)
+        {
+            request.fail(&crate::chat::team::no_reply::not_started("this bot is paused"));
+        }
+        self.complete_group(Err(anyhow::anyhow!("this bot is paused")));
+        let mut told = !self.turn_entries.is_empty();
+        for id in std::mem::take(&mut self.turn_entries) {
+            if let Some(mut entry) = self.hub.store.entry(&id) {
+                entry.data["status"] = "cancelled".into();
+                self.hub.set_entry(&id, &entry.data);
+                told = true;
+            }
+        }
+        let goes_on = self.end_task(|| crate::chat::work::Outcome::Stopped);
+        self.relay.carried = None;
+        self.turn = None;
+        self.reply_hops = None;
+        self.end_host_turn(false);
+        crate::chat::memory::turns::drop_turn(&self.cfg.id);
+        self.set_inflight(false);
+        let needs = goes_on.as_ref().and_then(Held::needs);
+        self.hub.set_runtime(&self.id(), |runtime| {
+            runtime.status =
+                if needs.is_some() { crate::hub::BotStatus::NeedsYou } else { crate::hub::BotStatus::Idle };
+            runtime.activity = needs.unwrap_or_default();
+            runtime.started_at = None;
+            runtime.lane = None;
+            runtime.message = None;
+            runtime.session = None;
+        });
+        self.wait_for_sign_in(goes_on.as_ref());
+        self.hub.team.end_turn(&self.cfg.id);
+        if told {
+            self.add_between_turns(EntryKind::Notice, &json!({"text": super::PAUSED_NOTICE, "style": "info"}));
+        }
+        self.refuse_paused();
     }
 
     /// The agent answered a turn: whatever rest it had is over.

@@ -127,13 +127,21 @@ impl Actor {
         if self.conn.is_none() || !self.cfg.is_thread() {
             return;
         }
-        self.own_turn_due = None;
         if self.turn.is_some() {
+            self.own_turn_due = None;
             self.agent_turn = Some(AgentTurn::Joined(id));
             return;
         }
+        // Admission is already closed. Adopting this turn would record no generation and `reset_turn_state`
+        // would clear the stop, after the pause notice has already been handled. The caller cancels the agent.
+        // Begun while admission is open, the turn belongs to the generation now, as a prompt's turn does.
+        let Some(epoch) = self.begun_epoch() else {
+            return;
+        };
+        self.own_turn_due = None;
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
+        self.turn_epoch = Some(epoch);
         self.agent_turn = Some(AgentTurn::Own(id));
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
@@ -157,6 +165,21 @@ impl Actor {
             self.cfg.thread_of.as_deref().is_some_and(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id));
         let properties = json!({"agent": self.cfg.backend, "afterEnd": after_end});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
+    }
+
+    /// An agent turn that arrived while admission is closed is not a turn. Do not clear the pause or the stop.
+    pub(super) async fn refuse_unadmitted_agent_turn(&mut self) {
+        if self.turn.is_some() || self.agent_turn.is_some() {
+            return;
+        }
+        self.own_turn_due = None;
+        // Claim reported work before teardown, as a pause does, so `background_lost` does not settle it failed.
+        self.hub.set_runtime(&self.cfg.id, |r| r.background.clear());
+        self.kill_agent().await;
+        let owner = self.cfg.owner();
+        if self.cfg.is_thread() && work::thread_works(&self.hub.store, owner, &self.cfg.id) {
+            self.turn_over(work::Outcome::Stopped);
+        }
     }
 
     /// The turn the agent began by itself ended: the thread's turn ends as a prompt's does (`turn_ended`), with how

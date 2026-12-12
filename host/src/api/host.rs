@@ -138,8 +138,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "urls": tokio::task::spawn_blocking(move || crate::service::addresses(port)).await?,
                 "workflows": true,
             });
-            // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:
-            // the object above is as long as `json!` takes.
+            // This host honours `updateBot`'s `paused`. Set after the literal: with every app capability above, one
+            // more field in the `json!` expansion passes the compiler's recursion limit.
+            //
+            // The version in `Cargo.toml` is this host's real one, and the flag is what a client reads first: a
+            // build that carries the feature says so here, so a client never has to infer it from a version. A host
+            // that omits the field ignores `paused`, and the client shows no Pause for it.
+            hello["botPause"] = true.into();
+            // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart: the
+            // object above is as long as `json!` takes.
             hello["threadAgent"] = true.into();
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();

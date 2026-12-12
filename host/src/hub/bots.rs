@@ -4,26 +4,64 @@ use super::{Hub, patch, projects, sections, validate};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 impl Hub {
+    /// Whether `id` (a bot, or one of its threads) is paused: it answers nothing and spends nothing until it is
+    /// resumed. A thread stands for its bot's pause.
+    pub fn paused(&self, id: &str) -> bool {
+        let owner = if crate::store::is_side_id(id) {
+            self.store.bot(id).ok().flatten().filter(|b| !b.deleted).and_then(|b| b.config.thread_of)
+        } else {
+            Some(id.to_owned())
+        };
+        owner.is_some_and(|owner| {
+            self.store.bot(&owner).ok().flatten().filter(|b| !b.deleted).is_some_and(|b| b.config.paused)
+        })
+    }
+
     /// Makes `cfg` ready to save over `before` (none: a new bot). Called under `emit_lock`, with the save: its login
     /// profile can't be removed in between (`login_profiles::remove`).
     fn settle_config(&self, cfg: &mut BotConfig, before: Option<&BotConfig>) -> Result<()> {
+        // ponytail: validated under the lock, so a workspace folder on a hung network share (its `is_dir`)
+        // stalls every bot's events until it answers. Upgrade: build and validate outside the lock from a
+        // snapshot, then save under it only if the stored config is unchanged (compare the serialized configs,
+        // not rev), else retry.
+        self.check_config(cfg, before)?;
+        crate::agent::workspace::prepare(cfg)
+    }
+
+    /// What `settle_config` holds a change to before it prepares the workspace: the checks a save refuses on, with
+    /// nothing written and no folder made. A dry run calls this outside the lock.
+    fn check_config(&self, cfg: &mut BotConfig, before: Option<&BotConfig>) -> Result<()> {
         crate::agent::login_profiles::settle(&self.store, cfg)?;
         crate::agent::fallback::tidy(cfg);
         // A model picked for an agent the computer no longer has: nothing in the apps could clear it.
         cfg.dream_models.retain(|agent, _| codync_agent::backends::is_known(agent));
         cfg.section = sections::normalize_section(cfg.section.as_deref())?;
         projects::settle(cfg, before)?;
-        // ponytail: validated under the lock, so a workspace folder on a hung network share (its `is_dir`)
-        // stalls every bot's events until it answers. Upgrade: build and validate outside the lock from a
-        // snapshot, then save under it only if the stored config is unchanged (compare the serialized configs,
-        // not rev), else retry.
-        validate(cfg)?;
-        crate::agent::workspace::prepare(cfg)
+        validate(cfg)
+    }
+
+    /// The config `patch` would save over its bot, checked the way `update_bot` checks it, without saving, emitting
+    /// or preparing a workspace folder (`validateOnly` and `dryRun`).
+    pub(crate) fn preview_update(&self, patch: &Value) -> Result<BotConfig> {
+        let id = patch["id"].as_str().ok_or_else(|| anyhow!("id required"))?.to_owned();
+        let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+        let mut cfg = patch::patched(&row.config, patch)?;
+        if cfg.is_group() {
+            cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
+        }
+        // Only the host makes the box of threads without a bot (`chat::work::plain`).
+        cfg.plain = row.config.plain;
+        self.check_config(&mut cfg, Some(&row.config))?;
+        // A dry run doesn't make the folder `workspace::prepare` would: it only refuses an id that can't become one.
+        if !cfg.is_group() && cfg.cwd.is_empty() {
+            uuid::Uuid::parse_str(&cfg.id).context("invalid bot workspace id")?;
+        }
+        Ok(cfg)
     }
 
     pub fn create_bot(self: &Arc<Self>, cfg: BotConfig) -> Result<Value> {
@@ -52,6 +90,11 @@ impl Hub {
             }
         }
         let closed = !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread();
+        // A paused creation is one pause transaction: the flag is saved and admission closes before the transition
+        // ends, so a resume that runs meanwhile cannot unblock a bot this save then re-blocks, leaving the stored
+        // flag and the gate disagreeing. Taken before the save, like `update_bot`, and released before `start_actor`,
+        // which calls `spawn_bot` and that takes the transition itself.
+        let transition = (!cfg.is_group() && cfg.paused).then(|| self.pause.transition());
         {
             let _g = self.emit_lock.locked();
             self.settle_config(&mut cfg, None)?;
@@ -78,6 +121,13 @@ impl Hub {
             crate::network::publish(self);
         }
         if !cfg.is_group() {
+            // Created paused: the gate has to be closed before the actor can take a message, as `start` does for a
+            // bot paused before a restart. Otherwise a message to it is queued rather than refused, and runs (and
+            // spends) after the resume although it arrived during the pause.
+            if cfg.paused {
+                self.pause.block(&cfg.id);
+            }
+            drop(transition);
             self.start_actor(&cfg.id)?;
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }
@@ -99,6 +149,22 @@ impl Hub {
         check: impl FnOnce(&crate::store::BotRow) -> Result<()>,
     ) -> Result<Value> {
         let id = patch["id"].as_str().ok_or_else(|| anyhow!("id required"))?.to_owned();
+        // A pause and a resume are transactions: the older one finishes every effect before the newer one starts.
+        let transition = self.pause.transition();
+        // `paused` and kind change only in this function, which already holds the transition, so the wait is
+        // decided from the stored row. The merge happens after the wait and is what gets saved.
+        let pausing = {
+            let row = self.store.bot(&id)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            // A group has no actor and no admission of its own: its members take the work, so a flag on it would be
+            // saved and honoured by nothing. Refuse it rather than half-pause a room.
+            if row.config.is_group() && patch.get("paused").is_some() {
+                bail!("a group can't be paused: pause its members instead");
+            }
+            let asks_for_pause = patch.get("paused").and_then(Value::as_bool) == Some(true);
+            !row.config.is_group() && !row.config.paused && asks_for_pause
+        };
+        // Drain admitted writes before taking the event lock. Keep admission closed through the checked save.
+        let pending_pause = pausing.then(|| self.pause.prepare_pause(&id));
         // Read, check, merge and save under one lock: a section rename in between would otherwise be written back.
         let (before, cfg) = {
             let _g = self.emit_lock.locked();
@@ -119,6 +185,9 @@ impl Hub {
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;
+            if let Some(pause) = pending_pause {
+                pause.commit();
+            }
             (row.config, cfg)
         };
         projects::changed(self, &before.projects, &cfg.projects);
@@ -126,17 +195,34 @@ impl Hub {
             crate::chat::team::conversation::renamed(self, &id);
         }
         crate::agent::project_settings::offer(self, Some(&before), &cfg);
-        if let Some(open) = patch["reachableByAssistants"].as_bool() {
-            crate::access::set_open_to_cloud(&self.store, &id, open)?;
-            crate::access::api::applied(self);
-        } else {
-            crate::network::publish(self);
-        }
         // A bot taken out of a group loses its group chat there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
             crate::chat::group::chats::forget(self, &id, gone);
         }
         if !cfg.is_group() {
+            let pause_changed = before.paused != cfg.paused;
+            if pause_changed && !cfg.paused {
+                // Resume starts nothing from the pause: runs and due schedules that lived through it are discarded
+                // before admission opens. Routine work is held by the same transition while this runs.
+                if let Err(error) = self.routines.resume_after_pause(&self.store, &id) {
+                    tracing::error!(
+                        bot = %id, error = format!("{error:#}"),
+                        "couldn't settle a resumed bot's routine runs"
+                    );
+                }
+                self.pause.unblock(&id);
+            }
+            if pause_changed && cfg.paused {
+                // A pause reaches every worker, not only the bot's own actor: an active routine run (boxed or
+                // delivered by a webhook) is cancelled, and a request still waiting in the box is answered now.
+                if let Err(error) = self.routines.cancel_for_pause(&self.store, &id) {
+                    tracing::error!(
+                        bot = %id, error = format!("{error:#}"),
+                        "couldn't cancel a paused bot's routine runs"
+                    );
+                }
+                crate::chat::work::paused(self, &id);
+            }
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
                 crate::chat::memory::shared_switched(self, &cfg);
             }
@@ -165,10 +251,65 @@ impl Hub {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
-            self.reconfigure(&id, cfg)?;
+            // The successful save has published the generation these notices carry.
+            let pause_epoch = self.pause.epoch(&id);
+            if pause_changed {
+                // The flag reaches no actor in a config snapshot (`Cmd::Reconfigure`), only on the notice below: a
+                // snapshot built before this pause, or during it and delivered after the resume, cannot move it. So
+                // the bot's own actor is told here, as each live thread that reads its owner's pause (`Actor::paused`)
+                // is, so a running turn stops now too. The group chats count as well: a member's in-flight group turn
+                // is a turn of its group chat there, outside the box (`work::pause_targets`).
+                for thread in crate::chat::work::pause_targets(&self.store, &id) {
+                    if self.has_actor(&thread.id)
+                        && let Err(error) = self.send_cmd(&thread.id, Cmd::Paused { paused: cfg.paused, pause_epoch })
+                    {
+                        tracing::warn!(
+                            thread = %thread.id, error = format!("{error:#}"),
+                            "couldn't give a thread its bot's pause"
+                        );
+                    }
+                }
+            }
+            let paused = cfg.paused;
+            // An actor already running takes the snapshot, then the pause notice, while this transition is still
+            // held. A live bot with none is started only after the guard drops: `spawn_bot` takes that lock itself.
+            if self.has_actor(&id) {
+                self.send_cmd(&id, Cmd::Reconfigure(Box::new(cfg)))?;
+                if pause_changed {
+                    self.send_cmd(&id, Cmd::Paused { paused, pause_epoch })?;
+                }
+            } else {
+                drop(transition);
+                self.reconfigure(&id, cfg)?;
+                if pause_changed && self.has_actor(&id) {
+                    self.send_cmd(&id, Cmd::Paused { paused, pause_epoch })?;
+                }
+            }
+        }
+        // The access switch answers the Assistants page, so it is applied here, after the pause's own effects (the
+        // saved flag, the cancelled runs, the notices): `paused` is already saved by now, and this can fail (the
+        // table's 400-rule cap). The pause's effects must not be skipped by that failure, or a bot would read paused
+        // while its turns kept answering and spending.
+        //
+        // It is applied BEFORE the bot goes out because `reachableByAssistants` is read from this table
+        // (`hub::sync::bot_value`): a bot emitted first carries the switch's old value to every other client, which
+        // shows it reachable when it is not (or the reverse) until something else bumps its rev. The switch's error is
+        // still returned last, so a failed switch neither skips the pause nor keeps the paused bot from going out.
+        let switched = patch["reachableByAssistants"]
+            .as_bool()
+            .map(|open| crate::access::set_open_to_cloud(&self.store, &id, open));
+        if switched.as_ref().is_some_and(Result::is_ok) {
+            crate::access::api::applied(self);
         }
         self.emit_bot(&id);
         crate::usage::bots_changed(self);
+        // `access::api::applied` published the network with the new rules; every other case still publishes this save.
+        if !switched.as_ref().is_some_and(Result::is_ok) {
+            crate::network::publish(self);
+        }
+        if let Some(switched) = switched {
+            switched?;
+        }
         Ok(self.bot_value(&id).unwrap_or(Value::Null))
     }
 
@@ -195,7 +336,16 @@ impl Hub {
     /// Starts live bot `id`'s actor from its saved row, under `actors`, or hands a running one that row's config
     /// (another change started it meanwhile, maybe from an older save). Whether it started one: never for a deleted
     /// bot, nor once the host stops.
+    ///
+    /// The pause transition is taken **before** `actors`, never the other way round. `update_bot` holds that
+    /// transition for its whole save and reaches `actors` through a member taken out of a group
+    /// (`chat::group::chats::forget` → `delete_bot`); an actor started here used to hold `actors` and then wait for the
+    /// transition, so the two waited on each other and froze every later bot update and routine delivery until the
+    /// host restarted. Held together with `actors`, the startup pair and the registration have no pause in between.
+    /// No caller holds the transition when it reaches this: `create_bot` drops it first, and `update_bot` drops it
+    /// before `reconfigure`.
     fn start_actor(self: &Arc<Self>, id: &str) -> Result<bool> {
+        let _transition = self.pause.transition();
         let _actors = self.actors.locked();
         if self.is_stopping() {
             return Ok(false);
@@ -205,7 +355,9 @@ impl Hub {
             self.send_cmd(id, Cmd::Reconfigure(Box::new(row.config)))?;
             return Ok(false);
         }
-        self.spawn_bot(row.config);
+        // What `spawn_bot` reads under this same transition, taken here so `actors` is not held while waiting for it.
+        let startup = crate::agent::bot::startup_pair(self, &row.config);
+        self.spawn_bot_with(row.config, startup);
         Ok(true)
     }
 
@@ -294,16 +446,192 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hub::Hub;
+    use crate::remote::identity::Identity;
+    use crate::store::{BotConfig, Store};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    /// A pause waits out an admitted prompt write with `emit_lock` released, then reads and saves.
+    /// Two properties: the rename during that wait does not sit on the pause's lock, and the save
+    /// keeps the renamed section.
+    #[test]
+    fn a_section_rename_during_a_pause_wait_is_not_written_back() {
+        let dir = std::env::temp_dir().join(format!("codync-pause-rename-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.join("work");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "pause-rename".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": cwd, "section": "Old",
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+
+        let admitted = hub.pause.admit_prompt("b", hub.pause.epoch("b")).expect("the prompt is admitted");
+        let pausing = hub.clone();
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let handle = runtime.handle().clone();
+        let saved = std::thread::spawn(move || {
+            let _enter = handle.enter();
+            pausing.update_bot(&json!({"id": "b", "paused": true}))
+        });
+        let started = Instant::now();
+        while !hub.pause.blocked("b") {
+            assert!(started.elapsed() < Duration::from_secs(2), "the pause never closed admission");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Time only the rename, and only while the pause is still inside block(). The lock is free
+        // during that wait, so the rename returns at once. If the pause held emit_lock across the
+        // wait, this would sit until the admitted write was dropped.
+        let renaming = hub.clone();
+        let (finished, waited) = mpsc::channel();
+        let rename_thread = std::thread::spawn(move || {
+            let rename_started = Instant::now();
+            let result = renaming.rename_section("Old", Some("Kept"));
+            let _ = finished.send((rename_started.elapsed(), result));
+        });
+        let rename_finished = waited.recv_timeout(Duration::from_secs(1));
+        assert!(!saved.is_finished(), "the pause finished before the rename, so the timing says nothing");
+        drop(admitted);
+        let _ = rename_thread.join();
+        let (rename_wait, renamed) = rename_finished.expect("the rename waited on the pause's emit_lock");
+        renamed.expect("the section rename");
+        assert!(rename_wait < Duration::from_secs(1), "the rename waited on the pause's emit_lock ({rename_wait:?})");
+        let saved = saved.join().expect("the pause thread panicked");
+        saved.expect("a live bot with no actor is started");
+        assert!(hub.has_actor("b"), "the missing actor was started");
+        hub.stop_actor("b");
+        drop(runtime);
+        let row = hub.store.bot("b").unwrap().unwrap();
+        assert!(row.config.paused, "the pause was saved");
+        assert_eq!(
+            row.config.section.as_deref(),
+            Some("Kept"),
+            "the rename during the pause wait was written back over"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pause's effects must land even when another field of the same `updateBot` fails after the row is saved.
+    /// The access switch can fail (the table's 400-rule cap) and it is written after the row, so the pause still
+    /// has to reach the bot's work: a bot that reads paused while a request it had not started sits waiting in its
+    /// box, unanswered, is exactly what the pause exists to prevent.
+    #[tokio::test]
+    async fn a_pause_whose_access_switch_fails_still_cancels_the_queued_run() {
+        let dir = std::env::temp_dir().join(format!("codync-pause-access-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "pause-access".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": dir.join("work"),
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        let saved = hub
+            .routines
+            .save(
+                &hub,
+                "b",
+                &json!({
+                    "name": "Check", "instruction": "check",
+                    "triggers": [{"type": "interval", "seconds": 60}], "enabled": true,
+                }),
+            )
+            .unwrap();
+        let routine = saved["routine"]["id"].as_str().unwrap().to_owned();
+        let run = hub.routines.enqueue(&hub.store, "b", &routine, Value::Null, None, false).unwrap();
+        let run = run["run"]["id"].as_str().unwrap().to_owned();
+        // Fill the table to its cap so the switch's extra row is refused.
+        let full: Vec<crate::access::Row> = (0..400)
+            .map(|i| crate::access::Row::new(format!("bot:b{i}"), "other", crate::access::Level::Deny))
+            .collect();
+        crate::access::change(&hub.store, |rows| {
+            *rows = full;
+            Ok(())
+        })
+        .unwrap();
+
+        let failed = hub.update_bot(&json!({"id": "b", "paused": true, "reachableByAssistants": false}));
+        assert!(failed.is_err(), "the access switch reports the refusal");
+        let row = hub.store.bot("b").unwrap().unwrap();
+        assert!(row.config.paused, "the pause was saved");
+        let runs = hub.routines.list("b");
+        let cancelled = runs["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"].as_str() == Some(run.as_str()) && r["status"] != "pending");
+        assert!(cancelled, "the pause cancelled the queued run although the access switch failed after the save");
+        hub.stop_actor("b");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The bot's `reachableByAssistants` is read from the access table (`hub::sync::bot_value`), so the switch has to
+    /// be applied before the bot goes out: an `emit_bot` first hands every other client the switch's old value, and
+    /// that client shows the bot as reachable when it is not (or the reverse) until something else bumps its rev.
+    #[tokio::test]
+    async fn a_reachability_change_reaches_clients_in_the_bot_it_emits() {
+        let dir = std::env::temp_dir().join(format!("codync-reachability-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "reachability".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": dir.join("work"),
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        assert!(crate::access::open_to_cloud(&crate::access::load(&hub.store), &cfg), "open to start");
+        let mut events = hub.events.subscribe();
+
+        hub.update_bot(&json!({"id": "b", "reachableByAssistants": false})).unwrap();
+
+        // The first bot event a client sees is the one it keeps: it must carry the switch's new value.
+        let bot = std::iter::from_fn(|| events.try_recv().ok())
+            .find(|e| e["type"] == "bot" && e["bot"]["id"] == "b")
+            .expect("the change goes out as a bot event");
+        assert_eq!(
+            bot["bot"]["reachableByAssistants"],
+            json!(false),
+            "another client hears the switch it was told about, not the one before it: {bot}"
+        );
+        assert!(!crate::access::open_to_cloud(&crate::access::load(&hub.store), &cfg), "and the table has it too");
+        hub.stop_actor("b");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pause is saved in the bot's config, but the gate that refuses messages is in memory: at start it has to be
+    /// closed again, or a message that arrives after a restart is queued and answered on resume instead of refused.
+    #[tokio::test]
+    async fn a_pause_saved_before_the_restart_is_closed_again_at_start() {
+        let dir = std::env::temp_dir().join(format!("codync-pause-start-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Hub::new(store, "pause-start".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "b", "backend": "claude", "cwd": dir.join("work"), "paused": true,
+        }))
+        .unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        assert!(!hub.pause.blocked("b"), "a fresh host has not blocked anything yet");
+
+        hub.start().unwrap();
+
+        assert!(hub.pause.blocked("b"), "a message that arrives after the restart is refused, not queued");
+        assert_eq!(hub.pause.epoch("b"), 1, "the start is the one pause generation this bot is on");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A started hub with fixture bots `ids`, in a folder of its own.
     fn started(ids: &[&str]) -> (Arc<Hub>, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("codync-actors-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
-        let store = crate::store::Store::open(&dir.join("t.db")).expect("store");
+        let store = Store::open(&dir.join("t.db")).expect("store");
         for id in ids {
             store.save_bot(&fixture(id, &dir)).expect("save bot");
         }
-        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        let identity = Identity::load_or_create(&dir).expect("identity");
         let hub = Hub::new(store, "test".into(), identity, "test".into(), 19222);
         hub.start().expect("start");
         (hub, dir)
@@ -357,6 +685,68 @@ mod tests {
         // What an update that saved just before the delete does next.
         assert!(!hub.start_actor(&id).expect("nothing to start"));
         assert!(!hub.has_actor(&id), "a deleted bot gets no actor again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A dry run refuses what the save refuses: `check_config` runs `validate`, which turns down a group's pause, so a
+    /// manager's `validateOnly` does not report a save the save itself would turn down.
+    #[tokio::test]
+    async fn a_dry_run_refuses_a_groups_pause_as_the_save_does() {
+        let member = uuid::Uuid::new_v4().to_string();
+        let (hub, dir) = started(&[&member]);
+        let group: BotConfig = serde_json::from_value(json!({
+            "id": "g1", "name": "Crew", "kind": "group", "members": [member],
+        }))
+        .expect("group config");
+        hub.store.save_bot(&group).expect("save");
+        let error = hub.preview_update(&json!({"id": "g1", "paused": true})).expect_err("refused");
+        assert!(format!("{error}").contains("a group can't be paused"), "{error}");
+        // The same group previews a change that names no pause.
+        hub.preview_update(&json!({"id": "g1", "name": "Crew Two"})).expect("a name alone is fine");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A start waits for a pause transaction without holding `actors`. `update_bot` holds that transition and reaches
+    /// `actors` through a member taken out of a group (`chats::forget` → `delete_bot`), so an actor started under
+    /// `actors` waits for it in the opposite order and the two freeze every later bot update and routine delivery
+    /// until the host restarts. Take `actors` first in `start_actor` and this test fails after two seconds: the
+    /// waiting start keeps `actors` held.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_actor_start_waits_for_a_pause_without_holding_the_actors_lock() {
+        let (hub, dir) = started(&[]);
+        // A live row with no actor, as a save that found none finds it.
+        hub.store.save_bot(&fixture("later", &dir)).expect("save a row with no actor");
+        // A pause transaction runs on another thread, as `update_bot` holds it for its whole save.
+        let (held_tx, held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let pausing = {
+            let hub = hub.clone();
+            std::thread::spawn(move || {
+                let _transition = hub.pause.transition();
+                held_tx.send(()).expect("the test waits for it");
+                let _ = released.recv();
+            })
+        };
+        held.recv_timeout(Duration::from_secs(5)).expect("the transition is held");
+        let starting = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || hub.start_actor("later"))
+        };
+        // Long enough for the start to be inside `start_actor`, waiting for the transition.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if hub.actors.try_lock().is_ok() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "an actor start held `actors` while it waited for the pause transition");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        release.send(()).expect("the pause ends");
+        starting.await.expect("the start task ran").expect("the actor started");
+        pausing.join().expect("the pause thread ended");
+        assert!(hub.has_actor("later"), "the actor is registered");
+        hub.stop_actor("later");
         let _ = std::fs::remove_dir_all(dir);
     }
 

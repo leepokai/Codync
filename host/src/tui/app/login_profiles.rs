@@ -53,6 +53,7 @@ impl App {
             Field::Fast(Scope::Threads) | Field::Compaction(Scope::Threads) | Field::Permissions(Scope::Threads) => {
                 f.has_thread_options && f.thread_agent.is_some()
             }
+            Field::Paused => self.bot_pause,
             _ => true,
         }
     }

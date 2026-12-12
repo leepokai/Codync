@@ -378,11 +378,27 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
         .collect();
     lines.reverse();
     let body = lines.join("\n");
+    // Paused: titling spends, so the call keeps its line (nothing retries the title on a resume).
+    if hub.paused(&cfg.id) {
+        return Ok(());
+    }
     let raw = {
         let call = Element::new(Tag::CallTranscript).ours("The call, oldest first:").data(&body).to_string();
-        crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &call).await?
+        match crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &call).await {
+            Ok(raw) => raw,
+            // A pause landed while the titler's agent or its session was set up: nothing was spent, and the call
+            // keeps its line unnamed rather than spending for a paused bot.
+            Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => return Ok(()),
+            Err(error) => return Err(error),
+        }
     };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
+    // The titler answered for a bot that has since been paused: the call keeps its line unnamed. The ticket is taken
+    // against the generation now, so a pause that begins from here waits for the title it admits instead of racing it,
+    // and one already in flight refuses it.
+    let Some(_admitted) = hub.pause.admit_prompt(cfg.owner(), hub.pause.epoch(cfg.owner())) else {
+        return Ok(());
+    };
     let Some(mut e) = hub.store.entry(&line.id) else { return Ok(()) };
     e.data["text"] = name.into();
     hub.set_entry(&line.id, &e.data);

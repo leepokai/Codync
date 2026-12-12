@@ -23,14 +23,27 @@ impl Actor {
         let (reply, answered) = oneshot::channel();
         self.ask_agents_question(form.card(), reply);
         let hub = self.hub.clone();
-        // The card's waiter gets the answer, or is dropped or told it expired when the card stops waiting.
+        let owner = self.cfg.owner().to_owned();
+        // The generation the question was asked in. The answer belongs to this turn: a pause (and a resume) that
+        // happens while the spawned task waits for it must not let the answer through under the newer generation.
+        let asked_epoch = self.hub.pause.epoch(&owner);
+        // The card's waiter gets the answer, or is dropped or told it expired when the card stops waiting. An answer
+        // this task reads only after a pause began is not the paused bot's to give: it is declined instead, so the
+        // asker is not released into a turn the pause is stopping. The ticket is taken only for an answer that is
+        // given, and the pause contract waits for that response to reach the agent, as it does for a prompt write.
         tokio::spawn(async move {
             let answer = answered.await.ok().and_then(Result::ok);
+            let admitted = match &answer {
+                Some(_) => hub.pause.admit_prompt(&owner, asked_epoch),
+                None => None,
+            };
+            let answer = answer.filter(|_| admitted.is_some());
             let reply = form.reply(answer.as_ref());
             elicitation::report(&hub, &reply, None);
             if let Err(error) = request.respond(reply).await {
                 tracing::warn!(error = format!("{error:#}"), "couldn't answer the agent's question");
             }
+            drop(admitted);
         });
     }
 

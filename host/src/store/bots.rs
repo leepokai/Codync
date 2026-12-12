@@ -305,6 +305,7 @@ mod tests {
             plain: false,
             plan: false,
             workflow: None,
+            paused: false,
             section: None,
             notify: None,
             projects: vec![],

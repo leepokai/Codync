@@ -424,8 +424,18 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
             {
                 replay.push(run_id);
             }
-        } else if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step }) {
-            tracing::warn!(error = format!("{error:#}"), "couldn't resume a workflow step");
+        } else {
+            let sent = hub.pause.generation(&bot);
+            if let Err(error) = hub.send_cmd(
+                &bot,
+                crate::agent::bot::Cmd::WorkflowStep {
+                    step_id: step,
+                    sent_epoch: sent.epoch,
+                    sent_blocked: sent.blocked,
+                },
+            ) {
+                tracing::warn!(error = format!("{error:#}"), "couldn't resume a workflow step");
+            }
         }
     }
     Ok(replay)

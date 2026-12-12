@@ -34,19 +34,15 @@ impl Session<'_> {
     }
 
     /// Hands `prompt` to the running turn (`_session/steering`, where [`Capabilities::steering`](super::Capabilities)
-    /// says the agent can). A turn that just ended doesn't take it: it is left for the next one.
-    pub async fn steer(&self, prompt: Value) -> Result<Steered> {
+    /// says the agent can). Written before this returns; [`Steered::of`] reads the eventual answer. A turn that just
+    /// ended doesn't take it: it is left for the next one.
+    pub async fn steer(&self, prompt: Value) -> Result<Answer> {
         let params = json!({
             "sessionId": self.id,
             "prompt": prompt,
             "_meta": {"steering": {"idleBehavior": "promptRequired"}},
         });
-        let answer = self.acp.request("_session/steering", params).await?;
-        Ok(match answer["outcome"].as_str() {
-            Some("injected") => Steered::Joined,
-            Some("promptRequired") => Steered::Next,
-            other => Steered::Other(other.unwrap_or_default().to_owned()),
-        })
+        self.acp.send("_session/steering", params).await
     }
 }
 
@@ -60,6 +56,17 @@ pub enum Steered {
     Next,
     /// An outcome this crate doesn't know.
     Other(String),
+}
+
+impl Steered {
+    /// What the agent's response says it did with the message.
+    pub fn of(answer: &Value) -> Self {
+        match answer["outcome"].as_str() {
+            Some("injected") => Self::Joined,
+            Some("promptRequired") => Self::Next,
+            other => Self::Other(other.unwrap_or_default().to_owned()),
+        }
+    }
 }
 
 /// Why a turn ended (a `session/prompt` answer's `stopReason`).

@@ -36,6 +36,7 @@ mod lifecycle;
 mod modes;
 mod opencode_logins;
 mod queue;
+pub(crate) mod race_gate;
 mod recall;
 mod rewind;
 mod session;
@@ -47,8 +48,8 @@ pub(crate) mod tool_label;
 mod turn;
 mod updates;
 
+use cmd::{Admitted, HostTurn, Queued};
 pub use cmd::{Cmd, StartedBy};
-use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
     CommandSource, NamedSkills, listed as agent_commands, listed_skills as agent_skills,
@@ -96,7 +97,32 @@ pub struct BotHandle {
     pub task: tokio::task::JoinHandle<()>,
 }
 
-pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
+fn owner_paused(hub: &Hub, cfg: &BotConfig) -> bool {
+    let owner = cfg.owner();
+    hub.paused(owner) || hub.pause.blocked(owner)
+}
+
+/// The pause flag and the active run ids, read together. The caller holds the pause transition for this
+/// whole read: the flag at one instant and the ids at another would cancel a run admitted in between,
+/// or spare one that was already active. A thread has no runs of its own, so its pair is the flag and
+/// an empty list, with no second read.
+pub(crate) fn startup_pair(hub: &Hub, cfg: &BotConfig) -> (bool, Vec<String>) {
+    let was_paused = owner_paused(hub, cfg);
+    let runs = if was_paused && !cfg.is_thread() { hub.routines.active_ids(&cfg.id) } else { Vec::new() };
+    (was_paused, runs)
+}
+
+/// The pause pair of a thread that starts now: its owner's flag at this instant, and no runs. A thread has no runs of
+/// its own, so the transition that keeps a bot's flag and ids one read buys nothing here; a caller that already holds
+/// the work box's lock must not take it, and `update_bot` holds the transition before that box.
+pub(crate) fn startup_flag(hub: &Hub, cfg: &BotConfig) -> (bool, Vec<String>) {
+    (owner_paused(hub, cfg), Vec::new())
+}
+
+/// `startup` is `(was_paused, active run ids)` from [`startup_pair`], already captured by the caller.
+/// This does not take the pause transition. The scheduler holds that mutex across the admission that
+/// reaches here, and `std::sync::Mutex` is not reentrant.
+pub fn spawn(hub: Arc<Hub>, base: BotConfig, startup: (bool, Vec<String>)) -> BotHandle {
     let (tx, rx) = mpsc::unbounded_channel();
     let session_id = hub.store.bot(&base.id).ok().flatten().and_then(|b| b.session_id);
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
@@ -112,6 +138,15 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     hub.set_runtime(&cfg.id, |r| r.fast_mode = support);
     let mut versions = crate::agent::versions::Saves::default();
     versions.ready(&hub, &base);
+    // `startup` was read under one pause transition by the caller. Reading the ids again here, or later
+    // inside `run`, would cancel a routine admitted after a resume that landed before the task started.
+    // `run` decides from this pair, not from the flag or the run list it would see later.
+    let turn_epoch = if !startup.0 && interrupted.is_some() && kept.as_ref().is_some_and(|kept| kept.prompt.is_some()) {
+        let generation = hub.pause.generation(cfg.owner());
+        (!generation.blocked).then_some(generation.epoch)
+    } else {
+        None
+    };
     let actor = Actor {
         hub,
         base,
@@ -146,6 +181,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         announce: None,
         first_prompt: None,
         turn: None,
+        turn_epoch,
         queue: VecDeque::new(),
         steers_in_flight: HashMap::new(),
         held_done: None,
@@ -192,7 +228,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_id: None,
         rewinding: None,
     };
-    let task = tokio::spawn(actor.run(rx, interrupted, kept));
+    let task = tokio::spawn(actor.run(rx, interrupted, kept, startup.0, startup.1));
     BotHandle { tx, task }
 }
 
@@ -321,6 +357,10 @@ enum Seg {
 struct Actor {
     hub: Arc<Hub>,
     /// The bot as the user set it up.
+    ///
+    /// Its `paused` is inert here: the actor reads a pause from `Pause` (or, for a thread, its owner's), never from
+    /// this snapshot. `Cmd::Reconfigure` and `pause_changed` still keep the field in step so `base` stays the config
+    /// the actor was last given, but nothing in the actor reads it; a future reader must not either.
     base: BotConfig,
     /// The bot as the agent it runs on now sees it: `base`, or one of its fallbacks (`agent::fallback::effective`).
     cfg: BotConfig,
@@ -380,7 +420,10 @@ struct Actor {
     /// The snapshot of a new session's first prompt, marked delivered once the agent answered it.
     first_prompt: Option<Snapshot>,
     turn: Option<i64>,
-    queue: VecDeque<Queued>,
+    /// The pause generation the running turn was admitted under (`start_turn`). Empty when no turn runs
+    /// the check; a finished turn's value is ignored while `turn` is empty.
+    turn_epoch: Option<u64>,
+    queue: VecDeque<Admitted>,
     /// Queued messages handed to the agent to join the running turn, by entry id, until it answers (`steer`).
     steers_in_flight: HashMap<String, steer::InFlight>,
     /// How the running turn ended, while the agent still owes an answer to a steer (`turn_ended`).
@@ -424,7 +467,7 @@ struct Actor {
     /// own drops them (Codex, on a refused card), so they go out again (`requeue_unheard`).
     // ponytail: any text or tool call counts as the agent's word on them, so a card from the step already under way when
     // one joined, refused, still drops it; ACP doesn't say which step read the message.
-    unheard: Vec<Queued>,
+    unheard: Vec<Admitted>,
     files: files::FileShares,
     /// permission entry id -> who waits for the answer
     perms: HashMap<String, updates::Answer>,
@@ -511,6 +554,8 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "refusal") && acp::refusal::mentions_limit(&text);
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
+        // A pause can be saved, and a resume can reopen admission, before this failure is retried.
+        race_gate::wait("before_fallback").await;
         if let Err(error) = &done
             && self.fall_back(error, done_tx).await
         {
@@ -531,16 +576,55 @@ impl Actor {
             _ => {}
         }
         self.stop_spent().await;
+        // Queued work starts here, before any pause or resume still sitting in the command channel.
+        race_gate::wait("before_next_in_queue").await;
         self.next_in_queue(done_tx).await;
     }
 
     /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
-    /// that turn running in the agent's shim, to take over instead.
-    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Cmd>, interrupted: Option<Lane>, kept: Option<Kept>) {
+    /// that turn running in the agent's shim, to take over instead. `was_paused` and `paused_runs` were read
+    /// together by whoever spawned this actor, before this task ran.
+    async fn run(
+        mut self,
+        mut rx: mpsc::UnboundedReceiver<Cmd>,
+        interrupted: Option<Lane>,
+        kept: Option<Kept>,
+        was_paused: bool,
+        paused_runs: Vec<String>,
+    ) {
+        // The gate only lets a test hold the gap after that read and before this branch. The branch does not
+        // read `paused()` again: a resume in the gap must not reopen cut-off work, and must not change the ids.
+        race_gate::wait("before_startup_pause_read").await;
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
-        if let Some(lane) = interrupted {
+        if was_paused {
+            // Paused while the host was down: nothing resumes now (that would spend). A thread's cut-off task is
+            // settled here: one of the bot's own waits again and starts only after an explicit resume, while it ends
+            // as interrupted. The bot's own run that was going says interrupted, and the runs captured with the pause
+            // flag are cancelled. A run admitted after the resume is not one.
+            //
+            // A routine run left in the chat is no longer resumed (`routines::from_the_chat` settled it as a box
+            // run that lost its thread), so there is none to end here.
+            self.set_inflight(false);
+            if self.cfg.is_thread() {
+                self.turn_over(crate::chat::work::Outcome::Failed(
+                    crate::chat::work::Failure::Restart,
+                    crate::chat::work::CUT_OFF.into(),
+                ));
+            } else if let Err(error) = self.hub.routines.cancel_ids_for_pause(&self.hub.store, &paused_runs) {
+                // A run that came due while the host was down can still schedule a retry in the instant a pause is
+                // being saved: retry creation and this cancellation are not one transaction, so that retry can outlive
+                // the ids captured with the flag. It spends nothing while the bot is paused (the scheduler refuses a
+                // paused bot) and the next pause or resume ends it; closing it properly means one transaction for both.
+                tracing::error!(error = format!("{error:#}"), "couldn't cancel a paused bot's routine runs");
+            }
+            // The turn the previous host left in the agent's shim is not taken over either: a paused bot starts
+            // nothing, so what it kept is let go as a turn nobody resumed.
+            if let Some(kept) = &kept {
+                self.drop_kept(kept, Unkept::NotResumed).await;
+            }
+        } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
             self.take_idle(kept).await;
@@ -551,6 +635,9 @@ impl Actor {
             tokio::select! {
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { break };
+                    // A command the actor has read, before it acts on it: a test holds it here so a pause can
+                    // close admission while the command waits, as it does when the actor is busy elsewhere.
+                    race_gate::wait("before_cmd").await;
                     if !self.on_cmd(cmd, &done_tx).await { break }
                 }
                 Some(file) = self.files.rx.recv() => self.finish_file(file),
@@ -620,6 +707,28 @@ impl Actor {
         }
     }
 
+    /// The bot (or, for a thread, its bot) is paused: no turn of its starts, so nothing is spent.
+    fn paused(&self) -> bool {
+        owner_paused(&self.hub, &self.cfg)
+    }
+
+    /// The pause generation a turn that begins now belongs to; none when the bot is paused.
+    ///
+    /// A turn that begins while the pause runs records no generation: the pause's own notice, queued behind whatever
+    /// began it, must not read as stale (`stale_pause_notice`) and must cancel it, and its cards are refused meanwhile
+    /// (`queue::card_epoch`). A turn that begins with admission open belongs to the generation now, as a prompt's turn
+    /// records at its start. Both a turn the agent begins by itself and one taken over from the last host's shim use
+    /// this: either can begin in the window between a pause's save and its notice reaching the actor.
+    ///
+    /// One read, both halves (`Pause::generation`): the flag and the epoch read separately, a pause landing between them
+    /// stamped the turn with the generation the pause had just taken, and the pause's own notice then read as stale
+    /// and left the turn spending. The saved flag needs no read of its own — `update_bot` blocks before it saves, so a
+    /// paused row always shows closed admission here.
+    fn begun_epoch(&self) -> Option<u64> {
+        let generation = self.hub.pause.generation(self.cfg.owner());
+        (!generation.blocked).then_some(generation.epoch)
+    }
+
     /// Adds an entry to the current lane, signed by this bot (a group shows who said it; a group chat signs as
     /// its bot).
     fn add(&self, kind: EntryKind, turn: i64, mut data: Value) -> Option<Entry> {
@@ -653,6 +762,11 @@ impl Actor {
 /// Told to a bot whose turn the previous host process cut off (Grok Bot's upgrade resume).
 const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
 
+/// Shown in a paused bot's chat when a message of the user's reaches it: nothing runs until it is resumed.
+const PAUSED_NOTICE: &str = "This bot is paused. Resume it to respond.";
+/// A turn whose setup outlived the start of a pause: no prompt was written, so it ends as a paused start.
+const PAUSED_BEFORE_PROMPT: &str = "the bot was paused before its turn began";
+
 /// How long a cancelled turn may take to wind down before its agent process is stopped.
 const CANCEL_GRACE: Duration = Duration::from_secs(15);
 
@@ -660,5 +774,59 @@ async fn recv_incoming(conn: &mut Option<Conn>) -> Option<Incoming> {
     match conn {
         Some(c) => c.rx.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::startup_pair;
+    use crate::chat::calls::context::tests::{bot, hub};
+    use serde_json::json;
+
+    fn run_status(hub: &crate::hub::Hub, id: &str) -> String {
+        hub.routines.list("b1")["runs"]
+            .as_array()
+            .and_then(|runs| runs.iter().find(|run| run["id"] == id))
+            .and_then(|run| run["status"].as_str())
+            .unwrap_or("")
+            .to_owned()
+    }
+
+    /// The ids read with the pause flag are the ones a paused startup cancels. A run admitted after that
+    /// read is not one of them. This is the pair `Actor::run` passes to `cancel_ids_for_pause`.
+    #[test]
+    fn startup_cancels_exactly_the_ids_read_with_the_pause_flag() {
+        let hub = hub();
+        let cfg = crate::store::BotConfig { paused: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let saved = hub
+            .routines
+            .save(&hub, "b1", &json!({"name": "Check", "instruction": "x", "triggers": [{"type": "webhook"}]}))
+            .expect("routine");
+        let routine = saved["routine"]["id"].as_str().expect("id");
+        let enqueue = |mark: &str| {
+            hub.routines.enqueue(&hub.store, "b1", routine, json!({"source": mark}), None, true).expect("queued")["run"]
+                ["id"]
+                .as_str()
+                .expect("run id")
+                .to_owned()
+        };
+        let first = enqueue("first");
+        let second = enqueue("second");
+        let startup = {
+            let _transition = hub.pause.transition();
+            startup_pair(&hub, &cfg)
+        };
+        let later = enqueue("later");
+        assert!(startup.0, "the flag and the ids are one read, and the bot was paused");
+        let mut ids = startup.1.clone();
+        ids.sort();
+        let mut expected = vec![first.clone(), second.clone()];
+        expected.sort();
+        assert_eq!(ids, expected, "a run admitted after the read is not in the snapshot");
+        hub.routines.cancel_ids_for_pause(&hub.store, &startup.1).expect("cancel");
+        assert_eq!(run_status(&hub, &first), "cancelled");
+        assert_eq!(run_status(&hub, &second), "cancelled");
+        assert_eq!(run_status(&hub, &later), "pending");
     }
 }

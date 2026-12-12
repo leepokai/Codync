@@ -50,6 +50,17 @@ pub(super) struct Open {
     pub started: bool,
 }
 
+/// A request whose turn is admitted to run: what it is asked, its sender's ceiling, the chain's hops, and the pause
+/// generation its admission compared.
+pub struct Begun {
+    pub prompt: String,
+    pub access: Access,
+    pub hops: u8,
+    /// The recipient's pause generation when the request was made. Its room turn keeps it (the queue stamps the turn
+    /// with it), so a pause and a resume that both finish before that turn starts still refuse the request.
+    pub pause_epoch: u64,
+}
+
 impl Requests {
     #[cfg(test)]
     pub(super) fn reserve_message(&self, from: &str, cap: Option<usize>) -> Result<u8> {
@@ -110,19 +121,30 @@ impl Requests {
             .collect()
     }
 
-    /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling and the chain's hops. None once it
-    /// ended.
-    pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
+    /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling, the chain's hops and the pause
+    /// generation it is admitted under. None once it ended, or once a pause since it was made refused it: a paused bot
+    /// answers nothing, and a resume that reached this room turn first does not retract the request's own moment
+    /// (`pause_epoch`, which the caller carries onto the turn's admission).
+    pub fn begin(&self, hub: &crate::hub::Hub, id: &str) -> Option<Begun> {
         // Taken out while it is marked: `start` writes entries, which mustn't happen under this lock.
         let (mut request, _) = {
             let mut state = self.0.locked();
             let at = state.open.iter().position(|(r, _)| r.lifetime.request_id == id)?;
             state.open.remove(at)
         };
+        if hub.paused(request.member()) || hub.pause.epoch(request.member()) != request.pause_epoch {
+            request.fail(&super::no_reply::not_started("this bot is paused"));
+            return None;
+        }
         request.lifetime.start();
-        let asked = (request.lead.clone(), request.access, request.lifetime.hops);
+        let begun = Begun {
+            prompt: request.lead.clone(),
+            access: request.access,
+            hops: request.lifetime.hops,
+            pause_epoch: request.pause_epoch,
+        };
         self.0.locked().open.push((request, true));
-        Some(asked)
+        Some(begun)
     }
 
     /// Request `id`, taken out: the caller ends it.

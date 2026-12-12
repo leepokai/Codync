@@ -28,6 +28,10 @@ pub enum Cmd {
     /// One assistant step of a workflow. `step_id` is `workflow_steps.id`.
     WorkflowStep {
         step_id: String,
+        /// The pause generation when the step was handed to the actor.
+        sent_epoch: u64,
+        /// Admission was closed when the step was handed on. A resume does not move the epoch.
+        sent_blocked: bool,
     },
     /// Stop that step if it is the current turn, or drop it if it is still queued.
     WorkflowStop {
@@ -48,10 +52,15 @@ pub enum Cmd {
         data: Value,
     },
     /// The user wrote in the bot's chat.
+    ///
+    /// `arrived_epoch` and `arrived_blocked` are one [`crate::hub::pause::Generation`] from the moment
+    /// the message was handed on. The actor must not decide from the flag it sees when it reads this.
     Send {
         lane: Lane,
         entry_id: String,
         text: String,
+        arrived_epoch: u64,
+        arrived_blocked: bool,
     },
     /// The user wants a queued message of theirs handled now (`steer`).
     Steer {
@@ -160,7 +169,19 @@ pub enum Cmd {
         folder: bool,
         reply: tokio::sync::oneshot::Sender<Result<super::Rewound>>,
     },
+    /// Everything about the bot except its pause: a snapshot of the saved row, taken when some save was built
+    /// (a lead change, a fallback switch, a thread's setup). Its `paused` is not read: a pause travels only on
+    /// [`Cmd::Paused`], sent by the save that changed it, so a snapshot taken before a pause and delivered after
+    /// it (or one taken during a pause and delivered after its resume) cannot move the flag.
     Reconfigure(Box<BotConfig>),
+    /// The bot's pause changed: it stops the running turn, cancels its routines and closes what waits on it; a
+    /// resume lets what stayed queued go on. `pause_epoch` is the generation the notice was issued under (the one
+    /// `Pause::block` stored): a notice older than the running turn's generation does not cancel that turn. The
+    /// bot's own actor gets this as well as each of its live threads, whose admission follows its flag.
+    Paused {
+        paused: bool,
+        pause_epoch: u64,
+    },
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
     /// A voice call ended (`chat::calls`): its replies show in the chat again, and dreaming reads it.
@@ -175,10 +196,24 @@ pub enum Cmd {
     Shutdown,
 }
 
+/// Work waiting on the actor, and the pause generation it was admitted under.
+///
+/// `start_turn` admits with `epoch` for work whose permission is the moment it was queued. A generation read
+/// at start time would compare the epoch with itself. A `BotRequest` keeps `pause_epoch` from when it was made, and
+/// its room turn carries it (`Asked::pause_epoch`) into the queue's stamp.
+pub(super) struct Admitted {
+    pub item: Queued,
+    pub epoch: u64,
+}
+
 pub(super) enum Queued {
     FollowUp(String),
     TaskReport(crate::chat::work::Report),
-    WorkflowStep(String),
+    WorkflowStep {
+        id: String,
+        /// The generation captured when the command was accepted, not when it is queued.
+        sent_epoch: u64,
+    },
     Watchdog(crate::chat::work::Stuck),
     TaskAnswer {
         prompt: String,

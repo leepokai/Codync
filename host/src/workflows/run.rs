@@ -955,7 +955,15 @@ pub fn dispatch_pushes(hub: &Hub, effects: &Effects) {
 
 pub fn dispatch_agents(hub: &Hub, effects: &Effects) {
     for (bot, step) in &effects.agents {
-        if let Err(error) = hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.clone() }) {
+        let sent = hub.pause.generation(bot);
+        if let Err(error) = hub.send_cmd(
+            bot,
+            crate::agent::bot::Cmd::WorkflowStep {
+                step_id: step.clone(),
+                sent_epoch: sent.epoch,
+                sent_blocked: sent.blocked,
+            },
+        ) {
             tracing::warn!(bot, step, error = format!("{error:#}"), "couldn't start a workflow step");
             let _ = fail_step(hub, step, "Choose a bot for this step");
         }

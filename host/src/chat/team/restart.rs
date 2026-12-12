@@ -43,9 +43,13 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let text = entry.data["text"].as_str().unwrap_or_default();
     let recipient = visible_bot(hub, &record.to);
     let name = recipient.as_ref().map_or_else(|_| hub.bot_name(&record.to), |cfg| cfg.name.clone());
+    let target_epoch = {
+        let _transition = hub.pause.transition();
+        recipient.as_ref().map_or(0, |cfg| hub.pause.epoch(&cfg.id))
+    };
     hub.team.readmit(&record.from);
     let back = Back::Local { sender: record.from.clone(), origin: record.origin.clone() };
-    let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, record.hops);
+    let mut lifetime = MessageLifetime::new(hub, &record.id, text, back, &name, target_epoch, record.hops);
     lifetime.entry = Some(entry.id.clone());
     lifetime.admitted = true;
     let started = record.status == RequestStatus::Sent;
@@ -62,6 +66,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
                 access: Access::Allow,
                 member: cfg.id,
                 conversation: entry.bot_id.clone(),
+                pause_epoch: target_epoch,
                 lifetime,
             };
             hub.team.push(request, true);

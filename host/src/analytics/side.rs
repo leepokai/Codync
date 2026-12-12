@@ -16,6 +16,8 @@ pub enum SideEnd<'a> {
     Unheld,
     /// The agent failed or ran out of time.
     Failed(&'a anyhow::Error),
+    /// The bot is paused: nothing was spent, and the question was not answered.
+    Paused,
 }
 
 /// A `/side` question started: the agent that will answer it, never the question.
@@ -36,6 +38,7 @@ fn answered(agent: &str, end: &SideEnd, ms: u64) -> Value {
         SideEnd::NoAnswer(held) => ("failed", Some(held), Some("no_answer")),
         SideEnd::Unheld => ("unsupported", None, None),
         SideEnd::Failed(error) => ("failed", None, Some(super::turns::failure_kind(error).0)),
+        SideEnd::Paused => ("paused", None, None),
     };
     let mut p = json!({"agent": agent, "outcome": outcome, "ms": ms});
     if let Some(held) = held {

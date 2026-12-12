@@ -7,7 +7,7 @@ use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A test host whose bots' agents run under shims.
 async fn kept_host() -> Host {
@@ -282,4 +282,90 @@ async fn an_idle_agent_kept_through_a_restart_starts_again_before_its_next_turn(
     common::eventually("the next turn starts", Duration::from_mins(1), async || starts(&folder).len() == 2).await;
     common::eventually("the kept agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     idle(&host, &bot).await;
+}
+
+/// The race gates `pause_race_e2e` drives: a `.hold` file the child host's actor waits at, as `agent::bot::race_gate`
+/// reads it.
+struct Gates {
+    dir: PathBuf,
+}
+
+impl Gates {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("codync-kept-gates-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder for the gates");
+        Self { dir }
+    }
+
+    /// A test host whose bots' agents run under shims, and whose actors wait at this directory's gates.
+    async fn host(&self) -> Host {
+        Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on")), ("CODYNC_RACE_GATE_DIR", self.dir.as_os_str())])
+            .await
+    }
+
+    fn arm(&self, name: &str) {
+        std::fs::write(self.dir.join(format!("{name}.hold")), "").expect("a gate to arm");
+    }
+
+    fn release(&self, name: &str) {
+        let path = self.dir.join(format!("{name}.hold"));
+        if path.exists() {
+            std::fs::remove_file(path).expect("the gate to release");
+        }
+    }
+
+    async fn entered(&self, name: &str) {
+        let path = self.dir.join(format!("{name}.entered"));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if path.exists() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for the {name} gate");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// A grant on a card of a taken-over turn is refused once a pause has moved the generation: `adopt::restore_turn`
+/// gives the restored turn the generation it is taken over in, so the click held through the pause and its resume is
+/// admitted against the one before them — not against the generation now, which is what let the Allow reach an agent
+/// whose permission cleanup had already cancelled it.
+#[tokio::test]
+async fn a_grant_on_a_restored_turns_card_is_refused_after_a_pause() {
+    if common::python_missing() {
+        return;
+    }
+    let gates = Gates::new();
+    let mut host = gates.host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "ask"})).await;
+    let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
+    let first = wait_for(&host, &bot, "the card", pending).await;
+
+    // The host stops mid-turn: the next host takes the turn over from the agent's shim, and the permission the agent
+    // still waits on is asked again on that restored turn.
+    host.restart(|_| {}).await;
+    let card =
+        wait_for(&host, &bot, "the card on the restored turn", move |e| pending(e) && e["id"] != first["id"]).await;
+
+    // The click is read by the actor, and the pause and its resume both complete before it is acted on.
+    gates.arm("before_cmd");
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    gates.entered("before_cmd").await;
+    host.call("updateBot", json!({"id": bot, "paused": true})).await;
+    host.call("updateBot", json!({"id": bot, "paused": false})).await;
+    gates.release("before_cmd");
+    idle(&host, &bot).await;
+
+    let history = entries(&host, &bot).await;
+    let now = history.iter().find(|e| e["id"] == card["id"]).cloned().unwrap_or(Value::Null);
+    assert_ne!(now["data"]["status"], "answered", "the restored turn's card was granted after the pause: {now}");
+    assert!(
+        !history
+            .iter()
+            .any(|e| { says("Answered:")(e) && e["data"]["text"].as_str().unwrap_or_default().contains("\"allow\"") }),
+        "the agent was told Allow after the pause stopped the turn: {history:#?}"
+    );
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
 }

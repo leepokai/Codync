@@ -63,7 +63,7 @@ import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
 import { OpenVoiceSettings } from './call/CallView'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
-import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
+import { makeLeadItems, offersDelete, pauseItems, voiceTarget } from './lead-menus'
 import { NameDialog, type Naming } from './NameDialog'
 import { useTraySummary } from './tray-summary'
 import { useIslandSummary } from './island-summary'
@@ -235,6 +235,7 @@ function ChatSplitView() {
   const [listHidden, setListHidden] = usePref(prefs.listHidden)
   const [botsByComputer, setBotsByComputer] = usePref(prefs.botsByComputer)
   const [botsByStatus, setBotsByStatus] = usePref(prefs.botsByStatus)
+  const [freezeLead, setFreezeLead] = usePref(prefs.freezeLeadAtTop)
   const [threadsGroup, setThreadsGroup] = usePref(prefs.threadsGroup)
   const [threadsByActivity, setThreadsByActivity] = usePref(prefs.threadsByActivity)
   const [sidebarWidth, setSidebarWidth] = usePref(prefs.sidebarWidth)
@@ -460,6 +461,7 @@ function ChatSplitView() {
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
+    ...pauseItems(bot, store),
   ]
 
   // One plain list. The lead stays in sight: no hide. A hidden bot (the Hidden section) has Unhide on top and
@@ -604,6 +606,10 @@ function ChatSplitView() {
       : page !== 'bots' ? [] : [
           { title: 'Group by computer', selected: botsByComputer, keepsOpen: true, action: () => layOut('computer', !botsByComputer) },
           { title: 'Group by status', selected: botsByStatus, keepsOpen: true, action: () => layOut('status', !botsByStatus) },
+          { title: 'Freeze the lead bot at the top', selected: freezeLead, keepsOpen: true, action: () => {
+            analytics.track({ event: 'list_layout_changed', list: 'bots', option: 'freezeLead', on: !freezeLead })
+            setFreezeLead(!freezeLead)
+          } },
         ]),
     ...(ordering.length ? [{
       title: 'Sort by last active', selected: byActivity, keepsOpen: true,
@@ -614,7 +620,7 @@ function ChatSplitView() {
     }] : []),
   ]
   // Grouping or sorting the list another way slides its rows to their new places.
-  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
+  useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}/${freezeLead}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
     <OpenExtensions.Provider value={openExtensions}>

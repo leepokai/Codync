@@ -276,12 +276,33 @@ struct Plan {
 /// Looks over `bot`'s box: waiting tasks go to threads where they can, threads with nothing left end. Run whenever the
 /// box or one of its threads changes.
 pub fn dispatch(hub: &Arc<Hub>, bot: &str) {
-    run(hub, bot, None);
+    run(hub, bot, None, None);
+}
+
+/// [`dispatch`] while the caller holds the pause transition and has already read `startup`.
+/// The thread this pass starts takes that pair. [`dispatch`] captures its own pair instead.
+pub(super) fn dispatch_with_startup(hub: &Arc<Hub>, bot: &str, startup: (bool, Vec<String>)) {
+    run(hub, bot, None, Some(startup));
 }
 
 /// [`dispatch`], from the end of `over`'s turn (the bot's own, or one of its threads').
-pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
+pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>, startup: Option<(bool, Vec<String>)>) {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted).map(|r| r.config) else { return };
+    // Paused, or admission closed by a pause transaction still in flight: the box starts nothing (nothing is spent),
+    // and a resume looks over it again when it is done. `blocked` is the second case: a pause sets it before its flag
+    // is saved, and a resume clears it only once its own cleanup has run and its threads have been told, so a pass
+    // inside a resume's window would read the resume's own `blocked` bit as a starting thread's pause flag
+    // (`startup_flag`), register that thread's actor after the resume's thread scan, and cut its first task off
+    // (`CUT_OFF`) though nothing was interrupted. `blocked` clears once, in a resume, so a pass that reads it clear
+    // starts from the flag as it stands; only a pause beginning after that can close it again. This guard is a
+    // snapshot, not atomic admission: a later pause can make a newly planned thread capture paused and report
+    // `CUT_OFF` before its first turn, even if resume precedes actor startup.
+    // ponytail: the accepted residual (no work lost: one retry, no prompt), documented by
+    // `a_pause_that_lands_between_the_guard_and_the_start_produces_cut_off`.
+    if hub.paused(bot) || hub.pause.blocked(bot) {
+        return;
+    }
+    pause_window_gate::hold(bot);
     let plan = match tasks::change(hub, bot, |tasks| plan(hub, &cfg, tasks, over)) {
         Ok(plan) => plan,
         Err(error) => {
@@ -291,12 +312,15 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
             return;
         }
     };
+    // The pass has planned: a task is marked working and its thread's brief is not posted yet. A test holds that
+    // window (`before_brief_post`); nothing holds it in production.
+    crate::agent::bot::race_gate::hold_blocking("before_brief_post");
     for (thread, task) in plan.start {
-        begin(hub, bot, &thread, &task, true);
+        begin(hub, bot, &thread, &task, true, startup.clone());
     }
     for (thread, task) in plan.join {
         if let Ok(Some(row)) = hub.store.bot(&thread) {
-            begin(hub, bot, &row.config, &task, false);
+            begin(hub, bot, &row.config, &task, false, None);
         } else {
             host_error!(hub, "a thread that took more work is gone", thread);
         }
@@ -324,7 +348,7 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         });
     }
     if plan.again {
-        return run(hub, bot, over);
+        return run(hub, bot, over, startup);
     }
     hub.emit_bot(bot);
     // What follows the bot from outside its chat counts it working while its box holds work.
@@ -483,10 +507,17 @@ fn followed_in(tasks: &[Task], thread: &str) -> bool {
 }
 
 /// Hands `task` of `bot` to `thread` as its next turn. `first`: the thread is new, and starts here. A routine run's
-/// prompt and another bot's request go as they are: they say themselves what the turn is and where its reply goes.
-/// Under the box's lock, and only while the task is still on that thread: a Stop since the plan found no turn to stop.
-/// The files a user's task starts with are copied before it.
-fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool) {
+/// prompt goes as it is: it says itself what the turn is and where its reply goes. Under the box's lock, and only while
+/// the task is still on that thread: a Stop since the plan found no turn to stop. The files a user's task starts with
+/// are copied before it.
+fn begin(
+    hub: &Arc<Hub>,
+    bot: &str,
+    thread: &BotConfig,
+    task: &Task,
+    first: bool,
+    startup: Option<(bool, Vec<String>)>,
+) {
     // Copied before the lock, which every bot's box shares: a copy again is harmless.
     let files = if task.source == Source::User { handed(hub, bot, thread, &task.files) } else { Ok(Vec::new()) };
     let posted = {
@@ -498,7 +529,29 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             // As saved now: a change of its bot's since it was planned reached the row (`bot_changed`, which this
             // lock orders with), not `thread`, and so did a model switched since (`setThreadModel`, under this lock).
             let saved = hub.store.bot(&thread.id).ok().flatten().map_or_else(|| thread.clone(), |row| row.config);
-            hub.spawn_bot(saved);
+            match startup {
+                // The caller already holds the pause transition and captured this pair for a thread.
+                // Taking the lock here never returns. A bot's own ids are captured in `spawn_bot`, not here.
+                Some(startup) if saved.is_thread() => hub.spawn_bot_with(saved, startup),
+                Some(_) => {
+                    tracing::error!(thread = %saved.id, "refusing to start a bot with a thread's startup pair");
+                    return;
+                }
+                // Read here, under the box's lock, at the instant the actor starts: read any earlier (before the
+                // lock), a resume landing in between left the new thread marked as paused, and its first task
+                // ended as cut off by a restart that never happened. A thread has no runs of its own, so this is
+                // the flag alone and takes no pause transition: `update_bot` holds that transition and then takes
+                // this box (`work::paused`), and taking them the other way round here would deadlock the two.
+                None if saved.is_thread() => {
+                    hub.spawn_bot_with(saved.clone(), crate::agent::bot::startup_flag(hub, &saved));
+                }
+                // Not a thread, so unreachable from here: `thread_bot` gives every thread this plan starts
+                // `thread_of`, and a join hands over only a thread that already runs. Left as the one
+                // box->transition arm: a bot's own runs would have to be read under the pause transition, which the
+                // holder of this box must not take after it (`post_to` reads a thread's flag instead, for the same
+                // reason).
+                None => hub.spawn_bot(saved),
+            }
             sources::watch(hub, bot, &thread.id, task);
         }
         let message = match task.source {
@@ -607,6 +660,51 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
         thread_compaction: None,
         ..base
     }
+}
+
+/// A test's hold on one bot's box pass, just past its pause guard: the window in which a pause can land after the
+/// guard was read, before the flag a new thread captures. Nothing is held outside a test. `CODYNC_RACE_GATE_DIR` is no
+/// use here: it names one directory read once for a whole host process, and the child host the e2e tests drive is a
+/// different process than this one.
+#[cfg(test)]
+mod pause_window_gate {
+    use crate::LockExt;
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, Sender};
+
+    /// The bot whose next pass is held, and the two ends of the handshake with the test.
+    type Held = (String, Sender<()>, Receiver<()>);
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+    /// Holds `bot`'s next pass at the window. A send on the returned `entered`'s end says the pass is there; a send on
+    /// the returned `release` lets it go.
+    pub(super) fn arm(bot: &str) -> (Receiver<()>, Sender<()>) {
+        let (entered, at_gate) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        *HELD.locked() = Some((bot.to_owned(), entered, held));
+        (at_gate, release)
+    }
+
+    /// Waits at the window for `bot`, if a test armed it: `run` read the pause guard and has not planned yet.
+    pub(super) fn hold(bot: &str) {
+        let armed = {
+            let mut held = HELD.locked();
+            match held.as_ref() {
+                Some((armed, ..)) if armed == bot => held.take(),
+                _ => None,
+            }
+        };
+        if let Some((_, entered, release)) = armed {
+            let _ = entered.send(());
+            let _ = release.recv();
+        }
+    }
+}
+
+/// Nothing in production: only [`pause_window_gate`]'s test holds a pass.
+#[cfg(not(test))]
+mod pause_window_gate {
+    pub(super) fn hold(_bot: &str) {}
 }
 
 #[cfg(test)]
@@ -839,8 +937,143 @@ mod tests {
         })
         .expect("stopped");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
-        begin(&hub, "b1", &thread, &planned, true);
+        begin(&hub, "b1", &thread, &planned, true, None);
         assert!(!hub.has_actor("thread-1"), "it never starts");
+    }
+
+    /// A new thread reads its pause flag under the box's lock, at the instant its actor starts, and so takes no pause
+    /// transition: a pause or a resume that holds it (as `update_bot` does, before it takes the box) is neither waited
+    /// on nor deadlocked against this box.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_thread_starts_while_a_pause_transition_is_held() {
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
+        let planned = tasks::load(&hub.store, "b1").remove(0);
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
+        let (taken, is_held) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let holder = hub.clone();
+        let holding = std::thread::spawn(move || {
+            let _transition = holder.pause.transition();
+            taken.send(()).unwrap();
+            wait.recv().unwrap();
+        });
+        is_held.recv().expect("the transition was taken");
+        let starting = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || begin(&hub, "b1", &thread, &planned, true, None))
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), starting)
+            .await
+            .expect("it waited for the pause transition while holding the box")
+            .expect("it ran");
+        release.send(()).expect("the transition was released");
+        holding.join().expect("the holder ended");
+        assert!(hub.has_actor("thread-1"), "it did not start");
+    }
+
+    /// A box pass inside a resume's window starts nothing. The resume has saved its flag and admission is not open
+    /// yet (`blocked`): read in that window, a starting thread's flag is the resume's own `blocked` bit, its actor
+    /// registers after the resume's thread scan, and its first task ends as cut off by a restart that never
+    /// happened. The resume's own pass starts the task after it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_box_pass_inside_a_resume_starts_no_thread() {
+        let hub = hub();
+        hub.store.save_bot(&BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/tmp") }).expect("saved");
+        let waiting =
+            json!({"id": "w1", "title": "Work", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0});
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([waiting]).to_string()).expect("saved");
+        // A resume from a pause: the flag is already saved false, and admission opens later (`unblock`).
+        hub.pause.block("b1");
+        run(&hub, "b1", None, None);
+        let task = tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!(task.status, Status::Waiting, "the task started while the resume still held admission");
+        assert!(task.thread.is_none(), "a thread started inside the resume's window");
+
+        hub.pause.unblock("b1");
+        run(&hub, "b1", None, None);
+        let thread = tasks::load(&hub.store, "b1").remove(0).thread.expect("a thread of its own");
+        assert!(hub.has_actor(&thread), "the pass after the resume did not start it");
+    }
+
+    /// The guard a box pass reads is a snapshot, not atomic admission. A pause that lands between it and the flag a
+    /// new thread captures makes that thread start as paused, and its actor reports the spurious Restart (`CUT_OFF`) of
+    /// a host that never restarted, before its first turn. Accepted and documented (Astra, 2026-11-28): no work is
+    /// lost. Its task goes back to the front of the box for one retry in a new session, its message is refused as
+    /// paused, and nothing reaches the agent. A second read of the flag at thread start would reopen the
+    /// interrupted-work path; saving the flag under this box would deadlock against `update_bot`, which takes the
+    /// pause transition before it takes the box.
+    ///
+    /// Reverting the guard makes this fail: the cut-off task's retry starts while admission is still closed (a second
+    /// thread), takes the pause again, and fails as `CUT_OFF` instead of waiting for the resume.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pause_that_lands_between_the_guard_and_the_start_produces_cut_off() {
+        use std::time::{Duration, Instant};
+
+        const BOT: &str = "pause-window";
+        let hub = hub();
+        let config = || BotConfig { max_threads: Some(2), ..bot(BOT, "Mika", "/tmp") };
+        hub.store.save_bot(&config()).expect("saved");
+        let waiting =
+            json!({"id": "w1", "title": "Work", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0});
+        hub.store.kv_set(&format!("{}{BOT}", tasks::PREFIX), &json!([waiting]).to_string()).expect("saved");
+
+        // The pass reads the pause guard clear and is held just after it, before it plans.
+        let (entered, release) = pause_window_gate::arm(BOT);
+        let passing = {
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || run(&hub, BOT, None, None))
+        };
+        entered.recv_timeout(Duration::from_secs(5)).expect("the pass reached the pause window");
+        // The pause lands in that window: the flag is saved and admission closes, after the guard was read clear.
+        hub.store.save_bot(&BotConfig { paused: true, ..config() }).expect("saved");
+        hub.pause.block(BOT);
+        release.send(()).expect("the pass goes on");
+        passing.await.expect("the pass ended");
+        // The resume saves its flag false. Admission stays closed until its cleanup has run (`unblock`), as in
+        // `a_box_pass_inside_a_resume_starts_no_thread`.
+        hub.store.save_bot(&config()).expect("saved");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut task = tasks::load(&hub.store, BOT).remove(0);
+        while !task.restarted && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            task = tasks::load(&hub.store, BOT).remove(0);
+        }
+        assert!(task.restarted, "the thread started paused and never took the cut-off: {task:?}");
+        // The retry a reverted guard would start runs in the actor's same poll, so by now it has happened.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let task = tasks::load(&hub.store, BOT).remove(0);
+        assert_eq!(task.status, Status::Waiting, "the cut-off task did not wait for its one retry: {task:?}");
+        assert!(task.cut_in, "the retry does not start in a new session: {task:?}");
+        assert!(task.thread.is_none(), "the retry already has a thread: {task:?}");
+        assert!(task.result.is_none() && task.report.is_none(), "a turn ran before the cut-off: {task:?}");
+        let threads = crate::chat::work::of(&hub.store, BOT);
+        assert_eq!(threads.len(), 1, "a pass started a retry while admission was closed: {} threads", threads.len());
+        // No turn preceded the cut-off: the task's message was refused as paused, and no prompt reached the agent.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let history = loop {
+            let history = hub.store.history(&threads[0].id, i64::MAX, 50).expect("its chat");
+            let refused = history.iter().any(|entry| {
+                entry.kind == crate::store::EntryKind::User.as_str() && entry.data["status"] == "cancelled"
+            });
+            if refused || Instant::now() >= deadline {
+                break history;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(
+            history.iter().any(|entry| {
+                entry.kind == crate::store::EntryKind::User.as_str() && entry.data["status"] == "cancelled"
+            }),
+            "the cut-off task's message was not refused as paused: {history:?}"
+        );
+        assert!(
+            history.iter().all(|entry| entry.kind != crate::store::EntryKind::Agent.as_str()),
+            "a prompt reached the agent before the cut-off: {history:?}"
+        );
     }
 
     #[test]
@@ -851,7 +1084,7 @@ mod tests {
         let waiting = json!({"id": "i1", "title": "Work", "brief": "x", "status": "waiting", "order": 1,
             "createdAt": 0, "worktree": worktree});
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([waiting]).to_string()).expect("saved");
-        run(&hub, "b1", None);
+        run(&hub, "b1", None, None);
         assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Waiting);
     }
 

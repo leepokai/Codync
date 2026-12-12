@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { computerSections, connectionSummary, moveInOrder, orderedComputers, rosterBand, rosterOrder } from './computer-roster.ts'
+import { computerSections, connectionSummary, moveInOrder, movePreservingFrozenLeads, orderedComputers, rosterBand, rosterOrder } from './computer-roster.ts'
 
 test('saved computer order survives reconnect order and appends new computers', () => {
   const computers = [{ id: 'new' }, { id: 'a' }, { id: 'b' }]
@@ -28,6 +28,32 @@ test('each computer keeps its own bots in activity order, including duplicate bo
   const sections = computerSections([{ id: 'a' }, { id: 'b' }, { id: 'empty' }], roster)
   assert.deepEqual(sections.map((s) => s.items.map((i) => i.id)), [['same'], ['same', 'older'], []])
   assert.equal(sections[0]?.items[0]?.ref.computerId, 'a')
+})
+
+test('moving across a frozen lead keeps the lead in its slot; the input list is untouched', () => {
+  const ids = ['a', 'lead', 'b']
+  const leads = new Set(['lead'])
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'a', 'b', leads), ['b', 'lead', 'a'])
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'b', 'a', leads), ['b', 'lead', 'a'])
+  assert.deepEqual(movePreservingFrozenLeads(['lead', 'a', 'b'], 'a', 'b', leads), ['lead', 'b', 'a'])
+  // Moving the lead itself is refused before this runs; the guard keeps it anyway.
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'lead', 'b', leads), ['a', 'lead', 'b'])
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'b', 'lead', leads), ['a', 'lead', 'b'], 'a drop onto the lead is refused too')
+  assert.notEqual(movePreservingFrozenLeads(ids, 'lead', 'b', leads), ids, 'the refused path still returns a fresh list')
+  // Unfrozen (no lead id), the plain move applies - the lead rides along, which is what the freeze prevents.
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'a', 'b', new Set()), ['lead', 'b', 'a'])
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'b', 'a', new Set()), ['b', 'a', 'lead'], 'the unfrozen fallback is a plain move both ways')
+  // A lead in the last slot resplices at the end.
+  assert.deepEqual(movePreservingFrozenLeads(['a', 'b', 'lead'], 'b', 'a', leads), ['b', 'a', 'lead'])
+  assert.deepEqual([...ids], ['a', 'lead', 'b'])
+})
+
+test('merged moves keep each computer lead in its own slot and ignore absent leads', () => {
+  const ids = ['home/a', 'home/lead', 'work/b', 'work/lead', 'home/c']
+  const leads = new Set(['home/lead', 'work/lead', 'offline/lead'])
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'home/c', 'home/a', leads), ['home/c', 'home/lead', 'home/a', 'work/lead', 'work/b'])
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'work/lead', 'home/c', leads), ids)
+  assert.deepEqual(movePreservingFrozenLeads(ids, 'offline/b', 'home/a', leads), ids)
 })
 
 test('pinned bots sort first; the lead is placed like any bot', () => {

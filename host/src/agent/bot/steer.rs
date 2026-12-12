@@ -1,7 +1,7 @@
 //! The user's queued messages before their turn comes: handled now (`steer`), taken back (`unqueue`) or brought back
 //! to the message box (`recallQueued`).
 
-use super::{Actor, Cmd, Done, Queued};
+use super::{Actor, Admitted, Cmd, Done, Queued};
 use crate::analytics::{self, Steer, TurnSource};
 use crate::chat::team::RequestStatus;
 use crate::chat::uploads;
@@ -33,7 +33,7 @@ fn steer_outcome(answer: &Result<Steered>) -> Steer {
 impl Actor {
     /// Where the user's queued message `entry_id` waits.
     pub(super) fn queued_at(&self, entry_id: &str) -> Option<usize> {
-        self.queue.iter().position(|q| matches!(q, Queued::User { entry_id: id, .. } if id == entry_id))
+        self.queue.iter().position(|q| matches!(&q.item, Queued::User { entry_id: id, .. } if id == entry_id))
     }
 
     /// The running turn answers the user's own messages in `lane`: not a routine's, a room's, another bot's or the
@@ -54,9 +54,14 @@ impl Actor {
             return;
         }
         let Some(at) = self.queued_at(&entry_id) else { return };
-        let Some(Queued::User { lane, text, .. }) = self.queue.get(at) else { return };
+        let Some(Admitted { item: Queued::User { lane, text, .. }, .. }) = self.queue.get(at) else { return };
         let own = self.answers_user_in(lane);
         let text = text.clone();
+        // Pause closes admission before this actor reads the notice. A steer already waiting must not join the
+        // turn pause is about to cancel, and must not stop that turn: the message stays queued for resume.
+        if self.paused() {
+            return;
+        }
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
@@ -78,11 +83,13 @@ impl Actor {
 
     /// Hands the message to the agent to join its running turn (`steered` gets the answer); false when it can't steer.
     fn hand_to_agent(&mut self, entry_id: String, text: &str) -> bool {
-        let (Some(conn), Some(sid)) = (self.conn.as_ref().filter(|c| c.sessions.steering), self.turn_session.clone())
+        let (Some(conn), Some(sid), Some(epoch)) =
+            (self.conn.as_ref().filter(|c| c.sessions.steering), self.turn_session.clone(), self.turn_epoch)
         else {
             return false;
         };
         let (acp, hub, bot) = (conn.acp.clone(), self.hub.clone(), self.cfg.id.clone());
+        let owner = self.cfg.owner().to_owned();
         // What the user wrote to a thread says so, as when it starts a turn of its own.
         let threaded = self.cfg.is_thread()
             && !self.cfg.plain
@@ -97,8 +104,33 @@ impl Actor {
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         self.mark_steering(&entry_id, true);
         tokio::spawn(async move {
-            let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
-            let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));
+            // A test pauses in this gap, after the steer is queued and before the write. The ticket is taken
+            // only once that wait is over, so a pause here is not held behind a write that will not be sent.
+            super::race_gate::wait("before_steer_write").await;
+            let outcome = async {
+                // Use the running turn's epoch, not a fresh read: a pause followed by a resume also invalidates it.
+                let admission = hub
+                    .pause
+                    .admit_prompt(&owner, epoch)
+                    .ok_or_else(|| anyhow!("the bot was paused before the steer was sent"))?;
+                let written =
+                    tokio::time::timeout(crate::hub::PROMPT_WRITE_TIMEOUT, acp.session(&sid).steer(prompt)).await;
+                let Ok(answer) = written else {
+                    acp.kill().await;
+                    return Err(anyhow!(
+                        "the agent didn't accept the steer within {}s",
+                        crate::hub::PROMPT_WRITE_TIMEOUT.as_secs()
+                    ));
+                };
+                let answer = answer?;
+                // A pause waits for the write, never for the agent to decide whether the message joined its turn.
+                drop(admission);
+                let response = tokio::time::timeout(STEER_ANSWER, answer.response())
+                    .await
+                    .map_err(|_| anyhow!("the agent didn't answer the steer"))??;
+                Ok(Steered::of(&response))
+            }
+            .await;
             // Refused only once the bot was deleted meanwhile: no one is left to tell.
             let _ = hub.send_cmd(&bot, Cmd::Steered { entry_id, outcome });
         });
@@ -125,8 +157,9 @@ impl Actor {
     }
 
     /// Puts `item` first in line; a compaction that is due still goes before it.
-    fn put_first(&mut self, item: Queued) {
-        let first = self.queue.iter().position(|q| !matches!(q, Queued::Compact { .. })).unwrap_or(self.queue.len());
+    fn put_first(&mut self, item: Admitted) {
+        let first =
+            self.queue.iter().position(|q| !matches!(&q.item, Queued::Compact { .. })).unwrap_or(self.queue.len());
         self.queue.insert(first, item);
     }
 
@@ -136,7 +169,7 @@ impl Actor {
         let waiting: Vec<_> = self
             .queue
             .iter()
-            .filter_map(|q| match q {
+            .filter_map(|q| match &q.item {
                 Queued::User { entry_id, .. } => self.hub.store.entry(entry_id),
                 _ => None,
             })
@@ -199,7 +232,7 @@ impl Actor {
             return;
         }
         let Some(item) = self.queue.remove(at) else { return };
-        let Queued::User { text, .. } = &item else { return };
+        let Queued::User { text, .. } = &item.item else { return };
         let text = text.clone();
         self.unheard.push(item);
         // The host's copy, never `removed`, also brings it back to a client that took it back meanwhile.
@@ -222,7 +255,7 @@ impl Actor {
         let unheard = std::mem::take(&mut self.unheard);
         let mut words = Vec::new();
         for item in &unheard {
-            let Queued::User { entry_id, .. } = item else { continue };
+            let Queued::User { entry_id, .. } = &item.item else { continue };
             let Some(mut e) = self.hub.store.entry(entry_id) else { continue };
             e.data["status"] = json!(RequestStatus::Queued);
             self.hub.set_entry(entry_id, &e.data);
@@ -289,7 +322,7 @@ impl Actor {
     pub(super) fn requeue_below(&mut self) {
         let main = Lane::main(&self.cfg.id);
         for queued in &mut self.queue {
-            let Queued::User { lane, entry_id, .. } = queued else { continue };
+            let Queued::User { lane, entry_id, .. } = &mut queued.item else { continue };
             // With the agent, which may take it: `steered` finds it by this id.
             if self.steers_in_flight.contains_key(entry_id.as_str()) {
                 continue;

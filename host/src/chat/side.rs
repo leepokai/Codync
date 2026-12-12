@@ -96,12 +96,22 @@ async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str
     crate::chat::oneshot::tool_less(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote)).await
 }
 
+/// What the user is told when they ask a paused bot a side question: nothing was spent, and nothing is retried when
+/// the bot is resumed (a side question belongs to the moment it is asked).
+const PAUSED: &str = "The side question was not answered: the bot is paused. Ask again after you resume it.";
+
 /// Answers `question` (a reply to `quote`) in the background, as a notice in `cfg`'s chat: the bot's own turn never sees it.
 fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     let hub = hub.clone();
     let cfg = cfg.clone();
     let question = question.to_owned();
     let quote = quote.map(str::to_owned);
+    // Paused, or a pause transaction that has already closed admission: the question would spend, so it is not
+    // started at all, and the user hears why.
+    if hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner()) {
+        notice(hub.as_ref(), &cfg, PAUSED, NoticeStyle::Info);
+        return;
+    }
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
@@ -117,14 +127,27 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
             Err(error) if error.downcast_ref::<Unheld>().is_some() => {
                 (error.to_string(), NoticeStyle::Info, SideEnd::Unheld)
             }
+            // A pause that landed while the agent or its session was set up: it spent nothing, and the notice says so
+            // instead of reporting the bot's agent as failed.
+            Err(error) if error.downcast_ref::<crate::chat::oneshot::Paused>().is_some() => {
+                (PAUSED.to_owned(), NoticeStyle::Info, SideEnd::Paused)
+            }
             Err(error) => {
                 tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "side question failed");
                 (format!("The side question failed: {error:#}"), NoticeStyle::Error, SideEnd::Failed(error))
             }
         };
+        // A pause landed while the side agent answered: the paused bot answers nothing, so the answer is not put up
+        // and the user is told why. Nothing is retried on a resume (a side question belongs to its moment).
+        let withheld = hub.paused(&cfg.id) || hub.pause.blocked(cfg.owner());
+        let end = if withheld { SideEnd::Paused } else { end };
         crate::analytics::side_answered(&hub, &cfg.backend, &end, ms);
         // The bot (or its chat) may be gone by the time the answer lands.
         if hub.store.bot(&cfg.id).ok().flatten().is_none_or(|r| r.deleted) {
+            return;
+        }
+        if withheld {
+            notice(&hub, &cfg, PAUSED, NoticeStyle::Info);
             return;
         }
         notice(&hub, &cfg, &text, style);

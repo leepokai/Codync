@@ -10,20 +10,26 @@ use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, appr
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
-use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
+use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Fallback, Lane, LimitKey};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 use tokio::time::Instant;
 
+mod checks;
 mod writes;
 pub use writes::Writes;
 
 pub const INSTRUCTIONS: &str = "You manage the user's team of Codync bots. list_team shows every bot's setup and \
 routines, yours and hidden bots included. create_bot adds a bot, which can manage the team too; update_bot changes a \
-bot's name, instructions, model and its settings (effort…), fallbacks, avatar, routines or visibility, yours included \
-(a new model of your own takes effect after this turn; a new model without modelOptions starts on its defaults). Each \
+bot's name, instructions, model and its settings (effort…), fallbacks, avatar, routines, visibility or pause, yours included \
+(a new model of your own takes effect after this turn; a field you leave out keeps its saved value, except the model's \
+settings: switching the model clears them, so send modelOptions in the same change to keep an \
+effort, and what you send is checked against the model it will run on). A paused bot answers nothing and spends nothing until it is \
+resumed, so pausing stops its credits. list_models shows the model ids an agent offers, each with its settings, for \
+picking a bot's model, its modelOptions or a fallback's model — pass botId to use a managed bot's agent, or query \
+to match by name. validateOnly checks a change and returns whether it is valid, without applying it or asking. Each \
 bot runs only its own routines: to test another bot's, ask that bot with message_bot to run it with its own \
 run_routine, naming the routine id; don't paste its instructions instead. Its result appears in that bot's chat. A \
 hidden bot can't be messaged: ask the user to run its routine from that bot. Use them for what the user asked, \
@@ -32,7 +38,7 @@ standing instructions: it doesn't share your conversation. The user may approve 
 when they deny one, don't retry it unasked. Deleting bots is the user's.";
 
 /// The setup a manager sets, by wire name, with its label on approval cards and notices.
-const FIELDS: [(&str, &str); 12] = [
+const FIELDS: [(&str, &str); 13] = [
     ("name", "Name"),
     ("backend", "Agent"),
     ("model", "Model"),
@@ -44,6 +50,7 @@ const FIELDS: [(&str, &str); 12] = [
     ("avatarColor", "Color"),
     ("avatarShape", "Shape"),
     ("hidden", "Hidden"),
+    ("paused", "Paused"),
     ("description", "Instructions"),
 ];
 
@@ -52,7 +59,7 @@ const FIELDS: [(&str, &str); 12] = [
 pub fn arguments() -> &'static BTreeSet<String> {
     static ARGUMENTS: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
         let tools = tools();
-        let changes = tools.as_array().into_iter().flatten().filter(|t| t["name"] != "list_team");
+        let changes = tools.as_array().into_iter().flatten().filter(|t| t["annotations"]["readOnlyHint"] != true);
         let keys = changes.flat_map(|t| t["inputSchema"]["properties"].as_object().into_iter().flatten());
         keys.map(|(k, _)| k.clone()).filter(|k| k != "botId").collect()
     });
@@ -67,9 +74,9 @@ pub fn tools() -> Value {
     let mut setup = json!({
         "name": {"type": "string", "description": format!("At most {MAX_NAME_CHARS} characters.")},
         "instructions": {"type": "string", "description": format!("Standing instructions: what the bot is for and rules that always apply, at most {MAX_INSTRUCTIONS_CHARS} characters. When the user approves your changes, their card shows at most {MAX_CARD_DETAIL} characters of the whole change, routines included.")},
-        "model": {"type": "string", "description": "The agent's model id, as list_team shows bots using it; empty for the agent's default."},
-        "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's settings by id, as list_team shows them (Claude's effort, Codex's reasoning_effort…), each one of the values the agent lists for that model. Replaces them all; empty for the model's defaults."},
-        "fallbacks": {"type": "array", "items": {"type": "object", "properties": {"agent": {"type": "string"}, "model": {"type": "string"}}, "required": ["agent"]}, "description": "Up to 3 agents, in order, that carry on when the bot's own can't answer (out of usage, rate limited, signed out); an agent comes again, the bot's own included, only on another model. Replaces the list; empty removes it."},
+        "model": {"type": "string", "description": "The agent's model id, as list_models shows; empty for the agent's default."},
+        "modelOptions": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The model's settings by id, as list_team shows them (Claude's effort, Codex's reasoning_effort…), each one of the values the agent lists for that model. Replaces them all; empty for the model's defaults. A change that switches the model and leaves them out clears them: they belong to the model."},
+        "fallbacks": {"type": "array", "items": {"type": "object", "properties": {"agent": {"type": "string"}, "model": {"type": "string", "description": "A model id list_models shows for that agent; leave out for its default."}}, "required": ["agent"]}, "description": "Up to 3 agents, in order, that carry on when the bot's own can't answer (out of usage, rate limited, signed out); an agent comes again, the bot's own included, only on another model. Replaces the list; empty removes it."},
         "avatarColor": {"type": "string", "enum": AVATAR_COLORS},
         "avatarShape": {"type": "string", "enum": AVATAR_SHAPES},
         "routines": {"type": "array", "items": {"type": "object"}, "description": "Routines to save for the bot, each as save_routine takes it (name, instruction, triggers, optionally enabled and timeoutSeconds). One with an id from list_team replaces that routine."},
@@ -79,11 +86,29 @@ pub fn tools() -> Value {
     create["folder"] = json!({"type": "string", "description": "Absolute path of a project folder: its default project, where its tasks work (the bot itself lives in a folder of its own). Leave out for none."});
     setup["botId"] = json!({"type": "string", "description": "The bot's id from list_team."});
     setup["hidden"] = json!({"type": "boolean", "description": "Hide it from the user's bot list, or show it again."});
+    setup["paused"] = json!({"type": "boolean", "description": "Pause it: it answers nothing and spends nothing until it is resumed (its queued routine runs are cancelled, and messages sent to it are refused with a notice). Resume with false."});
+    setup["validateOnly"] = json!({"type": "boolean", "description": "Check the change and return whether it is valid (with the resolved model), without applying anything, without an approval card, and without an audit entry. dryRun is an alias."});
+    // `paused` and the dry-run are update-only: create_bot makes a running bot and checks nothing in advance.
+    let mut update_setup = setup.clone();
+    update_setup["dryRun"] = json!({"type": "boolean", "description": "Alias of validateOnly."});
     json!([
         {
             "name": "list_team",
             "description": "List the user's bots, you (marked you) and hidden ones included, with their full setup and routines.",
             "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true},
+        },
+        {
+            "name": "list_models",
+            "description": "List the model ids an agent offers, each with its settings (Claude's effort, Codex's reasoning_effort…), for picking a bot's model, its modelOptions or a fallback's model. Loads the agent's model catalog; for an agent this machine hasn't used yet that can take a while (it may build the agent's model registry first). Read-only: it never changes anything.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "An agent id, as list_team shows bots running it."},
+                    "botId": {"type": "string", "description": "A bot's id: lists that bot's own agent's models. Leave agent out to use this."},
+                    "query": {"type": "string", "description": "Text that must appear in the model id or its display name (case-insensitive); every match is returned."},
+                },
+            },
             "annotations": {"readOnlyHint": true},
         },
         {
@@ -94,8 +119,8 @@ pub fn tools() -> Value {
         },
         {
             "name": "update_bot",
-            "description": "Change a bot's setup, yours included, or save routines for it. Only what you pass changes. Returns its setup.",
-            "inputSchema": {"type": "object", "properties": setup, "required": ["botId"]},
+            "description": "Change a bot's setup, yours included, or save routines for it. Only what you pass changes, except the model's settings, which a change of the model clears. Returns its setup.",
+            "inputSchema": {"type": "object", "properties": update_setup, "required": ["botId"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": true},
         },
     ])
@@ -130,6 +155,52 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
                 })
                 .collect();
             Ok(json!({"bots": bots}))
+        }
+        "list_models" => {
+            // The agent to list: named directly, or else a managed bot's own agent (`botId`), on its login profile.
+            let (agent, profile, bot_model) = if let Some(agent) = text(args, "agent")? {
+                (agent, None, None)
+            } else {
+                let bot = text(args, "botId")?.context("pass agent, or botId for a managed bot's agent")?;
+                let cfg = agent_bot(hub, &bot)?;
+                // A custom command answers its own model list (a change takes its model id as it comes): listing the
+                // stock backend here would show another agent's models as this bot's, so say whose list it is.
+                if cfg.command.as_deref().is_some_and(|command| !command.trim().is_empty()) {
+                    bail!(
+                        "this bot runs a custom command, whose model list is its own to answer: pass agent to list a stock agent's models, or use a model id the command accepts"
+                    );
+                }
+                (cfg.backend, cfg.login_profile, Some(cfg.model))
+            };
+            let query = text(args, "query")?.map(|q| q.to_ascii_lowercase());
+            // A first-ever load can build the agent's model registry, which is slow: cap it at the window
+            // the clients give a tool call, so a wedged agent launch can't outlive them silently.
+            let deadline = Instant::now() + APPROVAL_TIMEOUT;
+            let catalog = tokio::time::timeout_at(
+                deadline,
+                crate::agent::auth::shared_models(
+                    hub,
+                    &agent,
+                    profile.as_deref(),
+                    crate::agent::auth::ModelListWanted::Kept,
+                ),
+            )
+            .await
+            .map_err(|_| anyhow!("loading {agent}'s models took too long; try again in a bit"))?
+            .map_err(|e| {
+                    anyhow!("couldn't list {agent}'s models: {e:#} — install and sign in to {agent} on this computer, or list an agent that is set up here")
+                })?;
+            let mut models = catalog["models"].as_array().cloned().unwrap_or_default();
+            if let Some(query) = &query {
+                models.retain(|m| {
+                    let id = m["id"].as_str().unwrap_or_default().to_ascii_lowercase();
+                    let name = m["name"].as_str().unwrap_or_default().to_ascii_lowercase();
+                    id.contains(query) || name.contains(query)
+                });
+            }
+            Ok(
+                json!({"agent": agent, "models": models, "currentModelId": catalog["currentModelId"], "botModel": bot_model}),
+            )
         }
         "create_bot" => create(hub, &manager, args).await,
         "update_bot" => update(hub, &manager, args).await,
@@ -176,6 +247,10 @@ fn check_created(store: &crate::store::Store, manager: &BotConfig) -> Result<()>
 async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
     let source = &manager.bot;
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
+    // A new bot is neither paused nor checked: the caller saves it first and changes it with `update_bot`.
+    if !args["paused"].is_null() || !args["validateOnly"].is_null() || !args["dryRun"].is_null() {
+        bail!("create_bot has no paused or dry-run: create the bot, then change it with update_bot");
+    }
     check_created(&hub.store, &manager.bot)?;
     let mut fields = setup_patch(args, &[])?;
     if !fields.contains_key("name") {
@@ -218,12 +293,24 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         );
     }
     crate::hub::validate(&cfg)?;
-    check_model_options(hub, &cfg.backend, cfg.login_profile.as_deref(), cfg.model.as_deref(), &fields, deadline)
-        .await?;
+    checks::change(
+        hub,
+        &cfg.backend,
+        cfg.command.as_deref(),
+        cfg.login_profile.as_deref(),
+        checks::Models {
+            set: fields.get("model").and_then(Value::as_str),
+            effective: cfg.model.as_deref(),
+            options: fields.get("modelOptions").and_then(Value::as_object),
+            fallbacks: &cfg.fallbacks,
+        },
+        deadline,
+    )
+    .await?;
     fields.insert("backend".into(), cfg.backend.clone().into());
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
-    let detail = describe(&hub.store, &fields, &lines);
+    let detail = describe(&hub.store, &fields, &lines, false);
     approve(hub, &manager.caller, OwnAction::Team, format!("Create bot {name}"), detail, deadline).await?;
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
     let (created, saved) = {
@@ -256,16 +343,65 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     if !args["hidden"].is_null() {
         fields.insert("hidden".into(), args["hidden"].as_bool().context("hidden must be true or false")?.into());
     }
+    if !args["paused"].is_null() {
+        fields.insert("paused".into(), args["paused"].as_bool().context("paused must be true or false")?.into());
+    }
     let (routines, lines) = routines(hub, &id, args, &manager.bot)?;
     if fields.is_empty() && routines.is_empty() {
         bail!("nothing to change");
     }
     let model = model_after(&fields, target.model.as_deref());
-    check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
+    // An implicit reset belongs on the approval card and in the audit only when the model leaves saved settings behind.
+    let clears_settings = !fields.contains_key("modelOptions")
+        && model != target.model.as_deref()
+        && target.model_options.iter().any(|(id, value)| !id.is_empty() || !value.is_empty());
+    let fallbacks: Vec<Fallback> =
+        serde_json::from_value(fields.get("fallbacks").cloned().unwrap_or_default()).unwrap_or_default();
+    let validate_only = args["validateOnly"].as_bool() == Some(true) || args["dryRun"].as_bool() == Some(true);
+    let checked = checks::change(
+        hub,
+        &target.backend,
+        target.command.as_deref(),
+        target.login_profile.as_deref(),
+        checks::Models {
+            set: fields.get("model").and_then(Value::as_str),
+            effective: model,
+            options: fields.get("modelOptions").and_then(Value::as_object),
+            fallbacks: &fallbacks,
+        },
+        deadline,
+    )
+    .await;
+    if validate_only {
+        // A dry run answers the manager's "would this be valid?" without applying anything, without an
+        // approval card, and without a trace of a change: the audit below only records real mutations. It makes
+        // the checks a save makes too, so a change the host would refuse later isn't reported valid.
+        let previewed = if fields.is_empty() {
+            Ok(())
+        } else {
+            let mut preview = Value::Object(fields.clone());
+            preview["id"] = id.clone().into();
+            // These checks stat the workspace folder. Off the async worker, as `update_bot` is below.
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || hub.preview_update(&preview).map(|_| ())).await?
+        };
+        let reason = checked.err().map(|e| e.to_string()).or_else(|| previewed.err().map(|e| e.to_string()));
+        return Ok(match reason {
+            Some(reason) => json!({"valid": false, "reason": reason, "applied": false}),
+            None => json!({
+                "valid": true,
+                "resolvedModel": model,
+                "resolvedBackend": target.backend,
+                "applied": false,
+            }),
+        });
+    }
+    checked?;
     let seen = writes::Seen::of(hub, &target);
-    let detail = describe(&hub.store, &fields, &lines);
+    let detail = describe(&hub.store, &fields, &lines, clears_settings);
     let title = format!("Change bot {}", target.name);
     approve(hub, &manager.caller, OwnAction::Team, title, detail, deadline).await?;
+    let audited_fields = fields.clone();
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
     let who = crate::chat::work::session_name(&hub.store, &manager.caller);
@@ -288,13 +424,116 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         })
         .await??
     };
-    if saved.iter().any(|r| r["error"].is_null()) {
+    let routines_saved = saved.iter().filter(|r| r["error"].is_null()).count();
+    if routines_saved > 0 {
         changed.push("routines".into());
     }
     if !changed.is_empty() {
         notice(hub, &manager.caller.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
+        // The audit trail: the target's own timeline gets who changed what and how it was approved. The
+        // analytics event records actor, target and which fields, never the values. A validateOnly check
+        // or a refusal never reaches this point. Routines count here too: a manager that changed nothing but
+        // routines made a change, so it is audited like one.
+        if let Ok(after) = agent_bot(hub, &id) {
+            audit_change(hub, &manager.bot, &target, &after, &audited_fields, routines_saved, clears_settings);
+        }
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
+}
+
+/// The audit entry for a manager's change to another bot: who (bot id), which fields moved, and whether it
+/// was approved automatically or by the user. The old and new values stay on the target bot's timeline. The
+/// `bot_config_changed` event carries the field names and the pause booleans, never a bot name or a model
+/// string: a custom command accepts any model id, and a catalog that did not load does too.
+///
+/// `routines_saved` is how many of the manager's routines replaced or made one: a count, never the routine's
+/// name or instruction.
+fn audit_change(
+    hub: &Hub,
+    source: &BotConfig,
+    before: &BotConfig,
+    after: &BotConfig,
+    fields: &Map<String, Value>,
+    routines_saved: usize,
+    clears_settings: bool,
+) {
+    let mode = if hub.ceilings.approves_by_itself(source) { "auto" } else { "approved" };
+    let on = |m: &Option<String>| m.as_deref().unwrap_or("the agent's default").to_owned();
+    let chain = |list: &[Fallback]| {
+        list.iter()
+            .map(|f| match f.model.as_deref() {
+                Some(m) => format!("{}/{}", f.backend, m),
+                None => f.backend.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut moves: Vec<String> = Vec::new();
+    let settings = |options: &std::collections::BTreeMap<String, String>| {
+        if options.is_empty() {
+            "default".to_owned()
+        } else {
+            options.iter().map(|(id, value)| format!("{id}={value}")).collect::<Vec<_>>().join(", ")
+        }
+    };
+    let mut props = Map::new();
+    props.insert("actorBotId".into(), source.id.clone().into());
+    props.insert("actorKind".into(), if source.lead { "lead" } else { "manager" }.into());
+    props.insert("targetBotId".into(), after.id.clone().into());
+    // The name stays in the local notice: analytics carries feature use, never content.
+    props.insert("approvalMode".into(), mode.into());
+    let mut names: Vec<&str> = Vec::new();
+    for (key, _label) in FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)) {
+        names.push(key);
+        match *key {
+            "model" => {
+                // The id stays on the timeline. Analytics gets the field name only: a custom command
+                // accepts any string, and a catalog that did not load does too.
+                let line = format!("model: {} -> {}", on(&before.model), on(&after.model));
+                moves.push(line);
+            }
+            "paused" => {
+                let line = format!("paused: {} -> {}", before.paused, after.paused);
+                props.insert("pausedFrom".into(), before.paused.into());
+                props.insert("pausedTo".into(), after.paused.into());
+                moves.push(line);
+            }
+            "fallbacks" => {
+                // The chain stays on the timeline. A fallback model is the same kind of string as the bot's own.
+                let line = format!("fallbacks: [{}] -> [{}]", chain(&before.fallbacks), chain(&after.fallbacks));
+                moves.push(line);
+            }
+            "modelOptions" => {
+                // The settings belong to the model id beside them, so they stay on the timeline too (the event
+                // carries the field name only). An empty set is the model's defaults.
+                let line =
+                    format!("modelOptions: {} -> {}", settings(&before.model_options), settings(&after.model_options));
+                moves.push(line);
+            }
+            _ => moves.push((*key).to_owned()),
+        }
+    }
+    // An implicit reset has no field of its own. Record the reset shown on the approval card.
+    if clears_settings {
+        names.push("modelOptions");
+        moves.push(format!("modelOptions: {} -> default (the model changed)", settings(&before.model_options)));
+    }
+    // A routines-only change has no config field in `fields`, and is a change all the same: the notice the target's
+    // timeline gets waits below on `moves`, so without this line it had neither the audit entry nor the event.
+    if routines_saved > 0 {
+        names.push("routines");
+        moves.push(format!("routines: {routines_saved} saved"));
+    }
+    props.insert("fields".into(), names.into());
+    if moves.is_empty() {
+        return;
+    }
+    notice(
+        hub,
+        &after.id,
+        &format!("Changed by {} ({}) via update_bot ({}): {}", source.name, source.id, mode, moves.join("; ")),
+    );
+    crate::analytics::capture(hub, crate::analytics::Event::BotConfigChanged, props);
 }
 
 /// Whether `row` is a bot of the team: not a group, nor a thread (its bot's work, not a member of the team).
@@ -319,7 +558,7 @@ fn fields(cfg: &BotConfig) -> Value {
     json!({
         "id": cfg.id, "name": cfg.name, "instructions": cfg.description, "agent": cfg.backend, "model": cfg.model,
         "modelOptions": cfg.model_options, "fallbacks": crate::chat::fallbacks::wire(&cfg.fallbacks), "avatarColor": cfg.avatar_color, "avatarShape": cfg.avatar_shape,
-        "projects": cfg.projects, "hidden": cfg.hidden, "mode": cfg.mode, "manageTeam": cfg.manage_team, "createdBy": cfg.created_by,
+        "projects": cfg.projects, "hidden": cfg.hidden, "paused": cfg.paused, "mode": cfg.mode, "manageTeam": cfg.manage_team, "createdBy": cfg.created_by,
     })
 }
 
@@ -333,7 +572,7 @@ fn text(args: &Value, key: &str) -> Result<Option<String>> {
 }
 
 /// The setup `args` sets on a bot, created or changed (whose fallbacks are `fallbacks`), checked and by wire name.
-fn setup_patch(args: &Value, fallbacks: &[crate::store::Fallback]) -> Result<Map<String, Value>> {
+fn setup_patch(args: &Value, fallbacks: &[Fallback]) -> Result<Map<String, Value>> {
     let mut patch = Map::new();
     if let Some(name) = text(args, "name")? {
         patch.insert("name".into(), checked_name(&name)?.into());
@@ -372,38 +611,6 @@ fn model_after<'a>(fields: &'a Map<String, Value>, stored: Option<&'a str>) -> O
     fields.get("model").map_or(stored, Value::as_str)
 }
 
-/// The `modelOptions` a change sets (`setup_patch` checked they're strings) must be ones `model` (none: the agent's
-/// default) of `backend` offers, as a client's model settings do: a value the agent refuses would keep the bot from
-/// starting. Loading the agent's model list counts against the call's `deadline`, which its approval card shares.
-async fn check_model_options(
-    hub: &Arc<Hub>,
-    backend: &str,
-    login_profile: Option<&str>,
-    model: Option<&str>,
-    fields: &Map<String, Value>,
-    deadline: Instant,
-) -> Result<()> {
-    let Some(options) = fields.get("modelOptions").and_then(Value::as_object).filter(|o| !o.is_empty()) else {
-        return Ok(());
-    };
-    // A fresh list: a value the agent added or dropped since an old one was read is judged by what it offers now.
-    let fresh =
-        crate::agent::auth::shared_models(hub, backend, login_profile, crate::agent::auth::ModelListWanted::Fresh);
-    let catalog = match tokio::time::timeout_at(deadline, fresh).await {
-        Ok(Ok(catalog)) => catalog,
-        Ok(Err(e)) => {
-            return Err(Refused::error(
-                "catalog",
-                format!("couldn't load the agent's model list to check modelOptions: {e:#}"),
-            ));
-        }
-        Err(_) => return Err(Refused::error("catalog", "the agent's model list took too long to load".to_owned())),
-    };
-    let options = options.iter().map(|(id, value)| (id.as_str(), value.as_str().unwrap_or_default()));
-    codync_agent::acp::models::check_options(&catalog, model.filter(|m| !m.is_empty()), options)
-        .map_err(|e| Refused::error("options", e.to_string()))
-}
-
 /// `routines` for `bot` (empty for a new one), checked the way `save_routine` checks them, with a line for each on the
 /// approval card.
 fn routines(hub: &Hub, bot: &str, args: &Value, manager: &BotConfig) -> Result<(Vec<Value>, Vec<String>)> {
@@ -435,14 +642,19 @@ fn routines(hub: &Hub, bot: &str, args: &Value, manager: &BotConfig) -> Result<(
 }
 
 /// What a change sets, for its approval card: a line per field, then the routines and the instructions in full.
-fn describe(store: &crate::store::Store, fields: &Map<String, Value>, routines: &[String]) -> String {
+fn describe(
+    store: &crate::store::Store,
+    fields: &Map<String, Value>,
+    routines: &[String],
+    clears_settings: bool,
+) -> String {
     let mut lines: Vec<String> = FIELDS
         .iter()
         .filter(|(key, _)| *key != "description")
         .filter_map(|(key, label)| {
             let value = match fields.get(*key)? {
                 list @ Value::Array(_) if *key == "fallbacks" => {
-                    let list: Vec<crate::store::Fallback> = serde_json::from_value(list.clone()).unwrap_or_default();
+                    let list: Vec<Fallback> = serde_json::from_value(list.clone()).unwrap_or_default();
                     crate::chat::fallbacks::describe(store, &list)
                 }
                 Value::Object(options) if options.is_empty() => "default".to_owned(),
@@ -461,6 +673,11 @@ fn describe(store: &crate::store::Store, fields: &Map<String, Value>, routines: 
         .collect();
     if !routines.is_empty() {
         lines.push(format!("Routines:\n{}", routines.join("\n")));
+    }
+    // A model change clears the saved settings (`hub::patch`) though no field names them: the card says so, or the
+    // user approves a reset it never showed. `clears_settings` is false when the bot had none to lose.
+    if clears_settings {
+        lines.push("Model settings: default (a model change clears the saved ones)".to_owned());
     }
     if let Some(instructions) = fields.get("description").and_then(Value::as_str) {
         lines.push(format!("Instructions:\n{}", if instructions.is_empty() { "(none)" } else { instructions }));

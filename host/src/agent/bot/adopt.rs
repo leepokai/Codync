@@ -105,6 +105,11 @@ impl Actor {
         }
         self.lane = lane.clone();
         self.turn = Some(turn);
+        // Attachment yields. The restored turn can keep its original generation only while admission is still open
+        // in that generation, so a queued pause can cancel the turn and its cards.
+        if self.turn_epoch != self.begun_epoch() {
+            self.turn_epoch = None;
+        }
         self.turn_session = Some(kept.session.clone());
         self.reset_turn_state();
         self.hidden_turn();

@@ -23,6 +23,7 @@ import { readAccessGroups } from '../lib/access-rules'
 import { rosterOrder } from '../lib/computer-roster'
 import { HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
 import { Observable } from '../lib/observable'
+import { offersBotPause } from '../lib/host-pause'
 import { ComposerDrafts } from '@shared/composer-drafts'
 import { DraftFiles, indexedDbShelf } from './draft-files'
 import { analytics } from './analytics'
@@ -340,6 +341,11 @@ export class BotMirror extends Observable {
   /** The user picks the lead (`setLead`) and may delete it, once the host answered. */
   get hasLeadChoice() {
     return this.hostSupported
+  }
+
+  /** The host pauses a bot: hello says `botPause`, or its version is at least 2.56.0. An older host ignores `paused`. */
+  get hasBotPause() {
+    return offersBotPause(this.hostVersion?.version ?? null, this.hello?.botPause)
   }
 
   /** The user names this computer here, on a host that takes it: a cloud computer is named in Codync Cloud. */

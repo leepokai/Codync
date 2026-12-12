@@ -5,7 +5,7 @@ appId: com.pokai.Codync.ios.dev
 # The tap lands past the number, so the cursor is at its end: erasing only takes what is before the cursor.
 - tapOn:
     id: "threads-at-once"
-    point: "90%,50%"
+    point: "80%,50%"
 - eraseText: 3
 - inputText: ${NUMBER}
 - pressKey: Enter

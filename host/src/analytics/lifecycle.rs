@@ -183,6 +183,14 @@ pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::Ha
     capture(hub, Event::ChannelHandshakeFailed, p);
 }
 
+/// `alert_skipped`: a finished turn's notification wasn't sent because its own card already asked the user.
+pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
+    let mut p = Map::new();
+    p.insert("kind".into(), serde_json::json!(kind));
+    p.insert("reason".into(), "cardWaits".into());
+    capture(hub, Event::AlertSkipped, p);
+}
+
 /// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
 pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
     let mut p = Map::new();

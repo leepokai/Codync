@@ -169,6 +169,42 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
 }
 
 #[tokio::test]
+async fn a_bots_reply_still_alerts_while_a_threads_card_waits_in_its_chat() {
+    let host = Host::start().await;
+    // A bot that notifies, as a new bot does.
+    let made = json!({"name": "Ada", "backend": "custom", "command": common::fixture_command("team_agent.py", "")});
+    let bot = host.call("createBot", made).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let (token, _) = app(&host, "Picker", "allow").await;
+    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
+    let mut events = host.events().await;
+
+    // The bot's own turn runs while its thread asks: the thread's card lands in the bot's chat, in that turn.
+    host.call("send", json!({"botId": bot, "text": "BLOCK"})).await;
+    common::eventually("the bot's turn runs", Duration::from_secs(20), async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "working"
+    })
+    .await;
+    let launch = json!({"message": "ASK Which?|Left|Right", "botId": bot, "approval": "allow"});
+    let thread = tool("thread_launch", launch).await["thread"].clone();
+    let mut waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10}))).await;
+    while waited["needsYou"].as_array().is_none_or(Vec::is_empty) {
+        assert_eq!(waited["timedOut"], false, "no card: {waited}");
+        waited = tool("thread_wait", with(&thread, json!({"timeoutSecs": 10, "cursor": waited["cursor"]}))).await;
+    }
+
+    // The bot's turn asked nothing itself: its end still says it is done.
+    std::fs::write(host.workspace(&bot).join("release"), "").expect("release the bot's turn");
+    let mut kinds = Vec::new();
+    while !kinds.iter().any(|kind| kind == "done") {
+        let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(10), events.recv()).await else { break };
+        if event["type"] == "alert" {
+            kinds.push(event["alert"]["kind"].as_str().expect("an alert names its kind").to_owned());
+        }
+    }
+    assert_eq!(kinds, ["needsInput", "done"]);
+}
+
+#[tokio::test]
 async fn an_app_shown_without_its_own_row_shows_what_it_inherits_and_saving_it_back_never_widens_it() {
     let host = Host::start().await;
     let (_, client) = app(&host, "Editor", "auto").await;

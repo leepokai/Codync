@@ -123,6 +123,9 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
 - **Its approval cards**: a permission entry in the bot's chat with `data.thread = {id, title}` (the title is its
   task's) and `data.task`, the task's id, shown with the line
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
+  On any permission entry, each `data.options[]` object carries `optionId`, `name` and `kind`, plus an optional additive
+  `scope` (`session`, `project` or `global`) only when the host recognizes that persistent reach; clients keep the
+  agent's own option name when it has one and translate the scope when that name is blank.
 - **Its report**: a host-started turn (`HostTurn::TaskReport`) whose reply is the bot's ordinary message. The prompt
   is `from: host`, shows no bubble, and isn't the user's words to memory.
 - **A report the bot didn't answer** (its turn was stopped, failed or never started): an info notice,

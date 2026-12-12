@@ -404,6 +404,8 @@ export interface PermissionOption {
   name: string
   /** allow_once | allow_always | reject_once | reject_always */
   kind: string
+  /** The persistent reach the host verified: session | project | global. */
+  scope?: string
 }
 
 export interface PlanItem {

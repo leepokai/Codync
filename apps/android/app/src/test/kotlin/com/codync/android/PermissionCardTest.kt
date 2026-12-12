@@ -8,12 +8,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PermissionCardTest {
-    private fun option(id: String, name: String?, kind: String) = JsonObject(
-        mapOf(
-            "optionId" to JsonPrimitive(id),
-            "name" to (name?.let(::JsonPrimitive) ?: JsonNull),
-            "kind" to JsonPrimitive(kind),
-        )
+    private fun option(id: String, name: String?, kind: String, scope: String? = null) = JsonObject(
+        buildMap {
+            put("optionId", JsonPrimitive(id))
+            put("name", name?.let(::JsonPrimitive) ?: JsonNull)
+            put("kind", JsonPrimitive(kind))
+            scope?.let { put("scope", JsonPrimitive(it)) }
+        }
     )
 
     private val options = listOf(
@@ -44,5 +45,22 @@ class PermissionCardTest {
         assertEquals("«Never allowed»", permissionOutcomeLabel(answered("never"), tr))
         assertEquals("«Allowed once»", permissionOutcomeLabel(answered("missing"), tr))
         assertEquals("«Answered»", permissionOutcomeLabel(answered("gone"), tr))
+    }
+
+    @Test fun `scoped options read in Codync words`() {
+        val scoped = listOf(
+            option("session", "", "allow_always", "session"),
+            option("project", "", "allow_always", "project"),
+            option("global", "", "allow_always", "global"),
+        )
+        assertEquals(
+            listOf("«Allow for this session»", "«Always allow in this project»", "«Always allow in all projects»"),
+            scoped.map { permissionOptionLabel(it, tr) },
+        )
+        val data = JsonObject(
+            mapOf("status" to JsonPrimitive("answered"), "selected" to JsonPrimitive("project"), "options" to JsonArray(scoped))
+        )
+        assertEquals("«Always allowed in this project»", permissionOutcomeLabel(data, tr))
+        assertEquals("Allow this tool (this session)", permissionOptionLabel(option("tool", "Allow this tool (this session)", "allow_always", "session"), tr))
     }
 }

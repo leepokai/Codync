@@ -41,4 +41,26 @@ import Testing
         #expect(Request.ending(entry(answered("session"))) != Request.ending(entry(answered("forever"))))
         #expect(Request.ending(entry(answered("session", status: "pending"))) == nil)
     }
+    @Test func scopedOptionsReadInCodyncWordsAndFoldByScope() {
+        let scoped = [
+            PermissionOption(optionId: "session", name: "", kind: "allow_always", scope: "session"),
+            PermissionOption(optionId: "project", name: "", kind: "allow_always", scope: "project"),
+            PermissionOption(optionId: "global", name: "", kind: "allow_always", scope: "global"),
+        ]
+        #expect(scoped.map(Request.optionLabel) == [
+            L10n.tr("Allow for this session"), L10n.tr("Always allow in this project"), L10n.tr("Always allow in all projects"),
+        ])
+
+        var data = EntryData()
+        data.status = "answered"
+        data.selected = "project"
+        data.options = scoped
+        #expect(Request.outcome(data) == L10n.tr("Always allowed in this project"))
+        #expect(Request.ending(entry(data)) != Request.ending(entry(answered("session"))))
+
+        var renamed = data
+        renamed.options = scoped.map { PermissionOption(optionId: $0.optionId, name: $0.name + " elsewhere", kind: $0.kind, scope: $0.scope) }
+        #expect(Request.ending(entry(data)) != Request.ending(entry(renamed)))
+    }
+
 }

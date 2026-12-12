@@ -75,3 +75,20 @@ test('settled approvals fold together only when they ended in the same named opt
   assert.notEqual(settledAs(entry('session')), settledAs(entry('forever')))
   assert.equal(settledAs(entry('session', 'pending')), null)
 })
+
+test('a scoped approval option reads in Codync words, and its outcome folds by that scope', () => {
+  const tr = (s: string) => `«${s}»`
+  const options = [
+    { optionId: 'session', name: '', kind: 'allow_always', scope: 'session' },
+    { optionId: 'project', name: '', kind: 'allow_always', scope: 'project' },
+    { optionId: 'global', name: '', kind: 'allow_always', scope: 'global' },
+  ]
+  assert.deepEqual(options.map((o) => permissionOptionLabel(o, tr)), ['«Allow for this session»', '«Always allow in this project»', '«Always allow in all projects»'])
+  assert.equal(permissionOutcomeLabel('answered', 'project', options, tr), '«Always allowed in this project»')
+  assert.equal(permissionOptionLabel({ ...options[0], name: 'Yes, allow `git` commands (this session)' }, tr), 'Yes, allow `git` commands (this session)')
+
+  const entry = (selected: string, entries = options) => ({ kind: 'permission', data: { status: 'answered', selected, options: entries } }) as unknown as Entry
+  assert.notEqual(settledAs(entry('session')), settledAs(entry('project')))
+  const renamed = options.map((o) => ({ ...o, name: `${o.name} elsewhere` }))
+  assert.notEqual(settledAs(entry('session')), settledAs(entry('session', renamed)))
+})

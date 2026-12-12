@@ -236,7 +236,9 @@ a channel of `Incoming`:
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one
   holds. It holds no agent alive, and its answer is written on a task of its own, so it goes out from a thread
   outside the runtime (a UI dropping a card) too. `Permission::parse` gives the call, the command line it runs and
-  the options; `Permission::allow` picks the option that allows it once.
+  the options; `Permission::allow` picks the option that allows it once. `permission::scopes` reads the
+  persistent reach an option declares (`session`, `project` or `global`) from a known agent's exact permission
+  vocabulary, never from a loose mention.
 - **The inbox is unbounded on purpose**: `session/load` replays a whole history as notifications before its answer,
   while the app waits for that answer. A bounded queue would stall the reader, and the answer with it.
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,

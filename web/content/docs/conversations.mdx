@@ -93,7 +93,7 @@ A report or a tracker you'll come back to can come as an [artifact](/docs/artifa
 
 When a bot's agent asks to run a command, change files or use another tool, an approval card appears in the chat, unless the bot's **Permissions** are **Approve automatically**. In the agent's Auto mode it asks only about what it won't decide on its own. It says what the agent wants ("Wants to run a command", "Wants to change files"…), the computer and folder it runs in, and **Details** with the command or the diff. In the desktop app an answered card folds to one line; click it to read it again.
 
-Each answer reads as the agent words it, since only its words say what it covers (for example **Always allow `create_issue`** or **Yes, allow all edits during this session**). Codync's own words show only when the agent gives an answer no name. Whatever their words, the answers come in this order:
+Each answer reads as the agent words it, since only its words say what it covers (for example **Always allow `create_issue`** or **Yes, allow all edits during this session**). When the agent leaves an answer nameless and Codync recognizes its persistent reach, Codync names that reach in your language instead: **Allow for this session**, **Always allow in this project** or **Always allow in all projects**. Only answers identical in id, kind, words and reach show once; an answer with neither its own name nor a recognized reach falls back to Codync's words for its kind. Whatever their words, the answers come in this order:
 
 | Kind | Meaning |
 | --- | --- |
@@ -102,7 +102,7 @@ Each answer reads as the agent words it, since only its words say what it covers
 | Deny | Refuse this request. |
 | Never | Refuse it and requests like it, as the agent's words say. |
 
-An answered card shows the answer you picked, in the agent's words.
+An answered card shows the answer you picked, in the same words.
 
 In the terminal UI, press `y` to allow once, `a` to always allow, `n` to reject, `N` to reject and say why, or `1`…`9` to pick an option.
 

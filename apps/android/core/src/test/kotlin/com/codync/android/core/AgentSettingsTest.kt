@@ -50,6 +50,16 @@ class AgentSettingsTest {
         assertTrue(catalog.copy(fastMode = true).showsFast("codex", on = false, bot = null))
     }
 
+    @Test fun `a compact run label names the model and its chosen thought level`() {
+        val catalog = WireJson.decodeFromString<AgentModels>("""{"models":[{"id":"swe-2-1-medium","name":"SWE-2.1","options":[{"id":"thought_level","name":"Thinking","kind":"reasoning","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}]}],"currentModelId":"swe-2-1-medium","defaultModelOptions":true}""")
+        assertEquals("SWE-2.1 · High", catalog.runLabel("swe-2-1-medium", mapOf("thought_level" to "high"), "Default"))
+        assertEquals("SWE-2.1 · Medium", catalog.runLabel("swe-2-1-medium", emptyMap(), "Default"))
+        assertEquals("Default · SWE-2.1 · High", catalog.runLabel(null, mapOf("thought_level" to "high"), "Default"))
+        assertEquals("Predefinito · SWE-2.1 · High", catalog.runLabel(null, mapOf("thought_level" to "high"), "Predefinito", "Predefinito · {name}"))
+        assertEquals("swe-2-1-medium", (null as AgentModels?).runLabel("swe-2-1-medium", mapOf("thought_level" to "high"), "Default"))
+        assertEquals("Default", (null as AgentModels?).runLabel(null, emptyMap(), "Default"))
+    }
+
     @Test fun `new bot defaults preserve host connectors and a nullable notification toggle turns off`() {
         val draft = BotDraft(command = "stale custom command")
         assertFalse("an unnamed bot is only created, never saved", draft.isValid)

@@ -181,6 +181,18 @@ import Testing
     #expect(older.model == nil, "an older host says nothing of it")
 }
 
+@Test func aCompactRunLabelNamesTheModelAndItsChosenThoughtLevel() throws {
+    let catalog = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"swe-2-1-medium","name":"SWE-2.1","options":[{"id":"thought_level","name":"Thinking","kind":"reasoning","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}]}],"currentModelId":"swe-2-1-medium","defaultModelOptions":true}"#.utf8))
+    // Devin's family id keeps `medium` in it even while its separate thought level is high: the chip must not read as medium.
+    #expect(AgentModels.runLabel(catalog, model: "swe-2-1-medium", options: ["thought_level": "high"], defaultName: "Default") == "SWE-2.1 · High")
+    #expect(AgentModels.runLabel(catalog, model: "swe-2-1-medium", options: [:], defaultName: "Default") == "SWE-2.1 · Medium")
+    #expect(AgentModels.runLabel(catalog, model: nil, options: ["thought_level": "high"], defaultName: "Default") == "Default · SWE-2.1 · High")
+    #expect(AgentModels.runLabel(catalog, model: nil, options: ["thought_level": "high"], defaultName: "Predefinito", defaultModelName: "Predefinito · {name}") == "Predefinito · SWE-2.1 · High")
+    // Before the computer's list arrives, the id is all there is to show.
+    #expect(AgentModels.runLabel(nil, model: "swe-2-1-medium", options: ["thought_level": "high"], defaultName: "Default") == "swe-2-1-medium")
+    #expect(AgentModels.runLabel(nil, model: nil, options: [:], defaultName: "Default") == "Default")
+}
+
 @Test func pickingTheAgentsOwnEffortRemovesTheOverride() throws {
     func option(_ json: String) throws -> AgentModels.Option { try JSONDecoder().decode(AgentModels.Option.self, from: Data(json.utf8)) }
     let effort = try option(#"{"id":"effort","name":"Effort","default":"medium","values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}"#)

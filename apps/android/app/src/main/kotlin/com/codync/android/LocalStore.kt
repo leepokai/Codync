@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.codync.android.core.Computer
+import com.codync.android.core.NotificationLevel
+import com.codync.android.core.decodeComputers
 import com.codync.android.core.DeviceIdentity
 import java.io.File
 import java.io.FileNotFoundException
@@ -133,7 +135,7 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
         val file = AtomicFile(File(directory, "computers.json"))
         if (!file.baseFile.exists()) return emptyList()
         // A box key from before X-Wing is dropped, not the computer: its next hello pins the new one.
-        val computers = json.decodeFromString<List<Computer>>(file.readFully().toString(Charsets.UTF_8)).map(Computer::withoutStaleBoxKey)
+        val computers = decodeComputers(file.readFully().toString(Charsets.UTF_8)).map(Computer::withoutStaleBoxKey)
         computers.forEach(Computer::validate)
         return computers
     }
@@ -189,8 +191,8 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
         fun pushOffEverywhere(context: Context) {
             val json = Json { ignoreUnknownKeys = true }
             for (file in scopes(context).map { AtomicFile(File(it, "computers.json")) }.filter { it.baseFile.exists() }) {
-                val computers = json.decodeFromString<List<Computer>>(file.readFully().toString(Charsets.UTF_8))
-                write(file, json.encodeToString(computers.map { it.copy(notifications = false) }).toByteArray())
+                val computers = decodeComputers(file.readFully().toString(Charsets.UTF_8))
+                write(file, json.encodeToString(computers.map { it.copy(notificationLevel = NotificationLevel.Off) }).toByteArray())
             }
         }
 

@@ -32,7 +32,7 @@ pub use dream::{
 };
 pub use event::Event;
 pub use lifecycle::{
-    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_skipped,
+    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
     cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
     host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
     remote_screen_finished,
@@ -435,9 +435,38 @@ fn platform_of(hub: &Hub, key: &str) -> &'static str {
 /// Queues one event unless the owner turned analytics off. Signed in to a Codync account,
 /// events are linked to that account; otherwise to this install's random id. Both get a
 /// person profile.
-pub fn capture(hub: &Hub, event: Event, mut properties: Map<String, Value>) {
+pub fn capture(hub: &Hub, event: Event, properties: Map<String, Value>) {
+    if let Some(pending) = prepare(hub, event, properties) {
+        pending.send();
+    }
+}
+
+/// An event built now (its timestamp and identity) but sent only once its outcome is known, from a task that has
+/// no `Hub`: `send` it when the thing happened, drop it when it didn't.
+pub struct Pending {
+    tx: mpsc::UnboundedSender<Msg>,
+    event: Value,
+}
+
+impl Pending {
+    pub fn send(self) {
+        let _ = self.tx.send(Msg::Event(self.event));
+    }
+}
+
+#[cfg(test)]
+impl Pending {
+    /// A pending event and a check that reports whether it was sent.
+    pub fn probe() -> (Self, impl FnMut() -> bool) {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        (Self { tx, event: Value::Null }, move || rx.try_recv().is_ok())
+    }
+}
+
+/// `capture`, held back: `None` when the owner turned analytics off.
+pub fn prepare(hub: &Hub, event: Event, mut properties: Map<String, Value>) -> Option<Pending> {
     if !hub.analytics.state() {
-        return;
+        return None;
     }
     let account = hub.cloud.status().owner.map(|o| o.user_id);
     if let Some(user) = &account
@@ -451,10 +480,15 @@ pub fn capture(hub: &Hub, event: Event, mut properties: Map<String, Value>) {
         }
     }
     properties.insert("$process_person_profile".into(), true.into());
-    queue(hub, event.name(), account.as_deref().unwrap_or(&hub.host_id), properties);
+    let event = event_json(hub, event.name(), account.as_deref().unwrap_or(&hub.host_id), properties);
+    Some(Pending { tx: hub.analytics.tx.clone(), event })
 }
 
-fn queue(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, Value>) {
+fn queue(hub: &Hub, event: &str, distinct_id: &str, properties: Map<String, Value>) {
+    let _ = hub.analytics.tx.send(Msg::Event(event_json(hub, event, distinct_id, properties)));
+}
+
+fn event_json(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, Value>) -> Value {
     properties.extend([
         ("$lib".into(), "codync-host".into()),
         ("app_version".into(), env!("CARGO_PKG_VERSION").into()),
@@ -465,14 +499,14 @@ fn queue(hub: &Hub, event: &str, distinct_id: &str, mut properties: Map<String, 
         ("computer".into(), computer_tag(&hub.identity.computer_id()).into()),
         ("$session_id".into(), hub.analytics.session.locked().id(SystemTime::now()).to_string().into()),
     ]);
-    let _ = hub.analytics.tx.send(Msg::Event(json!({
+    json!({
         "event": event,
         "distinct_id": distinct_id,
         // When it happened, not when its batch left; the uuid makes a resent batch count once.
         "timestamp": chrono::Utc::now().to_rfc3339(),
         "uuid": uuid::Uuid::new_v4().to_string(),
         "properties": properties,
-    })));
+    })
 }
 
 /// A computer's analytics key: a hash of its id, so a phone's `computer_paired` joins the

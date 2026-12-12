@@ -12,7 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,8 +25,6 @@ import com.codync.android.core.ConnectorDetails
 import com.codync.android.core.InstalledConnector
 import com.codync.android.core.fill
 import com.codync.android.design.*
-import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -38,62 +35,28 @@ import kotlinx.coroutines.launch
 @Composable internal fun InstalledConnectorPage(connector: InstalledConnector, state: AppState, store: AppStore) {
     val dismiss = LocalDismissModal.current
     val scope = rememberCoroutineScope()
+    val model = remember(connector.id) { InstalledConnectorPageModel(connector, store) }
+    var removing by remember { mutableStateOf(false) }
+    LaunchedEffect(model) { model.load() }
     // The installed list's copy, so a sign-in or new keys show at once.
     val installed = state.plugins?.connectors?.firstOrNull { it.id == connector.id } ?: connector
-    var details by remember(connector.id) { mutableStateOf<ConnectorDetails?>(null) }
-    var loading by remember(connector.id) { mutableStateOf(true) }
-    var load by remember(connector.id) { mutableIntStateOf(0) }
-    var signingIn by remember { mutableStateOf(false) }
-    var editingKeys by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(connector.id, load) {
-        loading = true
-        try {
-            val loaded = store.connectorDetails(connector.id)
-            details = loaded
-            // Its check may have just recorded a refused key: the library's row follows.
-            if (loaded.needsReconnect != installed.needsReconnect) store.refreshPlugins()
-        }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.message ?: "That didn't go through." }
-        finally { loading = false }
-    }
-    fun reload() { error = null; store.refreshPlugins(); load++ }
-    fun run(work: suspend () -> Unit) = scope.launch {
-        error = null
-        try { work() }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.message ?: "That didn't go through." }
-    }
+    val details = model.details
     val page = details ?: provisionalDetails(installed)
     val reconnect = Reconnect.of(page)
-    fun runReconnect() {
-        when (reconnect) {
-            Reconnect.SignIn -> {
-                signingIn = true
-                run {
-                    try { if (!store.signInConnector(connector.id)) throw IOException("Sign-in to ${installed.name} wasn't confirmed.") }
-                    finally { signingIn = false }
-                    reload()
-                }
-            }
-            Reconnect.EnterKeys -> editingKeys = true
-            Reconnect.CheckAgain -> reload()
-        }
-    }
-    val health = ConnectionHealth.of(installed, details, loading)
+    val health = ConnectionHealth.of(installed, details, model.loading, model.requestError)
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader(installed.name)
         CardForm(Modifier.weight(1f)) {
             Hero(installed, page.description)
-            ConnectionCard(health, if (health is ConnectionHealth.NeedsReconnect) reconnect else null, signingIn, error, ::runReconnect)
+            ConnectionCard(health, if (health is ConnectionHealth.NeedsReconnect) reconnect else null, model.busy, model.actionError) {
+                scope.launch { model.reconnect() }
+            }
             CardSection("Setup") {
                 for (line in setupLines(page)) row {
                     ValueRow(line.label, line.value, detail = line.detail)
                 }
             }
-            ToolsCard(details, loading)
+            ToolsCard(details, model.loading)
             lastError(installed, details)?.let { text -> CardSection("Last error") { row { Text(text, style = Type.callout, color = Palette.secondary) } } }
             CardSection {
                 row { RowLabel("Remove", "trash", Palette.danger, modifier = Modifier.plainButton { removing = true }) }
@@ -102,9 +65,11 @@ import kotlinx.coroutines.launch
     }
     ConfirmationDialog(fill(tr("Remove {name}?"), "name" to installed.name), removing, { removing = false },
         "Bots lose this connector, and the keys saved for it are deleted.") {
-        listOf(DialogAction("Remove", destructive = true) { run { store.removePlugin("removeConnector", connector.id); dismiss() } })
+        listOf(DialogAction("Remove", destructive = true) { scope.launch { if (model.remove()) dismiss() } })
     }
-    CodyncSheet(editingKeys, { editingKeys = false }) { ConnectorCredentialEditor(installed, store, saved = ::reload) }
+    CodyncSheet(model.editingKeys, { model.editingKeys = false }) {
+        ConnectorCredentialEditor(installed, store) { scope.launch { model.keySaved() } }
+    }
 }
 
 /** The connector's logo and what it does, centered over the cards. */

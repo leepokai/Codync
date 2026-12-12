@@ -5,6 +5,7 @@ import com.codync.android.core.ConnectorDetails
 import com.codync.android.core.ConnectorHealth
 import com.codync.android.core.InstalledConnector
 import com.codync.android.core.WireJson
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,6 +46,26 @@ class InstalledConnectorPageStateTest {
         assertEquals(ConnectionHealth.Problem("timed out"), ConnectionHealth.of(installed(), failed, false))
         assertEquals(ConnectionHealth.Connected, ConnectionHealth.of(installed(), details(), false))
         assertEquals("Connected", ConnectionHealth.Connected.lines.first)
+    }
+
+    @Test fun `a failed request reads as a problem, not Connected, after reconnect and the first check`() {
+        assertEquals(ConnectionHealth.Problem("timed out"), ConnectionHealth.of(installed(), null, loading = false, requestError = "timed out"))
+        // Asking again shows the earlier answer's state, not Checking.
+        assertEquals(ConnectionHealth.Connected, ConnectionHealth.of(installed(), details(), loading = true))
+        assertEquals(ConnectionHealth.Checking, ConnectionHealth.of(installed(), null, loading = true, requestError = "timed out"))
+        // The details' own error and Reconnect come first.
+        assertEquals(ConnectionHealth.Problem("spawn failed"), ConnectionHealth.of(installed(), details(error = "spawn failed"), false, "timed out"))
+        val refused = installed(keys = listOf("Authorization"), needsReconnect = true, health = refused)
+        assertEquals(ConnectionHealth.NeedsReconnect("401 Unauthorized"), ConnectionHealth.of(refused, null, false, "timed out"))
+    }
+
+    @Test fun `a sign-in finishes once it's signed in and no longer needs reconnecting`() {
+        assertEquals(false, signInFinished(installed(auth = "signedIn", needsReconnect = true, health = refused)))
+        assertEquals(true, signInFinished(installed(auth = "signedIn")))
+        assertEquals(false, signInFinished(installed(auth = "signedOut")))
+        // An older host leaves `needsReconnect` out: signed in is enough.
+        val older = WireJson.decodeFromString<InstalledConnector>("""{"id":"c1","name":"Example","kind":"remote","auth":"signedIn"}""")
+        assertEquals(true, signInFinished(older))
     }
 
     @Test fun `the details' answer wins over the installed list once it comes`() {

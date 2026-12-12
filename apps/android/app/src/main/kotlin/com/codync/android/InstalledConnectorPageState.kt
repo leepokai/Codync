@@ -53,13 +53,17 @@ internal sealed interface ConnectionHealth {
     }
 
     companion object {
-        /** [details]: the page's answer, null until it comes; [loading]: it's being asked for (again). */
-        fun of(installed: InstalledConnector?, details: ConnectorDetails?, loading: Boolean): ConnectionHealth {
+        /**
+         * [details]: the page's answer, null until it comes; [loading]: it's being asked for (again); [requestError]: why
+         * asking failed. Reconnect comes first, then Checking until a first answer, then a problem, else Connected.
+         */
+        fun of(installed: InstalledConnector?, details: ConnectorDetails?, loading: Boolean, requestError: String? = null): ConnectionHealth {
             val health = currentHealth(installed, details)
+            val problem = details?.error ?: requestError ?: health?.error?.takeIf { health.failed }
             return when {
                 details?.needsReconnect ?: installed?.needsReconnect ?: false -> NeedsReconnect(health?.error)
-                loading -> Checking
-                health?.failed == true || details?.error != null -> Problem(details?.error ?: health?.error)
+                loading && details == null -> Checking
+                problem != null || health?.failed == true -> Problem(problem)
                 else -> Connected
             }
         }
@@ -73,6 +77,12 @@ internal fun currentHealth(installed: InstalledConnector?, details: ConnectorDet
 /** The Last error card's text: the recorded error and the failed start's, once each; null when there is none. */
 internal fun lastError(installed: InstalledConnector?, details: ConnectorDetails?): String? =
     listOfNotNull(currentHealth(installed, details)?.error, details?.error).distinct().joinToString("\n").ifEmpty { null }
+
+/**
+ * Whether a sign-in has finished for [c]: signed in and no longer needing Reconnect (the host clears that when a sign-in
+ * finishes; a host without `needsReconnect` leaves it false, so signed in is enough there).
+ */
+internal fun signInFinished(c: InstalledConnector): Boolean = c.auth == "signedIn" && !c.needsReconnect
 
 /** A library row's line under the name. */
 internal fun installedSubtitle(c: InstalledConnector): String = when {

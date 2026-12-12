@@ -358,6 +358,21 @@ def pending_migrations(root, t, cwd, sha, basis, signed_in):
     return [f.rsplit("/", 1)[1] for f in files if f not in before], f"git: added since {basis}"
 
 
+def skip(a, root, t, basis, detail):
+    """not_changed, but only over a live Worker that passes: a failed rollback leaves a broken version that names its
+    commit, and a green run over it would let the release be tagged."""
+    if not a.dry_run:
+        probes = [Probe(method, path, check=check) for method, path, check in t.checks]
+        if t.routes_file:
+            probes += route_probes(root, t, basis, basis, probes, {})
+        for p in probes:
+            p.new = p.check is None  # nothing to compare with: the route must be there and not fail
+        problems = verify((a.origin or t.origin).rstrip("/"), probes, a.settle)
+        if problems:
+            raise Stop("rollback_failed", f"nothing to deploy, but the live Worker fails its checks ({'; '.join(problems)})")
+    raise Stop("not_changed", detail)
+
+
 def plan(a, root, t, result):
     git(root, "fetch", "--quiet", "origin")
     sha = resolve_commit(a, root, result)
@@ -369,10 +384,10 @@ def plan(a, root, t, result):
     result["basis"] = basis
     result["diff"] = git(root, "diff", "--stat", basis, sha, "--", t.dir, ok=(0, 1, 128)).stdout.strip() or "no change"
     if known and git(root, "diff", "--quiet", basis, sha, "--", t.dir, ok=(0, 1)).returncode == 0:
-        raise Stop("not_changed", f"{t.dir}/ at {sha} is what the live Worker already runs ({basis})")
+        skip(a, root, t, basis, f"{t.dir}/ at {sha} is what the live Worker already runs ({basis})")
     # A rerun of an older run must not put older code over a newer deploy (hosts already out may need its routes).
     if known and basis != sha and git(root, "merge-base", "--is-ancestor", sha, basis, ok=(0, 1)).returncode == 0:
-        raise Stop("not_changed", f"the live Worker already runs {basis}, which is newer than {sha}")
+        skip(a, root, t, basis, f"the live Worker already runs {basis}, which is newer than {sha}")
     probes = [Probe(method, path, check=check) for method, path, check in t.checks]
     if t.routes_file:
         probes += route_probes(root, t, sha, basis, probes, result)
@@ -451,6 +466,8 @@ def production(status, target, result):
     else:
         migrations = ""
     previous = result.get("previous_version")
+    if status == "rollback_failed" and result["stage"] == "untouched":
+        return f"URGENT: the live {target} Worker ({previous}) fails its checks; fix it before anything else"
     return {
         "deployed": f"{result.get('version')} is live, replacing {previous}",
         "not_changed": "untouched: nothing to deploy",

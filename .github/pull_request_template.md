@@ -9,8 +9,9 @@ Required, and checked by CI (the "PR validation" check fails until this is fille
 Keep every item and tick its box. When one doesn't apply, tick it anyway and add "N/A: <why>" after it.
 Screenshots and logs: mask every token, key, recovery code, OAuth code and email (at most a prefix like cdy_mcp_••••).
 CI fails a PR that commits images or videos outside the asset folders, or carries a secret here or in its added lines.
-A PR merges once CI passes and Greptile's confidence score on its latest commit is 4/5 or more.
-For a feature, reaching that score is part of the PR.
+A PR merges once CI passes, Greptile's confidence score on its latest commit is 4/5 or more (5/5 when it touches
+a sensitive path listed in tools/pr-gate.py), and every Greptile comment is fixed or answered with why not, then resolved.
+For a feature, reaching that is part of the PR.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows

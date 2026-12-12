@@ -80,6 +80,13 @@ for (const [report, why] of [[null, 'did not finish'], [{ ...afterCodeChange, bl
   check(r.outcome === 'stopped' && gates(calls) === 1 && !calls.includes('merge'), 'a failing gate with nothing fixed or rerun stops at once')
 }
 {
+  // A thread only refuted is replied to and resolved with nothing to push: the gate is read again, not given up.
+  const held = { ...notReady, findings: ['unhandled Greptile thread u0: unresolved'] }
+  const answered = { ...fixed, applied: [], refuted: [{ item: 'u0', why: 'not a defect' }], resolved: ['u0'] }
+  const { r, calls } = await run({ ...base, 'gate:': [held, ready], 'fix:': [answered] })
+  check(r.outcome === 'released' && gates(calls) === 2, 'a thread answered and resolved lets the gate pass on its next read: ' + calls)
+}
+{
   const { r, calls } = await run({ ...base, 'gate:': [notReady, notReady, notReady, notReady, ready], 'fix:': [fixed, fixed, fixed, fixed] })
   check(r.outcome === 'stopped' && !calls.includes('merge') && gates(calls) === 4, 'stops after 4 rounds without merging')
 }

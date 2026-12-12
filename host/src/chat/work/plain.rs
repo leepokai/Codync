@@ -6,7 +6,7 @@
 use super::tasks::{Setup, Task};
 use crate::LockExt;
 use crate::hub::Hub;
-use crate::store::{MAX_THREADS, Store};
+use crate::store::Store;
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -78,7 +78,7 @@ pub async fn owner(hub: &Arc<Hub>) -> Result<String> {
     cfg.self_fallbacks = false;
     cfg.shared_memory = Some(false);
     cfg.harness_memory = true;
-    cfg.max_threads = Some(MAX_THREADS);
+    cfg.max_threads = None;
     let hub = hub.clone();
     tokio::task::spawn_blocking(move || {
         // Two threads started at once make one box.

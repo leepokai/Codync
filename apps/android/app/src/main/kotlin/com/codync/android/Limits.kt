@@ -5,8 +5,22 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import com.codync.android.core.DEFAULT_MAX_THREADS
+import com.codync.android.core.UNLIMITED_THREADS
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -32,14 +46,16 @@ import com.codync.android.design.*
  * (docs/features/usage-limits.md#usage-brakes), under Near usage limit and Work without you. Only the ones the host has
  * (its bots say).
  */
-@Composable internal fun BotLimits(draft: BotDraft, change: (BotDraft) -> Unit) {
+@Composable internal fun BotLimits(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val limits = draft.limits.orEmpty()
     val near = NEAR_LIMIT_LIMITS.filter { it.key in limits }
     val work = WORK_LIMITS.filter { it.key in limits }
     val hasNear = draft.slowNearLimit != null || draft.pauseNearLimit != null || near.isNotEmpty()
-    if (!hasNear && work.isEmpty()) return
+    // Threads at once is only from a host that has the box (its bots say).
+    if (!hasNear && work.isEmpty() && draft.maxThreads == null) return
     val set = { key: String, limit: Limit -> change(draft.copy(limits = limits + (key to limit))) }
     CardSection("Limits", fold = "bot.limits") {
+        threadsRow(state, draft, change)
         if (hasNear) row { LimitsHeading("Near usage limit") }
         brakeRow("brake-slow", "Slow down near usage limit", "Near the agent's usage limit, run one thread at a time. Off: up to Threads at once.",
             draft.slowNearLimit, draft.slowNearLimitPercent, { change(draft.copy(slowNearLimit = it)) }) { change(draft.copy(slowNearLimitPercent = it)) }
@@ -50,6 +66,47 @@ import com.codync.android.design.*
         if (work.isNotEmpty()) row { LimitsHeading("Work without you") }
         for (spec in work) limitRow(spec, limits.getValue(spec.key)) { set(spec.key, it) }
     }
+}
+
+/**
+ * Threads at once: Unlimited (the default) or Specific number, typed straight in (1 to the host's limit). Where the host has
+ * no Unlimited (`hello.unlimitedThreads`) only the number shows. A number applies as it is typed; on Done or when the
+ * field loses focus, empty, 0 or too big goes back to the one it had. Choosing Specific starts at [DEFAULT_MAX_THREADS].
+ */
+private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
+    val count = draft.maxThreads ?: return
+    val specific = count != UNLIMITED_THREADS
+    row {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(tr("Threads at once"), style = Type.body, color = Palette.text)
+                Text(tr(if (specific) "At most this many run at once; the rest wait" else "Every task starts as soon as it's handed over"),
+                    style = Type.caption, color = Palette.secondary)
+            }
+            if (state.unlimitedThreads) SegmentedChoice(specific, listOf(false to "Unlimited", true to "Specific number"),
+                // A tap on the choice it already has keeps the number typed.
+                { if (it != specific) change(draft.copy(maxThreads = if (it) DEFAULT_MAX_THREADS.coerceAtMost(state.maxThreadsLimit) else UNLIMITED_THREADS)) })
+            AnimatedVisibility(specific, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+                exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
+                ValueRow("At most") {
+                    ThreadsNumber(count.coerceAtLeast(1), state.maxThreadsLimit) { change(draft.copy(maxThreads = it)) }
+                }
+            }
+        }
+    }
+}
+
+/** The number field of Specific number: [count] is what it holds now; [set] gets a whole number within 1 to [limit]. */
+@Composable private fun ThreadsNumber(count: Int, limit: Int, set: (Int) -> Unit) {
+    var text by remember(count) { mutableStateOf(count.toString()) }
+    val typed = { text.toIntOrNull()?.takeIf { it in 1..limit } }
+    val apply = { if (typed() == null) text = count.toString() }
+    // Save doesn't end the typing, so a number that fits counts as it is typed.
+    PlainTextField(text, { text = it.filter(Char::isDigit).take(2); typed()?.let(set) },
+        Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once").width(64.dp).pill(Palette.background).onFocusChanged { if (!it.isFocused) apply() },
+        "$count", singleLine = true, style = Type.body.copy(textAlign = TextAlign.Center),
+        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        actions = KeyboardActions(onDone = { apply() }))
 }
 
 /** A group's Limits card: its room turns' rounds and replies, each off by default. Only the ones the host has. */

@@ -6,7 +6,6 @@
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
 #     -e FILE_AGENT="$PWD/host/tests/fixtures/file_agent.py" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "Copied" never shows (2026-12-11, not yet fixed).
 appId: com.pokai.Codync.ios.dev
 tags:
   - composer
@@ -64,7 +63,13 @@ onFlowComplete:
 - tapOn:
     text: "Copy image"
     waitToSettleTimeoutMs: 300
-- assertVisible: "Copied"
+# "Copied" shows for 1.5 s, less than a tap takes on the CI emulator: Android checks it in ImageViewerTest (on a
+# controlled clock), and the paste below proves the copy itself.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Copied"
 - tapOn: "Close"
 - assertNotVisible: "Copy image"
 - longPressOn: "Ask ${output.bot.name}"

@@ -16,8 +16,9 @@ on:
         type: boolean
         default: false
 
+# Read-only by default; only the jobs that upload to a tag's GitHub release may write.
 permissions:
-  contents: write
+  contents: read
 
 # A newer push to the same PR supersedes the run in progress; tag runs always finish.
 concurrency:
@@ -35,6 +36,8 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Package on this run?
         id: scope
         env:
@@ -79,10 +82,15 @@ jobs:
     # before the tag (docs/guides/test-stack.md#macos-only-on-release-pull-requests). A fork's gets no secrets.
     if: needs.check.outputs.package == 'true' && !inputs.windows_only && (github.event_name != 'pull_request' || (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: macos-26
+    # Uploads the Mac files to the tag's release.
+    permissions:
+      contents: write
     # About 55 minutes at the longest; the rest is for a slow notarization.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -93,7 +101,7 @@ jobs:
         run: rustup toolchain install
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
         working-directory: host
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           # Saved on main by rust-cache.yml.
@@ -166,6 +174,7 @@ jobs:
           FILES="codync-macos.dmg codync-macos.dmg.sha256 codync-macos.zip codync-macos.zip.blockmap"
           # Auto Tag or the host workflow has usually created this release already (same tag). Not
           # latest: release-gate.yml marks it (and updates the Homebrew tap) once it's safe to offer.
+          # shellcheck disable=SC2086 # FILES is split into its file names on purpose.
           gh release create "$GITHUB_REF_NAME" $FILES --title "Codync $GITHUB_REF_NAME" --generate-notes --latest=false ||
             gh release upload "$GITHUB_REF_NAME" $FILES --clobber
           # The update feed last: the release gate takes a release with all its feeds as fully uploaded.
@@ -192,6 +201,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -203,7 +214,7 @@ jobs:
         run: |
           rustup set default-host ${{ matrix.target }}
           rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           # A fully matched cache is never saved again, so each profile keeps its own.
@@ -239,7 +250,7 @@ jobs:
         run: |
           ./codync-host.exe --version
           CODYNC_HOME="$RUNNER_TEMP/codync" ./codync-host.exe serve --port 19333 &
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:19333/health && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:19333/health && break; sleep 1; done
           curl -sf http://127.0.0.1:19333/health | grep -q computerId
           TOKEN=$(cat "$RUNNER_TEMP/codync/token")
           curl -sf -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:19333/api/refreshBackends
@@ -273,6 +284,8 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -300,7 +313,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
       # Organization, project and configuration ids are not secrets; the CI user's token is (docs/reference/secrets.md).
-      - uses: signpath/github-action-submit-signing-request@v3
+      - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         if: env.SIGNING_POLICY != 'none'
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -353,7 +366,7 @@ jobs:
           path: apps/desktop/release/
           if-no-files-found: error
           overwrite: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           make_latest: false
@@ -362,7 +375,7 @@ jobs:
             apps/desktop/release/codync-windows-*.exe.sha256
             apps/desktop/release/codync-windows-*.exe.blockmap
       # The update feed last: the release gate takes a release with all its feeds as fully uploaded.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           make_latest: false
@@ -377,9 +390,14 @@ jobs:
           - { os: ubuntu-24.04, arch: x64, name: linux-x86_64 }
           - { os: ubuntu-24.04-arm, arch: arm64, name: linux-arm64 }
     runs-on: ${{ matrix.os }}
+    # Uploads the Linux files to the tag's release.
+    permissions:
+      contents: write
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -406,13 +424,13 @@ jobs:
         with:
           name: codync-${{ matrix.name }}
           path: apps/desktop/dist/codync-${{ matrix.name }}.*
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           make_latest: false
           files: apps/desktop/dist/codync-${{ matrix.name }}.*
       # The update feed last, once the packages it points at are downloadable.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           make_latest: false

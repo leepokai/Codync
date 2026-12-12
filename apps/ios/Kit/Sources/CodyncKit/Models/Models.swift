@@ -418,6 +418,8 @@ public struct Hello: Codable, Sendable {
     public var threadFolders: Bool?
     /// A bot's `maxThreads` may be null: Unlimited shows in its settings. Missing on older hosts.
     public var unlimitedThreads: Bool?
+    /// The most a bot's `maxThreads` may be. Missing on older hosts: 6 (`Bot.olderMaxThreads`).
+    public var maxThreadsLimit: Int?
     /// A thread's work row names its model, which `setThreadModel` switches. Missing on older hosts.
     public var threadModel: Bool?
     /// `setThreadModel` also switches a thread's agent and login (`backend`, `loginProfile`). Missing on older hosts.

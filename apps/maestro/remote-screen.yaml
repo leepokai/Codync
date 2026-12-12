@@ -2,12 +2,11 @@
 # Android; whether the row sits right on the keyboard (the computer's screen fitting above it in portrait, overlaid in
 # landscape) is judged from the remote-screen-keyboard* screenshots. Needs a live screen the
 # phones can control: a sandbox host (docs/guides/dev-app.md#worktree-sandboxes) with the stand-in screen helper
-# connected in place of Codync Screen (ffmpeg on PATH), and the phone paired with it, so run it apart from `welcome`;
-# the flow makes its own bot there:
-#   (cd apps/desktop && node e2e/screen-helper-stand-in.mjs ~/.codync-dev-<sandbox name>/screen.sock) &
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags remote-screen \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
-# maestro-run: not in CI: fails on the CI emulator, "Keyboard" never shows (no screen helper) (2026-12-11, not yet fixed).
+# connected in place of Codync Screen (ffmpeg on PATH, apps/desktop's packages installed), which
+# `remote-screen-setup.mjs` connects, and the phone paired with it, so run it apart from `welcome`; the flow makes its
+# own bot there:
+#   node tools/maestro-run.mjs --flows remote-screen.yaml
+# maestro-run: setup remote-screen-setup.mjs
 appId: com.pokai.Codync.ios.dev
 tags:
   - remote-screen

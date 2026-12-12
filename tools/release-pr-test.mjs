@@ -113,7 +113,7 @@ for (const status of ['timed_out', 'failed']) {
   const fix = capture(refuted)
   await run({ ...base, 'gate:': gate, 'fix:': fix })
   check(/reviewThreads/.test(gate.prompt) && /isResolved/.test(gate.prompt) && /originalLine/.test(gate.prompt) && !/commit_id is/.test(gate.prompt), 'the gate lists every unresolved Greptile thread, whatever its commit')
-  check(/resolveReviewThread/.test(fix.prompt) && /needs_maintainer thread stays open/.test(fix.prompt), 'the fix round resolves the threads it settled and leaves decisions open')
+  check(/resolveReviewThread/.test(fix.prompt) && /needs_maintainer finding gets no reply/.test(fix.prompt), 'the fix round resolves the threads it settled and leaves decisions open')
   const decide = await run({ ...base, 'gate:': [withFinding], 'fix:': [{ ...refuted, needs_maintainer: ['rename the setting?'] }] })
   check(decide.r.outcome === 'ask' && !decide.calls.includes('merge'), 'a finding that needs a decision asks instead of merging')
 }

@@ -8,8 +8,8 @@ merges, [after code change](../guides/after-code-change.md) is what runs.
 | [Cloud review of a change](#cloud-review-of-a-change) | In progress |
 | [Scanners on each pull request's diff](#security-scanning) | Built |
 | [Older findings kept private](#security-scanning) | Planned |
-| [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | In progress: [#929](https://github.com/leepokai/Codync/pull/929) open |
-| [Release follow-up in CI](#release-follow-up-in-ci) | In progress: [#931](https://github.com/leepokai/Codync/pull/931) open |
+| [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | Built |
+| [Release follow-up in CI](#release-follow-up-in-ci) | Built |
 
 ## Cloud review of a change
 
@@ -49,23 +49,23 @@ included usage.
 
 ## Cloudflare deploys from CI
 
-In [#929](https://github.com/leepokai/Codync/pull/929), waiting for the maintainer to approve its
-deployment files. Until it merges, deploys follow
-[releasing Cloudflare Worker changes](../guides/environments-and-deployment.md#releasing-cloudflare-worker-changes).
+How it works: [deploying from CI](../guides/environments-and-deployment.md#deploying-from-ci).
 
 - A merge into `dev` or `main` deploys automatically, with no approval step.
 - A release is tagged only after `main`'s deploy succeeds.
 - The token is set on the deploy step only, and
   [Harden-Runner](https://github.com/step-security/harden-runner) guards that job (audit first,
   then block).
-- A change to a deployment file needs the maintainer's approval.
+- No approval of deployment files: agents on the maintainer's computer already have the rights to
+  deploy, so a manual gate would stop little
+  ([why](../guides/environments-and-deployment.md#deploying-from-ci)).
 - A Cloudflare token is limited to
   [accounts and zones](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/),
   not to one Worker, so the dev token can also change production's Workers. Accepted.
 
 ## Release follow-up in CI
 
-In [#931](https://github.com/leepokai/Codync/pull/931), stacked on #929: CI does what the release
+How it works: [after the merge](../guides/development.md#after-the-merge). CI does what the release
 agent polled for after a release pull request merges (back-merging `main` into `dev`, deleting the
 release branch, opening an issue for a failed release run), and the release workflow's mechanical
 steps move to cheaper models.

@@ -1,6 +1,6 @@
-// tools/release-deploy.py for real, as release-pr's prompt tells its agent to run it: from a release worktree whose
-// origin is a local bare repository, with gh, npm and npx (wrangler) faked on PATH (tools/release-deploy-fake.mjs)
-// and production a local server. Used by tools/release-pr-test.mjs.
+// tools/release-deploy.py for real, as the Cloudflare deploy workflow runs it: from a worktree whose origin is a local
+// bare repository, with npm and npx (wrangler) faked on PATH (tools/release-deploy-fake.mjs) and production a local
+// server. Used by tools/release-deploy-run-test.mjs.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFile, execFileSync } from 'node:child_process'
 import http from 'node:http'
@@ -19,7 +19,7 @@ export const harness = async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'release-deploy-'))
   const bin = join(scratch, 'bin')
   mkdirSync(bin)
-  for (const tool of ['gh', 'npm', 'npx']) {
+  for (const tool of ['npm', 'npx']) {
     writeFileSync(join(bin, tool), `#!/bin/sh\nexec "${process.execPath}" "${join(tools, 'release-deploy-fake.mjs')}" ${tool} "$@"\n`)
     chmodSync(join(bin, tool), 0o755)
   }
@@ -42,9 +42,9 @@ export const harness = async () => {
   const origin = `http://127.0.0.1:${server.address().port}`
 
   let fixtures = 0
-  // A release branch adding a route, a migration and a relay/ change. merged: merged into main. mainMoves: main gains
-  // a cloud/ commit after the branch was cut. dirty: the worktree has an uncommitted cloud/ edit.
-  const fixture = ({ merged = false, mainMoves = false, dirty = false } = {}, state = {}) => {
+  // A worktree on a branch that adds a route, a migration and a relay/ change to main. dirty: an uncommitted cloud/ edit.
+  // modules: cloud/node_modules exists (the build job installed it).
+  const fixture = ({ dirty = false, modules = false } = {}, state = {}) => {
     const dir = join(scratch, 'f' + ++fixtures)
     const w = join(dir, 'w')
     const g = (...a) => execFileSync('git', a, { cwd: w, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
@@ -59,7 +59,8 @@ export const harness = async () => {
     put('cloud/migrations/0001_init.sql', 'create table a (x);\n')
     put('relay/index.ts', 'one\n')
     put('discord/index.ts', 'one\n')
-    for (const t of ['release-deploy.py', 'pr-gate.py']) put(join('tools', t), readFileSync(join(tools, t), 'utf8'))
+    put('tools/release-deploy.py', readFileSync(join(tools, 'release-deploy.py'), 'utf8'))
+    put('.gitignore', 'node_modules/\n')
     g('add', '-A'); g('commit', '-qm', 'main'); g('push', '-q', 'origin', 'main')
     g('checkout', '-qb', 'release/2.52.1')
     put('cloud/src/index.ts', 'const routes = [\n  ["GET", /^\\/v1\\/health$/, api.health],\n  ["GET", /^\\/v1\\/me$/, api.me],\n  ["POST", /^\\/v1\\/new-thing$/, api.x],\n];\n')
@@ -67,18 +68,12 @@ export const harness = async () => {
     put('relay/index.ts', 'two\n')
     g('add', '-A'); g('commit', '-qm', 'release'); g('push', '-q', 'origin', 'HEAD')
     const head = g('rev-parse', 'HEAD')
-    let merge
-    if (merged) {
-      g('checkout', '-q', 'main'); g('merge', '-q', '--no-ff', '-m', 'Merge release', 'release/2.52.1'); g('push', '-q', 'origin', 'main')
-      merge = g('rev-parse', 'HEAD')
-    }
-    if (mainMoves) {
-      g('checkout', '-q', 'main'); put('cloud/hotfix.ts', 'fix\n'); g('add', '-A'); g('commit', '-qm', 'hotfix'); g('push', '-q', 'origin', 'main')
-      g('checkout', '-q', 'release/2.52.1')
-    }
     if (dirty) put('cloud/src/index.ts', 'edited\n')
+    if (modules) put('cloud/node_modules/.keep', '')
+    // A later commit on the branch, pushed: what a new push to dev or main adds.
+    const commit = (path, text) => { g('checkout', '-q', 'release/2.52.1'); put(path, text); g('add', '-A'); g('commit', '-qm', 'next'); g('push', '-q', 'origin', 'release/2.52.1'); return g('rev-parse', 'HEAD') }
     const file = join(dir, 'state.json')
-    writeFileSync(file, JSON.stringify({ head, score: 5, live: 'v-old', n: 0, messages: {}, applied: ['0001_init.sql'], calls: [], broken: [], ...state }))
+    writeFileSync(file, JSON.stringify({ live: 'v-old', n: 0, messages: {}, applied: ['0001_init.sql'], calls: [], broken: [], ...state }))
     current = file
     const read = () => JSON.parse(readFileSync(file, 'utf8'))
     const set = (change) => writeFileSync(file, JSON.stringify({ ...read(), ...change }))
@@ -88,12 +83,7 @@ export const harness = async () => {
       const p = await exec('/bin/sh', ['-c', `${cmd} --origin ${origin} --settle 0`], { cwd: w, env }).catch((e) => e)
       return { code: p.code ?? 0, stdout: p.stdout, stderr: p.stderr }
     }
-    // The agent's part: run the command the prompt names, report the exit code and the last stdout line.
-    const runner = async (prompt) => {
-      const p = await sh(prompt.match(/run exactly this once, as it is: `([^`]+)`/)[1])
-      return { exit_code: p.code, result: JSON.parse(p.stdout.trim().split('\n').at(-1)), diagnosis: p.code ? p.stderr.slice(-200) : '' }
-    }
-    return { w, head, merge, read, set, sh, runner }
+    return { w, head, commit, read, set, sh }
   }
   const close = () => { server.close(); rmSync(scratch, { recursive: true, force: true }) }
   return { fixture, close }

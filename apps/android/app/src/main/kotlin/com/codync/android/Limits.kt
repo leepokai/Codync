@@ -102,7 +102,7 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
     val typed = { text.toIntOrNull()?.takeIf { it in 1..limit } }
     val apply = { if (typed() == null) text = count.toString() }
     // Save doesn't end the typing, so a number that fits counts as it is typed.
-    PlainTextField(text, { text = it.filter(Char::isDigit).take(2); typed()?.let(set) },
+    PlainTextField(text, { text = it.filter(Char::isDigit); typed()?.let(set) },
         Modifier.semantics { testTagsAsResourceId = true }.testTag("threads-at-once").width(64.dp).pill(Palette.background).onFocusChanged { if (!it.isFocused) apply() },
         "$count", singleLine = true, style = Type.body.copy(textAlign = TextAlign.Center),
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),

@@ -321,7 +321,7 @@ const sendBack = (sec, repro, verdict, routine) => {
 // The shortcut: merge the security-checked commit as it is, when its gate passes. No reviewer, no app.
 const mergeAsIs = (it, sec, repro) => agent(`Merge pull request #${it.number} as it is if its gate passes. Change no code and push nothing. ${UNTRUSTED}
 ${PATHS}
-1. Wait for the gate: \`${prGate(it, sec)} ${it.number} --require-proven --wait 540 --approve-ci ${sec.facts.head_sha}\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most. Once CI is green, if Greptile still hasn't reviewed the head after 10 minutes, comment \`@greptileai review\` once. Exit 4: status head_moved.
+1. Wait for the gate: \`${prGate(it, sec)} ${it.number} --require-proven --wait 540 --approve-ci ${sec.facts.head_sha}\`; rerun it while it exits 2 (not settled) or 3 (a GitHub call failed), about 45 minutes at most. Once every check has finished, if Greptile still hasn't reviewed the head after 10 minutes, comment \`@greptileai review\` once. Exit 4: status head_moved.
 2. Exit 0: squash-merge exactly the checked commit, \`gh pr merge ${it.number} --squash --match-head-commit ${sec.facts.head_sha} --subject "<Conventional Commit subject> (#${it.number})"\`, then ${cleanup(repro.worktree, `pr-${it.number}`)}. Status merged.
 Anything else (the gate fails or never settles, the merge is refused): status not_ready, and leave everything as it is.`,
   { label: `shortcut:${label(it)}`, phase: 'Merge', schema: SHORTCUT, model: 'sonnet' })

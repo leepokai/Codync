@@ -68,6 +68,8 @@ check(x.prompts['gate:1'].includes('Conventional Commit subject') && x.prompts['
 check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step edits a refused title of our own pull request')
 // The reply's opening words are what pr-gate.py matches: the prompt shows them exactly, with no stray backslash.
 check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
+// A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
+check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
 x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
 check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
 

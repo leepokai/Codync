@@ -24,7 +24,7 @@ if (tool === 'gh') {
       comments: { nodes: [{ author: { login: 'greptile-apps' }, body: 'x', url: 'u' + i }, ...(t.replied ? [{ author: { login: 'leepokai' }, body: 'Fixed in 1a2b3c4: x', url: 'r' + i }] : [])] } }))
     out([{ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } } }])
   }
-  if (a.includes('--slurp')) out([[{ user: { login: 'greptile-apps[bot]' }, body: '<!-- greptile_confidence_score:' + st.score + ' -->\nLast reviewed commit: [x](https://github.com/leepokai/codync/commit/' + st.head + ')' }]])
+  if (a.includes('--slurp')) out([[{ user: { login: 'greptile-apps[bot]' }, body: '<!-- greptile_confidence_score:' + st.score + ' -->\nLast reviewed commit: [x](https://github.com/leepokai/codync/commit/' + st.head + ')' }, { user: { login: 'chatgpt-codex-connector[bot]' }, body: '<!-- codex-review-state:v1 {"code_review":{"status":"completed"}} -->' }]])
   out('[]')
 }
 if (tool === 'npm' && a[0] === 'ci') out('')

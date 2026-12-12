@@ -1,5 +1,6 @@
 """Self-check for pr-gate.py: python3 tools/pr-gate-test.py"""
 
+import datetime
 import importlib.util
 import pathlib
 import sys
@@ -40,7 +41,8 @@ greptile_check = {"__typename": "CheckRun", "name": "Greptile Review", "status":
 vercel = {"__typename": "StatusContext", "context": "Vercel", "state": "SUCCESS"}
 assert gate.ci([ok, skipped, vercel, greptile_check]) == ("pass", [])
 assert gate.ci([ok, running]) == ("pending", [])
-assert gate.ci([running, failed]) == ("fail", ["test"])
+assert gate.ci([running, failed]) == ("pending", ["test"])
+assert gate.ci([ok, failed]) == ("fail", ["test"])
 assert gate.ci([]) == ("pending", [])
 assert gate.ci([greptile_check]) == ("pending", [])
 
@@ -133,10 +135,17 @@ def codex(status, login="chatgpt-codex-connector[bot]"):
     return comment('<!-- codex-review-state:v1 {"code_review":{"status":"%s"}} -->' % status, login)
 
 
-assert gate.codex_running([codex("running")])
-assert not gate.codex_running([codex("running"), codex("completed")])
-assert not gate.codex_running([codex("failed")])
-assert not gate.codex_running([codex("running", "someone")])
+# Codex has reported once its own summary says its review ended; silence and others' comments are not a report.
+assert gate.codex_pending([codex("running")])
+assert gate.codex_pending([])
+assert gate.codex_pending([codex("completed", "someone")])
+assert not gate.codex_pending([codex("running"), codex("completed")])
+assert not gate.codex_pending([codex("failed")])
+
+now = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
+assert gate.waited_out([{"created_at": "2026-01-01T11:59:00Z"}, {"created_at": "2026-01-01T11:00:00Z"}], now)
+assert not gate.waited_out([{"created_at": "2026-01-01T11:45:00Z"}], now)
+assert not gate.waited_out([], now)
 
 # Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
 for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/ci.yml", "cloud/src/index.ts",
@@ -155,7 +164,7 @@ assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "proven": False, "require_proven": False, "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": [],
-        "codex_running": False, "title_problems": []}
+        "codex_pending": False, "waited_out": False, "title_problems": []}
 
 
 def decided(**change):
@@ -172,7 +181,17 @@ assert decided(min_score=5, greptile={"score": 5, "commit": head, "current": Tru
 # An unhandled finding holds a passing score, into dev and into main; a running Codex review settles nothing.
 assert decided(unhandled=[{"why": "unresolved"}]) == (False, True, 1)
 assert decided(greptile={"score": 5, "commit": old, "current": False}) == (False, False, 2)
-assert decided(codex_running=True) == (False, False, 2)
+assert decided(codex_pending=True) == (False, False, 2)
+# A silent reviewer is waited for only so long, and the head is never ready without Greptile's score.
+assert decided(codex_pending=True, waited_out=True) == (True, True, 0)
+missing_review = {"score": None, "commit": None, "current": False}
+assert decided(greptile=missing_review, waited_out=True) == (False, False, 2)
+# A red check settles only once every run and reviewer is in; a conflict or a moved head, at once.
+assert decided(ci="fail", running=[3]) == (False, False, 2)
+assert decided(ci="fail", codex_pending=True) == (False, False, 2)
+assert decided(ci="fail", greptile=missing_review) == (False, False, 2)
+assert decided(ci="fail", greptile=missing_review, waited_out=True) == (False, True, 1)
+assert decided(mergeable="CONFLICTING", ci="pending", codex_pending=True) == (False, True, 1)
 # A call that just approved fork runs is never ready: those runs haven't started.
 assert decided(approved=[1, 2]) == (False, False, 2)
 assert decided(running=[3]) == (False, False, 2)

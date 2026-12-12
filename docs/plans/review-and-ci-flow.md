@@ -7,7 +7,7 @@ Decided 2026-12-12. The cloud review is built and described in
 |---|---|
 | [Cloud review of a change](#cloud-review-of-a-change) | Built |
 | [Scanners on each pull request's diff](#security-scanning) | Built |
-| [Older findings kept private](#security-scanning) | Planned |
+| [Older findings kept private](#security-scanning) | Built for the reviewers, as instructions |
 | [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | In progress: [#929](https://github.com/leepokai/Codync/pull/929) open |
 | [Release follow-up in CI](#release-follow-up-in-ci) | In progress: [#931](https://github.com/leepokai/Codync/pull/931) open |
 
@@ -44,8 +44,8 @@ included usage.
 - **Built:** pull request CI scans what the pull request adds and reports only new findings
   ([tools](../guides/security-check.md#tools)). The results may be public: the code isn't merged
   or on anyone's computer yet, and it is fixed before it merges.
-- **Planned:** a vulnerability found in code that has already shipped is not posted in a public
-  comment.
+- **Built, as instructions only:** a vulnerability found in code that has already shipped is not
+  posted in a public comment ([older holes stay private](../guides/security-check.md#older-holes-stay-private)).
 
 ## Cloudflare deploys from CI
 

@@ -91,6 +91,10 @@ jobs:
             the callers and try to refute a finding before reporting it. No style, formatting or naming remarks, nothing
             a compiler, linter or test run would catch, no praise. Finding nothing is a good result.
 
+            This repository is public and everything you answer is posted or logged. Report a security problem only when
+            this diff adds it or makes it worse. One that was already in the base branch: leave it out entirely, with no
+            hint of it in any finding.
+
             Each finding: path (relative to the repository root), line (in the new file, one the diff shows), and body:
             one to three plain English sentences, who does what and what goes wrong, then the fix you'd make.
           settings: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'

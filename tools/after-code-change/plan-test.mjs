@@ -231,6 +231,7 @@ w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))
 check(w.r.blocked === null, `a change with nothing to walk needs no check: ${w.r.blocked}`)
 
 // The last stage: pull request, reviews settled, walk again, docs, merge.
+const theirs = { number: 9, headRef: 'fix/theirs', head: 'b'.repeat(40) }
 const go = (answers, planned = bigger, args = {}) => flow({ change: 'x', ship: true, ...args }, planned, answers)
 w = await go({})
 check(w.calls.join() === 'plan,e2e:1,gate:1,docs,merge' && w.r.pr.merged && w.r.pr.rounds === 0, `a clean first round ends at once, with no second walk: ${w.calls}`)
@@ -261,8 +262,17 @@ w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': { ...ready, findings: ['n
 check(w.calls.includes('merge'), `after the last round, a finding that doesn\'t hold doesn\'t block: ${w.calls}`)
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate-fix:2': real('stale rings') }, bigger, { maxRounds: 1 })
 check(/change no code/.test(w.prompts['gate-fix:2']) && !w.calls.includes('merge'), `maxRounds sets the cap: ${w.calls}`)
-w = await go(Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`gate:${n}`, red]).concat([1, 2, 3, 4, 5, 6].map((n) => [`gate-fix:${n}`, { ...replied, resolved: ['t'] }]))))
-check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 4 && !w.calls.includes('merge'), `replies alone don\'t go round for ever: ${w.calls}`)
+const all6 = (make) => Object.fromEntries([1, 2, 3, 4, 5, 6].flatMap(make))
+w = await go(all6((n) => [[`gate:${n}`, red], [`gate-fix:${n}`, { ...replied, resolved: ['t'] }]]))
+check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 2 && !w.calls.includes('merge'), `replies alone don\'t go round for ever on one commit: ${w.calls}`)
+const nitsOn = (c) => ({ ...ready, head: c.repeat(40), findings: ['nit'] })
+w = await go({ 'gate:1': { ...red, head: '1'.repeat(40) }, 'gate:2': { ...red, head: '2'.repeat(40) }, 'gate:3': nitsOn('3'), 'gate:4': nitsOn('4'), docs: { status: 'updated', files: ['docs/a.md'], why: 'x' }, 'gate-fix:3': replied, 'gate-fix:4': replied, 'gate:5': nitsOn('4'), 'gate-fix:5': replied })
+check(w.calls.includes('merge'), `nits on later commits never use up the rounds: ${w.calls}`)
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red }, bigger)
+check(!w.calls.includes('merge') && w.r.blocked.includes('after the 2 rounds'), `no third round of code: ${w.r.blocked}`)
+check(w.prompts['gate-fix:1'].includes('privateSecurity'), 'an older hole is kept out of public replies')
+w = await flow({ change: 'x', ship: true, pr: theirs }, bigger)
+check(w.prompts.review.includes('privateSecurity'), 'and out of the local reviewer\'s')
 let refused = false
 await go({}, bigger, { maxRounds: 0 }).catch(() => { refused = true })
 check(refused, 'maxRounds is 1 or more')
@@ -285,7 +295,6 @@ w = await go({ 'gate:1': { ...ready, status: 'head_moved' } })
 check(!w.calls.includes('merge') && w.r.blocked.includes('head_moved'), `a moved head stops: ${w.r.blocked}`)
 
 // Someone else's pull request (review-issue-pr): pushed to its branch, squash-merged, no second pull request.
-const theirs = { number: 9, headRef: 'fix/theirs', head: 'b'.repeat(40) }
 w = await flow({ change: 'x', ship: true, pr: theirs }, bigger, { 'gate:1': red })
 const all = Object.values(w.prompts).join('\n')
 check(!all.includes('gh pr create') && !all.includes('--delete <branch>') && !all.includes('push -u origin'), 'their pull request gets no second one, and their branch is never deleted')

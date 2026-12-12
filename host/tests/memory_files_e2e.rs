@@ -381,7 +381,9 @@ async fn the_user_edits_memory_in_the_app_and_what_they_take_out_stays_forgotten
 #[cfg_attr(windows, ignore = "HOME doesn't move the home on Windows")]
 async fn claude_codes_own_memory_comes_in_as_notes_in_codyncs_layout() {
     let home = std::env::temp_dir().join(format!("codync-claude-home-{}", uuid::Uuid::new_v4()));
-    let host = Host::start_with(&[("HOME", home.as_os_str())]).await;
+    // `HOME` is what `dirs` reads on Unix. On Windows it reads the real profile, so the host is also pointed at
+    // this directory with `CODYNC_CLAUDE_HOME` (`claude_import::claude_home`).
+    let host = Host::start_with(&[("HOME", home.as_os_str()), ("CODYNC_CLAUDE_HOME", home.as_os_str())]).await;
     let bot = host.bot("Imports", "approveAll").await;
     let cwd = host.call("updateBot", json!({"id": bot})).await["bot"]["cwd"].as_str().unwrap().to_owned();
     let folder: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();

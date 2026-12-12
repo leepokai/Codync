@@ -218,8 +218,13 @@ pub enum Event {
     ChainPaused,
     /// The user continued a paused chain (`continueChain`).
     ChainContinued,
+    /// A lead reviewed an outbound chain refused at 8 network hops (`action`, `outcome`). No text or ids.
+    RemoteChainReviewed,
     /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
+    /// `message_bot` came after its bot's request turn ended, as a result of background work that request's reply
+    /// already left behind (#725), and was refused (`agent`).
+    BotMessageAfterTurn,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
     /// `message_bot` was refused because its chain already went as far as the bot's `limits.botRounds` (`limit`).
@@ -662,7 +667,9 @@ impl Event {
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
+            Self::RemoteChainReviewed => "remote_chain_reviewed",
             Self::BotMessageSent => "bot_message_sent",
+            Self::BotMessageAfterTurn => "bot_message_after_turn",
             Self::BotRequestEnded => "bot_request_ended",
             Self::BotRoundsLimited => "bot_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",

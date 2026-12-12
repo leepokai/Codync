@@ -449,6 +449,14 @@ extension BotStore {
         Task { await attempt(replay: true, undo: { self.hello?.autoOrder = !on }) { try await $0.setAutoOrder(on) } }
     }
 
+    /// Whether another bot may review an outbound chain stopped at 8 network hops. False before hello.
+    public var hopReview: Bool { hello?.hopReview ?? false }
+
+    public func setHopReview(_ on: Bool) {
+        hello?.hopReview = on
+        Task { await attempt(replay: true, undo: { self.hello?.hopReview = !on }) { try await $0.setHopReview(on) } }
+    }
+
     /// Whether this computer's bot-started threads show their status marks in the Threads list (`knownBotThreadStatus`),
     /// hidden while unknown.
     public var showsBotThreadStatus: Bool { knownBotThreadStatus ?? false }

@@ -210,7 +210,7 @@ impl Actor {
     fn idle_tie(&self, conn: &Conn) -> Option<Tie> {
         if !self.perms.is_empty() || !self.asked.is_empty() {
             Some(Tie::Card)
-        } else if self.active_group.is_some() || self.active_workflow.is_some() {
+        } else if self.active_group.is_some() || self.active_request.is_some() || self.active_workflow.is_some() {
             Some(Tie::Request)
         } else if self.compacting.is_some() {
             Some(Tie::Compaction)

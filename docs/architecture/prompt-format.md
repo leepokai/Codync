@@ -79,6 +79,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `thread_question`, `thread_answer` `task title` | A thread asking its chat, or answering it | data |
 | `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot | data |
 | `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `hop_review refusal` | A hop-review notice: the lead's instructions and the blocked bot's refused text, explanation or answer | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |

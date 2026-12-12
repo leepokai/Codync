@@ -260,6 +260,7 @@ impl Hub {
             self.emit_bot(&member);
         }
         self.dev_servers.forget_bot(&self.store, id);
+        self.team.forget(id);
         crate::chat::work::forget(self, id);
         if had_rows {
             crate::access::api::applied(self);

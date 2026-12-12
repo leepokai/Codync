@@ -219,7 +219,12 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
         let status = m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
         let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
         hold_answer(hub, &waiter, &from, m.access)?;
-        replied(hub, id, waiter, &m.body, status, m.hops, m.access);
+        // The stored count is the sender's chain. An approved letter is stamped 1, so its reply
+        // comes back near 1 and must not reset that chain. An ordinary reply can be ahead of the
+        // stored count: a session answer leaves the count unset and the network stamps the
+        // request's count plus one. Keep whichever is higher.
+        let hops = waiter.hops.max(m.hops);
+        replied(hub, id, waiter, &m.body, status, hops, m.access);
         return Ok(());
     }
     let back = Return { network: network.to_owned(), to: m.from.clone(), request: m.id.clone(), from: m.to.clone() };
@@ -307,6 +312,34 @@ fn peer_name(hub: &Hub, network: &str, address: &Address) -> String {
     name.map_or_else(|| address.to_string(), |name| format!("{name} on {}", address.computer))
 }
 
+/// Who an approval is for: the network and the address together. `ada@desk` is one bot on one network and another
+/// bot on another, so an approval for one must not send to the other (`Requests::claim_approved_send`).
+pub(super) fn destination_of(to: &Target) -> String {
+    format!("{}:{}", to.network, to.address)
+}
+
+/// Both `review_or_refuse` and `claim_approved_send` must be given the same string, and it must name the network:
+/// the same address on another network is enough to make it a different letter.
+#[cfg(test)]
+mod destination_tests {
+    use super::*;
+    use codync_network::Address;
+
+    #[test]
+    fn the_destination_names_the_network_and_the_address() {
+        let on = |network: &str| Target {
+            network: network.into(),
+            address: Address { agent: "ada".into(), computer: "desk".into() },
+        };
+        assert_eq!(destination_of(&on("home")), "home:ada@desk");
+        assert_ne!(
+            destination_of(&on("home")),
+            destination_of(&on("office")),
+            "the same address on another network is a different bot"
+        );
+    }
+}
+
 /// One of this computer's bots asks a bot on another computer.
 pub(super) async fn message(
     hub: &Arc<Hub>,
@@ -319,20 +352,126 @@ pub(super) async fn message(
     let node = hub.network.slot(Some(&to.network))?.node;
     let from = hub.network.handle_of(&source.id).ok_or_else(|| anyhow!("this bot isn't on the network"))?;
     // Chains on this computer have no hop limit, but between computers the network keeps one: refused here, before
-    // a request is opened that sending would fail.
-    if super::limit::hops(hub, turn) >= codync_network::guard::MAX_HOPS {
-        bail!(
-            "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn",
-            codync_network::guard::MAX_HOPS
+    // a request is opened that sending would fail. An approved retry is the one letter stamped hop 1.
+    let chain = super::limit::hops(hub, turn);
+    if chain >= codync_network::guard::MAX_HOPS {
+        if hub.team.in_control(turn) {
+            bail!("message_bot isn't available on a hop-review turn; use the hop-review tools");
+        }
+        if let Err(why) =
+            super::limit::brake(hub, &source.id, turn, super::limit::Via::Message, std::iter::once(source))
+        {
+            // The brake tripped on this turn's approved retry: give back the permit only when it belongs to the
+            // approval wake that is running here. An old wake must not cancel a newer approval's permit.
+            hub.team.roll_back_running_approval(turn);
+            bail!(why);
+        }
+        // Review off spends no permit. The place is taken with it, so a full waitingRequests
+        // limit keeps the approval. That Limits switch is the queue brake. Hop review is not it.
+        //
+        // The identity is the network and the address together: the same `name@computer` on two networks is two
+        // different bots, so an approval for one must not send to the other.
+        let destination = destination_of(to);
+        let approved = hub
+            .team
+            .claim_approved_send_within(
+                &source.id,
+                turn,
+                source.limits.count(crate::store::LimitKey::WaitingRequests),
+                source.limits.count(crate::store::LimitKey::BotRounds),
+                &destination,
+                message,
+            )
+            .inspect_err(|error| {
+                if let Some(full) = error.downcast_ref::<super::requests::Full>() {
+                    let properties = serde_json::Map::from_iter([
+                        ("queue".into(), json!("sender")),
+                        ("limit".into(), json!(full.0)),
+                        ("agent".into(), json!(source.backend)),
+                    ]);
+                    crate::analytics::capture(hub, crate::analytics::Event::BotMessageQueueFull, properties);
+                } else if let Some(rounds) = error.downcast_ref::<super::requests::BotRounds>() {
+                    let properties = serde_json::Map::from_iter([("limit".into(), json!(rounds.0))]);
+                    crate::analytics::capture(hub, crate::analytics::Event::BotRoundsLimited, properties);
+                }
+            })?;
+        match approved {
+            super::requests::Claimed::OtherLetter => {
+                bail!("this approval is for one refused letter, and this is not that letter")
+            }
+            super::requests::Claimed::Ready(refusal) => {
+                let _held = HeldSend::new(hub, &source.id);
+                let properties =
+                    serde_json::Map::from_iter([("hops".into(), json!(1)), ("agent".into(), json!(source.backend))]);
+                crate::analytics::capture(hub, crate::analytics::Event::BotMessageSent, properties);
+                // The letter is stamped 1 so the other computer's guard accepts this one send.
+                // The waiter keeps `chain`: the reply must not start the sender again at hop 1.
+                let letter = Letter::new(from, to.address.clone(), message).hops(1);
+                let origin = super::conversation::at(hub, turn).map(|c| c.id);
+                return send(
+                    hub,
+                    &node,
+                    source,
+                    to,
+                    letter,
+                    origin,
+                    ReplyOf { chain_hops: hops_to_restore(true, chain, 1), unsent: Some((turn, refusal)) },
+                )
+                .await;
+            }
+            super::requests::Claimed::None => {}
+        }
+        return super::review_or_refuse(
+            hub,
+            source,
+            turn,
+            &peer_name(hub, &to.network, &to.address),
+            message,
+            chain,
+            &destination,
         );
     }
     let origin = super::conversation::at(hub, turn).map(|c| c.id);
     let hops = super::reserve(hub, source, turn, None)?;
+    let _held = HeldSend::new(hub, &source.id);
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
     let letter = Letter::new(from, to.address.clone(), message).hops(hops);
-    let result = send(hub, &node, source, to, letter, origin).await;
-    hub.team.release_message(&source.id);
-    result
+    send(hub, &node, source, to, letter, origin, ReplyOf { chain_hops: hops, unsent: None }).await
+}
+
+/// Hop count a reply must put the sender back on.
+/// An approved letter is stamped 1 so the other computer accepts it. The sender's chain stays `chain`.
+fn hops_to_restore(approved: bool, chain: u8, stamped: u8) -> u8 {
+    if approved { chain } else { stamped }
+}
+
+/// Gives a remote send's queue place back when the send future is dropped, including a cancellation
+/// during `send`.
+struct HeldSend {
+    hub: Arc<Hub>,
+    sender: String,
+}
+
+impl HeldSend {
+    fn new(hub: &Arc<Hub>, sender: &str) -> Self {
+        Self { hub: hub.clone(), sender: sender.to_owned() }
+    }
+}
+
+impl Drop for HeldSend {
+    fn drop(&mut self) {
+        self.hub.team.release_message(&self.sender);
+    }
+}
+
+/// What the letter's reply needs when it comes back.
+struct ReplyOf<'a> {
+    /// The sender's chain, kept for the reply. Not the hop stamp on the letter.
+    chain_hops: u8,
+    /// Set only for an approved letter: `(turn, refusal)`. The permit is already spent. If the
+    /// notice cannot be saved, nothing has been handed to the network, so the permit goes back.
+    /// A later send error does not: the letter may already have gone.
+    unsent: Option<(&'a str, u64)>,
 }
 
 async fn send(
@@ -342,12 +481,21 @@ async fn send(
     to: &Target,
     letter: Letter,
     origin: Option<String>,
+    reply_of: ReplyOf<'_>,
 ) -> Result<Value> {
     let (id, address, computer) = (letter.id.clone(), hub.network.address_text(to), letter.to.computer.clone());
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
     let asked = Asked { source, id: &id, address: &address, peer: &peer, body: &letter.body, origin };
-    let entry = open_request(hub, asked, None, letter.hops)?;
+    let entry = match open_request(hub, asked, None, letter.hops, reply_of.chain_hops) {
+        Ok(entry) => entry,
+        Err(error) => {
+            if let Some((turn, refusal)) = reply_of.unsent {
+                hub.team.restore_unsent_permit(turn, refusal);
+            }
+            return Err(error);
+        }
+    };
     hub.waiting.wait_until(&id, wait_until(hub, to));
     let said = match node.send(letter).await {
         Ok(Sent::Delivered) => {
@@ -380,7 +528,13 @@ struct Asked<'a> {
 
 /// Opens `asked`: its message in the bot's conversation with that agent, and the waiter its answer ends. `session`:
 /// the session here it goes to, and the address the letter is signed with. Returns the message's entry id.
-fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>, hops: u8) -> Result<String> {
+fn open_request(
+    hub: &Hub,
+    asked: Asked<'_>,
+    session: Option<(&Session, String)>,
+    hops: u8,
+    chain_hops: u8,
+) -> Result<String> {
     let Asked { source, id, address, peer, body, origin } = asked;
     let other = Side::Peer { id: address, name: peer };
     let conversation = super::conversation::between(hub, source, other)?;
@@ -396,9 +550,17 @@ fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>
     let to = ReplyTo::Bot { id: source.id.clone(), entry: entry.clone(), origin };
     // A session may never answer: its request stops waiting after a while.
     let until = session.is_some().then(|| crate::store::now_ms() + SESSION_WAIT_MS);
-    let hops = if session.is_some() { hops } else { 0 };
+    // The waiter keeps the sender's chain, not the letter's stamp: an approved letter is stamped 1,
+    // and its reply must not reset the chain it was approved for.
     let session = session.map(|(to, signed)| (to.key.clone(), signed, to.kind));
-    let waiter = Waiter { to, quote: truncate(body, REQUEST_QUOTE_BYTES), peer: peer.to_owned(), session, hops, until };
+    let waiter = Waiter {
+        to,
+        quote: truncate(body, REQUEST_QUOTE_BYTES),
+        peer: peer.to_owned(),
+        session,
+        hops: chain_hops,
+        until,
+    };
     hub.waiting.insert(id.to_owned(), waiter);
     Ok(entry)
 }
@@ -464,7 +626,7 @@ pub(super) fn to_local_session(
     // Either failure is the store refusing a write: one category, `ask_failed`.
     let failed = || crate::analytics::network_session(hub, crate::analytics::SessionAction::AskFailed, to.kind);
     let asked = Asked { source, id: &id, address: &to.address, peer: &to.address, body: message, origin };
-    let entry = open_request(hub, asked, session, hops).inspect_err(|_| failed())?;
+    let entry = open_request(hub, asked, session, hops, hops).inspect_err(|_| failed())?;
     if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
         return Err(fail_request(hub, &id, &entry, error));
@@ -760,7 +922,7 @@ mod waiting_tests {
         let from_here = super::super::conversation::between(&hub, &a, side).expect("made").id;
         let origin = Some(from_here.clone());
         let asked = Asked { source: &a, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin };
-        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let entry = open_request(&hub, asked, None, 0, 0).expect("asked");
         let waiter = hub.waiting.take("r1").expect("waiting");
         hold_answer(&hub, &waiter, "rev@laptop", codync_network::Access::Ask).expect("held");
         let asked_in = hub.store.entry(&entry).expect("there").bot_id;
@@ -776,7 +938,7 @@ mod waiting_tests {
         let source = bot("a", "Ada", "/tmp");
         hub.store.save_bot(&source).expect("saved");
         let asked = Asked { source: &source, id: "r1", address: "rev@laptop", peer: "Rev", body: "look", origin: None };
-        let entry = open_request(&hub, asked, None, 0).expect("asked");
+        let entry = open_request(&hub, asked, None, 0, 0).expect("asked");
         let conversation = hub.store.entry(&entry).expect("there").bot_id;
         super::super::conversation::cancel(&hub, &conversation);
         assert!(hub.waiting.take("r1").is_none(), "a late answer finds nothing to end");
@@ -830,5 +992,81 @@ mod waiting_tests {
         waiting.insert("gone".into(), to_bot);
         assert!(matches!(waiting.answer("gone", "codex:t", "b", "b", |_| false), Answer::Ended(false)));
         assert_eq!(ended("codex:t", "gone"), Some(false));
+    }
+
+    #[test]
+    fn an_approved_stamp_does_not_replace_the_senders_chain() {
+        assert_eq!(hops_to_restore(true, 8, 1), 8);
+        assert_eq!(hops_to_restore(false, 3, 4), 4);
+    }
+}
+
+/// A reply whose letter is stamped hop 1 must put the sender back on the chain it actually had.
+#[cfg(test)]
+mod reply_restore_tests {
+    use super::*;
+    use crate::agent::bot::Cmd;
+    use crate::hub::Hub;
+    use crate::store::Store;
+    use codync_network::{Access, Address, Message};
+
+    fn received_reply_hops(stored_hops: u8, incoming_hops: u8, request_text: &str) -> u8 {
+        let dir = std::env::temp_dir().join(format!("codync-hop-reply-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let hub = Arc::new(Hub::new(
+            store,
+            "hop-reply".into(),
+            crate::remote::identity::Identity::load_or_create(&dir).unwrap(),
+            "test".into(),
+            0,
+        ));
+        let source: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": &dir})).unwrap();
+        hub.store.save_bot(&source).unwrap();
+        let mut rx = hub.attach_bot_for_test("a");
+        let letter_id = uuid::Uuid::new_v4().to_string();
+        let asked = Asked {
+            source: &source,
+            id: &letter_id,
+            address: "other@desk",
+            peer: "Other on desk",
+            body: request_text,
+            origin: None,
+        };
+        open_request(&hub, asked, None, 0, stored_hops).unwrap();
+        let message = Message {
+            id: uuid::Uuid::new_v4().to_string(),
+            from: Address { agent: "other".into(), computer: "desk".into() },
+            to: "a".into(),
+            body: "done".into(),
+            wake: true,
+            reply_to: Some(letter_id),
+            hops: incoming_hops,
+            meta: Some(json!({"codync": "completed"})),
+            access: Access::Allow,
+        };
+        take(&hub, "net", &message).unwrap();
+        let hops = match rx.try_recv().expect("the reply reaches the sender") {
+            Cmd::BotReply(reply) => reply.hops(),
+            _ => panic!("the reply should come back as a bot reply"),
+        };
+        std::fs::remove_dir_all(&dir).unwrap();
+        hops
+    }
+
+    #[tokio::test]
+    async fn a_hop_1_reply_restores_the_senders_chain() {
+        let hops = received_reply_hops(8, 1, "the refused letter");
+        assert_eq!(hops, 8, "a hops(1) stamp on the reply must not reset the sender's chain");
+    }
+
+    /// A session answer leaves its hop count unset. The network then stamps the request's count plus one.
+    /// That handoff has to reach the sender. Keeping only the stored count would let another send after the
+    /// reply had already arrived at 8.
+    #[tokio::test]
+    async fn an_ordinary_reply_keeps_a_higher_incoming_count() {
+        let hops = received_reply_hops(7, 8, "the next letter");
+        assert_eq!(hops, 8, "a reply stamped one past the request counts that handoff");
     }
 }

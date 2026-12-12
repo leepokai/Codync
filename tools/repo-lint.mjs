@@ -65,10 +65,11 @@ const SUPPRESS = String.raw`@Suppress(Lint)?\(`
 
 /**
  * Zero-width space, bidi embeddings, overrides and isolates, invisible operators and word joiner, BOM, and tag
- * characters, as UTF-8 bytes (git's PCRE runs without UTF mode). Joiners (U+200C/D: emoji, Indic and Persian text)
- * and the LRM/RLM marks (RTL text) are left alone: they don't reorder or hide code.
+ * characters. `(*UTF)` makes git's PCRE read UTF-8 code points on every host: a byte pattern only works where the
+ * locale turns UTF mode off, and Git for Windows keeps it on. Joiners (U+200C/D: emoji, Indic and Persian text) and
+ * the LRM/RLM marks (RTL text) are left alone: they don't reorder or hide code.
  */
-const HIDDEN_UNICODE = String.raw`\xE2\x80[\x8B\xAA-\xAE]|\xE2\x81[\xA0-\xA4\xA6-\xA9]|\xEF\xBB\xBF|\xF3\xA0[\x80\x81]`
+const HIDDEN_UNICODE = String.raw`(*UTF)(?:\x{200B}|[\x{202A}-\x{202E}]|[\x{2060}-\x{2064}]|[\x{2066}-\x{2069}]|\x{FEFF}|[\x{E0000}-\x{E007F}])`
 /** A finding line with its hidden characters written out, so the log shows where they are. */
 const escapeHidden = (line) => line.replace(/[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g,
   (c) => `\\u{${c.codePointAt(0).toString(16)}}`)
@@ -166,9 +167,9 @@ const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. */
 const source = (cwd, staged) => {
-  const git = (args, { emptyOnNoMatch = false, env } = {}) => {
+  const git = (args, { emptyOnNoMatch = false } = {}) => {
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
+      return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 })
     } catch (error) {
       // git grep exits 1 when nothing matches.
       if (emptyOnNoMatch && error.status === 1) return ''
@@ -205,11 +206,10 @@ const source = (cwd, staged) => {
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
-     * runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2, not
-     * a byte.
+     * carries its own PCRE mode (`(*UTF)` for hidden Unicode), so it does not depend on the host's locale.
      */
     grep(pattern, paths, extra = [], syntax = '-E') {
-      const options = { emptyOnNoMatch: true, env: syntax === '-P' ? { LC_ALL: 'C' } : undefined }
+      const options = { emptyOnNoMatch: true }
       if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, syntax, pattern, '--', ...paths], options))
       const files = changed(paths)
       if (!files.length) return []

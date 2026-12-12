@@ -98,13 +98,11 @@ holding a slot. That case is rare, and it is still bounded by the recipient's se
 
 ### 2. Refusals say what is full and what to do
 
-The refusal is typed (`requests::Full::{Sender, Host}`) instead of a string. The lead reads:
+The refusal is typed (`requests::Full(limit)`) instead of a string. It is the sender's **Limit waiting requests**
+(`limits.waitingRequests`), and only while that switch is on. There is no host-wide cap. The lead reads how many
+already wait and that the number is its limit in the bot's settings. With the switch off, nothing refuses for a count.
 
-- sender: "16 of your requests already wait for their recipients to start them: send more once some start (each
-  one's reply comes back to you as a turn)"
-- host: "64 bot requests already wait to start on this computer: try again once some start"
-
-`message_bot`'s description states the rule up front: at most 16 of your requests wait to start at a time, and one
+`message_bot`'s description states the rule up front: if the user set that limit, a request past it is refused, and one
 that runs no longer counts. A request that is admitted is always **queued** (`status: "queued"`), whether its
 recipient starts it now or later. The exchange notice shows *Waiting for a reply…* until it starts, then *Running in
 X's chat…*. "Queued" and "refused" are the only two answers. A refused request leaves nothing behind, so no notice is

@@ -72,8 +72,20 @@ pub enum Cmd {
         ask: super::RecallAsk,
         reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
     },
+    /// A lead's hop-review notice, answered in this chat, not in the box (`BotRequest::hop_notice`).
+    BotRequest(crate::chat::team::BotRequest),
     /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
     BotReply(crate::chat::team::BotReply),
+    /// A hop-review wake. `hops` is the chain's real count, never a reset to 0. `control` is a clarification,
+    /// where `message_bot` stays unavailable. `epoch` is the review epoch the wake was made in: an approval wake
+    /// from an older epoch is stale and must not start or roll back a newer approval.
+    RemoteReview {
+        text: String,
+        refusal_id: u64,
+        hops: u8,
+        control: bool,
+        epoch: u64,
+    },
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its
     /// reply is that call's (`chat::calls`).
     Prompt {
@@ -189,7 +201,17 @@ pub(super) enum Queued {
         entry_id: String,
         text: String,
     },
+    /// A lead's hop-review notice, answered in this chat, not in the box (`BotRequest::hop_notice`).
+    BotRequest(crate::chat::team::BotRequest),
     BotReply(crate::chat::team::BotReply),
+    /// A hop-review wake (`Cmd::RemoteReview`).
+    RemoteReview {
+        text: String,
+        refusal_id: u64,
+        hops: u8,
+        control: bool,
+        epoch: u64,
+    },
     Prompt {
         text: String,
         call: Option<String>,
@@ -216,6 +238,9 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
+    /// A hop-review wake (`Cmd::RemoteReview`) or a lead's hop-review notice (`Cmd::BotRequest`): alerts no one
+    /// and isn't resumed after a restart.
+    RemoteReview,
     /// A thread's answer to the bot's question (`tell_thread`'s `reply`), or a thread's question (`ask_chat`)
     /// (`Cmd::TaskAnswer`): the bot acts on it, which alerts like a reply. A restart doesn't resume it.
     TaskAnswer,
@@ -225,7 +250,7 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => false,
+            Self::Opening | Self::TaskReport | Self::Watchdog | Self::RemoteReview | Self::TaskAnswer => false,
             Self::FollowUp => true,
         }
     }
@@ -233,7 +258,7 @@ impl HostTurn {
     /// Whether its end alerts the user, as a reply's does.
     pub(super) fn alerts(self) -> bool {
         match self {
-            Self::Opening => false,
+            Self::Opening | Self::RemoteReview => false,
             Self::FollowUp | Self::TaskReport | Self::Watchdog | Self::TaskAnswer => true,
         }
     }
@@ -241,7 +266,7 @@ impl HostTurn {
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::TaskReport | Self::TaskAnswer => TurnSource::Host,
+            Self::Opening | Self::TaskReport | Self::RemoteReview | Self::TaskAnswer => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
         }

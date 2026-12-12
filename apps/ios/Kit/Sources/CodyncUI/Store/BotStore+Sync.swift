@@ -192,6 +192,8 @@ extension BotStore {
             hello?.name = name
         case let .autoOrder(on):
             hello?.autoOrder = on
+        case let .hopReview(on):
+            hello?.hopReview = on
         case let .botThreadStatus(on):
             hello?.botThreadStatus = on
         case let .autoResend(on):

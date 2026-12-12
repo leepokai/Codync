@@ -295,6 +295,9 @@ internal fun AppStore.reorder(ids: List<String>) {
 /** Whether a bot with a new message moves to the top of this computer's roster (iOS `autoOrder`); missing from older hosts. */
 internal fun autoOrder(hello: JsonObject?): Boolean? = hello?.get("autoOrder")?.jsonPrimitive?.booleanOrNull
 
+/** Whether another bot may review an outbound chain stopped at 8 network hops (iOS `hopReview`); missing from older hosts. */
+internal fun hopReview(hello: JsonObject?): Boolean? = hello?.get("hopReview")?.jsonPrimitive?.booleanOrNull
+
 /** The user's name for this computer, empty for its hostname (iOS `setComputerName`); its `name` event shows it. */
 internal fun AppStore.setComputerName(name: String) = command("setComputerName", buildJsonObject { put("name", name) }, "computerName")
 
@@ -314,6 +317,15 @@ internal fun AppStore.setAutoOrder(on: Boolean) {
 internal fun AppStore.showAutoOrder(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("autoOrder" to JsonPrimitive(on)))) } ?: state }
 
+/** Turns hop review on or off, shown at once and put back if the computer refuses. */
+internal fun AppStore.setHopReview(on: Boolean) {
+    showHopReview(on)
+    command("setHopReview", buildJsonObject { put("enabled", on) }, "hopReview", onFailure = { showHopReview(!on) })
+}
+
+/** Hop review as the computer has it: switched here, or its `hopReview` event. */
+internal fun AppStore.showHopReview(on: Boolean) =
+    mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("hopReview" to JsonPrimitive(on)))) } ?: state }
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
 

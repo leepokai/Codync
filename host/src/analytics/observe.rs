@@ -32,7 +32,7 @@ const FIXED: [(&str, Event, &str, &str); 16] = [
 ];
 
 /// Switches the host owns (`setting_changed`): the method and the setting it names.
-const SETTINGS: [(&str, &str); 9] = [
+const SETTINGS: [(&str, &str); 10] = [
     ("setSessionWakes", "session_wakes"),
     ("setCloud", "remote_access"),
     ("setApproval", "approval"),
@@ -40,6 +40,7 @@ const SETTINGS: [(&str, &str); 9] = [
     ("setScreenEnabled", "remote_screen"),
     ("setAssistants", "cloud_assistants"),
     ("setAutoOrder", "auto_order"),
+    ("setHopReview", "hop_review"),
     ("setBotThreadStatus", "bot_thread_status"),
     ("setAutoResend", "auto_resend"),
 ];

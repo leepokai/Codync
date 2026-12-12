@@ -198,10 +198,24 @@ impl Actor {
             }
             return;
         }
+        // The same command channel can handle this queued answer after the delete's row write, ahead of `Shutdown`.
+        // The delete took the transcript the message joined; only a known-gone row drops the joined message.
+        if self.row_gone(|error| {
+            tracing::debug!(
+                bot = %self.cfg.id,
+                entry_id,
+                error = format!("{error:#}"),
+                "couldn't read the bot row; the steered message runs"
+            );
+        }) {
+            tracing::debug!(bot = %self.cfg.id, entry_id, "dropped a steered message for a deleted bot");
+            return;
+        }
         let Some(item) = self.queue.remove(at) else { return };
         let Queued::User { text, .. } = &item else { return };
         let text = text.clone();
         self.unheard.push(item);
+        self.hub.team.user_message_started(&self.cfg.id);
         // The host's copy, never `removed`, also brings it back to a client that took it back meanwhile.
         if let Some(mut e) = self.hub.store.entry(entry_id) {
             e.data["status"] = json!(RequestStatus::Sent);

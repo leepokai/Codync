@@ -9,7 +9,7 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::prompt::{Element, NoteKind, Outcome, Tag, note};
-use crate::store::{BotConfig, BotRow, Store};
+use crate::store::{BotConfig, BotRow, EntryKind, Lane, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
@@ -37,6 +37,8 @@ use conversation::{End, Side};
 const MAX_MESSAGE_BYTES: usize = 32_000;
 /// What the sender's reply turn quotes of its request: the session taking the reply may not have sent it.
 const REQUEST_QUOTE_BYTES: usize = 1000;
+/// How much of a completed request's reply the exchange notice keeps.
+const NOTICE_REPLY_BYTES: usize = 4000;
 /// How a request the recipient's user stopped ends, for a sender that isn't on this computer.
 const STOPPED: &str = "Stopped by the user before finishing. Partial work may have happened.";
 
@@ -53,7 +55,7 @@ conversation, working directory, tools and permissions, not your context. Coordi
 asking for edits in a shared project. Native subagents are managed by your own harness; these tools are for \
 collaborating with the user's existing bots.";
 
-pub fn tools() -> Value {
+fn base_tools() -> Value {
     json!([
         {
             "name": "list_bots",
@@ -92,7 +94,93 @@ pub fn tools() -> Value {
     ])
 }
 
-/// Why a request got no reply, as the asking bot reads it.
+/// Team tools without the hop-review tools. A list taken when the host can't be read uses this.
+pub fn tools() -> Value {
+    tools_for(false)
+}
+
+/// Team tools. The hop-review tools are included only when `expose_lift` is set.
+pub fn tools_for(expose_lift: bool) -> Value {
+    let mut tools = base_tools();
+    if expose_lift
+        && let Some(list) = tools.as_array_mut()
+        && let Some(extra) = review_tools().as_array()
+    {
+        list.extend(extra.iter().cloned());
+    }
+    tools
+}
+
+/// Whether `bot`'s team server should list the hop-review tools.
+///
+/// A non-lead has them whenever review is on, so it can explain in the turn that was just refused. The lead sees
+/// them only while a review is open, or during a clarification turn.
+pub fn expose_lift_tools(hub: &Hub, bot: &str) -> bool {
+    if bot.is_empty() || !hub.hop_review_enabled() {
+        return false;
+    }
+    let is_lead = hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && row.config.lead);
+    !is_lead || hub.team.any_review_open() || hub.team.in_control(bot)
+}
+
+fn review_tools() -> Value {
+    json!([
+        {
+            "name": "explain_hop_block",
+            "description": "Only while this computer is reviewing an outbound chain that stopped at 8 network hops, and only for the bot that was blocked. Tell the lead, once, why this send should go through.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "text": {"type": "string"}
+            }, "required": ["refusalId", "text"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+            "_meta": {"anthropic/alwaysLoad": true}
+        },
+        {
+            "name": "ask_hop_clarification",
+            "description": "Only for the lead, once, about an outbound chain stopped at 8 network hops. The question wakes the blocked bot, and message_bot stays unavailable on that turn.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "botId": {"type": "string"},
+                "text": {"type": "string"}
+            }, "required": ["refusalId", "botId", "text"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+            "_meta": {"anthropic/alwaysLoad": true}
+        },
+        {
+            "name": "answer_hop_clarification",
+            "description": "Only for the blocked bot, once, after the lead has asked about an outbound chain stopped at 8 network hops.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "text": {"type": "string"}
+            }, "required": ["refusalId", "text"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+            "_meta": {"anthropic/alwaysLoad": true}
+        },
+        {
+            "name": "deny_hop_reset",
+            "description": "Only for the lead. This outbound chain stays stopped. It does not reset a hop count.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "botId": {"type": "string"}
+            }, "required": ["refusalId", "botId"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+            "_meta": {"anthropic/alwaysLoad": true}
+        },
+        {
+            "name": "approve_remote_chain",
+            "description": "Only for the lead. Allow one outbound letter that the other computer will accept. It does not reset the sender's hop count, and it does not send when the usage brake has tripped.",
+            "inputSchema": {"type": "object", "properties": {
+                "refusalId": {"type": "integer"},
+                "botId": {"type": "string"}
+            }, "required": ["refusalId", "botId"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+            "_meta": {"anthropic/alwaysLoad": true}
+        }
+    ])
+}
+
+/// Why a request got no reply, as the asking bot reads it: from the task that worked it in the recipient's box, or
+/// from the lead's chat turn a hop-review notice takes (`BotRequest::hop_notice`).
 pub mod no_reply {
     use anyhow::{Error, anyhow};
 
@@ -104,6 +192,10 @@ pub mod no_reply {
         anyhow!("recipient finished without a text reply")
     }
 
+    pub fn stopped() -> Error {
+        anyhow!("recipient was stopped; partial work may have happened")
+    }
+
     pub fn not_started(why: impl std::fmt::Display) -> Error {
         anyhow!("couldn't start recipient: {why}")
     }
@@ -111,7 +203,8 @@ pub mod no_reply {
 
 /// A request one of this computer's bots was asked, open until it answers in the conversation it came in
 /// (`conversation`) or it ends without an answer. It owns the reply that goes back to the sender: dropped, it is
-/// cancelled and the sender hears so.
+/// cancelled and the sender hears so. A lead's hop-review notice is one too, addressed to the lead (`Back::Lift`):
+/// it reaches the lead's queue as `Cmd::BotRequest` and is answered in this chat, not as a work task.
 pub struct BotRequest {
     /// What the recipient's turn is asked.
     lead: String,
@@ -132,14 +225,78 @@ impl BotRequest {
         &self.conversation
     }
 
+    /// What this computer's rules allow its sender: the ceiling its turn works under (`Ceilings::set`).
+    pub fn access(&self) -> Access {
+        self.access
+    }
+
+    /// What the recipient's turn is asked.
+    pub fn prompt(&self) -> &str {
+        &self.lead
+    }
+
+    /// The recipient's turn has started: the sender's queue place is the recipient's now.
+    pub fn mark_started(&mut self) {
+        self.lifetime.start();
+    }
+
+    /// A lead's hop-review notice stays in this chat. It is not a task in the work box.
+    pub fn hop_notice(&self) -> bool {
+        matches!(self.lifetime.back, Back::Lift(_))
+    }
+
+    /// The refusal its review is about, when it is a lead's notice (`hop_notice`): a notice that waited in the queue
+    /// while that review closed has nothing left to act on.
+    pub fn refusal(&self) -> Option<u64> {
+        match &self.lifetime.back {
+            Back::Lift(roll) => Some(roll.refusal),
+            _ => None,
+        }
+    }
+
     /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it.
     pub fn complete(mut self, text: &str, shown: bool) {
+        // #725: from here the reply can't carry what this turn's background work finds, so a `message_bot` that is
+        // one is counted (`bot_message_after_turn`).
+        if !self.hop_notice() {
+            self.lifetime.reply_went_back(&self.conversation, &self.member);
+        }
         self.lifetime.end(&End::Replied { text, shown }, "reply");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {
         self.lifetime.end(&End::Failed(&format!("{error:#}")), "failed");
     }
+}
+
+/// How a completed request's notice reads. A lead's hop-review notice sits in the lead's own chat, where "Reply
+/// from <its own name>" reads as a self-reply: the review tools did the work, and any text is the lead's own words.
+fn completed_detail(back: &Back, target_name: &str, reply: &str) -> String {
+    match back {
+        Back::Lift(_) if reply.trim().is_empty() => "Reviewed.".to_owned(),
+        Back::Lift(_) => format!("Reviewed. The lead wrote:\n{reply}"),
+        _ => format!("Reply from {target_name}:\n{reply}"),
+    }
+}
+
+/// Ends one exchange notice: its status, and the reply it keeps or why it ended.
+fn finish_entry(hub: &Hub, id: &str, status: RequestStatus, detail: &str, reply: Option<&str>) {
+    let Some(mut e) = hub.store.entry(id) else { return };
+    if let Some(message) = e.data.get_mut("botMessage").and_then(Value::as_object_mut) {
+        if let Some(reply) = reply {
+            message.insert("reply".into(), reply.into());
+        }
+        if matches!(status, RequestStatus::Failed | RequestStatus::Cancelled) {
+            message.insert("detail".into(), detail.into());
+        }
+    }
+    e.data["status"] = json!(status);
+    let heading = e.data["heading"].as_str().unwrap_or("Bot request");
+    e.data["text"] = format!("{heading}\n{detail}").into();
+    if !matches!(status, RequestStatus::Completed) {
+        e.data["style"] = "error".into();
+    }
+    hub.set_entry(id, &e.data);
 }
 
 /// What a recipient's turn came to, on its way back to the bot that sent the request.
@@ -277,6 +434,23 @@ enum Back {
     Assistant {
         request: String,
     },
+    /// A lead's hop-review notice. Not a request, and not restored after a restart.
+    /// Dropped before the lead's turn starts, the matching review flag is put back.
+    Lift(LiftRoll),
+}
+
+/// Which hop-review notice a dropped delivery should roll back.
+enum LiftKind {
+    Notice,
+    Explanation,
+    Answer,
+}
+
+/// The review a lead notice belongs to, so dropping it before delivery rolls that part back.
+struct LiftRoll {
+    actor: String,
+    refusal: u64,
+    kind: LiftKind,
 }
 
 /// Owned by the open request after admission, never by the sender. Drop cancels it.
@@ -336,6 +510,13 @@ impl MessageLifetime {
         Ok(())
     }
 
+    /// #725: the request's turn answered, so the reply is on its way back: a `message_bot` from that turn afterwards
+    /// is background work the reply could have carried. Its key is the turn's actor id, the bot's chat in the
+    /// conversation (`chat::group::chats::id`).
+    fn reply_went_back(&self, conversation: &str, member: &str) {
+        self.hub.team.reply_went_back(&crate::chat::group::chats::id(conversation, member));
+    }
+
     /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
     fn start(&mut self) {
         if !std::mem::replace(&mut self.started, true)
@@ -347,7 +528,18 @@ impl MessageLifetime {
             self.hub.assistant.started(request);
         }
         if let Some(entry) = &self.entry {
-            conversation::started(&self.hub, entry);
+            if matches!(self.back, Back::Lift(_)) {
+                // A lead's hop-review notice has no conversation record: its own entry in the lead's chat says it is
+                // being worked on.
+                if let Some(mut e) = self.hub.store.entry(entry) {
+                    let heading = e.data["heading"].as_str().unwrap_or("Bot request");
+                    e.data["text"] = format!("{heading}\n{} is working on it.", self.target_name).into();
+                    e.data["status"] = json!(RequestStatus::Sent);
+                    self.hub.set_entry(entry, &e.data);
+                }
+            } else {
+                conversation::started(&self.hub, entry);
+            }
         }
     }
 
@@ -358,7 +550,21 @@ impl MessageLifetime {
         self.finished = true;
         let local = matches!(self.back, Back::Local { .. });
         if let Some(entry) = &self.entry {
-            conversation::finish(&self.hub, entry, end, local && self.admitted);
+            if matches!(self.back, Back::Lift(_)) {
+                // A lead's hop-review notice has no conversation record: its own entry in the lead's chat says how
+                // it ended.
+                let (status, detail, reply) = match end {
+                    End::Replied { text, .. } => {
+                        let reply = truncate(text, NOTICE_REPLY_BYTES);
+                        (RequestStatus::Completed, completed_detail(&self.back, &self.target_name, &reply), Some(reply))
+                    }
+                    End::Failed(why) => (RequestStatus::Failed, (*why).to_owned(), None),
+                    End::Cancelled(why) => (RequestStatus::Cancelled, (*why).to_owned(), None),
+                };
+                finish_entry(&self.hub, entry, status, &detail, reply.as_deref());
+            } else {
+                conversation::finish(&self.hub, entry, end, local && self.admitted);
+            }
         }
         if !self.admitted {
             return;
@@ -389,6 +595,8 @@ impl MessageLifetime {
             Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
             Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
             Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
+            // A lead's hop-review notice wakes no sender: its review moves through the hop-review tools.
+            Back::Lift(_) => {}
         }
     }
 }
@@ -409,6 +617,54 @@ impl Drop for MessageLifetime {
         {
             self.hub.team.release_message(sender);
         }
+        if !self.started
+            && let Back::Lift(LiftRoll { actor, refusal, kind }) = &self.back
+        {
+            match kind {
+                LiftKind::Notice => self.hub.team.abort_unsent_notice(actor, *refusal),
+                LiftKind::Explanation => self.hub.team.abort_unsent_explanation(actor, *refusal),
+                LiftKind::Answer => self.hub.team.abort_unsent_answer(actor, *refusal),
+            }
+        }
+    }
+}
+
+/// One bot request, as the exchange notices on this computer show it.
+struct Exchange<'a> {
+    request: &'a str,
+    source: &'a str,
+    target: &'a str,
+    text: &'a str,
+    /// The other side when it isn't one of this computer's bots (a bot on another computer, the
+    /// cloud assistant): its id isn't in the clients' bot list, so the notice names it.
+    peer_name: Option<&'a str>,
+    /// A request between this computer's bots: its chain's handoffs, kept so a restart can send it again.
+    hops: Option<u8>,
+    /// A lead's hop-review notice: a restart closes it instead of sending it as work.
+    hop_lift: bool,
+}
+
+impl Exchange<'_> {
+    /// Saves its notice in `bot`'s chat, waiting for the reply; the recipient's opens its next turn.
+    fn notice(&self, hub: &Hub, bot: &str, heading: &str, recipient: bool) -> Result<String> {
+        let mut message = json!({"sourceBotId": self.source, "targetBotId": self.target, "text": self.text});
+        if let Some(peer) = self.peer_name {
+            message["peerName"] = peer.into();
+        }
+        let mut data = json!({
+            "text": format!("{heading}\nWaiting for a reply…"),
+            "heading": heading, "style": "info", "status": RequestStatus::Queued, "delegationId": self.request,
+            "sourceBotId": self.source, "targetBotId": self.target, "botMessage": message,
+        });
+        if let Some(hops) = self.hops {
+            data["hops"] = hops.into();
+        }
+        if self.hop_lift {
+            data["hopLift"] = true.into();
+        }
+        let turn = hub.store.max_turn(bot) + i64::from(recipient);
+        let entry = hub.add_entry(&Lane::main(bot), EntryKind::Notice, turn, &data);
+        entry.map(|e| e.id).ok_or_else(|| anyhow!("couldn't save bot message"))
     }
 }
 
@@ -514,6 +770,71 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
     }
 }
 
+/// An outbound chain already at 8 network hops, after the usage brake has allowed it and no permit was taken.
+/// Review off, the sender is the lead, or this computer has no other lead: the ordinary refusal. Otherwise one
+/// notice to the lead, and still no request.
+pub(super) fn review_or_refuse(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    turn: &str,
+    peer: &str,
+    message: &str,
+    hops: u8,
+    destination: &str,
+) -> Result<Value> {
+    let plain = || {
+        anyhow!(
+            "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn",
+            codync_network::guard::MAX_HOPS
+        )
+    };
+    if !hub.hop_review_enabled() || source.lead {
+        return Err(plain());
+    }
+    // The local lead is resolved before the review opens or any notice is queued: a computer with no other lead
+    // refuses plainly, and must not leave a review or an `explained`/`asked`/`answered` flag behind that the
+    // lead-only tools could never close.
+    let Some(lead) = local_lead(hub) else { return Err(plain()) };
+    if lead.id == source.id {
+        return Err(plain());
+    }
+    if !matches!(hub.store.bot(turn), Ok(Some(row)) if !row.deleted) {
+        return Err(plain());
+    }
+    // The lead is shown this excerpt, and the approval is the SHA-256 of the same text: what the lead approves is
+    // what is checked on the retry. Hashing the whole message while showing 400 bytes let an approval stand for text
+    // the lead never saw.
+    let shown = requests::review_excerpt(message);
+    // The switch is sampled again under the open's own lock: review turned off since the check above opens nothing.
+    let Some(refusal) = hub.team.open_review_if_on(turn, hops, &shown, destination) else { return Err(plain()) };
+    let prompt = hop_review_prompt(
+        refusal,
+        format!("An outbound chain stopped at 8 network hops. Refusal {refusal}."),
+        Some(format!("Blocked bot: {} (botId {turn}). It tried to message {peer}.", source.name)),
+        Some("Use only the hop-review tools. Do not use message_bot.\nRefused text:"),
+        &shown,
+    );
+    let queued = lead_notice(
+        hub,
+        source,
+        &lead,
+        &format!("Outbound chain stopped at 8 hops. Refusal {refusal} from {}.", source.name),
+        &prompt,
+        &shown,
+        LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Notice },
+    );
+    if let Err(error) = queued {
+        hub.team.abort_unsent_notice(turn, refusal);
+        reviewed(hub, "notice", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "notice", "delivered");
+    bail!(
+        "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn (refusal {refusal})",
+        codync_network::guard::MAX_HOPS
+    )
+}
+
 /// Whether `to` names one of this computer's bots (its id or address name).
 fn names_bot(hub: &Hub, to: &str) -> bool {
     matches!(hub.network.recipient(to), Ok(Recipient::Here(id)) if visible_bot(hub, &id).is_ok())
@@ -539,8 +860,263 @@ fn call(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args: &Value) -> Res
                 Recipient::There(target) => bail!("{} is on another computer", target.address),
             }
         }
+        "explain_hop_block" => explain_hop_block(hub, &source, turn, args),
+        "ask_hop_clarification" => ask_hop_clarification(hub, &source, args),
+        "answer_hop_clarification" => answer_hop_clarification(hub, &source, turn, args),
+        "deny_hop_reset" => deny_hop_reset(hub, &source, args),
+        "approve_remote_chain" => approve_remote_chain(hub, &source, args),
         _ => bail!("unknown team tool: {name}"),
     }
+}
+
+fn local_lead(hub: &Hub) -> Option<BotConfig> {
+    hub.store.bots().ok()?.into_iter().find(|row| !row.deleted && row.config.lead).map(|row| row.config)
+}
+
+fn reviewed(hub: &Hub, action: &str, outcome: &str) {
+    analytics::capture(
+        hub,
+        Event::RemoteChainReviewed,
+        Map::from_iter([("action".into(), action.into()), ("outcome".into(), outcome.into())]),
+    );
+}
+
+fn refusal_arg(args: &Value) -> Result<u64> {
+    args["refusalId"]
+        .as_u64()
+        .or_else(|| args["refusalId"].as_i64().and_then(|n| u64::try_from(n).ok()))
+        .ok_or_else(|| anyhow!("refusalId is required"))
+}
+
+fn same_bot(args: &Value, actor: &str) -> Result<()> {
+    if let Some(named) = args["botId"].as_str()
+        && named != actor
+    {
+        bail!("botId does not match this hop review");
+    }
+    Ok(())
+}
+
+/// A hop-review prompt: Codync's `instruction` and optional `rule`, an optional line naming the blocked bot (and
+/// the peer), and the outside text `shown`, all inside one `<hop_review>` section with the outside words as data.
+fn hop_review_prompt(
+    refusal: u64,
+    instruction: String,
+    who: Option<String>,
+    rule: Option<&str>,
+    shown: &str,
+) -> String {
+    let mut prompt = Element::new(Tag::HopReview).attr("refusal", refusal.to_string()).ours(instruction);
+    if let Some(who) = who {
+        prompt = prompt.data(&who);
+    }
+    if let Some(rule) = rule {
+        prompt = prompt.ours(rule);
+    }
+    prompt.data(shown).to_string()
+}
+
+fn lead_notice(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    lead: &BotConfig,
+    heading: &str,
+    prompt: &str,
+    shown: &str,
+    roll: LiftRoll,
+) -> Result<()> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let back = Back::Lift(roll);
+    let mut lifetime = MessageLifetime::new(hub, &id, shown, back, &lead.name, 0);
+    let exchange = Exchange {
+        request: &id,
+        source: &source.id,
+        target: &lead.id,
+        text: shown,
+        peer_name: None,
+        hops: None,
+        hop_lift: true,
+    };
+    lifetime.entry = Some(exchange.notice(hub, &lead.id, heading, true)?);
+    // Best-effort: `offer_cmd` below is the delivery and reports a lead that isn't running.
+    if let Err(error) = hub.send_cmd(&lead.id, Cmd::RefreshTools) {
+        tracing::debug!(bot = %lead.id, error = format!("{error:#}"), "couldn't refresh the lead's tools");
+    }
+    let was = std::mem::replace(&mut lifetime.admitted, true);
+    let request = BotRequest {
+        lead: prompt.to_owned(),
+        access: Access::Allow,
+        member: lead.id.clone(),
+        conversation: lead.id.clone(),
+        lifetime,
+    };
+    hub.offer_cmd(&lead.id, Cmd::BotRequest(request)).map_err(|cmd| {
+        if let Cmd::BotRequest(mut request) = *cmd {
+            request.lifetime.admitted = was;
+        }
+        anyhow!("{} isn't running", lead.id)
+    })?;
+    Ok(())
+}
+
+fn wake(hub: &Arc<Hub>, actor: &str, refusal: u64, hops: u8, control: bool, epoch: u64, text: String) -> Result<()> {
+    hub.send_cmd(actor, Cmd::RemoteReview { text, refusal_id: refusal, hops, control, epoch })
+        .map_err(|_| anyhow!("{actor} isn't running"))?;
+    Ok(())
+}
+
+fn require_hop_review(hub: &Hub) -> Result<u64> {
+    hub.team.enabled_review_epoch().ok_or_else(|| anyhow!("hop review is off on this computer"))
+}
+
+fn review_text_args(args: &Value) -> Result<(u64, &str)> {
+    let refusal = refusal_arg(args)?;
+    let text = args["text"].as_str().unwrap_or("").trim();
+    check_message(text)?;
+    Ok((refusal, text))
+}
+
+fn explain_hop_block(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
+    require_hop_review(hub)?;
+    let (refusal, text) = review_text_args(args)?;
+    let stored = hub.team.explain(turn, refusal, text)?;
+    let Some(lead) = local_lead(hub) else {
+        hub.team.abort_unsent_explanation(turn, refusal);
+        bail!("this computer has no lead bot");
+    };
+    let heading = format!("Explanation from {} for refusal {refusal}.", source.name);
+    let prompt = hop_review_prompt(
+        refusal,
+        format!("The blocked bot explained why its outbound send should go through. Refusal {refusal}."),
+        Some(format!("Blocked bot: {} (botId {turn}).", source.name)),
+        Some("Use only the hop-review tools."),
+        &stored,
+    );
+    if let Err(error) = lead_notice(
+        hub,
+        source,
+        &lead,
+        &heading,
+        &prompt,
+        &stored,
+        LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Explanation },
+    ) {
+        reviewed(hub, "explain", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "explain", "delivered");
+    Ok(json!({ "refusal": refusal, "status": "recorded" }))
+}
+
+fn ask_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+    let epoch = require_hop_review(hub)?;
+    if !source.lead {
+        bail!("only the lead bot can ask about a stopped outbound chain");
+    }
+    let (refusal, text) = review_text_args(args)?;
+    let actor = hub.team.lift_actor(refusal)?;
+    same_bot(args, &actor)?;
+    hub.team.ask(refusal)?;
+    let hops = hub.team.review_hops(refusal)?;
+    let shown = requests::review_excerpt(text);
+    if let Err(error) = wake(
+        hub,
+        &actor,
+        refusal,
+        hops,
+        true,
+        epoch,
+        hop_review_prompt(
+            refusal,
+            format!(
+                "The lead asked about refusal {refusal}. Answer with answer_hop_clarification. Do not use message_bot."
+            ),
+            None,
+            None,
+            &shown,
+        ),
+    ) {
+        hub.team.abort_unsent_ask(refusal);
+        reviewed(hub, "ask", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "ask", "queued");
+    Ok(json!({ "refusal": refusal, "status": "asked" }))
+}
+
+fn answer_hop_clarification(hub: &Arc<Hub>, source: &BotConfig, turn: &str, args: &Value) -> Result<Value> {
+    require_hop_review(hub)?;
+    let (refusal, text) = review_text_args(args)?;
+    let stored = hub.team.answer(turn, refusal, text)?;
+    let Some(lead) = local_lead(hub) else {
+        hub.team.abort_unsent_answer(turn, refusal);
+        bail!("this computer has no lead bot");
+    };
+    let heading = format!("Answer from {} for refusal {refusal}.", source.name);
+    let prompt = hop_review_prompt(
+        refusal,
+        format!("The blocked bot answered your question. Refusal {refusal}."),
+        Some(format!("Blocked bot: {} (botId {turn}).", source.name)),
+        Some("Use only the hop-review tools."),
+        &stored,
+    );
+    if let Err(error) = lead_notice(
+        hub,
+        source,
+        &lead,
+        &heading,
+        &prompt,
+        &stored,
+        LiftRoll { actor: turn.to_owned(), refusal, kind: LiftKind::Answer },
+    ) {
+        reviewed(hub, "answer", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "answer", "delivered");
+    Ok(json!({ "refusal": refusal, "status": "answered" }))
+}
+
+fn deny_hop_reset(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+    require_hop_review(hub)?;
+    if !source.lead {
+        bail!("only the lead bot can deny a stopped outbound chain");
+    }
+    let refusal = refusal_arg(args)?;
+    let actor = hub.team.lift_actor(refusal)?;
+    same_bot(args, &actor)?;
+    hub.team.deny(refusal)?;
+    reviewed(hub, "deny", "done");
+    Ok(json!({ "refusal": refusal, "status": "denied" }))
+}
+
+fn approve_remote_chain(hub: &Arc<Hub>, source: &BotConfig, args: &Value) -> Result<Value> {
+    let epoch = require_hop_review(hub)?;
+    if !source.lead {
+        bail!("only the lead bot can approve an outbound chain");
+    }
+    let refusal = refusal_arg(args)?;
+    let actor = hub.team.lift_actor(refusal)?;
+    same_bot(args, &actor)?;
+    let hops = hub.team.approve_in_epoch(epoch, refusal)?;
+    if let Err(error) = wake(
+        hub,
+        &actor,
+        refusal,
+        hops,
+        false,
+        epoch,
+        format!(
+            "Refusal {refusal} was approved for one outbound letter. Send that remote message once with message_bot. Your own hop count was not reset. A second remote send in this chain is refused again."
+        ),
+    ) {
+        // The wake never queued: its refusal's permit is spent and that review opens again, so the lead can approve it
+        // anew rather than the chain sitting closed as approved with no permit to spend.
+        hub.team.roll_back_unstarted(refusal, false, epoch);
+        reviewed(hub, "approve", "not_queued");
+        return Err(error);
+    }
+    reviewed(hub, "approve", "queued");
+    Ok(json!({ "refusal": refusal, "status": "approved" }))
 }
 
 /// `message_bot`'s recipient and message.
@@ -572,6 +1148,11 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
                     ("agent".into(), json!(source.backend)),
                 ]);
                 analytics::capture(hub, Event::BotMessageQueueFull, properties);
+            } else if hub.team.replied(turn) {
+                // A result sent after the request reply that could have carried it (#725: OpenCode's background
+                // subagent).
+                let properties = Map::from_iter([("agent".into(), json!(source.backend))]);
+                analytics::capture(hub, Event::BotMessageAfterTurn, properties);
             }
         })?
         // The chain's hops so far, also when they came through work (`limit::hops`).
@@ -582,9 +1163,7 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
         hub.team.release_message(&source.id);
         let properties = Map::from_iter([("limit".into(), json!(max))]);
         analytics::capture(hub, Event::BotRoundsLimited, properties);
-        bail!(
-            "this chain of bot messages already went {max} rounds, your limit in the bot's settings (Limit bot-to-bot rounds): tell your user where things stand and end your turn"
-        );
+        bail!("{}", requests::BotRounds(max));
     }
     let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
     analytics::capture(hub, Event::BotMessageSent, properties);

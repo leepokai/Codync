@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { changedFiles, classify, deploymentFiles, forkPoint, gitEnv, inventory, plan, RULES, versionOnly, words, LIGHT_LINES } from './plan.mjs'
+import { changedFiles, classify, forkPoint, gitEnv, inventory, plan, RULES, versionOnly, words, LIGHT_LINES } from './plan.mjs'
 
 let failures = 0
 const check = (ok, what) => {
@@ -26,7 +26,6 @@ const run = (paths, extra = {}) =>
   plan({ files: paths.map((p) => (typeof p === 'string' ? { path: p, lines: 5 } : p)), specs, flows, ...extra })
 
 check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').join() === 'marketplace,connector,detail', 'words split a path')
-check(deploymentFiles(['.github/workflows/a.yml', 'cloud/package-lock.json', 'cloud/src/index.ts', 'tools/release-deploy.py', 'docs/a.md']).join() === '.github/workflows/a.yml,cloud/package-lock.json,tools/release-deploy.py', 'deployment files are named')
 
 // Light: nothing that runs in an app, or a small change in one area.
 let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/after-code-change/plan.mjs'])

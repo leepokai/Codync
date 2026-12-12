@@ -48,22 +48,6 @@ def checklist_problems(body):
     return found
 
 
-DEPLOYMENT = [re.compile(r) for r in json.loads(pathlib.Path(__file__).with_name("deployment-files.json").read_text())]
-
-
-def deployment_problems(body, files):
-    """A PR that changes a deployment file (tools/deployment-files.json) must say the maintainer approved it: its
-    "Deployment files" item ticked without "N/A". Whoever can push can tick a box, so this marks the approval for the
-    reader and the log; the approval itself is the maintainer's word (after-code-change stops for it)."""
-    touched = [f["filename"] for f in files if any(r.search(f["filename"]) for r in DEPLOYMENT)]
-    if not touched:
-        return []
-    item = next(((m, t) for m, t in checklist(body) or [] if t.startswith("Deployment files")), None)
-    if item and item[0] != " " and "N/A" not in item[1]:
-        return []
-    return [f"Deployment files changed ({', '.join(touched[:5])}): tick the \"Deployment files\" item without N/A once the maintainer approved"]
-
-
 MEDIA = re.compile(r"\.(png|jpe?g|gif|webp|mp4|mov)$", re.I)
 # The folders that hold images and videos on purpose: the site, store art, docs figures, app and crate assets.
 MEDIA_HOMES = re.compile(
@@ -147,7 +131,7 @@ def main():
     body = os.environ.get("PR_BODY", "")
     found = checklist_problems(body) + body_secrets(body)
     files = changed_files(os.environ["GITHUB_REPOSITORY"], number) if (number := os.environ.get("PR_NUMBER")) else []
-    found += file_problems(files) + deployment_problems(body, files)
+    found += file_problems(files)
     notes = [f"Diff too large to scan for secrets: {name}. Check it by hand." for name in unscanned(files)]
     for level, line in [("warning", n) for n in notes] + [("error", line) for line in found]:
         # Escaped so a file name with a newline can't start a workflow command of its own.

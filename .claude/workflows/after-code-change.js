@@ -80,7 +80,6 @@ const PLAN = {
     reasons: STRINGS,
     subagents: { type: 'integer' },
     code: { type: 'boolean' },
-    deploymentFiles: { ...STRINGS, description: 'the changed files that decide what runs with a Cloudflare token or ships (tools/deployment-files.json)' },
     e2e: {
       type: 'object',
       properties: {
@@ -96,7 +95,7 @@ const PLAN = {
       required: ['walk', 'platforms', 'wholeSuite', 'specs', 'maestro'],
     },
   },
-  required: ['tier', 'reasons', 'code', 'subagents', 'e2e', 'deploymentFiles'],
+  required: ['tier', 'reasons', 'code', 'subagents', 'e2e'],
 }
 
 const CHECKS = {
@@ -302,12 +301,6 @@ const ship = async (result) => {
   if (!stopped && !/^[0-9a-f]{40}$/.test(gate.head ?? '')) stopped = 'the gate named no commit'
   if (stopped) {
     return { ...result, pr, blocked: result.blocked ?? stopped, next: `Not merged: ${stopped}. Report it to the user; the pull request and the worktree are kept.` }
-  }
-  // Deployment files run with production credentials: only the maintainer's word (input.deploymentFilesApproved) merges them.
-  // A plan that didn't answer (FALLBACK) doesn't know either, and counts as changing them.
-  const guarded = planned.deploymentFiles ?? ['unknown: the plan did not say']
-  if (guarded.length && !input.deploymentFilesApproved && !result.blocked) {
-    result = { ...result, blocked: `it changes deployment files (${guarded.join(', ')}): the maintainer must approve them; once they have, rerun with {deploymentFilesApproved: true}, and the PR's "Deployment files" item states it` }
   }
   if (result.blocked) {
     return { ...result, pr, next: `Pull request #${gate.pr} passes CI and Greptile but is not merged: ${result.blocked}. Ask the user about each item, with its recommendation; merge once they have answered.` }

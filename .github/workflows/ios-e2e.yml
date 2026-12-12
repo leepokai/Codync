@@ -171,7 +171,8 @@ jobs:
         env:
           TITLE: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
           JOB_STATUS: ${{ job.status }}
-        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" >> "$GITHUB_STEP_SUMMARY"
+          ARTIFACT: ios-e2e-shard-${{ matrix.shard }}
+        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !success() }}
         with:

@@ -39,6 +39,8 @@ data class Bot(
     val fastModeSupport: String = "unknown",
     val fastModeIssue: String? = null,
     val notify: Boolean? = null,
+    /** This bot's level on every device (a [NotificationLevel] wire name); null follows each device's own. */
+    val notificationLevel: String? = null,
     val connectors: List<String> = emptyList(),
     val skills: List<String> = emptyList(),
     val computer: Boolean = false,

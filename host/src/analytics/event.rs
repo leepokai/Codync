@@ -308,6 +308,9 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
+    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided;
+    /// `silent`: that level held its sound).
+    AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
     /// needed" already went (both arrived before 2.61.3; `kind`: `done`; `reason`: `cardWaits`).
     AlertSkipped,
@@ -524,8 +527,8 @@ pub enum Event {
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
     BotUnhidden,
-    /// The desktop app's system notifications were turned on or off (Settings → General → System).
-    DesktopNotificationsSet,
+    /// A desktop app or terminal UI picked how much it notifies (`level`).
+    NotificationLevelSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
     /// Show routine runs (Settings → Chat) was switched on this device.
@@ -723,6 +726,7 @@ impl Event {
             Self::ConnectionRequestExpired => "connection_request_expired",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
+            Self::AlertPushed => "alert_pushed",
             Self::AlertSkipped => "alert_skipped",
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
@@ -831,7 +835,7 @@ impl Event {
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",
-            Self::DesktopNotificationsSet => "desktop_notifications_set",
+            Self::NotificationLevelSet => "notification_level_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::RoutineRunsShown => "routine_runs_shown",
             Self::CloudKeeperChecked => "cloud_keeper_checked",

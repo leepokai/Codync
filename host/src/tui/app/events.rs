@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, Status, merge_toggles};
+use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
 /// connection began: `seq` grows with insertion, so it predates the window and only arrived because
@@ -80,6 +80,8 @@ impl App {
             // Not a rev event. An open workflow page loads again; every other screen ignores it.
             Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
+            // Live only, as a desktop app gets it: what the host would push.
+            Some("alert") => self.on_alert(&v["alert"]),
             // Not a rev event: a model list the computer read again.
             Some("models") => {
                 if let Some(backend) = v["backend"].as_str() {
@@ -188,18 +190,6 @@ impl App {
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);
         self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
-        let watching = self.selected.as_deref() == Some(new.id.as_str()) && self.chat_visible() && self.term_focused;
-        // A member's turn in a group is the group's: it alone says done / needs you.
-        if !new.notify || watching || old.away().is_some() || new.away().is_some() {
-            return;
-        }
-        if new.status == Status::NeedsYou && old.status != Status::NeedsYou {
-            self.toast(format!("{} needs you", new.name), true);
-        } else if old.status == Status::Working && new.status == Status::Idle {
-            self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Failed && new.status == Status::Failed {
-            self.toast(format!("{} hit an error", new.name), true);
-        }
     }
 
     fn on_reply(&mut self, after: After, r: Result<Value, String>) {
@@ -332,6 +322,7 @@ impl App {
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
                 self.plan_threads = v["planThreads"] == true;
+                self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
@@ -491,6 +482,7 @@ impl App {
 mod tests {
     use super::super::{Editor, FIELDS, Field, PendingSend, test_app};
     use super::*;
+    use crate::analytics::reported::LevelPick;
 
     fn entry_event(seq: i64) -> Value {
         json!({"type": "entry", "entry": {"botId": "a", "id": format!("e{seq}"), "seq": seq, "turn": seq,
@@ -504,6 +496,19 @@ mod tests {
     fn connect(app: &mut App, since: i64) {
         app.on_msg(Msg::Connected { since });
         app.on_event(&json!({"type": "hello"}));
+    }
+
+    #[test]
+    fn an_alert_event_toasts_only_at_a_level_that_sounds_for_it() {
+        let mut app = test_app();
+        let alert = json!({"type": "alert", "alert": {"botId": "z", "kind": "done", "title": "Builder",
+            "body": "Done.", "rings": ["all", "important"]}});
+        app.notification_level = LevelPick::Needed;
+        app.on_event(&alert);
+        assert!(app.toasts.is_empty());
+        app.notification_level = LevelPick::All;
+        app.on_event(&alert);
+        assert_eq!(app.toasts.len(), 1);
     }
 
     #[test]

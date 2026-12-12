@@ -150,7 +150,7 @@ private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: B
     }
     if (state.connection !is LinkState.Ready && state.offersWorkflows) row { WorkflowsComputerRow(state, online = false, action = {}) }
     if (BuildConfig.PUSH_CONFIGURED) row {
-        ComputerNotificationsRow(state.computer.notifications, store::notifications)
+        ComputerNotificationsRow(state.computer.notificationLevel, state.notificationLevels, store::notificationLevel)
     }
     val hopReview = hopReview(state.hello)
     if (state.connection is LinkState.Ready && hopReview != null) row {

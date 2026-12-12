@@ -498,24 +498,43 @@ struct WorkingIndicator: View {
     }
 }
 
+/// This many of the current rows always overflow the cap even when every one is collapsed. Below it the box can
+/// measure the exact height it hugs; at or past it the box is already at the cap, so the lazy list can use that
+/// exact height instead of asking a lazy stack for an estimated ideal height.
+private let lazyStepThreshold = 24
+
 /// The turn's thinking, narration, tool calls and plan: hugs them, scrolls once they're taller than
-/// 280 points, and keeps the newest in view. One scroll view, so what the reader unfolds stays unfolded.
-/// A turn can have none yet: Claude's thinking text arrives as its thinking ends.
+/// 280 points, and keeps the newest in view. Long turns create only the steps in view; their unfolded state
+/// lives outside the rows, which a lazy stack can drop while they are away. A turn can have none yet:
+/// Claude's thinking text arrives as its thinking ends.
 private struct WorkingSteps: View {
     let steps: [Entry]
+    @State private var expansion = TraceExpansion()
 
     var body: some View {
         CappedHeight(max: 280) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if steps.isEmpty { Text(L10n.tr("Nothing yet.")).foregroundStyle(Palette.tertiary) }
-                    ForEach(Entry.nested(steps), id: \.entry.id) { TraceRow(entry: $0.entry, unfolded: true).nested($0.depth) }
+                if steps.count < lazyStepThreshold {
+                    VStack(alignment: .leading, spacing: 10) { rows }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    // Past the threshold the rows always overflow the cap; this floor keeps their lazy ideal height
+                    // honest without measuring every row, so `CappedHeight` still caps the scroll view exactly.
+                    LazyVStack(alignment: .leading, spacing: 10) { rows }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: 281, alignment: .top)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .defaultScrollAnchor(.bottom)
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if steps.isEmpty { Text(L10n.tr("Nothing yet.")).foregroundStyle(Palette.tertiary) }
+        ForEach(Entry.nested(steps), id: \.entry.id) {
+            TraceRow(entry: $0.entry, unfolded: true, expansion: expansion).nested($0.depth)
         }
     }
 }

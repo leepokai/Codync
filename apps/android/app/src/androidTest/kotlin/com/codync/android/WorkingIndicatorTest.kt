@@ -163,6 +163,84 @@ class WorkingIndicatorTest {
         compose.onNodeWithText("Message 299").assertIsDisplayed()
     }
 
+    @Test fun longStepsOpenOnTheNewestWithoutComposingEveryRow() {
+        compose.mainClock.autoAdvance = false
+        val steps = (1..50).map { at ->
+            Entry("tool$at", 0, "bot", at.toLong(), "tool", at.toLong(), buildJsonObject { put("title", "Check $at"); put("status", "in_progress") })
+        }
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 50").assertIsDisplayed()
+        compose.onNodeWithText("Check 1").assertDoesNotExist()
+    }
+
+    @Test fun expandedStepsKeepTheirStateAfterScrollingAwayAndBack() {
+        compose.mainClock.autoAdvance = false
+        val steps = (1..50).map { at ->
+            Entry("tool$at", 0, "bot", at.toLong(), "tool", at.toLong(), buildJsonObject {
+                put("title", "Check $at"); put("status", "completed"); put("output", "Output $at")
+            })
+        }
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        repeat(6) {
+            compose.onNodeWithTag("working-steps").performTouchInput { swipeDown() }
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Check 1").assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Output 1").assertIsDisplayed()
+        repeat(6) {
+            compose.onNodeWithTag("working-steps").performTouchInput { swipeUp() }
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Output 1").assertDoesNotExist()
+        repeat(6) {
+            compose.onNodeWithTag("working-steps").performTouchInput { swipeDown() }
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Output 1").assertIsDisplayed()
+    }
+
+    @Test fun appendedStepsFollowOnlyWhileTheReaderStaysAtTheEnd() {
+        compose.mainClock.autoAdvance = false
+        fun step(at: Int) = Entry("tool$at", 0, "bot", at.toLong(), "tool", at.toLong(), buildJsonObject {
+            put("title", "Check $at"); put("status", "in_progress")
+        })
+        val steps = mutableStateOf((1..40).map(::step))
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps.value, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 40").assertIsDisplayed()
+        compose.runOnIdle { steps.value = steps.value + step(41) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 41").assertIsDisplayed()
+        repeat(6) {
+            compose.onNodeWithTag("working-steps").performTouchInput { swipeDown() }
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Check 1").assertIsDisplayed()
+        compose.runOnIdle { steps.value = steps.value + step(42) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check 1").assertIsDisplayed()
+        compose.onNodeWithText("Check 42").assertDoesNotExist()
+    }
+
     /** A new last row, laid out under the message box, is glided to: the rows are seen moving up instead of jumping there. */
     @Test fun aNewLastRowIsGlidedTo() {
         compose.mainClock.autoAdvance = false

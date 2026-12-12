@@ -136,6 +136,17 @@ import Testing
     #expect(height(1000) == 280)
 }
 
+/// A lazy working-step list keeps what the reader unfolded outside rows that can leave memory.
+@Test func lazyTraceRowsKeepTheirExpansionOutsideTheRows() {
+    let expansion = TraceExpansion()
+    #expect(expansion.expanded("thinking", unfolded: true))
+    #expect(!expansion.expanded("tool", unfolded: false))
+    expansion.set(false, for: "thinking")
+    expansion.set(true, for: "tool")
+    #expect(!expansion.expanded("thinking", unfolded: true))
+    #expect(expansion.expanded("tool", unfolded: false))
+}
+
 /// The queue's card hugs its rows, and past its cap they scroll instead of pushing the chat away.
 @MainActor @Test func theQueueCardHugsItsRowsAndScrollsPastTheCap() {
     let suite = "ChatItemTests.\(UUID().uuidString)"

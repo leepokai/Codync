@@ -289,3 +289,8 @@ fn each_topic_has_a_folder_and_a_session_sees_its_topics_notes_first() {
     assert!(text.contains("codync/feedback/topic-0.md"), "every note of the topic before others: {text}");
     assert!(KINDS.contains("a folder per topic of work"));
 }
+
+#[test]
+fn headings_are_not_facts() {
+    assert_eq!(facts("# Title\n- one\n"), ["one"]);
+}

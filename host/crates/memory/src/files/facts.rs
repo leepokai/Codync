@@ -24,7 +24,7 @@ pub struct Fact {
 
 /// The facts a file holds: its non-empty lines past any frontmatter, without headings or list markers.
 pub fn facts(content: &str) -> Vec<&str> {
-    lines(content).map(store::unmarked).filter(|fact| !fact.is_empty()).collect()
+    lines(content).filter(|line| !line.starts_with('#')).map(store::unmarked).filter(|fact| !fact.is_empty()).collect()
 }
 
 /// The non-empty lines past any frontmatter, trimmed.

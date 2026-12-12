@@ -10,6 +10,10 @@ class NotificationDotTest {
     private fun task(status: WorkStatus, origin: ThreadOrigin? = ThreadOrigin.User, dot: NotificationDot? = null) =
         WorkTask("t", status = status, thread = "thread-1", origin = origin, dot = dot)
 
+    @Test fun aFailureClearsOnOpen() {
+        assertEquals(true, NotificationDot.Failed.clearsOnOpen)
+    }
+
     @Test fun amberWinsOverRedOverWhite() {
         assertEquals(NotificationDot.NeedsYou, listOf(NotificationDot.Unread, NotificationDot.NeedsYou, NotificationDot.Failed).highestDot { it })
         assertEquals(NotificationDot.Failed, listOf(NotificationDot.Unread, null, NotificationDot.Failed).highestDot { it })

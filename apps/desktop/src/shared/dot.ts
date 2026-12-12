@@ -17,7 +17,7 @@ export const clearsOnOpen = (dot: Dot | null | undefined): boolean => dot === 'u
 /** The one dot of several (a folded section, a rail entry): the highest that applies, null with none. */
 export function topDot(dots: Iterable<Dot | null | undefined>): Dot | null {
   let top: Dot | null = null
-  for (const dot of dots) if (dot && (top === null || PRIORITY.indexOf(dot) > PRIORITY.indexOf(top))) top = dot
+  for (const dot of dots) if (dot && (top === null || PRIORITY.indexOf(dot) < PRIORITY.indexOf(top))) top = dot
   return top
 }
 

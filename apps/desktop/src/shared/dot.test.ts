@@ -35,3 +35,7 @@ test('only a thread the user started has a dot; a host before dots counts every 
   assert.deepEqual([theirs!.origin, theirs!.dot], ['bot', null])
   assert.deepEqual([old!.origin, old!.dot], ['bot', null])
 })
+
+test('amber wins wherever it comes in the list', () => {
+  assert.equal(topDot(['needsYou', 'unread']), 'needsYou')
+})

@@ -36,6 +36,8 @@ tags:
 - extendedWaitUntil:
     visible: "Settings"
     timeout: 100000
+# Setup hands over to the main screens here: a sheet opened while that settles closes again (CI, 2026-12-12).
+- waitForAnimationToEnd
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Manage computers"
 - assertVisible: "Connection"

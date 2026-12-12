@@ -59,7 +59,8 @@ const short = { ...proven, ...small }
 x = await run('pr 1', short)
 check(x.outcome === 'merged' && x.ran('shortcut:') && !x.ran('workflow:'), `all conditions met: merged as is: ${x.calls}`)
 check(x.prompts['shortcut:pr#1'].includes(`--match-head-commit ${head}`) && x.prompts['shortcut:pr#1'].includes(`--approve-ci ${head}`), 'the shortcut merges only the checked commit')
-check(x.prompts['confirm:pr#1'].includes('no app run'), 'a PR with a test is confirmed with it')
+check(x.prompts['confirm:pr#1'].includes('Prove check'), 'a PR with a test is confirmed by CI\'s Prove check')
+check(x.prompts['shortcut:pr#1'].includes('--require-proven'), 'the shortcut merges only a proven fix')
 const concerns = { ...clean, verdict: 'concerns', findings: [{ where: 'a.rs:1', severity: 'medium', summary: 'unbounded retries', evidence: 'loop {}' }] }
 const deviation = [{ rule: 'docs kept current', where: 'docs/x.md', why: 'stale' }]
 const full = { plan: { items: [planItem('pr', 1, { state: 'OPEN', isDraft: false, headRefOid: head, files: [{ path: 'tools/x.py', additions: 1 }, { path: 'host/src/chat/a_tests.rs', additions: 2 }] })] } }

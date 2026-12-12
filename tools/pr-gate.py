@@ -2,7 +2,7 @@
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
 Greptile review thread handled.
 
-python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA]
+python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA] [--require-proven]
 
 Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
 no `unhandled` Greptile thread). Exit 1: settled but not ready (a check failed, a conflict with the base, the score
@@ -16,7 +16,9 @@ replied in it (what fixed it, or why it isn't fixed): `unhandled` lists the othe
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
 A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run
-(RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled.
+(RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
+likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
+its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
 """
 
 import argparse
@@ -41,7 +43,7 @@ SENSITIVE = (
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
     "tools/pr-gate*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*",
-    "tools/untrusted-vm*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
+    "tools/untrusted-vm*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
     "SECURITY.md",
     # Secrets.
     ".env.*", "docs/reference/secrets.md", "host/src/market/vault*", "*credential*", "*Credential*",
@@ -59,6 +61,10 @@ FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILU
 # (workflow, job) of the iPhone's macOS checks: kit.yml and ios-e2e.yml run only on pull requests into main
 # (docs/guides/test-stack.md#phones-in-ci).
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "ios"), ("iOS e2e", "iphone-reconnect"))
+# A `fix:` title, whose Prove check must pass (prove.yml's own condition).
+FIX = re.compile(r"(?i)^fix(\(|:|!:)")
+# What decides a Prove result: a pull request that edits any of it could write its own, so it is never `proven`.
+PROVE_PATHS = (".github/*", "tools/pr-prove*", "tools/after-code-change/plan.mjs", "tools/temp-home*")
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $endCursor) {
@@ -140,13 +146,22 @@ def ci(rollup):
     return ("fail" if failing else "pending" if pending or not seen else "pass"), failing
 
 
-def missing(rollup, base):
-    """The RELEASE_CHECKS a pull request into `base` needs that haven't passed yet ("workflow / job")."""
-    if base != "main":
-        return []
-    passed = {(c.get("workflowName"), c.get("name")) for c in rollup
-              if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"}
-    return [f"{w} / {j}" for w, j in RELEASE_CHECKS if (w, j) not in passed]
+def passed(rollup):
+    """The (workflow, job) of each check run that succeeded."""
+    return {(c.get("workflowName"), c.get("name")) for c in rollup
+            if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"}
+
+
+def missing(rollup, base, title=""):
+    """The checks a pull request into `base` needs that haven't passed yet ("workflow / job")."""
+    need = RELEASE_CHECKS if base == "main" else (("Prove", "prove"),) if FIX.match(title) else ()
+    return [f"{w} / {j}" for w, j in need if (w, j) not in passed(rollup)]
+
+
+def proven(rollup, paths):
+    """Whether CI saw the pull request's tests fail without its fix."""
+    edits_it = any(fnmatch.fnmatchcase(p, g) for p in paths for g in PROVE_PATHS)
+    return ("Prove", "proven") in passed(rollup) and not edits_it
 
 
 def decide(s):
@@ -159,7 +174,8 @@ def decide(s):
     ci_done = (s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and not s["missing"]
                and s["mergeable"] == "MERGEABLE")
     reviewed = s["greptile"]["current"]
-    ready = ci_done and reviewed and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
+    ready = (ci_done and reviewed and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
+             and (s["proven"] or not s["require_proven"]))
     return ready, s["ci"] == "fail" or (ci_done and reviewed)
 
 
@@ -171,8 +187,8 @@ def exit_code(s):
     return 0 if s["ready"] else 1 if s["settled"] else 2
 
 
-def state(pr, expected):
-    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,mergeable,statusCheckRollup")
+def state(pr, expected, require_proven=False):
+    view = gh("pr", "view", str(pr), "--repo", REPO, "--json", "headRefOid,baseRefName,title,mergeable,statusCheckRollup")
     head = view["headRefOid"]
     runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={head}&per_page=100",
               "--jq", "[.workflow_runs[] | {id, status, conclusion}]") or []
@@ -194,9 +210,11 @@ def state(pr, expected):
         f for page in gh("api", "--paginate", "--slurp", f"repos/{REPO}/pulls/{pr}/files?per_page=100")
         for f in page]
     # A rename counts by its old path too: moving a sensitive file away is a change to it.
-    touched = sensitive([p for f in files for p in (f["filename"], f.get("previous_filename")) if p])
+    paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
+    touched = sensitive(paths)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
-         "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"]),
+         "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
+         "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven,
          "running": running, "awaiting_approval": waiting, "approved": approved,
          "greptile": greptile([c for page in pages for c in page], head),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
@@ -211,11 +229,12 @@ def main():
     p.add_argument("pr", type=int)
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS")
     p.add_argument("--approve-ci", metavar="SHA")
+    p.add_argument("--require-proven", action="store_true")
     a = p.parse_args()
     deadline = time.monotonic() + a.wait
     while True:
         try:
-            s = state(a.pr, a.approve_ci)
+            s = state(a.pr, a.approve_ci, a.require_proven)
         except subprocess.CalledProcessError as e:
             # A transient GitHub error is retried while --wait allows, never reported as a gate result.
             s = {"pr": a.pr, "error": (e.stderr or str(e)).strip()}

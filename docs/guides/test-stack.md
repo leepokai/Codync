@@ -157,6 +157,37 @@ Every emulator is API 36 Google APIs (Pixel 7, 4 cores, 3 GB, `swangle`, no wind
 
 A flow CI can't run says why in its header (`# maestro-run: not in CI: <why>`), and `--ci` leaves it out: it needs a real cloud computer, a provider key, an account with a computer, a second paired computer (`computer-heading`), a person restarting the host, Claude Code's own model list (`model-effort`) or the account's cloud assistant apps (`cloud-assistants`; CI's host runs with `CODYNC_CLOUD=off`). The 27 flows once marked "fails on the CI emulator" (2026-12-11) run again since #901: each had its cause fixed in the app, the flow or a stand-in, none by a retry. `voice-note` runs too, though the CI emulator starts with `-noaudio`: a player's clock still runs there (its first CI failures stopped at 0:08 and 0:11), and reading the screen of a playing note takes 10–30 s a step, so its stand-in note lasts three minutes. A flow that needs the computer to stand something up first names a script beside it (`# maestro-run: setup chain-continue-setup.mjs`): the runner starts it with the sandbox's port, token and data folder, waits for its `ready` or `-e …` line (passed on to Maestro), runs that flow in a run of its own and stops the script with SIGTERM after it; a setup that fails fails only its run. `dictation-send` uses a stand-in OpenAI-compatible server, `remote-screen` the desktop e2e's screen helper stand-in, `chain-continue` two bots on `team_agent.py`. `computer-choice-empty.yaml` runs with a Clerk test account of the run's own (`tools/ci-e2e-account.sh`, secret `CODYNC_CLERK_SECRET_KEY`), so not on a fork's PR. Every stand-in agent a flow's scripts start is named in that flow's own header (`-e TASK_AGENT="$PWD/…"`, checked by `tools/maestro-run-test.mjs`): a shard runs flows apart from the ones they were written beside, and a flow that relied on another's header started `python3 'undefined'`.
 
+### The Prove check
+
+A test written after its fix can pass without it and prove nothing, ours and our agents' too. A pull request into
+`dev` whose title is `fix:` (or `fix(scope):`, `fix!:`) therefore runs `.github/workflows/prove.yml` →
+`tools/pr-prove.mjs` on GitHub's runners (`pull_request`, read-only token, no secrets, so forks too):
+
+1. the changed tests run on the merge commit and must pass;
+2. every other changed file goes back to the base's copy (files the PR adds are deleted; a Rust file's test module at
+   its end stays), and they run again: at least one must fail.
+
+The job's summary and log hold both runs' pass and fail lines and failure messages. The check can't tell why a test
+failed, so the reviewer reads them: a failure that isn't the bug proves nothing.
+
+| Result | When | Check |
+| --- | --- | --- |
+| Proven | A test fails without the fix | passes, and so does `Prove / proven` |
+| Nothing to prove | Only tests and docs changed | passes |
+| Not proven | The tests pass without the fix too | fails, whatever the description says |
+| Cannot be proven | Only compile or load errors without the fix, or no test it can run | fails, unless the description has a line `Prove: N/A: <why>` |
+
+It runs Rust tests in `host/`, the desktop app's `node --test`, the tests of `cloud/`, `relay/`, `private-relay/` and
+`discord/`, Android unit tests and `tools/*-test.{mjs,py}`; never iOS, Playwright or Maestro (no macOS runner, no app).
+Other titles run nothing, so a reviewer treats a bug fix under another type as a finding.
+
+The workflow runs the base branch's copy of the script, but GitHub takes the workflow file from the pull request, and
+the PR's tests run in the same job. So a PR that edits `.github/`, the script or the helpers it runs is never counted
+as proven (`PROVE_PATHS` in `tools/pr-gate.py`), and the check is a guard against tests that prove nothing, not against
+a hostile author: that is the [security check](security-check.md)'s job. `pr-gate.py` waits for the check on a `fix:`
+PR, and `--require-proven` (the [review shortcut](issue-pr-review.md#steps)) accepts only a proven one.
+`node tools/pr-prove-test.mjs` tests the script.
+
 ### macOS only on release pull requests
 
 macOS runners are scarce (five at once, queues of an hour or more) and [after-code-change](after-code-change.md) already walks a change on a Mac, so a pull request into `dev`, ours or a contributor's, runs Linux and Windows jobs only. A release pull request into `main` (the `release-pr` workflow's, [GitHub releases](development.md#github-releases)) runs everything, macOS included, so some macOS breakage shows only there. No label turns it on earlier. What a pull request into `dev` no longer runs:

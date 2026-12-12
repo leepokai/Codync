@@ -46,7 +46,7 @@ jobs:
         with:
           name: modules-${{ matrix.target }}
           path: ${{ runner.temp }}/modules.tar
-          retention-days: 1
+          retention-days: 30 # as long as a failed run can be rerun
           if-no-files-found: error
 
   deploy:

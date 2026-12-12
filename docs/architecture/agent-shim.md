@@ -86,6 +86,14 @@ with the host (`unshimmed`).
   as cut off. The next host starts that thread's actor for it (`work::pick_up`), and no other idle thread.
 - The record carries what the agent reported running in the background (`runtime.background`), so the next host shows
   it and a thread's task still waits on it.
+- It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
+  mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
+  session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
+  only while the bot still works in that mode, so a mode change that didn't reach the actor is set before its next turn. Without them, a bot whose mode isn't one that carries over (Bypass permissions) found
+  no modes for the session and its next turn didn't start ("Claude Code doesn't have bypassPermissions"; 2026-12-12, a
+  release thread kept with work in the background through two host restarts). A record from a host that didn't keep
+  them leaves the session's modes unread (`Conn::modes_unread`): the bot's mode is asked for as it is, reported as
+  `approvals_sync_failed` stage `unread`.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
   names is stopped, waited for before any actor starts. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
@@ -119,7 +127,8 @@ through two restarts, a crash that resumes as before, a record for another agent
 the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
 switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
 outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
-agent with nothing in the background starting again before its next turn), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
+agent with nothing in the background starting again before its next turn, a Bypass permissions bot's kept session
+taking its next turn in that mode, from a record with its modes or without), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `mcp`'s `host_call` tests, plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
 `a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and

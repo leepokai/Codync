@@ -15,10 +15,13 @@ async fn kept_host() -> Host {
 }
 
 async fn kept_bot(host: &Host) -> (String, PathBuf) {
-    let bot = json!({
-        "name": "Kept", "backend": "custom", "command": common::fixture_command("kept_agent.py", ""),
-        "notify": false,
-    });
+    kept_bot_with(host, json!({"command": common::fixture_command("kept_agent.py", "")})).await
+}
+
+/// A kept bot with `fields` set on it (its `command` among them).
+async fn kept_bot_with(host: &Host, fields: Value) -> (String, PathBuf) {
+    let mut bot = json!({"name": "Kept", "backend": "custom", "notify": false});
+    bot.as_object_mut().expect("an object").extend(fields.as_object().expect("an object").clone());
     let id = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
     (id, common::folder(&host.home, "Kept"))
 }
@@ -282,4 +285,85 @@ async fn an_idle_agent_kept_through_a_restart_starts_again_before_its_next_turn(
     common::eventually("the next turn starts", Duration::from_mins(1), async || starts(&folder).len() == 2).await;
     common::eventually("the kept agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     idle(&host, &bot).await;
+}
+
+/// The modes the agent was switched to, in order.
+fn switches(folder: &Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join("modes.log")).unwrap_or_default().lines().map(str::to_owned).collect()
+}
+
+/// A Bypass permissions bot's idle agent kept through a restart, with work in the background, still takes its next
+/// turn in Bypass permissions: the agent lists modes only as a session opens, so the next host holds them as the last
+/// one did. A record from a host that didn't pass them on gets the mode asked for as it is.
+#[tokio::test]
+async fn a_kept_session_keeps_the_bots_mode_across_a_host_restart() {
+    if common::python_missing() {
+        return;
+    }
+    for record_without_modes in [false, true] {
+        let mut host = kept_host().await;
+        let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
+        let (bot, folder) = kept_bot_with(&host, fields).await;
+        host.call("send", json!({"botId": bot, "text": "bg"})).await;
+        wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+        idle(&host, &bot).await;
+        assert_eq!(switches(&folder), ["bypassPermissions"], "set once as the session opened");
+        let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+
+        host.restart(|home| {
+            if record_without_modes {
+                let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+                let strip = "UPDATE kv SET v = json_remove(v, '$.modes', '$.mode_set') WHERE k LIKE 'agent.kept.%'";
+                assert_eq!(db.execute(strip, []).unwrap(), 1);
+            }
+        })
+        .await;
+        std::fs::write(folder.join("release"), "").unwrap();
+        host.call("send", json!({"botId": bot, "text": "again"})).await;
+        wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+        idle(&host, &bot).await;
+
+        let history = entries(&host, &bot).await;
+        assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
+        assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
+        let again = if record_without_modes { vec!["bypassPermissions"; 2] } else { vec!["bypassPermissions"] };
+        assert_eq!(switches(&folder), again, "record without modes: {record_without_modes}");
+        drop(host);
+        common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid))
+            .await;
+        common::kill(&bg);
+    }
+}
+
+/// A bot whose mode the last host didn't pass on to its kept session (the bot's row changed, as a thread's is at host
+/// start to follow its bot) is switched to it before its next turn: the session isn't held as already in the bot's mode.
+#[tokio::test]
+async fn a_kept_session_takes_the_mode_its_bot_has_after_the_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
+    let (bot, folder) = kept_bot_with(&host, fields).await;
+    host.call("send", json!({"botId": bot, "text": "bg"})).await;
+    wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+    idle(&host, &bot).await;
+    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let manual = "UPDATE bots SET config = json_set(config, '$.mode', 'default') WHERE id = ?1";
+        assert_eq!(db.execute(manual, [&bot]).unwrap(), 1);
+    })
+    .await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+    idle(&host, &bot).await;
+
+    assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
+    assert_eq!(switches(&folder), ["bypassPermissions", "default"]);
+    drop(host);
+    common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::kill(&bg);
 }

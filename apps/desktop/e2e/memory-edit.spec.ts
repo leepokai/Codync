@@ -1,14 +1,12 @@
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { api, attach, echoBot, openDetails, rosterRow, useEnglish } from './sandbox.ts'
 
-type Memory = { bot: { entries: { text: string }[] } }
-type Note = { description: string | null; body: string | null }
-const lines = async (page: Page, botId: string) => (await api<Memory>(page, 'memory', { botId })).bot.entries.map((e) => e.text)
-const note = (page: Page, botId: string, file: string) => api<Note>(page, 'memoryFile', { botId, file, shared: false })
+type File = { content: string | null }
+const content = async (page: Page, botId: string, file: string) => (await api<File>(page, 'memoryFile', { botId, file, shared: false })).content
 
 useEnglish()
 
-test("the user adds, changes and forgets a line of the bot's memory, and writes a note", async () => {
+test("the user edits the bot's MEMORY.md in place, writes a note, and edits, renames and deletes it", async () => {
   const { browser, page } = await attach()
   const name = `Memory edit e2e ${Date.now()}`
   let botId: string | undefined
@@ -17,41 +15,32 @@ test("the user adds, changes and forgets a line of the bot's memory, and writes 
     await rosterRow(page, name).click()
     const details = await openDetails(page, 'Memory')
     await details.getByRole('tab', { name: 'This bot', exact: true }).click()
-    const layerMenu = async (item: string) => {
-      await details.locator('.memory-layer-note').getByRole('button', { name: 'More', exact: true }).click()
-      await page.getByRole('menuitem', { name: item, exact: true }).click()
-    }
-    const rowMenu = async (row: Locator, item: string) => {
-      await row.getByRole('button', { name: 'More', exact: true }).click()
-      await page.getByRole('menuitem', { name: item, exact: true }).click()
-    }
+    const main = () => content(page, botId!, 'MEMORY.md')
+    const field = details.getByRole('textbox', { name: 'MEMORY.md', exact: true })
+    const hint = details.getByText('Lines you delete are forgotten: neither the bot nor dreaming writes them back.')
 
-    // Add a line from the layer's menu.
-    await layerMenu('Add a line')
-    const add = page.getByRole('dialog', { name: 'Add a line' })
-    await add.getByRole('textbox', { name: 'One short fact' }).fill('Likes green tea')
-    await add.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(add).toBeHidden()
-    await expect.poll(() => lines(page, botId!)).toContain('Likes green tea')
+    // Tapping the text edits the whole file in the card; ⌘S / Ctrl+S saves.
+    await details.getByText('Nothing yet. What this bot learns about the work shows up here.').click()
+    await expect(hint).toBeVisible()
+    await field.fill('## drinks\n- Likes green tea → drinks/tea.md')
+    await field.press('ControlOrMeta+s')
+    await expect(field).toBeHidden()
+    await expect.poll(main).toContain('Likes green tea')
 
-    // Change it from its row.
-    await rowMenu(details.locator('.memory-entry').filter({ hasText: 'Likes green tea' }), 'Edit')
-    const change = page.getByRole('dialog', { name: 'Edit line' })
-    await change.getByRole('textbox', { name: 'One short fact' }).fill('Likes oolong tea')
-    await change.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(change).toBeHidden()
-    await expect.poll(() => lines(page, botId!)).toContain('Likes oolong tea')
-    expect(await lines(page, botId)).not.toContain('Likes green tea')
-
-    // Forget it, once confirmed.
-    await rowMenu(details.locator('.memory-entry').filter({ hasText: 'Likes oolong tea' }), 'Forget')
-    const confirm = page.getByRole('alertdialog', { name: 'Forget this?' })
-    await confirm.getByRole('button', { name: 'Forget', exact: true }).click()
-    await expect.poll(() => lines(page, botId!)).not.toContain('Likes oolong tea')
-    await expect(details.locator('.memory-entry').filter({ hasText: 'Likes oolong tea' })).toHaveCount(0)
+    // A draft outlives a look at another tab; Escape gives it up.
+    await details.getByRole('button', { name: 'Edit', exact: true }).click()
+    await field.fill('thrown away')
+    await details.getByRole('tab', { name: 'About you', exact: true }).click()
+    await details.getByRole('tab', { name: 'This bot', exact: true }).click()
+    await expect(field).toHaveValue('thrown away')
+    await field.focus()
+    await field.press('Escape')
+    await expect(field).toBeHidden()
+    await expect(details.getByText('Likes green tea')).toBeVisible()
+    expect(await main()).not.toContain('thrown away')
 
     // A new note: name, description and body.
-    await layerMenu('New note')
+    await details.getByRole('button', { name: 'New note', exact: true }).click()
     const create = page.getByRole('dialog', { name: 'New note' })
     await create.getByRole('textbox', { name: 'Name', exact: true }).fill('drinks/tea.md')
     await create.getByRole('textbox', { name: 'Description', exact: true }).fill('Tea the user likes')
@@ -59,18 +48,38 @@ test("the user adds, changes and forgets a line of the bot's memory, and writes 
     await expect(create.getByText(/ \/ 2,000 tokens$/)).toBeVisible()
     await create.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(create).toBeHidden()
-    await expect.poll(async () => (await note(page, botId!, 'drinks/tea.md')).description).toBe('Tea the user likes')
-    expect((await note(page, botId, 'drinks/tea.md')).body).toContain('- Oolong, no sugar')
+    await expect.poll(() => content(page, botId!, 'drinks/tea.md')).toContain('- Oolong, no sugar')
 
-    // Edit it from its row: the editor opens with what it holds.
-    await rowMenu(details.locator('.memory-note-row').filter({ hasText: 'drinks/tea.md' }), 'Edit')
-    const edit = page.getByRole('dialog', { name: 'drinks/tea.md' })
-    const body = edit.getByRole('textbox', { name: 'Body', exact: true })
-    await expect(body).toHaveValue(/Oolong, no sugar/)
-    await body.fill('- Oolong, no sugar\n- Green tea on Sundays')
-    await edit.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(edit).toBeHidden()
-    await expect.poll(async () => (await note(page, botId!, 'drinks/tea.md')).body).toContain('Green tea on Sundays')
+    // The line's pointer opens the note, whole; tapping its text edits it, and Escape leaves the sheet open.
+    await details.getByRole('button', { name: '→ drinks/tea.md' }).click()
+    const note = page.getByRole('dialog', { name: 'tea.md' })
+    await expect(note.getByText('description: Tea the user likes')).toBeVisible()
+    await note.getByText('- Oolong, no sugar').click()
+    const raw = note.getByRole('textbox')
+    await raw.press('Escape')
+    await expect(raw).toBeHidden()
+    await expect(note).toBeVisible()
+    await note.getByText('- Oolong, no sugar').click()
+    await raw.fill(`${await raw.inputValue()}- Green tea on Sundays\n`)
+    await note.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => content(page, botId!, 'drinks/tea.md')).toContain('Green tea on Sundays')
+    await page.keyboard.press('Escape')
+    await expect(note).toBeHidden()
+
+    // In its folder, a right-click renames it, then deletes it.
+    await details.getByRole('button', { name: /^drinks\// }).click()
+    const row = (file: string) => details.locator('.memory-note-row').filter({ hasText: file })
+    await row('tea.md').getByText('tea.md', { exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+    const rename = page.getByRole('alertdialog', { name: 'Rename' })
+    await rename.getByRole('textbox', { name: 'Name' }).fill('drinks/oolong.md')
+    await rename.getByRole('button', { name: 'Rename', exact: true }).click()
+    await expect.poll(() => content(page, botId!, 'drinks/oolong.md')).toContain('Oolong')
+    await row('oolong.md').getByText('oolong.md', { exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await page.getByRole('alertdialog', { name: 'Delete this note?' }).getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(() => content(page, botId!, 'drinks/oolong.md')).toBeNull()
+    await expect(row('oolong.md')).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

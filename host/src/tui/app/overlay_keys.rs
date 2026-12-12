@@ -123,9 +123,7 @@ impl App {
                             self.track(Reported::MemoryBothOnAnswered { confirmed: true });
                             self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
                         }
-                        ConfirmAct::ForgetMemoryLine { .. } | ConfirmAct::DeleteMemoryFile { .. } => {
-                            self.memory_confirmed(&c.act);
-                        }
+                        ConfirmAct::DeleteMemoryFile { .. } => self.memory_confirmed(&c.act),
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }

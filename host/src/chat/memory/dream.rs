@@ -104,23 +104,25 @@ fn reviewed_key(bot: &str) -> String {
     format!("memory.dream.reviewed.{bot}")
 }
 
-/// A layer's MEMORY.md (`None`: the shared one) as a run last saw it nearly full, by its hash: it is tidied again
-/// once it changed.
+/// A layer's MEMORY.md (`None`: the shared one) as a run left it, by its hash: it is put in order again once it
+/// changed.
 fn tidied_key(layer: Option<&str>) -> String {
     format!("memory.dream.tidied.{}", layer.unwrap_or("shared"))
 }
 
-/// Whether a layer's MEMORY.md (`content`) is nearly full and changed since a run last saw it so.
+/// Whether a layer's MEMORY.md (`content`) changed since a run last left it, and has something to put in order: two
+/// lines or more, or no room.
 fn untidied(store: &Store, layer: Option<&str>, content: &str) -> bool {
-    dream::full(content, layer) && store.kv_get(&tidied_key(layer)) != Some(mf::hash(content))
+    (mf::facts(content).len() > 1 || dream::full(content, layer))
+        && store.kv_get(&tidied_key(layer)) != Some(mf::hash(content))
 }
 
-/// A run saw a layer's MEMORY.md (`content`): when it is nearly full, it isn't tidied again until it changes.
-fn mark_tidied(store: &Store, layer: Option<&str>, content: &str) -> Result<()> {
-    if dream::full(content, layer) {
-        store.kv_set(&tidied_key(layer), &mf::hash(content))?;
-    }
-    Ok(())
+/// A run read a layer's MEMORY.md (`seen`) and left it as `left`: it isn't tidied again until it changes. One the run
+/// changed that still needs more ([`dream::unsettled`]: nearly full, or lines under no heading) counts as changed, so
+/// the next run goes on; a run that changes nothing ends it.
+fn mark_tidied(store: &Store, layer: Option<&str>, seen: &str, left: &str) -> Result<()> {
+    let done = if left != seen && dream::unsettled(left, layer) { seen } else { left };
+    store.kv_set(&tidied_key(layer), &mf::hash(done))
 }
 
 /// Runs of bots that see the shared layer take turns, from what they read to what they write, so two never tidy or
@@ -139,7 +141,7 @@ fn bookmark(store: &Store, bot: &str) -> i64 {
 
 /// Starts the bot's dreamer. It runs once the bot has been quiet for its [`Pace`]'s idle time after the user's
 /// turns, or right away when a batch of them is waiting, once a day for the time review, and when a MEMORY.md it
-/// sees is nearly full, until it has room again or a run moves nothing out. A run that failed for want of a sign-in
+/// sees changed since the last run put it in order (one a run changed but left nearly full or with lines under no heading, until a run changes nothing). A run that failed for want of a sign-in
 /// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. It also
 /// names an unnamed bot. It stops when the bot actor drops the sender; what it hasn't read waits for the next one.
 pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<DreamEvent> {
@@ -308,7 +310,7 @@ fn review_due(store: &Store, bot: &str) -> bool {
         .is_ok_and(|facts| facts.iter().any(|f| !f.author.wants_quote() && dated(&f.text)))
 }
 
-/// When a MEMORY.md the bot sees is nearly full, and changed since a run last saw it so.
+/// When a MEMORY.md the bot sees has changed since a run last put it in order.
 fn tidy_due(store: &Store, bot: &str) -> bool {
     let Some(cfg) = store.bot(bot).ok().flatten().filter(|b| !b.deleted).map(|b| b.config) else { return false };
     super::files::layers(&cfg).iter().any(|layer| {
@@ -401,8 +403,22 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
     report["removed"] = edits.removed.len().into();
     report["appended"] = kept.append.len().into();
     report["movedOut"] = kept.move_out.len().into();
+    report["merged"] = kept.merge.len().into();
+    report["filed"] = edits.filed.len().into();
     report["files"] = edits.files.len().into();
     report["outcome"] = if edits.files.is_empty() { "nothing" } else { "wrote" }.into();
+    // What each MEMORY.md holds once the run is through.
+    let tidied: Vec<(Option<String>, String, String)> = snapshot
+        .layers
+        .iter()
+        .map(|layer| {
+            let bot = snapshot.layer_bot(layer.shared);
+            let seen = layer.content.clone().unwrap_or_default();
+            let written = edits.files.iter().find(|e| e.name == MAIN && e.bot.as_deref() == bot);
+            let left = written.map_or_else(|| seen.clone(), |e| e.after.clone());
+            (bot.map(str::to_owned), seen, left)
+        })
+        .collect();
     if !edits.files.is_empty() {
         // The user may have turned memory, remembering them or the shared layer off while the agent thought: what it
         // planned on the old settings isn't written, and the next run plans on the new ones.
@@ -420,9 +436,8 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
     if review {
         hub.store.kv_set(&reviewed_key(bot_id), &today)?;
     }
-    // A run that moved lines out changed MEMORY.md, so the next one tidies on; one that moved none waits for a change.
-    for layer in &snapshot.layers {
-        mark_tidied(&hub.store, snapshot.layer_bot(layer.shared), layer.content.as_deref().unwrap_or_default())?;
+    for (layer, seen, left) in &tidied {
+        mark_tidied(&hub.store, layer.as_deref(), seen, left)?;
     }
     Ok(Ran::Done { more })
 }
@@ -478,6 +493,12 @@ fn write(hub: &Hub, cfg: &BotConfig, edits: &Edits) -> Result<bool> {
                 };
                 let fact = Fact { text: line.text.clone(), author, author_bot, message: line.message.clone(), at: now };
                 mf::set_origin(c, layer, &fact)?;
+                dream::mark_filed(c, layer, &edit.after, &line.text)?;
+            }
+            // A filed line keeps its words and its writer: the log says where it went.
+            for line in edits.filed.iter().filter(|l| l.bot == edit.bot) {
+                dream::record_line(c, dream, true, &format!("[{}] {}", line.topic, line.text))?;
+                dream::mark_filed(c, layer, &edit.after, &line.text)?;
             }
             Ok(())
         })?;
@@ -731,6 +752,33 @@ mod tests {
         store.save_bot(&planned).expect("saved");
         store.delete_bot("b").expect("deleted");
         assert!(super::settings_changed(&store, &planned).expect("read"), "the bot is deleted");
+    }
+
+    #[test]
+    fn memory_md_is_put_in_order_once_per_change() {
+        use super::{mark_tidied, untidied};
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("store");
+        let due = |content: &str| untidied(&store, Some("b"), content);
+        assert!(!due("") && !due("- One line\n"), "nothing to put in order");
+        let flat = "- Likes tea\n- Has two cats\n";
+        assert!(due(flat));
+        let filed = "## General\n- Likes tea\n- Has two cats\n";
+        mark_tidied(&store, Some("b"), flat, filed).expect("marked");
+        assert!(!due(filed), "what the run left doesn't start another");
+        assert!(due("## General\n- Likes tea\n- Has three cats\n"), "a change does");
+        // A merge that left a line under no heading goes on, so the next run files it.
+        let merged = "- Likes tea and coffee\n## General\n- Has two cats\n";
+        mark_tidied(&store, Some("b"), filed, merged).expect("marked");
+        assert!(due(merged));
+        mark_tidied(&store, Some("b"), merged, merged).expect("marked");
+        assert!(!due(merged), "a run that files nothing ends it");
+        // A nearly full one goes on after a run that changed it, and stops after one that didn't.
+        let full = format!("- {}\n- b\n", "字".repeat(1_200));
+        let moved = format!("- {}\n", "字".repeat(1_200));
+        mark_tidied(&store, Some("b"), &full, &moved).expect("marked");
+        assert!(due(&moved));
+        mark_tidied(&store, Some("b"), &moved, &moved).expect("marked");
+        assert!(!due(&moved));
     }
 
     #[test]

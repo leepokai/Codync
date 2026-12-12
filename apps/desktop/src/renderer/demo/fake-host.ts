@@ -351,15 +351,17 @@ export class FakeHost {
         return { path: '/Users/demo/code', parent: '/Users/demo', isGit: false, dirs: [{ name: 'pace', path: story.cwd, isGit: true }] }
       case 'memory':
         return {
-          shared: true, yours: { entries: [], used: 0, cap: 400 }, bot: { entries: [], used: 0, cap: 1200 },
+          shared: true, yours: { used: 0, cap: 400 }, bot: { used: 96, cap: 1200 },
+          files: { yours: { files: [], folder: '' }, bot: { files: demoNotes(), folder: '' } },
           dreams: [], projectMemory: null, memoryRev: 0,
         }
-      // The demo bots remember nothing yet: no notes, nothing from Claude Code, and editing is the installed app's.
-      case 'memoryFile':
-        return { file: str('file'), shared: b.shared === true, content: null, hash: null, description: null, body: null, path: '', versions: [] }
+      // Nothing is shared yet, nothing comes from Claude Code, and editing is the installed app's.
+      case 'memoryFile': {
+        const content = b.shared === true ? null : DEMO_MEMORY[str('file')] ?? null
+        return { file: str('file'), shared: b.shared === true, content, hash: content === null ? null : 'demo', description: null, body: null, path: '', versions: [] }
+      }
       case 'memoryImportSources':
         return { sources: [] }
-      case 'editMemoryLine':
       case 'saveMemoryFile':
       case 'renameMemoryFile':
       case 'deleteMemoryFile':
@@ -491,6 +493,35 @@ export class FakeHost {
 }
 
 /** Bot `id`'s own folder, where it lives. */
+/** What a demo bot remembers about the work: its `MEMORY.md` and the notes it points at. */
+const DEMO_MEMORY: Record<string, string> = {
+  'MEMORY.md': `## codync
+- Open a pull request into dev; never merge locally → codync/feedback/merge-via-pr.md
+- UI changes land in every client together
+
+## General
+- Keep designs minimal, and show a concrete example when explaining one
+`,
+  'codync/feedback/merge-via-pr.md': `---
+description: How changes reach dev; read before merging
+---
+
+- Open a pull request into dev and let CI run. Why: a local merge skips the checks.
+`,
+  'projects/release.md': `---
+description: Release steps and where the checklist lives
+---
+
+- A version bump on main is the only release trigger.
+`,
+}
+
+function demoNotes() {
+  return Object.entries(DEMO_MEMORY).filter(([name]) => name !== 'MEMORY.md').map(([name, content]) => ({
+    bot: null, name, hash: 'demo', description: /^description: (.*)$/m.exec(content)?.[1] ?? null, tokens: Math.ceil(content.length / 4), deleted: false, updatedAt: Date.now(),
+  }))
+}
+
 function home(id: string) {
   return { cwd: `/Users/demo/.codync/bots/${id}/workspace`, managedWorkspace: true }
 }

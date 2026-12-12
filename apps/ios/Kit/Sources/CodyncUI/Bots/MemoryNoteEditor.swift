@@ -1,20 +1,18 @@
 import CodyncKit
 import SwiftUI
 
-/// Writes a note (its name when new, description and body, with its size against the cap) or `MEMORY.md` whole. When
+/// Writes a new note (its name, description and body) or a file as it is, `MEMORY.md` included. When
 /// the file changed meanwhile the draft stays, beside the file as it is now: use theirs, or save mine over it.
 struct MemoryNoteEditor: View {
     enum Mode: Hashable, CustomStringConvertible {
         case new
-        case note(String)
-        /// `MEMORY.md`, as it is.
-        case main
+        /// A file as it is.
+        case file(String)
 
         var description: String {
             switch self {
             case .new: "new"
-            case .note(let name): name
-            case .main: "MEMORY.md"
+            case .file(let name): name
             }
         }
     }
@@ -38,8 +36,7 @@ struct MemoryNoteEditor: View {
     private var file: String {
         switch mode {
         case .new: name.trimmingCharacters(in: .whitespaces)
-        case .note(let name): name
-        case .main: "MEMORY.md"
+        case .file(let name): name
         }
     }
 
@@ -52,7 +49,7 @@ struct MemoryNoteEditor: View {
                     Spinner()
                 } else {
                     IconButton("Save", systemImage: "checkmark") { save(over: conflict?.hash ?? base) }
-                        .disabled(!loaded || file.isEmpty || (mode != .main && summary.trimmingCharacters(in: .whitespaces).isEmpty))
+                        .disabled(!loaded || file.isEmpty || (mode == .new && summary.trimmingCharacters(in: .whitespaces).isEmpty))
                 }
             }
             CardForm {
@@ -77,22 +74,24 @@ struct MemoryNoteEditor: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
-        }
-        if mode != .main {
             CardSection("Description") {
                 TextField(L10n.tr("When the bot should read it"), text: $summary, axis: .vertical).lineLimit(1...3)
             }
         }
-        CardSection(mode == .main ? nil : "Body", footer: mode == .main ? nil : size) {
+        CardSection(mode == .new ? "Body" : nil, footer: footer) {
             TextField("", text: $text, axis: .vertical)
                 .lineLimit(10...40)
                 .font(.footnote.monospaced())
                 .autocorrectionDisabled()
+                .disabled(!loaded)
+                .accessibilityIdentifier("memory-editor-text")
         }
     }
 
-    private var size: String {
-        L10n.fill(L10n.tr("{count} / 2,000 tokens"), ["count": tokens.formatted()])
+    private var footer: String {
+        file == "MEMORY.md"
+            ? L10n.tr("Lines you delete are forgotten: neither the bot nor dreaming writes them back.")
+            : L10n.fill(L10n.tr("{count} / 2,000 tokens"), ["count": tokens.formatted()])
     }
 
     /// The file as it is now, with what to do about the draft.
@@ -114,27 +113,29 @@ struct MemoryNoteEditor: View {
 
     /// The file as it is now into the draft.
     private func read() async {
-        defer { loaded = true }
-        guard mode != .new else { return }
-        guard let detail = await memory.file(file, shared: shared) else { return }
+        guard mode != .new else {
+            loaded = true
+            return
+        }
+        // Unread, it stays closed to typing and saving: an empty draft would look like the file was wiped.
+        guard let detail = await memory.file(file, shared: shared) else {
+            error = memory.error
+            return
+        }
         withAnimation(Motion.layout) {
             conflict = nil
             base = detail.hash
-            if mode == .main {
-                text = detail.content ?? ""
-            } else {
-                summary = detail.description ?? ""
-                text = detail.body ?? ""
-            }
+            text = detail.content ?? ""
+            loaded = true
         }
     }
 
     private func save(over base: String?) {
         guard !saving else { return }
         saving = true
-        let edit: MemoryEdit = mode == .main
-            ? .content(file: file, base: base, content: text)
-            : .note(file: file, base: base, description: summary.trimmingCharacters(in: .whitespacesAndNewlines), body: text)
+        let edit: MemoryEdit = mode == .new
+            ? .note(file: file, base: base, description: summary.trimmingCharacters(in: .whitespacesAndNewlines), body: text)
+            : .content(file: file, base: base, content: text)
         Task {
             switch await memory.edit(edit, shared: shared) {
             case .saved: dismiss()

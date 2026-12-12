@@ -16,94 +16,45 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.MEMORY_NOTE_CAP
 import com.codync.android.core.MemoryConflict
-import com.codync.android.core.MemoryFile
-import com.codync.android.core.MemorySource
 import com.codync.android.core.MemoryVersion
 import com.codync.android.core.memoryTokens
 import com.codync.android.design.*
 import kotlinx.coroutines.launch
 
-// The user's own edits on the memory screen (iOS `MemoryEditors`): a line of MEMORY.md, a note or MEMORY.md whole,
-// moving a line into a note, a fact's source message and a note's history. Each saves through `MemoryModel`.
+// The user's own edits on the memory screen (iOS `MemoryNoteEditor`): a new note, or a file as it is (`MEMORY.md`
+// included), and a note's history. Each saves through `MemoryModel`.
 
 /** What the memory screen's edit sheet shows. */
 internal sealed interface MemoryEdit {
-    /** Adds a line ([old] null) or changes one. */
-    data class Line(val shared: Boolean, val old: String?) : MemoryEdit
-    /** A note ([name] null: a new one), or `MEMORY.md` whole when [whole]. */
-    data class Note(val shared: Boolean, val name: String?, val whole: Boolean = false) : MemoryEdit
-    data class Move(val shared: Boolean, val fact: String, val notes: List<MemoryFile>) : MemoryEdit
-    data class Source(val source: MemorySource) : MemoryEdit
-    data class History(val shared: Boolean, val name: String) : MemoryEdit
+    /** A new note ([name] null), or the file [name] as it is. */
+    data class File(val shared: Boolean, val name: String?) : MemoryEdit
     data object Import : MemoryEdit
 }
 
-private const val MAIN = "MEMORY.md"
-
-@Composable internal fun MemoryEditSheet(edit: MemoryEdit, memory: MemoryModel, rememberPerson: Boolean?, names: (String?) -> String?) {
+@Composable internal fun MemoryEditSheet(edit: MemoryEdit, memory: MemoryModel, rememberPerson: Boolean?) {
     when (edit) {
-        is MemoryEdit.Line -> LineEditor(memory, edit)
-        is MemoryEdit.Note -> NoteEditor(memory, edit)
-        is MemoryEdit.Move -> MoveToNote(memory, edit)
-        is MemoryEdit.Source -> SourceMessage(edit.source)
-        is MemoryEdit.History -> NoteHistory(memory, edit, names)
+        is MemoryEdit.File -> FileEditor(memory, edit)
         MemoryEdit.Import -> MemoryImportSheet(memory, rememberPerson)
     }
 }
 
-/** One line of MEMORY.md: one field, Save. */
-@Composable private fun LineEditor(memory: MemoryModel, edit: MemoryEdit.Line) {
+/** A new note's name, description and body, or a file as it is; a file changed meanwhile keeps the draft beside what
+ *  it is now. */
+@Composable private fun FileEditor(memory: MemoryModel, edit: MemoryEdit.File) {
     val dismiss = LocalDismissModal.current
     val scope = rememberCoroutineScope()
-    // Opens with the cursor at the end of the line, the keyboard up.
-    var field by remember(edit) { mutableStateOf(TextFieldValue(edit.old.orEmpty(), TextRange(edit.old.orEmpty().length))) }
-    val text = field.text
-    var failure by remember(edit) { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(edit) { focus.requestFocus() }
-    val changed = text.isNotBlank() && text.trim() != edit.old
-    Column {
-        ModalHeader(if (edit.old == null) "Add a line" else "Edit line") {
-            IconButton("Save", "checkmark", enabled = changed && !busy) {
-                scope.launch {
-                    busy = true
-                    when (val outcome = memory.line(edit.shared, edit.old, text.trim())) {
-                        is MemoryEditOutcome.Failed -> failure = outcome.message
-                        else -> dismiss()
-                    }
-                    busy = false
-                }
-            }
-        }
-        CardForm {
-            CardSection {
-                row { PlainTextField(field, { field = it; failure = null }, Modifier.fillMaxWidth().focusRequester(focus), "One short fact") }
-            }
-            Failure(failure)
-        }
-    }
-}
-
-/** A note's name (new notes), description and body with its size, or MEMORY.md whole; a file changed meanwhile keeps
- *  the draft beside what it is now. */
-@Composable private fun NoteEditor(memory: MemoryModel, edit: MemoryEdit.Note) {
-    val dismiss = LocalDismissModal.current
-    val scope = rememberCoroutineScope()
-    val existing = if (edit.whole) MAIN else edit.name
+    val existing = edit.name
     var name by remember(edit) { mutableStateOf("") }
     var description by remember(edit) { mutableStateOf("") }
-    var body by remember(edit) { mutableStateOf("") }
+    var text by remember(edit) { mutableStateOf("") }
     var base by remember(edit) { mutableStateOf<String?>(null) }
     var loaded by remember(edit) { mutableStateOf(existing == null) }
     var failure by remember(edit) { mutableStateOf<String?>(null) }
@@ -111,8 +62,7 @@ private const val MAIN = "MEMORY.md"
     var busy by remember { mutableStateOf(false) }
     val read: suspend () -> Unit = {
         existing?.let { memory.file(it, edit.shared) }?.let { detail ->
-            description = detail.description.orEmpty()
-            body = (if (edit.whole) detail.content else detail.body).orEmpty()
+            text = detail.content.orEmpty()
             base = detail.hash
             loaded = true
             conflict = null
@@ -122,9 +72,8 @@ private const val MAIN = "MEMORY.md"
     val save = { over: String? ->
         scope.launch {
             busy = true
-            val file = existing ?: name.trim()
-            val outcome = if (edit.whole) memory.saveWhole(edit.shared, file, over, body)
-                else memory.saveNote(edit.shared, file, over, description.trim(), body)
+            val outcome = if (existing == null) memory.create(edit.shared, name.trim(), over, description.trim(), text)
+                else memory.save(edit.shared, existing, over, text)
             when (outcome) {
                 MemoryEditOutcome.Saved -> dismiss()
                 is MemoryEditOutcome.Changed -> { conflict = outcome.conflict; failure = null }
@@ -134,31 +83,38 @@ private const val MAIN = "MEMORY.md"
         }
         Unit
     }
-    val ready = loaded && !busy && (existing != null || name.isNotBlank()) && (edit.whole || description.isNotBlank())
+    val ready = loaded && !busy && (existing != null || (name.isNotBlank() && description.isNotBlank()))
     Column {
-        ModalHeader(when { edit.whole -> "Edit MEMORY.md"; existing == null -> "New note"; else -> existing }) {
+        ModalHeader(existing ?: "New note") {
             IconButton("Save", "checkmark", enabled = ready && conflict == null) { save(base) }
         }
         CardForm {
             conflict?.let { now -> ChangedMeanwhile(now, { scope.launch { read() } }) { save(now.hash) } }
-            if (existing == null) CardSection {
-                row { PlainTextField(name, { name = it.lowercase(); failure = null }, Modifier.fillMaxWidth(), "topic/name.md", singleLine = true) }
-            }
-            if (!edit.whole) CardSection {
-                row { PlainTextField(description, { description = it; failure = null }, Modifier.fillMaxWidth(), "Description", maxLines = 3) }
-            }
-            CardSection {
-                row {
-                    if (loaded) PlainTextField(body, { body = it; failure = null }, Modifier.fillMaxWidth(), if (edit.whole) "" else "Body",
-                        style = Type.footnote.copy(fontFamily = FontFamily.Monospace), minLines = 8)
-                    else Text(tr("Loading…"), color = Palette.secondary)
+            if (existing == null) {
+                CardSection {
+                    row { PlainTextField(name, { name = it.lowercase(); failure = null }, Modifier.fillMaxWidth(), "topic/name.md", singleLine = true) }
+                }
+                CardSection {
+                    row { PlainTextField(description, { description = it; failure = null }, Modifier.fillMaxWidth(), "Description", maxLines = 3) }
                 }
             }
-            if (!edit.whole) {
-                // Past the cap it still saves, with a warning: the count turns amber.
-                val tokens = memoryTokens(description) + memoryTokens(body)
-                Text(tr("{count} / 2,000 tokens").replace("{count}", "$tokens"), style = Type.footnote,
-                    color = if (tokens > MEMORY_NOTE_CAP) Palette.attention else Palette.secondary)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardSection {
+                    row {
+                        if (loaded) PlainTextField(text, { text = it; failure = null },
+                            Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.testTag("memory-editor-text"),
+                            if (existing == null) "Body" else "", style = Type.footnote.copy(fontFamily = FontFamily.Monospace), minLines = 8)
+                        else Text(tr("Loading…"), color = Palette.secondary)
+                    }
+                }
+                if (existing == MEMORY_MAIN) {
+                    Text(tr("Lines you delete are forgotten: neither the bot nor dreaming writes them back."), style = Type.footnote, color = Palette.secondary)
+                } else {
+                    // Past the cap it still saves, with a warning: the count turns amber.
+                    val tokens = memoryTokens(description) + memoryTokens(text)
+                    Text(tr("{count} / 2,000 tokens").replace("{count}", "$tokens"), style = Type.footnote,
+                        color = if (tokens > MEMORY_NOTE_CAP) Palette.attention else Palette.secondary)
+                }
             }
             Failure(failure ?: memory.error.takeIf { !loaded })
         }
@@ -182,80 +138,24 @@ private const val MAIN = "MEMORY.md"
     }
 }
 
-/** Moves a fact word for word to the end of a note of its layer: one of them, or a new one by name. */
-@Composable private fun MoveToNote(memory: MemoryModel, edit: MemoryEdit.Move) {
-    val dismiss = LocalDismissModal.current
-    val scope = rememberCoroutineScope()
-    var name by remember(edit) { mutableStateOf("") }
-    var failure by remember(edit) { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val move = { to: String ->
-        scope.launch {
-            busy = true
-            when (val outcome = memory.line(edit.shared, edit.fact, null, to)) {
-                is MemoryEditOutcome.Failed -> failure = outcome.message
-                else -> dismiss()
-            }
-            busy = false
-        }
-        Unit
-    }
-    Column {
-        ModalHeader("Move to a note")
-        CardForm {
-            CardSection { row { Text(edit.fact, style = Type.body, color = Palette.secondary) } }
-            if (edit.notes.isNotEmpty()) CardSection("Notes") {
-                for (note in edit.notes) row(onClick = { if (!busy) move(note.name) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Symbol("doc.text", size = 18.dp, tint = Palette.text)
-                        Text(note.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            CardSection("New note") {
-                row {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlainTextField(name, { name = it.lowercase(); failure = null }, Modifier.weight(1f), "topic/name.md", singleLine = true)
-                        IconButton("Move", "arrow.right", enabled = name.isNotBlank() && !busy) { move(name.trim()) }
-                    }
-                }
-            }
-            Failure(failure)
-        }
-    }
-}
-
-/** The message a fact was learned from, and when. */
-@Composable private fun SourceMessage(source: MemorySource) {
-    val context = LocalContext.current
-    val date = DateUtils.formatDateTime(context, source.at,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME)
-    Column {
-        ModalHeader("Source message")
-        CardForm {
-            CardSection(footer = date) { row { SelectionContainer { Text(source.text, style = Type.body, color = Palette.text) } } }
-        }
-    }
-}
-
 /** A note's recent versions, who wrote each and when; picking one brings it back. */
-@Composable private fun NoteHistory(memory: MemoryModel, edit: MemoryEdit.History, names: (String?) -> String?) {
+@Composable internal fun NoteHistory(memory: MemoryModel, shared: Boolean, name: String, names: (String?) -> String?) {
     val dismiss = LocalDismissModal.current
     val scope = rememberCoroutineScope()
-    var versions by remember(edit) { mutableStateOf<List<MemoryVersion>?>(null) }
-    var failure by remember(edit) { mutableStateOf<String?>(null) }
-    LaunchedEffect(edit) { versions = memory.file(edit.name, edit.shared)?.versions.orEmpty().filter { it.content != null } }
+    var versions by remember(name) { mutableStateOf<List<MemoryVersion>?>(null) }
+    var failure by remember(name) { mutableStateOf<String?>(null) }
+    LaunchedEffect(name) { versions = memory.file(name, shared)?.versions.orEmpty().filter { it.content != null } }
     Column {
         ModalHeader("History")
         CardForm {
-            CardSection(footer = edit.name) {
+            CardSection(footer = name) {
                 val shown = versions
                 when {
                     shown == null -> row { Text(tr("Loading…"), color = Palette.secondary) }
                     shown.isEmpty() -> row { Text(tr("No earlier versions."), color = Palette.secondary) }
                     else -> for (version in shown) row(onClick = {
                         scope.launch {
-                            when (val outcome = memory.restore(edit.shared, edit.name, version.id)) {
+                            when (val outcome = memory.restore(shared, name, version.id)) {
                                 is MemoryEditOutcome.Failed -> failure = outcome.message
                                 else -> dismiss()
                             }
@@ -274,8 +174,8 @@ private const val MAIN = "MEMORY.md"
     }
 }
 
-/** Who wrote a fact or a version, as the memory screen says it. */
-@Composable internal fun memoryAuthor(author: String, authorBot: String?, names: (String?) -> String?): String = when (author) {
+/** Who wrote a version, as the memory screen says it. */
+@Composable private fun memoryAuthor(author: String, authorBot: String?, names: (String?) -> String?): String = when (author) {
     "user", "app", "computer" -> tr("You wrote it")
     "bot" -> tr("{name} remembered it").replace("{name}", names(authorBot) ?: tr("A bot"))
     "dream" -> tr("Dreaming")

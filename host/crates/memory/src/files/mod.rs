@@ -10,7 +10,7 @@ mod edit;
 mod facts;
 mod index;
 
-pub use edit::{check_users, compose_note, edit_line, split_note};
+pub use edit::{check_users, compose_note, split_note};
 pub use facts::{Fact, admit, fact_id, facts, facts_of, set_origin, settle};
 pub use index::{INDEX_BUDGET, Index, KINDS, index, listing};
 

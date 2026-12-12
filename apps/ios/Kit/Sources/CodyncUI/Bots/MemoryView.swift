@@ -2,18 +2,18 @@ import CodyncKit
 import SwiftUI
 
 /// A bot's memory: what all your bots know about you, what this one knows, its dreams, and its harness's own notes
-/// when the user kept them on. The user changes a layer here (each line's and heading's `⋯`) or by telling the bot.
+/// when the user kept them on. A layer shows its whole `MEMORY.md` and its notes; the user edits them here or tells
+/// the bot.
 struct MemoryCard: View {
     let botId: String
+    /// Kept by the page, whose pinned tabs show the sections.
+    @Binding var memory: MemoryStore?
+    @Binding var section: Section
     @Environment(BotStore.self) private var host
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var memory: MemoryStore?
-    @State private var section: Section = .bot
     @State private var sheet: MemorySheet?
-    /// The fact the user asked to forget, until they confirm.
-    @State private var forgetting: (text: String, shared: Bool)?
-    /// Entries and dreams showing all their lines.
-    @State private var unfolded: Set<Fold> = []
+    /// Dreams showing all their lines.
+    @State private var unfolded: Set<Int64> = []
     /// The switch whose turning on would leave the bot with both memories (its harness's own and Codync's), until the
     /// user answers.
     @State private var bothOn: BothOn?
@@ -22,33 +22,35 @@ struct MemoryCard: View {
     enum BothOn { case harness, codync }
     /// What an info button explains.
     enum Info: Identifiable { case harness, dreams; var id: Self { self } }
-    /// What a tap unfolds.
-    enum Fold: Hashable { case entry(Int64), dream(Int64) }
 
     private var bot: Bot? { host.bots[botId] }
-    /// A long memory stops at a few lines, fewer when the screen is short (landscape); tapping it shows the rest.
-    private func lines(_ key: Fold) -> Int? {
-        if unfolded.contains(key) { return nil }
+    /// A long dream stops at a few lines, fewer when the screen is short (landscape); tapping it shows the rest.
+    private func lines(_ run: Int64) -> Int? {
+        if unfolded.contains(run) { return nil }
         return verticalSizeClass == .compact ? 2 : 5
     }
 
-    private func unfold(_ key: Fold) {
-        withAnimation(Motion.layout) { unfolded.formSymmetricDifference([key]) }
-    }
-
     var body: some View {
-        VStack(spacing: 10) {
-            TabChoice(selection: Binding(get: { section }, set: { value in
-                withAnimation(Motion.layout) { section = value }
-                // Claude Code writes its notes outside Codync, so nothing moves `memoryRev`: read them again on the way in.
-                if value == .harness { Task { await memory?.load() } }
-            }), options: sections(memory?.view))
-            CardSection {
-                if let memory { contents(memory) }
-                else { Text(L10n.tr("Loading memory…")).foregroundStyle(Palette.secondary) }
+        VStack(spacing: 14) {
+            if let error = memory?.error {
+                CardSection { Text(L10n.tr(error)).foregroundStyle(Palette.danger).textSelection(.enabled) }
             }
-            .animation(Motion.layout, value: memory?.notice)
+            if let notice = memory?.notice {
+                Text(L10n.tr(notice)).font(.footnote).foregroundStyle(Palette.attention)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            }
+            if let memory, let view = memory.view {
+                switch section {
+                case .yours, .bot: layer(memory, view: view)
+                case .dreams: CardSection { dreams(view.dreams, failure: view.dreamFailure) }
+                case .harness: CardSection { harness(view.projectMemory) }
+                }
+            } else if memory?.error == nil {
+                CardSection { Text(L10n.tr("Loading memory…")).foregroundStyle(Palette.secondary) }
+            }
         }
+        .animation(Motion.layout, value: memory?.notice)
         .tracked(.screenViewed(.memory))
         // Memory changes anywhere move the bot's `memoryRev`: fetch again.
         .task(id: "\(botId)-\(bot?.memoryRev ?? 0)-\(bot?.sharedMemory ?? false)-\(bot?.harnessMemory ?? false)") {
@@ -75,32 +77,6 @@ struct MemoryCard: View {
                 }
             }]
         }
-        .confirmation("Forget this?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
-                      message: "No bot or dreaming will write it back.") {
-            // Taken now: the system dialog clears `forgetting` before it runs the action.
-            let target = forgetting
-            return [DialogAction("Forget", destructive: true) {
-                if let fact = target { memory?.editInPlace(.line(old: fact.text, new: nil), shared: fact.shared) }
-            }]
-        }
-    }
-
-    @ViewBuilder private func contents(_ memory: MemoryStore) -> some View {
-        if let error = memory.error { Text(L10n.tr(error)).foregroundStyle(Palette.danger).textSelection(.enabled) }
-        if let notice = memory.notice {
-            Text(L10n.tr(notice)).font(.footnote).foregroundStyle(Palette.attention)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transition(.opacity)
-        }
-        if let view = memory.view {
-            switch section {
-            case .yours, .bot: layer(memory, view: view)
-            case .dreams: dreams(view.dreams, failure: view.dreamFailure)
-            case .harness: harness(view.projectMemory)
-            }
-        } else if memory.error == nil {
-            Text(L10n.tr("Loading memory…")).foregroundStyle(Palette.secondary)
-        }
     }
 
     private var bothOnTitle: String {
@@ -116,91 +92,54 @@ struct MemoryCard: View {
                 .replacingOccurrences(of: "{name}", with: name)
     }
 
-    private func sections(_ view: MemoryView?) -> [(id: Section, label: String)] {
-        [(Section.yours, "About you"), (.bot, "This bot"), (.dreams, "Dreams")]
-            + (view?.projectMemory != nil ? [(.harness, host.backendName(bot?.backend ?? "claude"))] : [])
-    }
-
     @ViewBuilder private func layer(_ memory: MemoryStore, view: MemoryView) -> some View {
         let shared = section == .yours
         let layer = shared ? view.yours : view.bot
-        if shared, let bot {
-            MemoryPersonSwitch(bot: bot)
-            Toggle(isOn: Binding(get: { bot.sharedMemory ?? view.shared }, set: { host.setSharedMemory(bot, $0) })) {
-                Text(L10n.tr("Use what your bots share"))
-            }
+        if let bot { switches(bot, view: view, shared: shared) }
+        MemoryMainFile(memory: memory, shared: shared, layer: layer, open: show)
+        if let files = view.files { MemoryFilesList(memory: memory, files: files, shared: shared, open: show) }
+    }
+
+    private func switches(_ bot: Bot, view: MemoryView, shared: Bool) -> some View {
+        CardSection {
+            if shared {
+                MemoryPersonSwitch(bot: bot)
+                Toggle(isOn: Binding(get: { bot.sharedMemory ?? view.shared }, set: { host.setSharedMemory(bot, $0) })) {
+                    Text(L10n.tr("Use what your bots share"))
+                }
                 .toggleStyle(.codync)
-        }
-        // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
-        if !shared, let bot, bot.harnessMemory != nil || bot.harnessMemoryShared == true {
-            let name = host.backendName(bot.backend)
-            let own = L10n.tr("{name}'s own memory").replacingOccurrences(of: "{name}", with: name)
-            HStack(spacing: 4) {
-                Text(own).lineLimit(1).layoutPriority(1)
-                IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
-                    withAnimation(Motion.layout) { sheet = .info(.harness) }
-                }
-                if let on = bot.harnessMemory {
-                    // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
-                    Toggle(isOn: Binding(get: { on }, set: { next in
-                        if next { withAnimation(Motion.layout) { bothOn = .harness } } else { host.setHarnessMemory(bot, false) }
-                    })) { EmptyView() }
-                        .toggleStyle(.codync)
-                        .accessibilityLabel(own)
-                } else {
-                    Spacer(minLength: 8)
-                    Text(L10n.tr("Shared")).foregroundStyle(Palette.secondary).lineLimit(1)
-                }
+            } else {
+                // The harness's own memory: a switch where Codync can turn it off, "Shared" where every bot on it shares it.
+                if bot.harnessMemory != nil || bot.harnessMemoryShared == true { harnessSwitch(bot) }
+                CodyncMemorySwitch(bot: bot) { withAnimation(Motion.layout) { bothOn = .codync } }
             }
         }
-        if !shared, let bot { CodyncMemorySwitch(bot: bot) { withAnimation(Motion.layout) { bothOn = .codync } } }
-        HStack(alignment: .top, spacing: 4) {
-            Text(L10n.tr(shared
-                         ? "Your name, time zone, people and lasting preferences, shared by your bots. {used} of {cap} in use. Edit it here or tell the bot."
-                         : "What this bot learned about the work. {used} of {cap} in use. Edit it here or tell the bot.")
-                .replacingOccurrences(of: "{used}", with: "\(layer.used)")
-                .replacingOccurrences(of: "{cap}", with: "\(layer.cap)"))
-                .font(.footnote).foregroundStyle(Palette.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if host.editsMemory { MemoryMoreMenu { MemoryMenus.layer(shared: shared, open: show) } }
-        }
-        if layer.entries.isEmpty {
-            empty("brain", shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about the work shows up here.")
-        }
-        let notes = ((shared ? view.files?.yours : view.files?.bot)?.files ?? []).filter { !$0.deleted }.map(\.name)
-        ForEach(layer.entries) { entry in
-            let menu: () -> [MenuItem] = {
-                MemoryMenus.fact(entry, shared: shared, notes: notes, memory: memory, open: show) {
-                    withAnimation(Motion.layout) { forgetting = (entry.text, shared) }
-                }
+    }
+
+    private func harnessSwitch(_ bot: Bot) -> some View {
+        let name = host.backendName(bot.backend)
+        let own = L10n.tr("{name}'s own memory").replacingOccurrences(of: "{name}", with: name)
+        return HStack(spacing: 4) {
+            Text(own).lineLimit(1).layoutPriority(1)
+            IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
+                show(.info(.harness))
             }
-            HStack(alignment: .top, spacing: 4) {
-                fact(entry)
-                if host.editsMemory { MemoryMoreMenu(items: menu) }
+            if let on = bot.harnessMemory {
+                // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
+                Toggle(isOn: Binding(get: { on }, set: { next in
+                    if next { withAnimation(Motion.layout) { bothOn = .harness } } else { host.setHarnessMemory(bot, false) }
+                })) { EmptyView() }
+                    .toggleStyle(.codync)
+                    .accessibilityLabel(own)
+            } else {
+                Spacer(minLength: 8)
+                Text(L10n.tr("Shared")).foregroundStyle(Palette.secondary).lineLimit(1)
             }
-            .contextActions { host.editsMemory ? menu() : [] }
         }
-        if let files = view.files { MemoryFilesList(memory: memory, files: files, shared: shared) }
     }
 
     private func show(_ next: MemorySheet) {
         withAnimation(Motion.layout) { sheet = next }
-    }
-
-    /// One fact, who wrote it and when; a tap shows all its lines.
-    private func fact(_ entry: MemoryEntry) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if entry.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.secondary) }
-                Text(entry.text).foregroundStyle(entry.archived ? Palette.tertiary : Palette.text).lineLimit(lines(.entry(entry.id)))
-            }
-            Text("\(author(entry)) · \(Date(milliseconds: entry.updatedAt).formatted(.relative(presentation: .named)))\(entry.archived ? L10n.tr(" · archived") : "")")
-                .font(.caption).foregroundStyle(Palette.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { unfold(.entry(entry.id)) }
-        .padding(.vertical, 6)
     }
 
     /// What dreaming did.
@@ -220,14 +159,14 @@ struct MemoryCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(Date(milliseconds: run.at).formatted(.relative(presentation: .named)))\(run.undone ? L10n.tr(" · undone") : "")")
                     .fontWeight(.semibold)
-                let limit = lines(.dream(run.id))
+                let limit = lines(run.id)
                 ForEach(run.added, id: \.id) { Text(L10n.tr("+ \($0.text)")).foregroundStyle(Palette.added).lineLimit(limit) }
                 ForEach(run.archived, id: \.id) { Text(L10n.tr("− \($0.text)")).foregroundStyle(Palette.removed).lineLimit(limit) }
                 ForEach(run.files ?? [], id: \.version) { Label("Added to \($0.name)", systemImage: "doc.text").foregroundStyle(Palette.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { unfold(.dream(run.id)) }
+            .onTapGesture { withAnimation(Motion.layout) { unfolded.formSymmetricDifference([run.id]) } }
             .padding(.vertical, 6)
         }
     }
@@ -265,13 +204,103 @@ struct MemoryCard: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
     }
+}
 
-    private func author(_ entry: MemoryEntry) -> String {
-        switch entry.author {
-        case "user": L10n.tr("You wrote it")
-        case "bot": L10n.fill(L10n.tr("{name} remembered it"), ["name": host.bots[entry.authorBot ?? ""]?.name ?? L10n.tr("A bot")])
-        case "dream": L10n.tr("Dreaming")
-        default: L10n.tr("Moved from the old memory")
+/// The memory page's own tabs, pinned under the details page's.
+struct MemoryTabs: View {
+    let botId: String
+    let memory: MemoryStore?
+    @Binding var section: MemoryCard.Section
+    @Environment(BotStore.self) private var host
+
+    var body: some View {
+        let harness = memory?.view?.projectMemory != nil
+        TabChoice(selection: Binding(get: { section }, set: { value in
+            withAnimation(Motion.layout) { section = value }
+            // Claude Code writes its notes outside Codync, so nothing moves `memoryRev`: read them again on the way in.
+            if value == .harness { Task { await memory?.load() } }
+        }), options: [(MemoryCard.Section.yours, "About you"), (.bot, "This bot"), (.dreams, "Dreams")]
+            + (harness ? [(.harness, host.backendName(host.bots[botId]?.backend ?? "claude"))] : []))
+    }
+}
+
+/// A layer's whole `MEMORY.md`: how full it is, and its text, which a tap edits.
+struct MemoryMainFile: View {
+    let memory: MemoryStore
+    let shared: Bool
+    let layer: MemoryLayer
+    let open: (MemorySheet) -> Void
+    @Environment(BotStore.self) private var host
+
+    private var text: String { memory.main[shared] ?? "" }
+
+    private func edit() {
+        open(.note(.file("MEMORY.md"), shared: shared))
+    }
+
+    var body: some View {
+        CardSection("MEMORY.md") {
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(L10n.tr(shared ? "Nothing shared yet." : "Nothing yet. What this bot learns about the work shows up here."))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                let files = (shared ? memory.view?.files?.yours : memory.view?.files?.bot)?.files ?? []
+                MemoryText(content: text, notes: Set(files.filter { !$0.deleted }.map(\.name)),
+                           openNote: { open(.read($0, shared: shared)) },
+                           edit: host.editsMemory ? { edit() } : nil)
+            }
+        } accessory: {
+            Text(L10n.fill(L10n.tr("{used} of {cap}"), ["used": layer.used.formatted(), "cap": layer.cap.formatted()]))
+                .font(.caption).foregroundStyle(Palette.tertiary)
+            if host.editsMemory {
+                if !shared { IconButton("Import from Claude Code", systemImage: "square.and.arrow.down") { open(.importClaude) } }
+                IconButton("Edit MEMORY.md", systemImage: "pencil", action: edit)
+            }
         }
+    }
+}
+
+/// A memory file as it is, headings bold. The `→ note.md` ending a line opens that note; a tap anywhere else edits.
+struct MemoryText: View {
+    let content: String
+    /// The notes of the same layer a line may point to.
+    var notes: Set<String> = []
+    var openNote: (String) -> Void = { _ in }
+    var edit: (() -> Void)?
+
+    private static let scheme = "codync-note:"
+
+    private var text: AttributedString {
+        let lines = content.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false)
+        return lines.enumerated().reduce(into: AttributedString()) { text, item in
+            var line = AttributedString(String(item.element))
+            if item.element.hasPrefix("#") {
+                line.inlinePresentationIntent = .stronglyEmphasized
+            } else if let path = memoryPointer(item.element), notes.contains(path),
+                      let range = line.range(of: path, options: .backwards) {
+                line[range].link = URL(string: Self.scheme + path)
+                line[range].underlineStyle = .single
+            }
+            if item.offset > 0 { text += AttributedString("\n") }
+            text += line
+        }
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.monospaced())
+            .foregroundStyle(Palette.text)
+            .tint(Palette.secondary)
+            // No `contentShape` on the text: it would take a tap on a link before the link does.
+            .onTapGesture { edit?() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The blank space beside short lines edits too, from behind the text so links keep their taps.
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { edit?() })
+            .environment(\.openURL, OpenURLAction { url in
+                openNote(String(url.absoluteString.dropFirst(Self.scheme.count)))
+                return .handled
+            })
+            .accessibilityAction(named: L10n.tr("Edit")) { edit?() }
     }
 }

@@ -151,12 +151,6 @@ pub enum ConfirmAct {
         bot: String,
         turn_on: BothOn,
     },
-    /// Forgets a fact: its line taken out of the layer's `MEMORY.md`.
-    ForgetMemoryLine {
-        bot: String,
-        shared: bool,
-        line: String,
-    },
     /// Deletes a memory note, over the content with hash `base`.
     DeleteMemoryFile {
         bot: String,

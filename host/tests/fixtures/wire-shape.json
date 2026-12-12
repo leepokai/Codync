@@ -1,5 +1,5 @@
 {
-  "minApp": "2.61.0",
+  "minApp": "2.62.0",
   "shapes": {
     "event:bot": "object",
     "event:bot.bot": "object",

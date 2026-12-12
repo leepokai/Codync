@@ -2,9 +2,6 @@ import Foundation
 
 /// A change the user makes to a memory layer on the memory screen, one host method each.
 public enum MemoryEdit: Sendable, Hashable {
-    /// `editMemoryLine`: `new` alone adds a line, `old` + `new` changes it, `old` alone forgets it, `old` + `to` moves
-    /// it word for word to the end of note `to`.
-    case line(old: String?, new: String?, to: String? = nil)
     /// `saveMemoryFile` for a note: its description and body; `base` nil for a new note.
     case note(file: String, base: String?, description: String, body: String)
     /// `saveMemoryFile` with the file as it is (`MEMORY.md` whole).
@@ -151,8 +148,6 @@ extension HostClient {
         struct Body: Encodable {
             var botId: String
             var shared: Bool
-            var old: String?
-            var new: String?
             var to: String?
             var file: String?
             var base: String?
@@ -164,9 +159,6 @@ extension HostClient {
         var body = Body(botId: botId, shared: shared)
         let method: String
         switch edit {
-        case let .line(old, new, to):
-            method = "editMemoryLine"
-            (body.old, body.new, body.to) = (old, new, to)
         case let .note(file, base, description, text):
             method = "saveMemoryFile"
             (body.file, body.base, body.description, body.body) = (file, base, description, text)
@@ -198,6 +190,6 @@ extension HostClient {
     }
 }
 
-/// The first host that takes the memory edits (`editMemoryLine`, `saveMemoryFile`, …): older ones answer
-/// `unknown method`, so the apps hide the edit menus there.
+/// The first host that takes the memory edits (`saveMemoryFile`, …): older ones answer `unknown method`, so the apps
+/// hide editing there.
 public let memoryEditHost = "2.58.3"

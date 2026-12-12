@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ImportNote } from '../../store/memory-store'
-import { canEditMemory, estimateTokens, importGroups, noteTokens, pickedAtFirst, skipReason, warningTexts } from './memory-edits.ts'
+import { canEditMemory, estimateTokens, fileLines, importGroups, noteTree, noteTokens, pickedAtFirst, skipReason, warningTexts, dropSaved } from './memory-edits.ts'
 
 test('tokens are estimated as the host does: one per CJK character, one per four others', () => {
   assert.equal(estimateTokens(''), 0)
@@ -50,4 +50,26 @@ test('only a host with the edit methods offers them', () => {
   assert.equal(canEditMemory(undefined), false)
   assert.equal(canEditMemory('2.58.2'), false)
   assert.equal(canEditMemory('2.58.3'), true)
+})
+
+test('a memory file shows its headings and the notes its lines point at', () => {
+  assert.deepEqual(fileLines('## codync\n- Merge by PR → codync/feedback/merge.md\n- a → b, then done\n'), [
+    { text: '## codync', heading: true, link: null },
+    { text: '- Merge by PR', heading: false, link: 'codync/feedback/merge.md' },
+    { text: '- a → b, then done', heading: false, link: null },
+  ])
+})
+
+test('notes make a tree: folders first, each alphabetical, counting every note inside', () => {
+  const tree = noteTree(['z.md', 'work/b.md', 'a.md', 'work/deep/c.md', 'home/d.md'].map((name) => ({ name })))
+  assert.deepEqual(tree.files.map((f) => f.name), ['a.md', 'z.md'])
+  assert.deepEqual(tree.folders.map((f) => [f.path, f.count]), [['home/', 1], ['work/', 2]])
+  assert.deepEqual(tree.folders[1].folders.map((f) => [f.name, f.path, f.count]), [['deep', 'work/deep/', 1]])
+})
+test('a finished save keeps a draft typed since', () => {
+  const sent = { content: 'saved' }
+  const drafts = new Map([['a', sent], ['b', { content: 'newer' }]])
+  dropSaved(drafts, 'a', sent)
+  dropSaved(drafts, 'b', sent)
+  assert.deepEqual([...drafts.keys()], ['b'])
 })

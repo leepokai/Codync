@@ -1,55 +1,92 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { CardForm, CardSection } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import type { MenuItem } from '../../components/Menu'
+import { AnchoredMenu, useContextMenu, type MenuItem } from '../../components/Menu'
 import { ModalHeader } from '../../components/Overlay'
-import { HStack } from '../../components/Stack'
-import type { MemoryFile, MemoryFileDetail, MemoryFiles, MemoryStore } from '../../store/memory-store'
-import { relativeTime } from '../chat/chat-items'
+import { HStack, IconSlot, VStack } from '../../components/Stack'
+import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
+import type { MemoryFile, MemoryStore } from '../../store/memory-store'
 import { MoreButton } from './MemoryEditors'
+import { EditActions, FileText, useFileEdit, useMemoryFile } from './MemoryFileText'
+import { NOTE_CAP, type NoteFolder, baseName } from './memory-edits'
 
-/** The note a sheet opens. */
+/** The note a sheet shows. */
 export interface FileTarget { name: string; shared: boolean }
 
-/** One layer's long-form notes, as rows under its entries: name, description, size and date, marked past a cap; each
- * opens to read, and its `⋯` holds what the user can do with it (`items`). */
-export function fileRows(files: MemoryFiles, shared: boolean, open: (target: FileTarget) => void, items: ((file: MemoryFile) => MenuItem[]) | undefined, tr: (text: string) => string = (text) => text): ReactElement[] {
-  const live = (shared ? files.yours : files.bot).files.filter((f) => !f.deleted)
-  return [
-    <p key="notes" className="memory-notes-header">{tr('Notes')}</p>,
-    ...(live.length === 0 ? [<p key="notes-empty" className="memory-muted">{tr('Longer notes, one topic each. The bot reads one when its topic comes up.')}</p>] : []),
-    ...live.map((file) => <HStack key={file.name} align="flex-start" gap={8} className="memory-note-row">
-      <FileRow file={file} cap={files.cap} tr={tr} open={() => open({ name: file.name, shared })} />
-      {items && <MoreButton items={() => items(file)} />}
-    </HStack>),
-  ]
-}
+type Items = ((file: { name: string; hash: string }) => MenuItem[]) | undefined
 
-function FileRow({ file, cap, tr, open }: { file: MemoryFile; cap: number; tr: (text: string) => string; open: () => void }) {
-  const over = file.tokens > cap
-  return <button className="press memory-content fade-in" onClick={open}>
-    <strong><Icon name="doc.text" size={11} />{file.name}</strong>
-    {file.description ? <span className="memory-muted">{file.description}</span> : null}
-    <small className={over ? 'memory-attention' : undefined}>
-      {tr('{tokens} tokens').replaceAll('{tokens}', () => String(file.tokens))}{over ? tr(', over the {cap} cap').replaceAll('{cap}', () => String(cap)) : ''} · {relativeTime.day(file.updatedAt, tr)}
-    </small>
-  </button>
-}
-
-/** One note, to read. */
-export function MemoryFileSheet({ memory, target }: { memory: MemoryStore; target: FileTarget }) {
+/** One layer's notes as a folder tree, one card row each: folders first and closed until opened, then files. */
+export function NoteTree({ tree, open, items }: { tree: NoteFolder<MemoryFile>; open: (name: string) => void; items: Items }) {
   const tr = useTr()
-  const [detail, setDetail] = useState<MemoryFileDetail | null>(null)
-  useEffect(() => { void memory.file(target.name, target.shared).then(setDetail) }, [memory, target])
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (path: string) => {
+    const next = new Set(opened)
+    if (!next.delete(path)) next.add(path)
+    setOpened(next)
+  }
+  const rows = (folder: NoteFolder<MemoryFile>, depth: number): ReactElement[] => [
+    ...folder.folders.flatMap((f) => [
+      <button key={f.path} className="press memory-folder-row fade-in" style={{ paddingLeft: depth * 16 }} aria-expanded={opened.has(f.path)} onClick={() => toggle(f.path)}>
+        <IconSlot width={12} tone="secondary"><Icon name={opened.has(f.path) ? 'chevron.down' : 'chevron.right'} size={9} weight="semibold" /></IconSlot>
+        <Text weight="medium" truncate grow>{f.name}/</Text>
+        <Text tone="tertiary" tabular>{f.count}</Text>
+      </button>,
+      ...(opened.has(f.path) ? rows(f, depth + 1) : []),
+    ]),
+    ...folder.files.map((file) => <NoteRow key={file.name} file={file} depth={depth} open={() => open(file.name)} items={items} />),
+  ]
+  const all = rows(tree, 0)
+  return <CardSection>
+    {all.length ? all : <p className="memory-muted">{tr('Longer notes, one topic each. The bot reads one when its topic comes up.')}</p>}
+  </CardSection>
+}
+
+function NoteRow({ file, depth, open, items }: { file: MemoryFile; depth: number; open: () => void; items: Items }) {
+  const tr = useTr()
+  const menu = useContextMenu()
+  return <HStack align="flex-start" gap={8} className="memory-note-row fade-in">
+    <button className="press memory-content" style={{ paddingLeft: depth * 16 }} onClick={open} onContextMenu={items ? menu.onContextMenu : undefined}>
+      <Text truncate>{baseName(file.name)}</Text>
+      {file.description ? <Text size="caption" tone="secondary" lines={2}>{file.description}</Text> : null}
+      {file.tokens > NOTE_CAP
+        ? <Text size="caption" tone="attention">{tr('{tokens} tokens, over the {cap} cap').replace('{tokens}', String(file.tokens)).replace('{cap}', String(NOTE_CAP))}</Text>
+        : null}
+    </button>
+    {items && <>
+      <MoreButton items={() => items(file)} />
+      <AnchoredMenu open={menu.open} point={menu.point} onClose={menu.close} items={() => items(file)} />
+    </>}
+  </HStack>
+}
+
+/** One note, whole: tap its text to edit it; its `⋯` renames it, shows its history or deletes it. */
+export function MemoryFileSheet({ memory, target, items, hasNote, openNote }: {
+  memory: MemoryStore
+  target: FileTarget
+  items: Items
+  hasNote: (name: string) => boolean
+  openNote: (name: string) => void
+}) {
+  const tr = useTr()
+  const [detail, setDetail] = useMemoryFile(memory, target.shared, target.name)
+  const edit = useFileEdit(memory, target.shared, target.name, detail, setDetail)
+  const folder = target.name.slice(0, -baseName(target.name).length)
+  const file = detail?.hash ? { name: target.name, hash: detail.hash } : null
 
   return <div className="memory-file-sheet">
-    <ModalHeader title={target.name} />
+    <ModalHeader title={baseName(target.name)} trailing={edit.draft ? <EditActions edit={edit} />
+      : items && file ? <MoreButton items={() => items(file)} /> : null} />
     <CardForm>
       {memory.error ? <CardSection><p role="alert" className="memory-error">{memory.error}</p></CardSection> : null}
-      {detail
-        ? <CardSection footer={detail.path}><pre className="memory-file-text">{detail.content ?? tr('Deleted.')}</pre></CardSection>
-        : <CardSection><p className="memory-muted">{tr('Loading…')}</p></CardSection>}
+      <VStack gap={6}>
+        {folder ? <Text size="caption" tone="tertiary">{folder}</Text> : null}
+        <CardSection>
+          {detail
+            ? <FileText edit={edit} content={detail.content ?? ''} editable={!!items && detail.content !== null} empty="Deleted." hasNote={hasNote} openNote={openNote} />
+            : <p className="memory-muted">{tr('Loading…')}</p>}
+        </CardSection>
+      </VStack>
     </CardForm>
   </div>
 }

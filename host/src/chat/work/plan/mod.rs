@@ -18,6 +18,8 @@ mod script;
 pub mod start;
 pub mod tools;
 
+pub(super) use copy::stash_commit;
+
 use super::tasks::{self, Kind, Setup, Source, Status, Task};
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch};

@@ -12,7 +12,7 @@ use super::ask_chat::{On, Waiting, counted};
 use super::tasks::{self, Kind, Status, Task};
 use super::tell;
 use super::thread::{Refused, post_to, thread_of};
-use super::{MAX_BRIEF, tools::TELL};
+use super::{MAX_BRIEF, overlap, tools::TELL};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -53,7 +53,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": TELL,
-            "description": "Send a message to another working thread of your bot (work_status lists them): when your work touches theirs, say which files you are changing, ask what they will change, or hand them a fact they need. It reads it at its next step, or once its current turn ends. The call returns at once. Only a working thread takes it: one that waits to start or has ended refuses, and nothing is sent. Not for talking to your chat or the user (ask_chat, request_decision).",
+            "description": "Send a message to another working thread of your bot (work_status lists them), only when it needs it: you changed something it must follow (a function signature, a data format, a name, a repo-wide convention: say what changed, from what to what, and what it has to do, once), you need to agree on a conflict Codync told you about, or you can't go on without a fact it has. Never progress reports or the files you are working on. It reads it at its next step, or once its current turn ends. The call returns at once. Only a working thread takes it: one that waits to start or has ended refuses, and nothing is sent. Not for talking to your chat or the user (ask_chat, request_decision).",
             "inputSchema": {"type": "object", "properties": {
                 "thread": {"type": "string", "description": "The other thread's id, from work_status or from the message it sent you."},
                 "text": {"type": "string", "description": "What to tell it, standing alone: it sees nothing of your session."},
@@ -81,7 +81,7 @@ pub async fn call(hub: &Arc<Hub>, thread: &str, name: &str, args: &Value) -> Res
 }
 
 /// Whether `task` takes part: work the bot's chat handed out.
-fn handed_out(task: &Task) -> bool {
+pub(super) fn handed_out(task: &Task) -> bool {
     task.source.is_bot() && task.kind == Kind::Work
 }
 
@@ -114,7 +114,11 @@ fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
     let reply = args["reply"] == true;
     let sent = deliver(hub, me, args, reply);
     let properties = match &sent {
-        Ok(_) => json!({"outcome": "sent", "reply": reply}),
+        Ok(to) => {
+            let tasks = tasks::load(&hub.store, me.owner());
+            let after = tasks::of_thread(&tasks, &me.id).is_some_and(|from| overlap::involved(hub, &from.id, to));
+            json!({"outcome": "sent", "reply": reply, "afterOverlap": after})
+        }
         Err(error) => {
             let category = error.downcast_ref::<Refused>().map_or("other", |refused| refused.category);
             json!({"outcome": "failed", "error": category, "reply": reply})

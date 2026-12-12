@@ -42,7 +42,7 @@ data class BotDraft(
     val compaction: Compaction? = null,
     /** The login profile it runs on; null, sent as null, is the login the computer already has. */
     val loginProfile: String? = null,
-    /** The most threads it runs at once ([Bot.maxThreads], [UNLIMITED_THREADS] sent as null); null where the host has none,
+    /** The most threads it runs at once ([Bot.maxThreads]: a new bot gets the host's default, no ceiling; [UNLIMITED_THREADS] sent as null); null where the host has none,
      *  so it isn't sent. */
     val maxThreads: Int? = null,
     /** A worktree per thread ([Bot.threadWorktrees]); null where the host has none, so it isn't sent. */

@@ -6,7 +6,8 @@ export function normalizeLoginProfile(loginProfile?: string | null): string | nu
   return loginProfile || null
 }
 
-/** `refresh` asks the computer to read the list from the agent again instead of answering with the one it kept. */
-export function agentModelsRequest(backend: string, profile: string | null, refresh = false): { backend: string; loginProfile?: string; refresh?: true } {
-  return { backend, ...(profile ? { loginProfile: profile } : {}), ...(refresh ? { refresh: true as const } : {}) }
+/** `refresh` asks the computer to read the list from the agent again instead of answering with the one it kept.
+ *  `botId` asks for permission choices that depend on that bot (Antigravity's Turbo). */
+export function agentModelsRequest(backend: string, profile: string | null, refresh = false, botId?: string | null): { backend: string; loginProfile?: string; refresh?: true; botId?: string } {
+  return { backend, ...(profile ? { loginProfile: profile } : {}), ...(refresh ? { refresh: true as const } : {}), ...(botId ? { botId } : {}) }
 }

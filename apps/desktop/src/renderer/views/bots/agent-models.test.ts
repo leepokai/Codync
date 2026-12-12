@@ -18,6 +18,10 @@ test('agentModelsRequest distinguishes each loginProfile for the same backend', 
   })
 })
 
+test('a bot-scoped catalog identifies which bot is asking for Turbo permissions', () => {
+  assert.deepEqual(agentModelsRequest('antigravity', null, false, 'bot-7'), { backend: 'antigravity', botId: 'bot-7' })
+})
+
 test('a refresh asks the computer to read the agent again', () => {
   assert.deepEqual(agentModelsRequest('claude', null, true), { backend: 'claude', refresh: true })
   assert.deepEqual(agentModelsRequest('claude', 'p-1', false), { backend: 'claude', loginProfile: 'p-1' })

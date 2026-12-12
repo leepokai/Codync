@@ -148,6 +148,9 @@ impl Actor {
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
         self.begin_task_source();
+        // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
+        // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
+        self.enforce_turn_turbo_boundary().await;
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),

@@ -263,7 +263,24 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "agentModels" => {
             use crate::agent::auth::ModelListWanted;
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
-            crate::agent::auth::shared_models(hub, str_arg(&b, "backend")?, login_profile_arg(&b)?, wanted).await?
+            let backend = str_arg(&b, "backend")?;
+            let login_profile = login_profile_arg(&b)?;
+            let bot = b["botId"].as_str().and_then(|id| hub.store.bot(id).ok().flatten()).filter(|row| !row.deleted);
+            let allow_turbo = bot.is_some_and(|row| {
+                backend == "antigravity"
+                    && row.config.backend == backend
+                    && row.config.login_profile.as_deref() == login_profile
+                    && !row.config.plan
+                    && row.config.command.as_deref().is_none_or(|command| command.trim().is_empty())
+                    && backends::antigravity::cli().is_ok()
+                    && hub.ceilings.allows_automatic_approval(&row.config.id)
+            });
+            crate::agent::auth::shared_models(hub, backend, login_profile, wanted).await.map(|mut catalog| {
+                if allow_turbo {
+                    codync_agent::turbo::append_to(&mut catalog);
+                }
+                catalog
+            })?
         }
         // What an agent brings on one login: the account's MCP servers and the shared ones, each with its state.
         "agentMcp" => {

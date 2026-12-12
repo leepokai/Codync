@@ -60,8 +60,10 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     options: Map<String, String>, fastMode: Boolean, bot: Bot?, choose: (String?, Map<String, String>) -> Unit, setFast: ((Boolean) -> Unit)?,
     agents: List<LoginSeat> = emptyList(), chooseAgent: ((Login) -> Unit)? = null,
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null, expanded: Boolean = false, loginProfile: String? = null, store: AppStore? = null, suggested: List<Login> = emptyList(),
+    /** The saved bot whose permission modes this picker changes; its scoped list never feeds models or Fast mode. */
+    botId: String? = null,
     agentDetails: @Composable () -> Unit = {}) {
-    val models = rememberModelCatalog(state, load, backend, loginProfile)
+    val models = rememberModelCatalog(state, load, backend, loginProfile, botId)
     val catalog = models.catalog
     // expanded: a fallback just added starts open on its choices.
     var stage by remember { mutableStateOf(if (expanded) PickerStage.Settings else PickerStage.Closed) }
@@ -83,7 +85,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
         if (option.isReasoning) option.values.getOrNull(option.restingLevel(options[option.id]))?.name
         else option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name
     }
-    val permissions = setMode?.let { ModeChoice.choices(mode, catalog).second.shownLabel() }
+    val permissions = setMode?.let { ModeChoice.choices(mode, models.modeCatalog).second.shownLabel() }
     val summary = (listOf(agentName, modelName) + levels + listOfNotNull("Fast".takeIf { fastMode }, permissions)).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,7 +159,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
             selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
             models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
             if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
-            PanelMenus(compaction, mode, catalog, setMode)
+            PanelMenus(compaction, mode, models.modeCatalog, setMode)
             if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
         }
     }

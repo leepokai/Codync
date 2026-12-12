@@ -292,7 +292,11 @@ fn rank(word: &str) -> Option<u8> {
         // `default` is Claude's Manual (and Gemini's ask-first default): it asks before every edit.
         "ask" | "manual" | "dontask" | "default" => Some(ASK_RANK),
         "autoedit" | "acceptedits" => Some(2),
-        "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" | "approveall" => Some(FREE_RANK),
+        // `turbo` is Antigravity's launch flag, not an ACP mode: it only stands in as a full-access level, and a
+        // ceiling still holds it to the agent's own careful modes.
+        "bypass" | "bypasspermissions" | "fullaccess" | "agentfullaccess" | "yolo" | "approveall" | "turbo" => {
+            Some(FREE_RANK)
+        }
         _ => None,
     }
 }
@@ -605,7 +609,7 @@ mod tests {
 
     #[test]
     fn only_the_modes_that_never_ask_ask_nothing() {
-        for free in ["bypassPermissions", "agent-full-access", "yolo", APPROVE] {
+        for free in ["bypassPermissions", "agent-full-access", "yolo", APPROVE, crate::turbo::TURBO] {
             assert!(asks_nothing(Some(free)), "{free}");
         }
         for careful in

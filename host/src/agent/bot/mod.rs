@@ -229,6 +229,8 @@ pub(crate) struct Conn {
     /// Its `initialize` answer, and the command it runs as: what a later host needs to take it over (`adopt`).
     init: Value,
     command: String,
+    /// True when this process was started with Antigravity's `--dangerously-skip-permissions` flag.
+    pub(crate) turbo: bool,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     sessions: Capabilities,
@@ -660,5 +662,240 @@ async fn recv_incoming(conn: &mut Option<Conn>) -> Option<Incoming> {
     match conn {
         Some(c) => c.rx.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{Actor, Conn, Lane, Seg};
+    use crate::hub::Hub;
+    use crate::store::BotConfig;
+    use codync_agent::backends::TestSearchPath;
+    use codync_agent::turbo::SKIP_PERMISSIONS;
+    use codync_network::Access;
+    use serde_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+
+    /// An isolated ACP subprocess standing in for `agy acp`: it records its pid, launch flag, every method and
+    /// every session id, so a restricted prompt reaching an unrestricted process is visible in `calls.jsonl`.
+    pub(crate) struct TurboFixture {
+        pub(in crate::agent::bot) actor: Actor,
+        pub log: PathBuf,
+        _search_path: Option<TestSearchPath>,
+        _running: Option<crate::agent::login_profiles::Running>,
+    }
+
+    impl TurboFixture {
+        /// The search-path override is global, so a test that starts a second fixture must release the first one's.
+        pub(crate) fn release_search_path(&mut self) {
+            self._search_path.take();
+        }
+    }
+
+    /// The session id every fixture process uses; a reopened session must keep it.
+    pub(crate) const SID: &str = "turbo-fixture-session";
+
+    pub(crate) fn turbo_cfg(id: &str, cwd: &Path, thread_of: Option<&str>, plan: bool) -> BotConfig {
+        let mut cfg = crate::chat::calls::context::tests::bot(id, "Turbo", &cwd.to_string_lossy());
+        cfg.backend = "antigravity".into();
+        cfg.command = None;
+        cfg.mode = Some(codync_agent::turbo::TURBO.into());
+        cfg.thread_of = thread_of.map(str::to_owned);
+        cfg.plan = plan;
+        cfg
+    }
+
+    fn write_fixture(dir: &Path, log: &Path) {
+        let script = dir.join("turbo_acp.py");
+        let agy = dir.join(if cfg!(windows) { "agy.cmd" } else { "agy" });
+        let body = format!(
+            r#"import json, os, sys
+log = {log:?}
+turbo = "--dangerously-skip-permissions" in sys.argv
+def send(value):
+    print(json.dumps({{"jsonrpc": "2.0", **value}}), flush=True)
+def note(method, params):
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({{"method": method, "params": params, "turbo": turbo,
+                             "pid": os.getpid()}}) + "\n")
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, rid = msg.get("method"), msg.get("id")
+    if rid is None:
+        continue
+    params = msg.get("params", {{}})
+    note(method, params)
+    if method == "initialize":
+        # Build the result in pieces: deeply nested brace counts in one print call are easy to get wrong.
+        caps = {{"loadSession": True, "sessionCapabilities": {{"resume": {{}}, "close": {{}}, "load": {{}}, "list": {{}}}}}}
+        info = {{"name": "Antigravity ACP Server", "version": "1.5.25"}}
+        response = {{"protocolVersion": 1, "agentCapabilities": caps, "agentInfo": info}}
+        send({{"id": rid, "result": response}})
+    elif method in ("session/new", "session/load", "session/resume"):
+        # The fixture's session id is fixed; every process uses it so a reopen can be checked.
+        modes = {{"currentModeId": "default", "availableModes": [{{"id": "default", "name": "Default"}},
+            {{"id": "auto", "name": "Auto"}}, {{"id": "plan", "name": "Plan"}}]}}
+        send({{"id": rid, "result": {{"sessionId": "{sid}", "modes": modes}}}})
+    elif method in ("session/set_mode", "session/set_config_option"):
+        send({{"id": rid, "result": {{}}}})
+    elif method == "session/prompt":
+        update = {{"sessionId": "{sid}", "update": {{"sessionUpdate": "agent_message_chunk",
+            "content": {{"type": "text", "text": "done"}}}}}}
+        send({{"method": "session/update", "params": update}})
+        send({{"id": rid, "result": {{"stopReason": "end_turn"}}}})
+    else:
+        send({{"id": rid, "result": {{}}}})
+"#,
+            log = log.display(),
+            sid = SID,
+        );
+        std::fs::write(&script, body).expect("write the ACP fixture");
+        if cfg!(windows) {
+            std::fs::write(
+                &agy,
+                format!(
+                    "@echo off\r\nif \"%1\"==\"--version\" (echo 1.5.25 & exit /b 0)\r\npython -X utf8 -u \"{}\" %*\r\n",
+                    script.display()
+                ),
+            )
+            .expect("write the agy stub");
+        } else {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::write(
+                &agy,
+                format!(
+                    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.5.25; exit 0; fi\nexec python3 -X utf8 -u '{}' \"$@\"\n",
+                    script.display()
+                ),
+            )
+            .expect("write the agy stub");
+            for path in [&script, &agy] {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod ACP fixture");
+            }
+        }
+    }
+
+    /// Builds an actor whose current process has Turbo when asked; `None` starts it with no process yet, as an
+    /// idle bot is when the next turn reaches it.
+    pub(crate) async fn turbo_test_actor(
+        hub: Arc<Hub>,
+        mut cfg: BotConfig,
+        dir: &Path,
+        access: Access,
+        turbo: Option<bool>,
+    ) -> TurboFixture {
+        std::fs::create_dir_all(dir).expect("create the fixture folder");
+        let log = dir.join("calls.jsonl");
+        write_fixture(dir, &log);
+        let search_path = TestSearchPath::set(dir.to_path_buf());
+        let running = crate::agent::login_profiles::hold(&hub.store, &cfg.backend, None).expect("hold login");
+        let command = if cfg!(windows) {
+            format!("python -X utf8 -u \"{}\"", dir.join("turbo_acp.py").display())
+        } else {
+            format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())
+        };
+        let command = if turbo == Some(true) { format!("{command} {SKIP_PERMISSIONS}") } else { command };
+        let conn = if turbo.is_some() {
+            let (acp, rx) = codync_agent::acp::Acp::spawn(&command, &cfg.cwd, &[]).expect("ACP fixture starts");
+            let init: Value = acp
+                .request(
+                    "initialize",
+                    json!({"protocolVersion": 1, "clientInfo": {"name": "codync-test", "version": "1"}, "clientCapabilities": {}}),
+                )
+                .await
+                .expect("initialize");
+            let conn = Conn::new(acp, rx, init, &command);
+            assert_eq!(conn.turbo, turbo.expect("checked"), "the fixture records the actual launch flag");
+            Some(conn)
+        } else {
+            None
+        };
+        let session = conn.as_ref().map(|_| SID.to_owned());
+        hub.ceilings.set(&cfg.id, access);
+        cfg.connectors.clear();
+        let lane = Lane::main(&cfg.id);
+        let actor = Actor {
+            hub: hub.clone(),
+            base: cfg.clone(),
+            cfg,
+            conn,
+            session_id: session.clone(),
+            run_sessions: std::collections::HashMap::new(),
+            lane,
+            turn_session: session,
+            active_group: None,
+            active_workflow: None,
+            routine_deadline: None,
+            routine_timed_out: false,
+            session_fresh: false,
+            model_moved: false,
+            fork_failed: false,
+            unfiled: super::codex_section::Unfiled::default(),
+            profile_resend: std::collections::HashSet::new(),
+            compacting: None,
+            raw_prompt: false,
+            handoff: None,
+            compaction_notice: None,
+            dreamer: mpsc::unbounded_channel().0,
+            turn_text: None,
+            versions: crate::agent::versions::Saves::default(),
+            turn_entries: Vec::new(),
+            turn_call: None,
+            turn_memory_revision: String::new(),
+            told: None,
+            turn_reminders: 0,
+            turn_context_bytes: 0,
+            announce: None,
+            first_prompt: None,
+            turn: None,
+            queue: std::collections::VecDeque::new(),
+            steers_in_flight: std::collections::HashMap::new(),
+            held_done: None,
+            task_source: crate::chat::work::Source::Bot,
+            reply_hops: None,
+            host_turn: None,
+            reports: Vec::new(),
+            prompt_call: None,
+            seg: Seg::None,
+            tools: std::collections::HashMap::new(),
+            detached_before: None,
+            agent_turn: None,
+            joined_failure: None,
+            done_tx: None,
+            plan_entry: None,
+            last_text: None,
+            turn_notes: Vec::new(),
+            sent: Vec::new(),
+            reacted: super::Reacted::No,
+            joined: false,
+            unheard: Vec::new(),
+            files: super::files::FileShares::default(),
+            perms: std::collections::HashMap::new(),
+            asked: std::collections::HashMap::new(),
+            open_card: None,
+            stop_requested: false,
+            plan_mode_left: false,
+            plan_mode: None,
+            stopped_for_message: false,
+            cancel_deadline: None,
+            heard: std::time::Instant::now(),
+            exit_tail: None,
+            agent_error: None,
+            agent_text: String::new(),
+            refusal_mentions_limit: false,
+            restart_before_turn: false,
+            restart_when_free: false,
+            restart_after_turn: false,
+            fast_support: codync_agent::config::FastModeSupport::default(),
+            idle_checked: std::time::Instant::now(),
+            own_turn_due: None,
+            detached_checked: std::time::Instant::now(),
+            relay: super::fallback::Relay::default(),
+            prompt_id: None,
+            rewinding: None,
+        };
+        TurboFixture { actor, log, _search_path: Some(search_path), _running: running }
     }
 }

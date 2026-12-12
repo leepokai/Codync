@@ -158,6 +158,20 @@ pub struct BotReply {
 }
 
 impl BotReply {
+    /// Builds a reply with the ceiling its sender holds for this computer; tests use it to drive the real queue path.
+    #[cfg(test)]
+    pub(crate) fn with_access(access: Access) -> Self {
+        Self {
+            request_id: "request".into(),
+            quote: "restricted".into(),
+            from_name: "Other".into(),
+            outcome: Ok("answer".into()),
+            hops: 0,
+            access,
+            entry: None,
+        }
+    }
+
     pub fn access(&self) -> Access {
         self.access
     }

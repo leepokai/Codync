@@ -13,19 +13,25 @@ import com.codync.android.core.AgentModels
 import com.codync.android.core.LinkState
 import kotlinx.coroutines.CancellationException
 
-/** Reads an agent login's models: (backend, login profile, read the agent again). */
-internal typealias ModelLoad = suspend (String, String?, Boolean) -> AgentModels
+/** Reads an agent login's models: (backend, login profile, read the agent again, the saved bot asking). */
+internal typealias ModelLoad = suspend (String, String?, Boolean, String?) -> AgentModels
 
 /**
  * One agent login's model list as its computer's host has it, for the model pickers (iOS `AgentModelCatalog`): the list
  * the computer gave last ([kept], from `AppState.modelLists`, which the host's `models` events keep current) shows at
  * once, and is asked for again when the link comes back. [retry] (the refresh) asks the computer to read it from the
- * agent again.
+ * agent again. A [botId] asks for one saved bot's permission modes (Antigravity's Turbo), which the computer only
+ * offers where that bot is eligible. A reply with host-provided Turbo stays in this catalog and does not replace
+ * [AppState.modelLists]; an older host's shared reply can still be kept there.
  */
 internal class ModelCatalog(private val kept: State<AgentModels?>) {
-    /** The last answer here, for a loader that doesn't keep its lists in the store. */
+    /** The last unscoped answer here, for a loader that doesn't keep its lists in the store. */
     private var answer by mutableStateOf<AgentModels?>(null)
-    val catalog: AgentModels? get() = kept.value ?: answer
+    /** The last bot-scoped answer, only for the permission control that asked for it. */
+    private var scoped by mutableStateOf<AgentModels?>(null)
+    val catalog: AgentModels? get() = kept.value ?: scoped ?: answer
+    /** Where the permission control reads its modes: a bot-scoped answer when one was asked for, else the agent's list. */
+    val modeCatalog: AgentModels? get() = scoped ?: catalog
     var loading by mutableStateOf(false)
         private set
     var failure by mutableStateOf<String?>(null)
@@ -39,18 +45,19 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
     private var last: (suspend (Boolean) -> Unit)? = null
 
     /** [asks]: the refreshes asked for so far; one more than last time reads the agent again. */
-    suspend fun load(load: ModelLoad, backend: String, loginProfile: String?, online: Boolean, asks: Int) {
+    suspend fun load(load: ModelLoad, backend: String, loginProfile: String?, botId: String? = null, online: Boolean = true, asks: Int = 0) {
         val refresh = asks != asked
         asked = asks
-        last = { read(load, backend, loginProfile, online, it) }
-        read(load, backend, loginProfile, online, refresh)
+        last = { read(load, backend, loginProfile, botId, online, it) }
+        read(load, backend, loginProfile, botId, online, refresh)
     }
 
     /** Has the computer read the list from the agent again, returning once it has (pull to refresh). */
     suspend fun refresh() { last?.invoke(true) }
 
-    private suspend fun read(load: ModelLoad, backend: String, loginProfile: String?, online: Boolean, refresh: Boolean) {
+    private suspend fun read(load: ModelLoad, backend: String, loginProfile: String?, botId: String?, online: Boolean, refresh: Boolean) {
         failure = null; loading = false
+        scoped = null
         // A custom command lists no models, only its permission choices: a host too old to answer says nothing.
         val custom = backend == "custom"
         if (!online) {
@@ -58,7 +65,10 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
             return
         }
         loading = true
-        try { answer = load(backend, loginProfile, refresh) }
+        try {
+            val models = load(backend, loginProfile, refresh, botId)
+            if (botId == null) answer = models else scoped = models
+        }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { if (!custom) failure = "Couldn't load models: ${error.message ?: "Try again."}" }
         finally { loading = false }
@@ -67,12 +77,13 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
 
 /**
  * [backend]'s models for [loginProfile] on [state]'s computer, loaded again when the link comes back or on `retry`.
+ * A [botId] asks for that one bot's permission modes; its answer is kept in this catalog, not the app's shared lists.
  */
-@Composable internal fun rememberModelCatalog(state: AppState, load: ModelLoad, backend: String, loginProfile: String?): ModelCatalog {
+@Composable internal fun rememberModelCatalog(state: AppState, load: ModelLoad, backend: String, loginProfile: String?, botId: String? = null): ModelCatalog {
     val online = state.actualConnection is LinkState.Ready
     val kept = rememberUpdatedState(state.modelLists[modelListKey(backend, loginProfile)])
-    // The list belongs to the computer, the agent and its login profile.
-    val models = remember(state.computer.id, backend, loginProfile) { ModelCatalog(kept) }
-    LaunchedEffect(state.computer.id, backend, loginProfile, online, models.retry) { models.load(load, backend, loginProfile, online, models.retry) }
+    // The list belongs to the computer, the agent and its login profile; a bot's own permission modes are not shared.
+    val models = remember(state.computer.id, backend, loginProfile, botId) { ModelCatalog(kept) }
+    LaunchedEffect(state.computer.id, backend, loginProfile, botId, online, models.retry) { models.load(load, backend, loginProfile, botId, online, models.retry) }
     return models
 }

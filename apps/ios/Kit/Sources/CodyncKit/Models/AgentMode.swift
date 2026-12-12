@@ -2,13 +2,15 @@ import Foundation
 
 /// One of the modes an agent works in (Claude's Manual / Accept edits / Plan / Auto, Codex's Read-only / Auto review…),
 /// as `agentModels` lists them: its Auto mode first and listed as `auto`. An agent without modes of its own lists
-/// Codync's two instead: `ask` and `approveAll`.
+/// Codync's Ask me / Approve automatically, plus Turbo for an eligible Antigravity bot.
 public struct AgentMode: Decodable, Hashable, Sendable {
     /// Codync's id for the agent's Auto mode, whatever the agent calls it: new bots start there.
     public static let auto = "auto"
     /// Codync's own modes, for an agent without modes: ask about every request, or approve them all.
     public static let ask = "ask"
     public static let approveAll = "approveAll"
+    /// Antigravity's Turbo: official `agy acp` runs with permissions skipped.
+    public static let turbo = "turbo"
 
     public let id: String
     public let name: String
@@ -36,6 +38,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
         switch id {
         case AgentMode.ask: askMe
         case AgentMode.approveAll: unlisted(id, "Approve automatically", codync: true)
+        case AgentMode.turbo: unlisted(id, "Turbo", codync: true)
         default: unlisted(id, id, codync: false)
         }
     }
@@ -51,7 +54,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
             return ([current], current)
         }
         var all = modes.map {
-            ModeChoice(id: $0.id, label: $0.name, note: $0.description, codync: [AgentMode.ask, AgentMode.approveAll].contains($0.id), listed: true)
+            ModeChoice(id: $0.id, label: $0.name, note: $0.description, codync: [AgentMode.ask, AgentMode.approveAll, AgentMode.turbo].contains($0.id), listed: true)
         }
         let asks = mode == nil || (mode == AgentMode.auto && !all.contains { $0.id == AgentMode.auto })
         if let found = all.first(where: { $0.id == mode }) ?? (asks ? all.first(where: { $0.id == AgentMode.ask }) : nil) {
@@ -68,6 +71,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
         return switch id {
         case AgentMode.ask: "hand.raised"
         case AgentMode.approveAll: "checkmark.shield"
+        case AgentMode.turbo: "bolt"
         default:
             names("plan") ? "list.bullet.clipboard"
                 : names("read") ? "eye"

@@ -100,7 +100,7 @@ import java.io.IOException
             status = { ThreadFallbackStatus(botId, task, state, store) { open = false } },
             seatNote = seatNotes(owner), readOnly = readOnly,
             // Its permissions as it works in them (on another agent, that agent's stand-in).
-            mode = mode.value, setMode = mode.set.takeIf { edits && task.permissions != null },
+            mode = mode.value, setMode = mode.set.takeIf { edits && task.permissions != null }, botId = botId.takeIf { !readOnly && edits && task.permissions != null },
             // The sizes are the bot's chat's agent's.
             compaction = compaction.value?.takeIf { edits }?.let { CompactionControl(it, owner, compaction.set) })
     }

@@ -9,8 +9,6 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const TIERS = ['light', 'standard', 'full']
-// How many subagents the reviewer may start, at most.
-const SUBAGENTS = { light: 0, standard: 2, full: 4 }
 // A light code change: at most this many changed lines over at most this many files, in one area.
 export const LIGHT_LINES = 40
 export const LIGHT_FILES = 3
@@ -212,7 +210,6 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
     files: changed.map((f) => f.path),
     // Whether anything but docs (and a version bump) changed: if not, the workflow has nothing to walk or review.
     code: kinds.some((k) => k.area !== 'docs'),
-    subagents: SUBAGENTS[tier],
     e2e: {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
       walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),

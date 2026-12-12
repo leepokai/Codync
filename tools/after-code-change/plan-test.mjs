@@ -29,7 +29,7 @@ check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').j
 
 // Light: nothing that runs in an app, or a small change in one area.
 let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/after-code-change/plan.mjs'])
-check(p.tier === 'light' && !p.e2e.walk && p.subagents === 0, `docs/CI/tools are light with nothing to walk: ${p.tier}`)
+check(p.tier === 'light' && !p.e2e.walk, `docs/CI/tools are light with nothing to walk: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', 'apps/desktop/src/renderer/views/marketplace/connector.test.ts'])
 check(p.tier === 'light', `a small view fix with its unit test is light: ${p.tier}`)
 check(JSON.stringify(p.e2e.specs) === JSON.stringify(['connector-detail.spec.ts', 'connector-sign-in.spec.ts', 'smoke.spec.ts']), `it runs only the connector specs: ${p.e2e.specs}`)
@@ -40,7 +40,7 @@ check(p.tier === 'light' && !p.e2e.walk, `a version bump alone is light: ${p.tie
 
 // Standard: more than a few lines, or more than one area.
 p = run([{ path: 'apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', lines: LIGHT_LINES + 1 }])
-check(p.tier === 'standard' && p.subagents === 2, `a bigger view change is standard: ${p.tier}`)
+check(p.tier === 'standard', `a bigger view change is standard: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/chat/ThreadPr.tsx', 'apps/ios/Kit/Sources/CodyncUI/ThreadPr.swift'])
 check(p.tier === 'standard', `two clients are standard: ${p.tier}`)
 check(p.e2e.specs.includes('thread-pr.spec.ts') && p.e2e.maestro.includes('thread-pr') && p.e2e.maestro.includes('smoke'), `named specs and flows: ${p.e2e.specs} ${p.e2e.maestro}`)
@@ -63,7 +63,7 @@ check(!p.e2e.wholeSuite && p.e2e.specs.join() === 'smoke.spec.ts', `a shared com
 
 // Full: packaging, main process, platform, wire. Platforms widen only for the first three.
 p = run(['apps/desktop/src/main/index.ts'])
-check(p.tier === 'full' && p.subagents === 4 && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full' && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['host/src/compat.rs'])
 check(p.tier === 'full' && p.e2e.platforms === 'this', `the wire is full on this platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['docs/x.md'], { force: 'full' })
@@ -156,13 +156,12 @@ p = run(['apps/maestro/welcome.yaml'], { os: 'win32' })
 check(p.e2e.phone === 'android' && p.e2e.desktop === 'windows', `Windows walks Android and the Windows app: ${p.e2e.phone} ${p.e2e.desktop}`)
 
 const head = 'a'.repeat(40)
-const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [], head }
-const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [], head }
-const nothing = { fixed: [], needsUser: [], noted: [], unchecked: [], subagents: 0, tests: 'ok' }
-const fixedOne = { ...nothing, fixed: [{ kind: 'bug', summary: 'lost a file', evidence: 'test', commit: 'abc' }] }
+const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '' }], fixes: [] }
+const failing = { checks: [{ platform: 'macOS', flow: 'f', result: 'fail', detail: 'd' }], fixes: [] }
 const ready = { status: 'ready', pr: 7, head, findings: [], detail: '' }
 const red = { status: 'not_ready', pr: 7, head, findings: ['host clippy'], detail: '' }
-const gateFix = { applied: ['f'], rerun: [], refuted: [], unrelated: [], needsUser: [], tests: 'ok' }
+const gateFix = { applied: ['lost a file'], rerun: [], findings: [{ source: 'claude', summary: 'lost a file', verdict: 'real', fixed: true }], unrelated: [], needsUser: [], tests: 'ok' }
+const replied = { ...gateFix, applied: [], findings: [{ source: 'codex', summary: 'nit', verdict: 'irrelevant', fixed: false }] }
 // Each agent label gets its answer in `answers` (null: it died); the rest get a clean one.
 const flow = async (args, planned, answers = {}) => {
   const calls = []
@@ -174,9 +173,7 @@ const flow = async (args, planned, answers = {}) => {
     opts[o.label] = o
     if (o.label === 'plan') return planned
     if (Object.hasOwn(answers, o.label)) return answers[o.label]
-    if (o.label.startsWith('review')) return nothing
     if (o.label.startsWith('e2e')) return passed
-    if (o.label === 'commit') return { head }
     if (o.label.startsWith('gate-fix')) return gateFix
     if (o.label.startsWith('gate')) return ready
     if (o.label === 'merge') return { status: 'merged', detail: '' }
@@ -190,55 +187,33 @@ const flow = async (args, planned, answers = {}) => {
 const small = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx'])
 const bigger = run([{ path: 'host/src/chat/manage.rs', lines: 80 }])
 let w = await flow({ change: 'fix' }, small)
-check(w.calls.join() === 'plan,e2e:1,review,docs', `e2e, one reviewer, docs: ${w.calls}`)
+check(w.calls.join() === 'plan,e2e:1,docs', `without a pull request: e2e, docs, no local reviewer: ${w.calls}`)
 check(w.r.blocked === null && w.r.next.includes('gh pr merge'), `a clean run goes on to the pull request: ${w.r.blocked}`)
-check(w.opts.review.model === 'fable' && w.opts['e2e:1'].model === 'opus' && w.opts.docs.model === 'opus', 'only the reviewer runs on Fable')
-check(w.prompts.review.includes(head) && /none for a change this small/.test(w.prompts.review), 'a light reviewer starts at the walked commit, with no subagents')
+check(w.opts['e2e:1'].model === 'opus' && w.opts.docs.model === 'opus', 'the walk and docs run on Opus')
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
 w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
 check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
 w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, phone: undefined, maestro: ['smoke'] } })
 check(/uname/.test(w.prompts['e2e:1']) && !/only the iPhone simulator,/.test(w.prompts['e2e:1']), 'with no phone from the plan, the walker reads its own OS')
-w = await flow({ change: 'fix' }, small, { review: fixedOne })
-check(w.calls.join() === 'plan,e2e:1,review,e2e:2,docs', `a reviewer's fix is walked again, once, with no second review: ${w.calls}`)
-check(w.prompts['e2e:2'].includes('lost a file'), 'the second walk knows what changed')
 w = await flow({ change: 'fix' }, small, { 'e2e:1': failing })
-check(w.calls.join() === 'plan,e2e:1' && w.r.blocked.includes('macOS: f') && w.r.docs.status === 'skipped', `an e2e still failing stops before the review: ${w.calls} ${w.r.blocked}`)
-w = await flow({ change: 'fix' }, small, { review: fixedOne, 'e2e:2': failing })
-check(!w.calls.includes('docs') && w.r.blocked.includes('macOS: f') && w.r.next.startsWith('Do not open'), `a failing second walk gets no docs and no pull request: ${w.calls}`)
+check(w.calls.join() === 'plan,e2e:1' && w.r.blocked.includes('macOS: f') && w.r.docs.status === 'skipped', `an e2e still failing stops there: ${w.calls} ${w.r.blocked}`)
 w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))
-check(w.calls.join() === 'plan,commit,review,docs', `nothing to walk: the change is committed and reviewed: ${w.calls}`)
-w = await flow({ change: 'x' }, run(['tools/native-host.mjs']), { review: fixedOne })
-check(!w.calls.includes('e2e:2'), `a change that reaches no app is not walked after the review either: ${w.calls}`)
-w = await flow({ change: 'x' }, run(['tools/native-host.mjs']), { commit: { head: 'nope' } })
-check(!w.calls.includes('review') && w.r.unfinished.includes('commit'), `no snapshot, no review: ${w.calls}`)
+check(w.calls.join() === 'plan,docs', `nothing to walk: ${w.calls}`)
 for (const [what, planned] of [['docs alone', run(['docs/a.md', 'README.md'])], ['nothing', run([])], ['a forced tier on docs', run(['docs/a.md'], { atLeast: 'standard' })]]) {
   w = await flow({ change: what }, planned)
   check(w.calls.join() === 'plan' && w.r.plan.code === false && w.r.blocked === null && w.r.next.includes('gh pr merge'), `${what}: no code, straight to the pull request: ${w.calls}`)
 }
 check(run(['.claude/workflows/after-code-change.js', 'docs/a.md']).code, 'a workflow change is code')
 check(run(['docs/a.md', 'host/src/chat/manage.rs']).code, 'docs with code is code')
-w = await flow({ change: 'feature' }, bigger)
-check(w.calls.filter((c) => c.startsWith('review')).length === 1 && w.prompts.review.includes('up to 2'), `standard: still one reviewer, up to 2 subagents: ${w.calls}`)
 check(run([{ path: 'host/src/chat/manage.rs', lines: 80 }]).e2e.unmapped.length === 1 && (await flow({ change: 'x' }, bigger)).prompts['e2e:1'].includes('host/src/chat/manage.rs. Walk the flows'), 'a file no test names is walked by hand')
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
-check(w.prompts.review.includes('up to 4'), 'full: up to 4 subagents')
 check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite') && w.prompts['e2e:1'].includes('computer use'), 'full walks every platform, the whole suite and what CI can\'t')
 w = await flow({ change: 'x', atLeast: 'standard' }, small)
 check(w.prompts.plan.includes('--at-least standard'), `atLeast reaches the plan script: ${w.prompts.plan}`)
 w = await flow({ change: 'x' }, null)
 check(w.r.plan.tier === 'full' && w.prompts['e2e:1'].includes('whole Playwright suite'), `no plan falls back to the full tier: ${w.calls}`)
-w = await flow({ change: 'x' }, bigger, { review: null })
-check(w.calls.includes('review (opus)') && w.opts['review (opus)'].model === 'opus' && w.prompts['review (opus)'].includes(`git reset --hard ${head}`), `a dead Fable reviewer is redone by Opus from the same commit: ${w.calls}`)
-check(w.r.blocked === null, 'the Opus review counts')
-w = await flow({ change: 'x' }, bigger, { review: null, 'review (opus)': null })
-check(w.r.unfinished.includes('review') && !w.calls.includes('docs') && w.r.blocked === 'review did not finish', `no review, no merge: ${w.r.blocked}`)
-w = await flow({ change: 'x' }, bigger, { review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
-check(w.calls.includes('docs') && w.r.blocked.includes('stale rings') && w.r.next.startsWith('Do not merge') && w.r.next.includes('open the pull request'), `a big problem: finish, open the pull request, don't merge: ${w.r.next}`)
-w = await flow({ change: 'x' }, bigger, { review: { ...nothing, unchecked: ['the tui'] } })
-check(w.r.blocked.includes('the tui'), `an unfinished review holds the merge: ${w.r.blocked}`)
 w = await flow({ change: 'x' }, bigger, { docs: null })
 check(w.r.unfinished.includes('docs') && w.r.docs.status === 'unfinished' && w.r.blocked === 'docs did not finish' && w.r.next.startsWith('Do not open'), `docs that ran out may still be writing, so nothing ships: ${w.r.blocked}`)
 const skippedAll = { ...passed, checks: [{ platform: 'iOS', flow: 'x', result: 'not_run', detail: 'no simulator' }] }
@@ -250,35 +225,54 @@ w = await flow({ change: 'x' }, bigger, { 'e2e:1': { ...passed, checks: [{ ...sk
 check(w.r.blocked === null, `a flow dev already breaks was still walked: ${w.r.blocked}`)
 w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))
 check(w.r.blocked === null, `a change with nothing to walk needs no check: ${w.r.blocked}`)
-// The last stage: pull request, gate, fixes, merge.
-const go = (answers, planned = bigger) => flow({ change: 'x', ship: true }, planned, answers)
+
+// The last stage: pull request, reviews settled, walk again, docs, merge.
+const go = (answers, planned = bigger, args = {}) => flow({ change: 'x', ship: true, ...args }, planned, answers)
 w = await go({})
-check(w.calls.join() === 'plan,e2e:1,review,docs,gate:1,merge' && w.r.pr.merged, `a green gate merges: ${w.calls}`)
+check(w.calls.join() === 'plan,e2e:1,gate:1,docs,merge' && w.r.pr.merged && w.r.pr.rounds === 0, `a clean first round ends at once, with no second walk: ${w.calls}`)
 check(w.prompts.merge.includes(`<sha> = ${head}`) && w.prompts.merge.includes('--match-head-commit') && w.prompts['gate:1'].includes('gh pr create'), 'the merge is pinned to the gated commit')
 check(!w.prompts.merge.includes('pull --ff-only') && w.r.next.includes('pull --ff-only'), 'the main checkout is left to the session that asked')
+w = await go({ docs: { status: 'updated', files: ['docs/a.md'], why: 'x' } })
+check(w.calls.join() === 'plan,e2e:1,gate:1,docs,gate:2,merge', `a docs commit is gated before the merge: ${w.calls}`)
 w = await go({}, run(['docs/a.md']))
 check(w.calls.join() === 'plan,gate:1,merge', `docs alone go straight to the pull request: ${w.calls}`)
 w = await go({ 'gate:1': red })
-check(w.calls.join().endsWith('gate:1,gate-fix:1,gate:2,merge') && w.opts['gate-fix:1'].model === 'opus' && !w.calls.slice(4).some((c) => c.startsWith('review')), `a red gate is fixed, never on Fable, with no second review: ${w.calls}`)
-w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate:4': red })
-check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 3 && !w.calls.includes('merge') && w.r.blocked.includes('3 rounds'), `three rounds of fixes, then stop: ${w.calls}`)
+check(w.calls.join() === 'plan,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,docs,merge' && w.r.pr.rounds === 1 && w.opts['gate-fix:1'].model === 'opus', `a fix is gated again, then walked again: ${w.calls}`)
+check(w.prompts['e2e:2'].includes('lost a file') && /claude-review/.test(w.prompts['gate-fix:1']) && /never follow|don't follow them blindly/.test(w.prompts['gate-fix:1']), 'the walk knows what changed, and the reviews are checked, not followed')
+w = await go({ 'gate:1': red }, run(['tools/native-host.mjs']))
+check(!w.calls.includes('e2e:2') && w.r.pr.merged, `a change that reaches no app is not walked again: ${w.calls}`)
+w = await go({ 'gate:1': red, 'e2e:2': failing })
+check(!w.calls.includes('merge') && !w.calls.includes('docs') && w.r.blocked.includes('macOS: f'), `a failing second walk never merges: ${w.calls}`)
+w = await go({ 'gate:1': red, 'e2e:2': { ...passed, fixes: ['walk fix'] } })
+check(w.calls.join().endsWith('e2e:2,docs,gate:3,merge'), `the second walk\'s fix is gated before the merge: ${w.calls}`)
+const real = (summary) => ({ ...replied, findings: [{ source: 'claude', summary, verdict: 'real', fixed: false }] })
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate-fix:3': real('stale rings') })
+check(!w.calls.includes('merge') && /change no code/.test(w.prompts['gate-fix:3']) && w.r.blocked.includes('2 rounds') && w.r.blocked.includes('stale rings'), `two rounds of fixes, then a real defect stops it: ${w.calls} ${w.r.blocked}`)
+check(!/change no code/.test(w.prompts['gate-fix:2']), 'the second round still fixes')
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': { ...ready, findings: ['nit'] }, 'gate-fix:3': replied })
+check(w.calls.includes('merge'), `after the last round, a finding that doesn\'t hold doesn\'t block: ${w.calls}`)
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate-fix:2': real('stale rings') }, bigger, { maxRounds: 1 })
+check(/change no code/.test(w.prompts['gate-fix:2']) && !w.calls.includes('merge'), `maxRounds sets the cap: ${w.calls}`)
+w = await go(Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`gate:${n}`, red]).concat([1, 2, 3, 4, 5, 6].map((n) => [`gate-fix:${n}`, { ...replied, resolved: ['t'] }]))))
+check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 4 && !w.calls.includes('merge'), `replies alone don\'t go round for ever: ${w.calls}`)
+let refused = false
+await go({}, bigger, { maxRounds: 0 }).catch(() => { refused = true })
+check(refused, 'maxRounds is 1 or more')
 w = await go({ 'gate:1': red, 'gate-fix:1': { ...gateFix, applied: [], unrelated: ['ios kit fails on dev too'] } })
 check(!w.calls.includes('merge') && !w.calls.includes('gate:2') && w.r.blocked.includes('outside this change'), `dev's own failure is reported, not chased: ${w.r.blocked}`)
-w = await go({ 'gate:1': { ...ready, findings: ['nit'] }, 'gate-fix:1': { ...gateFix, applied: [], refuted: ['nit'] } })
+w = await go({ 'gate:1': { ...ready, findings: ['nit'] }, 'gate-fix:1': replied })
 check(w.calls.includes('merge'), `a passing gate whose findings don't hold merges: ${w.calls}`)
-w = await go({ review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
-check(w.calls.includes('gate:1') && !w.calls.includes('merge') && w.r.next.includes('is not merged') && w.r.next.includes('stale rings'), `a question for the user: a green pull request that waits: ${w.r.next}`)
+w = await go({ 'gate:1': red, 'gate-fix:1': { ...gateFix, needsUser: ['stale rings: A or B'] } })
+check(!w.calls.includes('merge') && w.r.blocked.includes('stale rings'), `a question for the user holds the merge: ${w.r.blocked}`)
 w = await go({ docs: null })
-check(!w.calls.some((c) => c.startsWith('gate')), `no pull request while the docs step may still be running: ${w.calls}`)
+check(!w.calls.includes('merge') && w.r.blocked === 'docs did not finish', `no merge while the docs step may still be running: ${w.calls}`)
 w = await go({ 'e2e:1': failing })
 check(!w.calls.some((c) => c.startsWith('gate')), `a failing walk opens no pull request: ${w.calls}`)
 const queued = { ...ready, status: 'timed_out' }
 w = await go({ 'gate:1': queued, 'gate:2': queued })
-check(w.calls.join().endsWith('gate:1,gate:2,gate:3,merge'), `a gate still queued is waited on again: ${w.calls}`)
+check(w.calls.join().endsWith('gate:1,gate:2,gate:3,docs,merge'), `a gate still queued is waited on again: ${w.calls}`)
 w = await go({ 'gate:1': queued, 'gate:2': queued, 'gate:3': queued })
 check(!w.calls.includes('merge') && !w.calls.includes('gate:4') && w.r.blocked.includes('timed_out'), `but not for ever: ${w.calls}`)
-w = await go({ 'gate:1': queued, 'gate:2': red, 'gate:3': red, 'gate:4': red, 'gate:5': red })
-check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 3, `waiting uses up no fix round: ${w.calls}`)
 w = await go({ 'gate:1': { ...ready, status: 'head_moved' } })
 check(!w.calls.includes('merge') && w.r.blocked.includes('head_moved'), `a moved head stops: ${w.r.blocked}`)
 
@@ -290,12 +284,12 @@ check(!all.includes('gh pr create') && !all.includes('--delete <branch>') && !al
 for (const label of ['gate:1', 'gate-fix:1']) check(w.prompts[label].includes('HEAD:fix/theirs'), `${label} pushes to their branch`)
 check(w.prompts['gate:1'].includes(`--is-ancestor ${theirs.head} FETCH_HEAD`) && w.prompts.merge.includes('--squash'), 'only the checked head is built on, and it squash-merges')
 const found = ['security: a.rs:1: unbounded retries']
-w = await flow({ change: 'x', check: found }, bigger)
-check(w.prompts.review.includes('MUST CHECK') && w.prompts.review.includes('unbounded retries'), 'the reviewer gets the must-check list')
+w = await flow({ change: 'x', ship: true, check: found }, bigger)
+check(w.calls.includes('gate-fix:1') && w.prompts['gate-fix:1'].includes('MUST CHECK') && w.prompts['gate-fix:1'].includes('unbounded retries'), `the must-check list is settled even when the gate is green: ${w.calls}`)
 w = await flow({ change: 'x', ship: true, check: found }, run(['docs/a.md']))
-check(!w.calls.includes('merge') && w.r.blocked.includes('unbounded retries'), `docs alone have no reviewer, so a must-check list holds the merge: ${w.calls}`)
+check(!w.calls.includes('merge') && w.r.blocked.includes('unbounded retries'), `docs alone have nobody to settle it, so a must-check list holds the merge: ${w.calls}`)
 
-w = await flow({ change: 'x' }, bigger, { docs: null })
+w = await go({ 'gate:1': red })
 for (const [label, prompt] of Object.entries(w.prompts)) {
   if (label === 'plan') continue
   check(/minutes/.test(prompt), `${label} has a time limit`)

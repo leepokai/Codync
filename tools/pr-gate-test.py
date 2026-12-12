@@ -66,9 +66,21 @@ assert gate.unhandled([thread("greptile-apps", "leepokai", resolved=True, by="le
 assert [t["why"] for t in gate.unhandled([thread("greptile-apps"), thread("greptile-apps", "leepokai")])] == \
     ["unresolved", "unresolved"]
 assert gate.unhandled([thread("greptile-apps", resolved=True, by="leepokai")])[0]["why"].startswith("resolved without")
-# Greptile's own follow-up is no reply, nor is a deleted account's; other reviewers' threads aren't the gate's.
+# A reviewer's own follow-up is no reply, nor is a deleted account's; other people's threads aren't the gate's.
 assert len(gate.unhandled([thread("greptile-apps", "greptile-apps", None, resolved=True, by="leepokai")])) == 1
-assert gate.unhandled([thread("chatgpt-codex-connector"), thread()]) == []
+assert len(gate.unhandled([thread("chatgpt-codex-connector"), thread("github-actions")])) == 2
+assert gate.unhandled([thread("chatgpt-codex-connector", resolved=True, by="chatgpt-codex-connector[bot]")]) == []
+assert gate.unhandled([thread("leepokai"), thread()]) == []
+
+
+def codex(status, login="chatgpt-codex-connector[bot]"):
+    return {"user": {"login": login}, "body": '<!-- codex-review-state:v1 {"code_review":{"status":"%s"},"security_review":{"status":null}} -->' % status}
+
+
+assert gate.codex_running([codex("in_progress")])
+assert not gate.codex_running([codex("in_progress"), codex("completed")])
+assert not gate.codex_running([codex("in_progress", "someone")])
+assert not gate.codex_running([])
 assert gate.unhandled([thread("greptile-apps")])[0] == {"path": "a.py", "line": 3, "url": "u0", "why": "unresolved"}
 
 # Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
@@ -87,7 +99,8 @@ assert gate.min_score("dev", []) == 4
 assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
-        "approved": [], "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": []}
+        "approved": [], "greptile": {"score": 4, "commit": head, "current": True}, "min_score": 4, "unhandled": [],
+        "codex_running": False}
 
 
 def decided(**change):
@@ -111,6 +124,10 @@ assert decided(awaiting_approval=[3]) == (False, False, 2)
 assert decided(mergeable="UNKNOWN") == (False, False, 2)
 assert decided(mergeable="CONFLICTING") == (False, True, 1)
 assert decided(ci="fail") == (False, True, 1)
+# A red gate waits for the other runs and every reviewer, so the fixes are made once.
+assert decided(ci="fail", running=[3]) == (False, False, 2)
+assert decided(ci="fail", greptile={"score": None, "commit": None, "current": False}) == (False, False, 2)
+assert decided(codex_running=True) == (False, False, 2)
 assert decided(head_moved=True) == (False, True, 4)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
 print("ok")

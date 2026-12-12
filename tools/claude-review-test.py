@@ -1,0 +1,58 @@
+"""Self-check for claude-review.py and the marker the workflow reads back: python3 tools/claude-review-test.py"""
+
+import importlib.util
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+here = pathlib.Path(__file__).parent
+spec = importlib.util.spec_from_file_location("review", here / "claude-review.py")
+review = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(review)
+
+head = "a" * 40
+
+
+def run(findings, refuse=()):
+    """Posts against a fake API that refuses the comments whose (path, has a line) is listed."""
+    sent = []
+
+    def api(url, body=None):
+        if body is None:
+            return [{"filename": "first.rs"}]
+        if (body.get("path"), "line" in body) in refuse:
+            raise subprocess.CalledProcessError(1, "gh")
+        sent.append((url.rsplit("/", 1)[1], body))
+
+    review.post(findings, "o/r", "7", head, api)
+    return sent
+
+
+finding = {"path": "a.rs", "line": 9, "body": "A restart loses the queue."}
+(kind, comment), (last, summary) = run([finding])
+assert kind == "comments" and comment["line"] == 9 and comment["commit_id"] == head
+assert comment["body"].startswith(review.THREAD)
+assert last == "reviews" and summary["event"] == "COMMENT" and f"sha={head}" in summary["body"]
+# A line the diff doesn't show goes on the file, a file it doesn't touch on the change's first file.
+assert run([finding], {("a.rs", True)})[0][1]["subject_type"] == "file"
+moved = run([finding], {("a.rs", True), ("a.rs", False)})[0][1]
+assert moved["path"] == "first.rs" and "a.rs:9" in moved["body"]
+# No findings still marks the commit as reviewed.
+assert [k for k, _ in run([])] == ["reviews"]
+
+assert review.parse(json.dumps({"findings": [finding]})) == [finding]
+for bad in ("", json.dumps({"findings": [{**finding, "body": "sk-ant-oat01-x"}]})):
+    try:
+        review.parse(bad)
+        raise AssertionError(f"posted {bad!r}")
+    except SystemExit:
+        pass
+
+# The workflow finds the last reviewed commit by the marker the script writes.
+workflow = (here.parent / ".github/workflows/claude-review.yml").read_text()
+pattern = re.search(r'capture\("(.+?)"\)', workflow).group(1).replace("(?<sha>", "(?P<sha>")
+assert re.search(pattern, review.REVIEWED.format(head)).group("sha") == head
+print("ok")

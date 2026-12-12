@@ -88,7 +88,8 @@ with the host (`unshimmed`).
   it and a thread's task still waits on it.
 - It also carries the session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast
   mode option (`Kept::modes`, `mode_set`, `fast_option`): the agent lists them only as a session opens, and a taken-over
-  session isn't opened again. Without them, a bot whose mode isn't one that carries over (Bypass permissions) found
+  session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
+  only while the bot still works in that mode, so a mode change that didn't reach the actor is set before its next turn. Without them, a bot whose mode isn't one that carries over (Bypass permissions) found
   no modes for the session and its next turn didn't start ("Claude Code doesn't have bypassPermissions"; 2026-12-12, a
   release thread kept with work in the background through two host restarts). A record from a host that didn't keep
   them leaves the session's modes unread (`Conn::modes_unread`): the bot's mode is asked for as it is, reported as

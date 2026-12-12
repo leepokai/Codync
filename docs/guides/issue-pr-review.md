@@ -100,15 +100,15 @@ codebase, then labels, closes or follows up.
    - its **gate** passes on the checked commit (`python3 tools/pr-gate.py <n>`, the
      [same gate as ours](clean-code.md#into-dev-through-a-pull-request)): CI green, no conflict with `dev`, Greptile's
      confidence score **4/5 or more** (5/5 when it touches a path in `SENSITIVE`; the *Greptile Review* check passes
-     whatever the score is), and every Greptile thread replied to and resolved (its author's reply counts).
+     whatever the score is), and every Greptile and Codex thread replied to and resolved (its author's reply counts).
 
    Everything else goes to [`after-code-change`](after-code-change.md) on the worktree (for an outside PR not yet approved for
    this Mac, with `untrusted: true`: every step runs its code in the VM, and a walk that needs this Mac stops before
    the review as `approve_mac`): e2e with the PR applied (the
    reproduction walked again, even where no app test covers the diff, such as a TUI-only fix), one reviewer
    that must settle what the security check and the judge found (and fixes it), e2e again if it changed code, docs,
-   then CI and Greptile fixed until the gate passes, and the merge. Our commits are pushed to the PR's own branch;
-   an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to Greptile threads
+   then CI and the reviewers' findings settled until the gate passes ([two rounds](after-code-change.md)), and the merge. Our commits are pushed to the PR's own branch;
+   an issue's fix gets a pull request of our own (`Refs #N`). On someone else's PR its replies to reviewers' threads
    come back as drafts, never posted before the maintainer reads them. A reviewer's question for the maintainer, a part it
    didn't get to or a flow still failing means no merge.
 5. **Reply.** The maintainer reads the drafts before anything is posted. An issue is closed as soon as its fix is

@@ -9,8 +9,8 @@ const src = readFileSync(new URL('../.claude/workflows/release-pr.js', import.me
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
 
-// A gate fix's after-code-change run that walked and reviewed it: one e2e check, nothing holding it.
-const afterCodeChange = { e2e: { checks: [{ result: 'pass' }] }, review: { needsUser: [] }, blocked: null }
+// A gate fix's after-code-change run that walked it: one e2e check, nothing holding it.
+const afterCodeChange = { e2e: { checks: [{ result: 'pass' }] }, blocked: null }
 
 // Each agent label gets the answer of the longest key it starts with; an array answers its calls in turn. The
 // 'after-code-change' answer is that workflow's report (afterCodeChange when not given). It runs as a merge run unless told otherwise; `null` runs it with no args at all, as a plain "pr to main".
@@ -74,11 +74,6 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
 for (const [report, why] of [[null, 'did not finish'], [{ ...afterCodeChange, blocked: 'review did not finish' }, 'is blocked: review did not finish'], [{ ...afterCodeChange, e2e: { checks: [] } }, 'ran no e2e check']]) {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-code-change': report })
   check(r.outcome === 'stopped' && r.why.endsWith(why) && gates(calls) === 1 && !calls.includes('merge'), 'gate fixes whose after-code-change ' + why + ' stop before the next round')
-}
-{
-  const asking = { ...afterCodeChange, review: { needsUser: [{ summary: 's' }] }, blocked: 'needs a decision: s' }
-  const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [fixed], 'after-code-change': asking })
-  check(r.outcome === 'ask' && !calls.includes('merge'), `gate fixes with a problem left for the maintainer ask: ${r.outcome}`)
 }
 {
   const { r, calls } = await run({ ...base, 'gate:': [notReady, ready], 'fix:': [{ ...fixed, applied: [], refuted: [{ item: 'clippy', why: 'no' }] }] })

@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Posts the Claude review workflow's findings on its pull request (.github/workflows/claude-review.yml).
+
+Env: REPO, NUMBER, HEAD (the reviewed commit), MODEL (which one reviewed), RESULT ({"findings": [{path, line, body}]}), GH_TOKEN.
+Each finding becomes a review thread (tools/pr-gate.py holds the merge until it is answered): on its line, else on its
+file, else on the change's first file. Then one review marks HEAD as reviewed, where the next run starts from.
+"""
+
+import json
+import os
+import re
+import subprocess
+
+# What marks a thread as this workflow's, and a review as covering a commit (the workflow reads it back).
+THREAD = "<!-- claude-review -->"
+REVIEWED = "<!-- claude-review sha={} -->"
+# The pull request is public: an answer that carries something shaped like a credential is never posted.
+SECRET = re.compile(r"sk-ant-|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_")
+
+
+def gh(*args, body=None):
+    out = subprocess.run(["gh", "api", *args, *(["--input", "-"] if body else [])], check=True, capture_output=True,
+                         text=True, input=json.dumps(body) if body else None).stdout
+    return json.loads(out) if out.strip() else None
+
+
+def parse(result):
+    """The findings, or SystemExit: a model that answered nothing readable reviewed nothing."""
+    if not result.strip():
+        raise SystemExit("Claude returned no answer")
+    if SECRET.search(result):
+        raise SystemExit("the answer holds something shaped like a credential: nothing posted")
+    return json.loads(result)["findings"]
+
+
+def places(finding, first):
+    """Where to try to put a finding's thread, the most precise first."""
+    body = f"{THREAD}\n{finding['body']}"
+    return [
+        {"path": finding["path"], "line": finding["line"], "side": "RIGHT", "body": body},
+        {"path": finding["path"], "subject_type": "file", "body": body},
+        {"path": first, "subject_type": "file",
+         "body": f"{THREAD}\n`{finding['path']}:{finding['line']}`: {finding['body']}"},
+    ]
+
+
+def post(findings, repo, number, head, api=gh, model=""):
+    pull = f"repos/{repo}/pulls/{number}"
+    first = api(f"{pull}/files?per_page=1")[0]["filename"] if findings else None
+    for finding in findings:
+        *tries, last = places(finding, first)
+        for place in tries:
+            try:
+                api(f"{pull}/comments", body={**place, "commit_id": head})
+                break
+            except subprocess.CalledProcessError:
+                continue  # GitHub refuses a line or file the diff doesn't show: the next place is coarser.
+        else:
+            api(f"{pull}/comments", body={**last, "commit_id": head})
+    api(f"{pull}/reviews", body={
+        "commit_id": head, "event": "COMMENT",
+        "body": f"{REVIEWED.format(head)}\nClaude ({model or 'unknown model'}) reviewed `{head[:8]}`: {len(findings)} finding(s).",
+    })
+
+
+if __name__ == "__main__":
+    post(parse(os.environ.get("RESULT", "")), os.environ["REPO"], os.environ["NUMBER"], os.environ["HEAD"],
+         model=os.environ.get("MODEL", ""))

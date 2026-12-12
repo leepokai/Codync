@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Merge gate for a pull request: CI on its head commit, Greptile's confidence score for that same commit, and every
-Greptile review thread handled.
+reviewer's thread handled.
 
 python3 tools/pr-gate.py <pr> [--wait SECONDS] [--approve-ci SHA]
 
 Prints one JSON object. Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
-no `unhandled` Greptile thread). Exit 1: settled but not ready (a check failed, a conflict with the base, the score
-is lower, or a Greptile thread is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs
-awaiting approval or just approved, or Greptile hasn't reviewed the head commit yet). Exit 3: a GitHub call failed;
+no `unhandled` reviewer thread). Exit 1: settled but not ready (a check failed, a conflict with the base, the score
+is lower, or a thread is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting
+approval or just approved, Greptile hasn't reviewed the head commit yet, or a Codex review is still running). Exit 3: a GitHub call failed;
 rerun. Exit 4: the head is not --approve-ci's SHA.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
-A Greptile thread is handled once it is resolved and either Greptile resolved it itself (it saw the fix) or someone
-replied in it (what fixed it, or why it isn't fixed): `unhandled` lists the others with the reason.
+The reviewers are Greptile, Codex and the Claude review workflow (a check like any other, so CI waits for it). A thread
+of theirs is handled once it is resolved and either its reviewer resolved it itself (it saw the fix) or someone replied
+in it (what fixed it, or why it isn't fixed): `unhandled` lists the others with the reason. Codex reviews a pull request
+once, when it opens: the gate waits while its summary comment says that review isn't finished.
 --wait polls every 30 s until settled or SECONDS pass. --approve-ci SHA pins the gate to SHA, a commit whose whole
 diff has had its security check (docs/guides/security-check.md), and approves fork CI runs awaiting approval while
 the PR's head is SHA.
@@ -29,6 +31,9 @@ import time
 
 REPO = "leepokai/Codync"
 GREPTILE = "greptile-apps[bot]"
+CODEX = "chatgpt-codex-connector[bot]"
+# Whose review threads hold the merge; github-actions is the Claude review workflow (tools/claude-review.py).
+REVIEWERS = ("greptile-apps", "chatgpt-codex-connector", "github-actions")
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
 # Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
@@ -89,23 +94,33 @@ def greptile(comments, head):
     return {"score": None, "commit": None, "current": False}
 
 
-def is_greptile(login):
-    """GraphQL names the bot without the "[bot]" suffix REST gives it."""
-    return (login or "").removesuffix("[bot]") == GREPTILE.removesuffix("[bot]")
+def bot(login):
+    """GraphQL names a bot without the "[bot]" suffix REST gives it."""
+    return (login or "").removesuffix("[bot]")
+
+
+def codex_running(comments):
+    """Whether Codex says (in the summary comment only it can write) that its code review hasn't finished."""
+    for c in reversed(comments):
+        state = re.search(r"<!-- codex-review-state:v1 (\{.*?\}) -->", c["body"])
+        if c["user"]["login"] == CODEX and state:
+            return json.loads(state.group(1))["code_review"]["status"] not in (None, "completed")
+    return False
 
 
 def unhandled(threads):
-    """The Greptile review threads not yet handled, each with why: still open, or resolved with nobody's word on it."""
+    """The reviewers' threads not yet handled, each with why: still open, or resolved with nobody's word on it."""
     out = []
     for t in threads:
         comments = t["comments"]["nodes"]
-        if not comments or not is_greptile((comments[0]["author"] or {}).get("login")):
+        author = bot((comments[0]["author"] or {}).get("login")) if comments else None
+        if author not in REVIEWERS:
             continue
-        logins = [(c["author"] or {}).get("login") for c in comments[1:]]
-        replied = any(login and not is_greptile(login) for login in logins)
-        by_greptile = is_greptile((t.get("resolvedBy") or {}).get("login"))
+        logins = [bot((c["author"] or {}).get("login")) for c in comments[1:]]
+        replied = any(login and login != author for login in logins)
+        by_author = bot((t.get("resolvedBy") or {}).get("login")) == author
         why = ("unresolved" if not t["isResolved"]
-               else None if replied or by_greptile else "resolved without a reply saying what fixed it or why not")
+               else None if replied or by_author else "resolved without a reply saying what fixed it or why not")
         if why:
             out.append({"path": t["path"], "line": t["line"], "url": comments[0]["url"], "why": why})
     return out
@@ -158,9 +173,10 @@ def decide(s):
         return False, False
     ci_done = (s["ci"] == "pass" and not s["running"] and not s["awaiting_approval"] and not s["missing"]
                and s["mergeable"] == "MERGEABLE")
-    reviewed = s["greptile"]["current"]
+    reviewed = s["greptile"]["current"] and not s["codex_running"]
     ready = ci_done and reviewed and s["greptile"]["score"] >= s["min_score"] and not s["unhandled"]
-    return ready, s["ci"] == "fail" or (ci_done and reviewed)
+    # A red gate settles only once every run and reviewer is in, so one round of fixes takes all of it.
+    return ready, reviewed and (ci_done or (s["ci"] == "fail" and not s["running"]))
 
 
 def exit_code(s):
@@ -187,6 +203,7 @@ def state(pr, expected):
     checks, failing = ci(view["statusCheckRollup"])
     pages = gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{pr}/comments")
     owner, name = REPO.split("/")
+    comments = [c for page in pages for c in page]
     threads = gh("api", "graphql", "--paginate", "--slurp", "-F", f"owner={owner}", "-F", f"name={name}",
                  "-F", f"number={pr}", "-f", f"query={THREADS}") or []
     # A release into main keeps MIN_SCORE whatever it touches (SENSITIVE), so its files aren't read.
@@ -198,7 +215,7 @@ def state(pr, expected):
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "missing": missing(view["statusCheckRollup"], view["baseRefName"]),
          "running": running, "awaiting_approval": waiting, "approved": approved,
-         "greptile": greptile([c for page in pages for c in page], head),
+         "greptile": greptile(comments, head), "codex_running": codex_running(comments),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled([t for page in threads
                                  for t in page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]])}

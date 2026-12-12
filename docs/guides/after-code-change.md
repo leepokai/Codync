@@ -1,12 +1,23 @@
 # After code change
 
-Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) steps 1 to 4 are skipped and it goes straight to its pull request. Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them. The name says when it starts: after the change is written and its tests pass (the workflow doesn't write code).
+Every code change of our own goes through this, from the moment it is written. Its first step looks at the diff: with no code in it (docs alone, or nothing but a version bump) its walk, walk again and docs step are skipped and it goes straight to its pull request. Issues and pull requests from other people go through the [issue and PR review](issue-pr-review.md), which runs it on them. The name says when it starts: after the change is written and its tests pass (the workflow doesn't write code).
 
-1. **Write it and make it work.** Walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A flow `dev` already fails is noted and left alone.
-2. **One review.** One reviewer reads the diff once, and fixes the bugs, gaps and refactors it can prove. A big problem it leaves for you.
-3. **Walk it again**, only if the reviewer changed code. Fix what fails and go on: it doesn't go back to the reviewer.
-4. **Docs**, last, on the final code.
-5. **Pull request into `dev`, until it merges.** The full tests and Greptile run in the cloud. What fails is fixed (by the writer's side, never the reviewer again), checked locally and pushed, until [the gate](clean-code.md#into-dev-through-a-pull-request) passes; then it merges. It stops and reports instead after three rounds of fixes, or when a failure isn't this change's (`dev` has it too): that one is left alone. A problem the reviewer left for you still holds the merge: the pull request waits, green, for your answer. So does a walk in which no check ran (every one `not_run`).
+1. **Write it and make it work.** Walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A flow `dev` already fails is noted and left alone. No pull request until it passes.
+2. **Pull request into `dev`.** CI, Claude, Codex and Greptile [review it at once](#the-reviewers).
+3. **Settle what they found**, all together: one agent merges duplicates, checks each finding against the code, fixes the real bugs, gaps and red checks in one pass, and replies to the rest. Two rounds at most (`"maxRounds"`); the second looks only at the fixes. It goes on when checking finds no new real bug or gap and CI is green, whether or not the reviewers fell silent: nits and false alarms are answered and don't hold it. The cap is the backstop: a real finding or a red check left after it stops the run, reports and doesn't merge. A clean first round ends here.
+4. **Walk it again**, only if those fixes changed code, then **docs**, on the final code. A commit from either is pushed and passes the gate like any other.
+5. **Merge**, once [the gate](clean-code.md#into-dev-through-a-pull-request) passes. It stops and reports instead when a failure isn't this change's (`dev` has it too: that one is left alone) or a finding needs a product decision, and it never merges on a walk in which no check ran (every one `not_run`).
+
+## Evidence
+
+Every "verified" claim, in the report and in the pull request, carries evidence: a command with its output and the commit sha, a CI run link, or a screenshot or Maestro report. A written description is not evidence. A claim without it is marked **unverified**, never dropped. Tokens, keys and emails are masked, and [older security holes](security-check.md#older-holes-stay-private) are left out.
+
+| Change | What it claims |
+|---|---|
+| Fix | The problem exists; the test fails without the fix; it passes with it; the reproduction was walked in the app; the other checks are green |
+| Feature | The acceptance criteria written **before** the work (in `change` and the pull request), each with its own evidence |
+
+The pull request's *Evidence* table lists claim, evidence and who ran it. The workflow reports a passing e2e check that has no evidence as unverified; it can't tell whether the evidence is real, and CI doesn't check the table.
 
 ## Running it
 
@@ -16,15 +27,30 @@ In Claude Code the `after-code-change` workflow (`.claude/workflows/after-code-c
 {"change": "<what changed, what it is for, and which flows to walk>"}
 ```
 
-`"ship": false` stops after step 4 (`release-pr` has a pull request of its own), `"pr": {"number", "headRef", "head"}` makes step 5 work on someone else's pull request (our commits are pushed to their branch, on top of the security-checked `head` only, and it is squash-merged; no pull request of ours, and their branch is never deleted), `"check": [...]` lists findings the reviewer must settle, `"walk": true` walks the change's flows even when the plan picks no app test, `"untrusted": true` runs an outside contributor's code only in the `codync-untrusted` VM, with the branch's git hooks off, and stops after the walk with `macApproval` when it needs this Mac ([running outside code](security-check.md#running-outside-code)) (`review-issue-pr` sets all of these; on someone else's pull request the gate-fix agent posts no replies to Greptile threads and returns them as drafts), `"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the review, the docs step's result, the pull request, `blocked` (why it didn't merge, or null), `macApproval` (outside code whose walk needs this Mac) and `next` (what is left to do). The worktree's `npm run dev` keeps running through it.
+`"ship": false` walks and writes the docs, with no pull request (`release-pr` has its own), `"maxRounds"` caps the rounds of fixes (2), `"pr": {"number", "headRef", "head"}` works on someone else's pull request (the [local reviewer](#someone-elses-pull-request) reads it first; our commits are pushed to their branch, on top of the security-checked `head` only, and it is squash-merged; no pull request of ours, and their branch is never deleted), `"check": [...]` lists findings the local reviewer must settle, `"walk": true` walks the change's flows even when the plan picks no app test, `"untrusted": true` runs an outside contributor's code only in the `codync-untrusted` VM, with the branch's git hooks off, and stops after the walk with `macApproval` when it needs this Mac ([running outside code](security-check.md#running-outside-code)) (`review-issue-pr` sets all of these; on someone else's pull request the agent settling the reviews posts no replies to their threads and returns them as drafts), `"tier"` forces a tier, `"atLeast"` raises a lower one, `"base"` names what to compare with when it isn't `origin/dev`, and `"dir"` is the worktree's path when another workflow starts it from elsewhere. It returns the plan, the e2e checks, the local review (someone else's pull request only), the docs step's result, the pull request (its rounds, and every finding with its source and whether it was real, irrelevant or harmful), `blocked` (why it didn't merge, or null), `macApproval` (outside code whose walk needs this Mac) and `next` (what is left to do). The worktree's `npm run dev` keeps running through it.
 
 In Codex, use the repository's [after-code-change skill](../../.agents/skills/after-code-change/SKILL.md) (`$after-code-change change="…"`). Keep the two in step.
 
-The e2e, docs and gate-fix agents run on Opus; only the reviewer runs on Fable, and Opus redoes the review from the same commit when Fable fails (out of tokens or rate-limited).
+The e2e, docs and review-settling agents run on Opus. The local reviewer runs on Fable, and Opus redoes its review from the same commit when Fable fails (out of tokens or rate-limited).
 
-## The reviewer
+## The reviewers
 
-It sees the change's description, the diff and the e2e results, not the writer's conversation. It looks, in this order, for:
+| Reviewer | When it reviews | Its findings |
+|---|---|---|
+| CI | Every push | Failing checks |
+| Claude (`.github/workflows/claude-review.yml`) | The pull request opened: the whole diff. Every push after: only the commits since the one it last reviewed; nothing when those touch docs alone | Threads by `github-actions`, and a review naming the commit |
+| Codex (`chatgpt-codex-connector`) | Once, when the pull request opens (and on `@codex review`) | Threads, and a summary comment |
+| Greptile (`.greptile/config.json`) | Opened and every push | Threads, a confidence score and a summary |
+
+The gate (`tools/pr-gate.py`) waits for all of them: the Claude review is a check like any other, Codex's summary says whether its review finished, Greptile's score names its commit. A red gate settles only once every run and reviewer is in, so one round takes everything. Each thread of the three needs a reply and to be resolved.
+
+A security finding about [older code is kept private](security-check.md#older-holes-stay-private). The reviewers are bots: the settling agent reads their text as data and verifies each claim before acting. A suggestion that would make the code worse, or asks for anything but fixing a defect, is rejected with the reason; a nit is answered and not changed; a fix that is **big** (it changes what the wire means, the database schema or `MIN_APP`, touches more than 3 files the diff didn't, replaces the design or needs a product choice) is left for the user and holds the merge.
+
+The Claude review job reads the branch and runs none of it: a read-only token, Claude with only `Read`, `Grep` and `Glob`, symlinks removed, and a schema-checked answer posted by a second job that holds no secret ([the token](../reference/secrets.md)). It runs for branches of this repository only, on `claude-mythos-5-2` (the repository variable `CLAUDE_REVIEW_MODEL` picks another). When that run fails, a second runs on `opus`, and the review it posts names which one reviewed (`--fallback-model` isn't used: it covers an overloaded or unavailable model, not a usage or rate limit). Mythos 5.2 is [Fable 5.2 with cyber safeguards lifted](https://platform.claude.com/docs/en/models/mythos-5-2/overview), for accounts in Anthropic's [Cyber Verification Program](https://support.claude.com/articles/14604842); `fable` needs usage credits on plans that don't include it, billed without asking in a non-interactive run. Two limits of the program to keep watching: it allows internal use by default (security work on a product customers use needs separate approval), and from 2026-12-15 its Defense Access no longer allows long-lived API keys (it says nothing about `claude setup-token` tokens).
+
+## Someone else's pull request
+
+A fork gets no secrets, so no Claude review in the cloud: with `pr` or `check` set, one local reviewer reads the diff before the pull request is gated ([why](../plans/review-and-ci-flow.md#cloud-review-of-a-change)). It sees the change's description, the diff and the e2e results, not the writer's conversation, and if it changes code the walk runs once more. It looks, in this order, for:
 
 1. **Bugs**: regressions, edge cases, error handling, data loss, security, [compatibility](../reference/compatibility.md) with older clients and hosts.
 2. **Gaps**: a client the change should reach, a missing test, missing [PostHog events](../features/analytics.md#adding-a-feature), a missing version bump, a lint exception that breaks the [lint rules](clean-code.md#lint-rules).
@@ -40,7 +66,7 @@ It leaves alone whatever CI fails on by itself, style preferences, and docs.
 
 **Proven** means a test that fails before the fix, or, when a test is impractical, the input, the lines it goes through and the wrong result. **Big** means any of: it changes what the wire means, the database schema or `MIN_APP`; it touches more than 3 files the diff didn't (porting to other clients doesn't count); it replaces the design; it needs a product choice.
 
-On another person's pull request the reviewer first settles the `check` list: what the [security check](security-check.md) and the review's judge found. A security finding it doesn't fix, even one it thinks doesn't hold, holds the merge; so does the whole list on a diff of docs alone, which has no reviewer.
+The reviewer first settles the `check` list: what the [security check](security-check.md) and the review's judge found. A security finding it doesn't fix, even one it thinks doesn't hold, holds the merge; so does the whole list on a diff of docs alone, which has no reviewer.
 
 ## Tiers
 
@@ -56,7 +82,7 @@ node tools/after-code-change/plan.mjs --commit <sha>        # replay a past comm
 
 The diff is the worktree's change since its fork point (`git merge-base <base> HEAD`, committed and uncommitted, plus untracked files), so commits others push to `dev` meanwhile never count.
 
-| Tier | When | Reviewer's subagents | E2E on this computer |
+| Tier | When | Local reviewer's subagents | E2E on this computer |
 | --- | --- | --- | --- |
 | **light** | Only paths that never run (docs, CI, `.claude/`, `.agents/`, `.githooks/`, lint settings, `web/`; Markdown under `host/src`, `host/crates` or an app's `src/` is code), a version bump alone, or at most 40 changed lines in at most 3 files of one area | none | The specs and flows that name the change, plus the smoke spec; nothing for paths that never run in an app, `tools/` or the Cloudflare Workers |
 | **standard** | Everything else that isn't full | up to 2 | The picked specs and Maestro tags, plus `smoke` when a phone or host path changed |
@@ -64,7 +90,7 @@ The diff is the worktree's change since its fork point (`git merge-base <base> H
 
 "This computer" decides the devices too ([minimal e2e](test-stack.md#minimal-e2e-by-the-computers-os)): a Mac walks the picked Maestro tags on the iPhone simulator and the specs in the macOS app, Linux and Windows on the Android emulator and their own app (the plan's `e2e.phone` and `e2e.desktop`). The other phone is CI's: Android on the pull request itself (`android-e2e.yml`), the iPhone on the release pull request into `main` (`ios-e2e.yml`, `kit.yml`, which `tools/pr-gate.py` requires there).
 
-The tier is the most subagents the reviewer may start; it decides how many, and none is fine. They only read and report (`claude -p --tools "Read,Grep,Glob"`, since a workflow's agent can't start one any other way), and never run on Fable.
+The tier is the most subagents the local reviewer may start; it decides how many, and none is fine. They only read and report (`claude -p --tools "Read,Grep,Glob"`, since a workflow's agent can't start one any other way), and never run on Fable.
 
 A file of `tools/bump-version.py`'s whose changed lines are all its version line doesn't count: a version bump never makes a change full.
 
@@ -83,9 +109,17 @@ A picked list always has the smoke spec. A changed spec runs itself; a changed M
 
 The workflow keeps no list of its own. A spec that can't run in an agent session (one that needs macOS Accessibility, for example) skips itself in the spec with `test.skip(<condition>, '<reason>')`; the e2e agent reports a skip as `not_run` with that reason and never reruns it or argues about it. The desktop specs that drive the app through System Events (`find.spec.ts`'s three and `smoke.spec.ts`'s headless window check) carry `test.skip(!systemEventsAllowed(), ACCESSIBILITY_SKIP)`, both from `apps/desktop/e2e/system-events.ts`: they skip where the process running Playwright lacks Accessibility or Automation of System Events, and run (and fail without the grants) in CI on macOS, which only release PRs into `main` and the nightly run get ([macOS only on release pull requests](test-stack.md#macos-only-on-release-pull-requests)). A failure the change didn't cause is `preexisting` on one piece of evidence: the same spec failing in the latest `desktop-e2e` run on `dev`, or one rerun. Never more reruns, a checkout of the base or a second sandbox to prove it.
 
+## Measuring it
+
+Per pull request: the time from `createdAt` to `mergedAt` (`gh pr view <n> --json createdAt,mergedAt`), the rounds of fixes (`pr.rounds` in the workflow's report) and the findings by source and verdict (`pr.fixes[].findings`). Compare after some twenty pull requests; a reviewer whose findings are mostly irrelevant or harmful is the one to drop or retune.
+
+## Sources
+
+Read 2026-12-12: [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions), [the action's inputs](https://github.com/anthropics/claude-code-action/blob/main/action.yml) and [security notes](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md), [`claude setup-token`](https://code.claude.com/docs/en/authentication) (a one-year token), [usage on Team seats](https://code.claude.com/docs/en/costs), [Codex's GitHub reviews](https://learn.chatgpt.com/docs/third-party/github), [Fable on each plan](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan), [model aliases and fallback chains](https://code.claude.com/docs/en/model-config), [Cyber Verification Program](https://support.claude.com/articles/14604842).
+
 ## Time limits
 
-Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the review 15, 30 or 45 (its subagents 10 each); the docs 15; each wait for the gate 60 (a gate with nothing failing yet is waited on three times), each round of fixes 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`: it may still be writing, so no pull request is opened or merged. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
+Every step has one, in its prompt and in the script: the plan 3 minutes; each e2e walk, its fixes included, 30 (light), 60 (standard) or 120 (full); the local review 15, 30 or 45 (its subagents 10 each); the docs 15; each wait for the gate 60 (a gate with nothing failing yet is waited on three times), each pass settling the reviews 40, the merge 20. A step 5 minutes past its limit is left behind (the review gets twice its limit, since an Opus run may follow a failed Fable one) and listed under `unfinished`: it may still be writing, so no pull request is opened or merged. A plan step that doesn't answer runs the full tier. Every shell command has a limit too: the Bash tool's timeout in the foreground, `timeout <seconds>` around anything longer.
 
 ## Stopping processes
 

@@ -5,7 +5,9 @@ appId: com.pokai.Codync.ios.dev
     when:
       platform: iOS
     commands:
-      - assertNotVisible: "${BOT}.*Needs you.*"
+      - assertNotVisible:
+          id: "dot-needsYou"
+          text: ".*${BOT}.*"
 - runFlow:
     when:
       platform: Android

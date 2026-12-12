@@ -74,7 +74,7 @@ codebase, then labels, closes or follows up.
    approved, before this step passes. A lens that didn't finish, or lenses that read different heads, count as a
    failed check, never a clean one.
 2. **Judge** (read-only). What kind of change it is, whether its approach fits Codync's architecture and rules
-   (AGENTS.md), whether it is *excessive* (see below), and whether it is a real contribution. A
+   (AGENTS.md; a bug fix titled other than `fix:` breaks them), whether it is *excessive* (see below), and whether it is a real contribution. A
    *marginal* one is correct but of negligible value (whitespace, rewording, renames, reformatting). A *farming*
    one is made to get a merged PR or a reported issue rather than to help: generated changes nobody would notice,
    duplicates of an open PR or of existing code, tests that assert nothing, reports with nothing real behind them.
@@ -84,8 +84,9 @@ codebase, then labels, closes or follows up.
    naming that evidence, with no worktree. It drafts the comments to the author too. Judges run right after each
    item's security check, all items at once.
 3. **Prove it on `dev`.** In a worktree from `origin/dev`, show that the problem is really there; what the author
-   wrote or pictured is no proof. A PR that brings a unit test: the test passes on its branch and fails with its
-   other files put back as dev has them, with no app run (a test that passes either way proves nothing). Otherwise
+   wrote or pictured is no proof. A `fix:` PR that brings a unit test is proven by CI's
+   [Prove check](test-stack.md#the-prove-check), with no app run: the agent approves its CI, reads the check's report
+   and counts it only when the failures without the fix are the bug. Otherwise
    reproduce it the way a user meets it, with a failing test below the UI or on the real apps. Not reproduced: stop
    and reply. An outside PR's branch is checked out with its git hooks off, and its tests run in the VM; reproducing
    on `dev` before the checkout runs our own code, so it may use this Mac. An issue's fix is written right here, keeping the reproduction as a regression test. A PR's branch
@@ -96,7 +97,7 @@ codebase, then labels, closes or follows up.
    - it is a routine bug fix, and neither the security check nor the judge found anything to fix;
    - it is not in the [full tier](#tiers) (no permissions, keys, protocol, CI, agent instructions or other
      sensitive path, and not large);
-   - its own tests were seen failing on `dev` and passing with it (step 3);
+   - its Prove check passed as proven (`pr-gate.py --require-proven`), and the failures it shows are the bug (step 3);
    - its **gate** passes on the checked commit (`python3 tools/pr-gate.py <n>`, the
      [same gate as ours](clean-code.md#into-dev-through-a-pull-request)): CI green, no conflict with `dev`, Greptile's
      confidence score **4/5 or more** (5/5 when it touches a path in `SENSITIVE`; the *Greptile Review* check passes

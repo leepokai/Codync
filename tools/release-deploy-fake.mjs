@@ -17,7 +17,7 @@ if (tool === 'gh') {
   const passed = (workflowName, name) => ({ __typename: 'CheckRun', workflowName, name, status: 'COMPLETED', conclusion: 'SUCCESS' })
   const rollup = [passed('CI', 'build'), passed('iOS Kit', 'test'), ...[1, 2, 3].map((i) => passed('iOS e2e', `iPhone simulator · ${i} of 3`)),
     passed('iOS e2e', 'iphone-reconnect')]
-  if (a[0] === 'pr') out({ headRefOid: st.head, baseRefName: 'main', mergeable: 'MERGEABLE', statusCheckRollup: rollup })
+  if (a[0] === 'pr') out({ headRefOid: st.head, baseRefName: 'main', title: 'release', mergeable: 'MERGEABLE', statusCheckRollup: rollup })
   // pr-gate.py's review threads: st.threads, Greptile's own, each {isResolved, resolvedBy?, replied?}.
   if (a[1] === 'graphql') {
     const nodes = (st.threads ?? []).map((t, i) => ({ isResolved: t.isResolved, path: 'cloud/src/index.ts', line: i + 1,

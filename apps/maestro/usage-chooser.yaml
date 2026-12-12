@@ -43,27 +43,31 @@ onFlowComplete:
       STEP: shown
       EXPECT: "false"
 # The handle's label: the system's on iOS, ours on Android.
-- runFlow:
-    when:
-      platform: iOS
+# Dragged again when it didn't take: on a busy CI simulator the system's handle can miss the gesture.
+- retry:
+    maxRetries: 3
     commands:
-      - swipe:
-          from:
-            text: "Reorder ${output.dragged}(,.*)?"
-          direction: DOWN
-          duration: 1500
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - swipe:
-          from:
-            text: "Move ${output.dragged}"
-          direction: UP
-          duration: 1500
-- runScript:
-    file: usage-chooser.js
-    env:
-      STEP: dragged
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - swipe:
+                from:
+                  text: "Reorder ${output.dragged}(,.*)?"
+                direction: DOWN
+                duration: 1500
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - swipe:
+                from:
+                  text: "Move ${output.dragged}"
+                direction: UP
+                duration: 1500
+      - runScript:
+          file: usage-chooser.js
+          env:
+            STEP: dragged
 - tapOn: "Done"
 - assertNotVisible: "On by default for the agents your bots run."

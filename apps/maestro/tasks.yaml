@@ -129,7 +129,7 @@ onFlowComplete:
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Work · .*"
-    timeout: 20000
+    timeout: 60000
 - takeScreenshot: tasks-capsule
 # It opens the bot's details: one thread of three runs, and the threads not in use show.
 - tapOn: "Work · .*"

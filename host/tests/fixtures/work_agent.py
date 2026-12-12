@@ -7,7 +7,8 @@ works until a `release-<name>` file is in its folder, `PERMISSION` asks for an a
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+one out (both once it is released), `LIVEPLAN` reports an eight-item working plan and updates it once the thread is released
+(then works on until `release-<name>again` when the hold was `HOLD:<name>`), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
@@ -226,6 +227,29 @@ def elsewhere(kind, text):
     return "(pass)" if "PASS" in text else f"{kind} done: " + "; ".join(notes)
 
 
+def live_plan(session, updated):
+    """An eight-item working plan, as an agent reports one (`LIVEPLAN`)."""
+    items = [
+        "Inspect the thread working pill",
+        "Implement the live plan presentation",
+        "Verify the live update",
+        "Check the folded steps still show the plan",
+        "Check a narrow window",
+        "Write the documentation",
+        "Check the internal scrolling",
+        "Verify layout with " + "x" * 120,
+    ]
+    statuses = ["completed", "in_progress"] + ["pending"] * 6
+    if updated:
+        statuses[1] = "completed"
+        statuses[2] = "in_progress"
+    priorities = ["high"] * 3 + ["medium"] * 5
+    entries = [{"content": content, "status": status, "priority": priority}
+               for content, status, priority in zip(items, statuses, priorities)]
+    send({"method": "session/update", "params": {"sessionId": session, "update": {
+        "sessionUpdate": "plan", "entries": entries}}})
+
+
 def tell_sibling(thread, words, reply=False):
     result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
     log("peer.jsonl", result)
@@ -344,7 +368,14 @@ def work(text, session):
         while not cancel.is_set() and not permission.wait(0.01):
             pass
         notes.append("approved")
+    if "LIVEPLAN" in brief:
+        live_plan(session, False)
     hold(brief)
+    if "LIVEPLAN" in brief:
+        live_plan(session, True)
+        held = re.search(r"HOLD:(\w+)", brief)
+        while held and not pathlib.Path("release-" + held.group(1) + "again").exists() and not cancel.wait(0.01):
+            pass
     if "REMEMBER" in brief:
         arguments = {"file": "MEMORY.md", "append": "- Works at night"}
         notes.append(said(server_tool("memory", "edit_memory", arguments), "Remembered: ")[:40])

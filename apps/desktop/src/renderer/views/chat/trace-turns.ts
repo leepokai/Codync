@@ -1,5 +1,5 @@
 import { compactCount } from '../../../shared/compact-count.ts'
-import type { Entry, Subagent } from '../../../shared/models.ts'
+import type { Entry, PlanItem, Subagent } from '../../../shared/models.ts'
 
 /** A bot's entries grouped by turn, oldest turn first, each turn's entries in their order. */
 export function traceTurns(entries: Entry[]): [number, Entry[]][] {
@@ -22,6 +22,22 @@ export function runningTurn(entries: Entry[], working: boolean): number | undefi
 export function workingSteps(entries: Entry[]): Entry[] {
   const turn = runningTurn(entries, true)
   return entries.filter((e) => e.turn === turn && isWorkingStep(e))
+}
+
+export function planSummary(items: PlanItem[]) {
+  return {
+    completed: items.filter((item) => item.status === 'completed').length,
+    total: items.length,
+    currentIndex: items.findIndex((item) => item.status === 'in_progress'),
+  }
+}
+
+/** The running turn's latest working plan, when the agent has reported one with items. */
+export function workingPlan(steps: Entry[]) {
+  const entry = steps.findLast((e) => e.kind === 'plan')
+  const items = entry?.data.entries
+  if (!items?.length) return undefined
+  return { items, ...planSummary(items) }
 }
 
 /** Thinking, narration, a tool call or a plan; never the bot's bookkeeping, nor a call the host didn't flag. */

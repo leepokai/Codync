@@ -16,6 +16,8 @@ Some agents, such as Hermes, ask their own questions mid-reply. They show on the
 
 While the bot works, a line under the last message shows what it's doing and for how long. It reads **Typing…** while the bot writes you a message.
 
+On the desktop, when the agent works through a plan, the line shows it without anything to open: **Plan**, how many items are done, and the items in order. Finished items are checked and struck through, the one in progress is heavier, and the rest are open circles. A long plan scrolls inside the line instead of taking over the chat.
+
 To see more, turn on **Show thinking details** in Settings, under **Chat**. It's off by default and only changes the device you set it on. With it on, the line ends in an arrow. Tap or click it to unfold this turn's steps right in the chat: its thinking, what it said along the way, the tools and MCP tools it called and its plan. Each tool call reads as what it does, such as **Add task: Fix login** or **GitHub · Create pull request**, with the icon of what it acts on: Codync's own tools use the app's icons for tasks, threads, bots, workflows and so on, and another service's tool shows that service's logo, or the MCP icon when Codync doesn't know it. Tap a tool to see what it was given (keys and passwords are hidden) and its output or diff. A long turn scrolls inside the line, which keeps showing the newest step. On the terminal UI, turn it on from `Ctrl-K` (**Show thinking details**), then press `>` or click the line. Each new turn starts folded, and the steps leave with the line when the bot finishes.
 
 Everything else the agent did (its narration, thinking, tool calls, diffs and plans) is in **Full conversation**:

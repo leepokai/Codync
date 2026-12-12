@@ -50,7 +50,11 @@ async fn a_reopened_session_keeps_the_commands_the_agent_lists_while_it_loads() 
     assert_eq!(host.requests(&bot, "session/load").len(), 1, "the session was reopened");
     assert_eq!(host.prompts(&bot).last().unwrap(), "/outline the release", "the new command goes as typed");
     let shown = json!([{"name": "outline", "description": "Outline the work", "source": "command"}]);
-    assert_eq!(common::bot(&host.snapshot().await, &bot)["agentCommands"], shown);
+    assert_eq!(
+        common::bot(&host.snapshot().await, &bot)["agentCommands"],
+        shown,
+        "a saved list with no source is still served with one"
+    );
 }
 
 #[tokio::test]

@@ -1,5 +1,9 @@
 //! `codync-host`: runs coding-agent bots over ACP and serves the Codync apps.
 
+// The `hello` answer is one `json!` object of every capability a client may look for: more fields than the macro's
+// default recursion allows.
+#![recursion_limit = "256"]
+
 mod access;
 mod agent;
 mod analytics;

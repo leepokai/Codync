@@ -33,6 +33,7 @@ export type Screen =
   | 'workflow'
   | 'workflowRun'
   | 'workflowEditor'
+  | 'bot_manager'
 
 /** Outbound links, by what they lead to. */
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
@@ -168,6 +169,28 @@ export type AnalyticsEvent =
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
   | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  | {
+      event: 'model_manager_applied'
+      requested: number
+      applied: number
+      failed: number
+      /** One count per failure kind; the five always sum to `failed`. */
+      model_missing: number
+      catalog_unreadable: number
+      settings_rejected: number
+      host_guard: number
+      save_error: number
+    }
+  | {
+      event: 'bot_manager_paused'
+      requested: number
+      applied: number
+      failed: number
+      /** The two failure kinds; they always sum to `failed`. */
+      unconfirmed: number
+      error: number
+      paused: boolean
+    }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
 

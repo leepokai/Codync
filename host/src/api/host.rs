@@ -107,6 +107,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 // A thread may start with files (`startThread` with `attachments`, uploaded without `botId` for one
                 // without a bot).
                 "threadFiles": true,
+                // `updateBot` checks `expectedLoginProfile` against the saved bot under its write lock.
+                "modelManagerApplyGuard": true,
                 "routineFolder": true,
                 // Bots have `projects` and `worktreeMode`, and `add_task` takes a folder.
                 "projects": true,
@@ -265,6 +267,33 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let wanted = if b["refresh"] == true { ModelListWanted::New } else { ModelListWanted::Kept };
             crate::agent::auth::shared_models(hub, str_arg(&b, "backend")?, login_profile_arg(&b)?, wanted).await?
         }
+        // Whether `model` and its settings, applied on that computer and login, are ones the agent offers there: the
+        // host's own judgement (`check_options`), so no client keeps its own copy of that rule. A custom command has
+        // no catalog, and a plan with neither a model nor settings has nothing to check: both are ok unread.
+        "checkModelOptions" => {
+            use crate::agent::auth::ModelListWanted;
+            let backend = str_arg(&b, "backend")?;
+            let model = b["model"].as_str().filter(|m| !m.trim().is_empty());
+            let options = b["modelOptions"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(id, value)| {
+                    let value = value.as_str().with_context(|| format!("`modelOptions.{id}` must be a string"))?;
+                    Ok((id.as_str(), value))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            if backend == "custom" || (model.is_none() && options.is_empty()) {
+                json!({"ok": true})
+            } else {
+                // A fresh list: a model or value the agent added or dropped since an old one was read is judged by
+                // what it offers now.
+                let catalog =
+                    crate::agent::auth::shared_models(hub, backend, login_profile_arg(&b)?, ModelListWanted::New)
+                        .await?;
+                model_options_verdict(&catalog, model, &options)
+            }
+        }
         // What an agent brings on one login: the account's MCP servers and the shared ones, each with its state.
         "agentMcp" => {
             let backend = str_arg(&b, "backend")?;
@@ -397,6 +426,21 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
     }))
 }
 
+/// Whether a model and its settings are ones the agent offers on that login, judged here so no client restates the
+/// rule: `{ok: true}`, or the model manager's own kind for the refusal - `modelMissing` (that agent doesn't list the
+/// model) or `settingsRejected` (it lists the model, not those values).
+fn model_options_verdict(catalog: &Value, model: Option<&str>, options: &[(&str, &str)]) -> Value {
+    let refused = |kind: &str| json!({"ok": false, "refusal": kind});
+    // The model alone first, so an unlisted model is `modelMissing` whatever settings come with it.
+    if codync_agent::acp::models::check_options(catalog, model, std::iter::empty()).is_err() {
+        return refused("modelMissing");
+    }
+    match codync_agent::acp::models::check_options(catalog, model, options.iter().copied()) {
+        Ok(()) => json!({"ok": true}),
+        Err(_) => refused("settingsRejected"),
+    }
+}
+
 /// The agents this computer can run, each with its login profiles.
 fn agents(hub: &Hub) -> Vec<Value> {
     let mut agents = backends::list();
@@ -429,5 +473,30 @@ mod tests {
         assert_eq!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": ""})).unwrap(), None);
         assert_eq!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": "prof-1"})).unwrap(), Some("prof-1"));
         assert!(login_profile_arg(&json!({"backend": "gemini", "loginProfile": 123})).is_err());
+    }
+
+    /// The model manager's per-row verdict: the host's own check, told apart so its rows can say which it was.
+    #[test]
+    fn a_models_verdict_names_whether_the_model_or_its_settings_were_refused() {
+        let catalog = json!({"currentModelId": "opus", "models": [
+            {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]},
+            {"id": "haiku", "options": []}]});
+        assert_eq!(model_options_verdict(&catalog, None, &[]), json!({"ok": true}));
+        assert_eq!(model_options_verdict(&catalog, Some("opus"), &[("effort", "high")]), json!({"ok": true}));
+        // A model that login's agent doesn't list, with or without settings.
+        assert_eq!(model_options_verdict(&catalog, Some("gpt"), &[]), json!({"ok": false, "refusal": "modelMissing"}));
+        assert_eq!(
+            model_options_verdict(&catalog, Some("gpt"), &[("effort", "high")]),
+            json!({"ok": false, "refusal": "modelMissing"})
+        );
+        // A listed model whose options don't include the value, or the setting at all.
+        assert_eq!(
+            model_options_verdict(&catalog, Some("opus"), &[("effort", "max")]),
+            json!({"ok": false, "refusal": "settingsRejected"})
+        );
+        assert_eq!(
+            model_options_verdict(&catalog, Some("haiku"), &[("effort", "low")]),
+            json!({"ok": false, "refusal": "settingsRejected"})
+        );
     }
 }

@@ -511,6 +511,10 @@ pub enum Event {
     DesktopNotificationsSet,
     /// A desktop system notification was clicked, opening its chat.
     DesktopNotificationOpened,
+    /// The Bot Manager's apply: one agent and model applied to the bots the user checked (desktop).
+    ModelManagerApplied,
+    /// The Bot Manager paused or resumed the bots the user checked, all at once (desktop).
+    BotManagerPaused,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
@@ -804,6 +808,8 @@ impl Event {
             Self::BotUnhidden => "bot_unhidden",
             Self::DesktopNotificationsSet => "desktop_notifications_set",
             Self::DesktopNotificationOpened => "desktop_notification_opened",
+            Self::ModelManagerApplied => "model_manager_applied",
+            Self::BotManagerPaused => "bot_manager_paused",
             Self::RoutineRunsShown => "routine_runs_shown",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",

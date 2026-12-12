@@ -125,7 +125,7 @@ internal class PdfDocument private constructor(private val context: Context, pri
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
                         transact(binder, OPEN, { writeTypedObject(descriptor, 0) }) {
                             val count = readInt()
-                            if (count < 0) null else IntArray(count * 2).also(::readIntArray)
+                            if (count !in 0..MAX_PAGES) null else IntArray(count * 2).also(::readIntArray)
                                 .let { sizes -> List(count) { Size(maxOf(1, sizes[it * 2]), maxOf(1, sizes[it * 2 + 1])) } }
                         }
                     }

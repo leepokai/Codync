@@ -5,6 +5,8 @@
 # "... bg" starts `sleep 300` in a session of its own (its pid in bg.pid) and ends the turn; once the file `ping`
 # appears, the agent asks a permission outside any turn and notes the answer in `pinged`.
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
+# Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
+# switch is noted in modes.log.
 import json, os, subprocess, sys, threading, time
 
 from prompt_tags import check, unwrap
@@ -86,7 +88,15 @@ for line in sys.stdin:
     if meth == "initialize":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
     elif meth in ("session/new", "session/load"):
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"sessionId": sid} if meth == "session/new" else {}})
+        result = {"sessionId": sid} if meth == "session/new" else {}
+        if "modes" in sys.argv[1:]:
+            result["modes"] = {"currentModeId": "default", "availableModes": [
+                {"id": "default", "name": "Manual"}, {"id": "bypassPermissions", "name": "Bypass permissions"}]}
+        send({"jsonrpc": "2.0", "id": m["id"], "result": result})
+    elif meth == "session/set_mode":
+        with open("modes.log", "a") as f:
+            f.write(m["params"]["modeId"] + "\n")
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {}})
     elif meth == "session/prompt":
         text = unwrap(check("".join(b.get("text", "") for b in m["params"]["prompt"])))
         threading.Thread(target=turn, args=(m["id"], text)).start()

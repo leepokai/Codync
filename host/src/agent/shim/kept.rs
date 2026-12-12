@@ -60,6 +60,15 @@ pub(crate) struct Kept {
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     #[serde(default)]
     pub background: Vec<crate::hub::BackgroundTask>,
+    /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
+    /// the agent lists them only as a session opens, so the next host holds them as this one did. A record without
+    /// them (an older host's) leaves the session's modes unread (`Conn::modes_unread`).
+    #[serde(default)]
+    pub modes: Option<codync_agent::modes::Modes>,
+    #[serde(default)]
+    pub mode_set: bool,
+    #[serde(default)]
+    pub fast_option: Option<Value>,
 }
 
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
@@ -301,6 +310,9 @@ mod tests {
             message: None,
             renamed: None,
             background: Vec::new(),
+            modes: None,
+            mode_set: false,
+            fast_option: None,
         }
     }
 

@@ -116,6 +116,9 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
+    /// so the bot's mode was asked for as it is rather than refused.
+    Unread,
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
@@ -125,6 +128,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::Unread => "unread",
     };
     capture(hub, Event::ApprovalsSyncFailed, Map::from_iter([("stage".into(), stage.into())]));
 }

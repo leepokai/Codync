@@ -52,6 +52,12 @@ async function openInstalled(page: Page) {
 const installedRow = (page: Page, name: string) => page.locator('.market-row', { has: page.getByText(name, { exact: true }) })
 const connectorPage = (page: Page) => page.locator('.modal-content', { has: page.locator('.connector-detail') })
 
+async function closePage(page: Page) {
+  const sheet = connectorPage(page)
+  await sheet.getByRole('button', { name: 'Close', exact: true }).first().click()
+  await expect(sheet).toHaveCount(0)
+}
+
 // The reported case: a custom URL connector whose server refuses its saved key looked healthy. Its page lists the
 // server's tools once the key works, a refused key shows Reconnect in the row and the page, and a new key clears it.
 test("an installed connector's page shows its tools, and a refused key asks to reconnect until it is replaced", async () => {
@@ -71,7 +77,7 @@ test("an installed connector's page shows its tools, and a refused key asks to r
     await expect(sheet.getByText('Custom URL', { exact: true })).toBeVisible()
     await expect(sheet.getByText('Authorization', { exact: true })).toBeVisible()
     await expect(sheet, 'the page never shows a key').not.toContainText('e2e-good-key')
-    await page.keyboard.press('Escape')
+    await closePage(page)
 
     // The server stops taking the key: a saved wrong value is how a revoked key looks (its check fails with 401).
     await expect(api(page, 'credentialUpdateConnector', { id, fields: { Authorization: 'Bearer e2e-revoked' } })).rejects.toThrow()
@@ -79,7 +85,7 @@ test("an installed connector's page shows its tools, and a refused key asks to r
     await expect(sheet.getByText('Needs reconnecting', { exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(sheet.getByText('The server refused the saved credential (401 Unauthorized).').first()).toBeVisible()
     await expect(sheet.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
+    await closePage(page)
     await expect.poll(async () => (await listed(page, id!))?.needsReconnect).toBe(true)
     const row = installedRow(page, name)
     await expect(row.getByText('Reconnect so bots can use it')).toBeVisible()

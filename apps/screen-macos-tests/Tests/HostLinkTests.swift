@@ -126,6 +126,30 @@ private func socketPath() -> String {
     #expect((replacement.messages.first?["result"] as? [String: String])?["method"] == "new")
 }
 
+/// A request still running when its host hangs up is cancelled, so a delayed action (a driver
+/// call waiting for the driver to start) never runs for a host that's gone.
+@Test @MainActor func aRequestStillRunningWhenTheHostHangsUpIsCancelled() async throws {
+    let host = try Host()
+    defer { host.stop() }
+    let link = HostLink(path: host.path, verify: { _ in nil })
+    defer { link.stop() }
+    var started = false
+    var cancelled: Bool?
+    link.handler = { _, _ in
+        started = true
+        try? await Task.sleep(for: .seconds(30))
+        cancelled = Task.isCancelled
+        return [String: Any]()
+    }
+    link.start()
+    try await eventually("connected") { host.connections.count == 1 && link.isConnected }
+    host.send("driverCall", on: host.connections[0])
+    try await eventually("handler running") { started }
+    host.drop(host.connections[0])
+    try await eventually("handler cancelled") { cancelled != nil }
+    #expect(cancelled == true)
+}
+
 /// A listener that isn't the host gets hung up on unread, and the real host hears about it.
 @Test @MainActor func aListenerThatFailsTheCheckIsRefusedAndReported() async throws {
     let host = try Host()

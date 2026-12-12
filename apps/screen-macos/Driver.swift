@@ -16,6 +16,8 @@ final class Driver {
     /// Calls waiting for their answer, which arrives as the JSON of MCP's `result` (Data crosses isolation; a dictionary can't).
     private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
     private var buffer = Data()
+    /// How long the driver gets to answer MCP's `initialize` before it's stopped and the next call retries.
+    private static let startupDeadline: Duration = .seconds(15)
 
     /// The driver's MCP `tools/list` result.
     func tools() async throws -> Any {
@@ -29,6 +31,8 @@ final class Driver {
 
     private func request(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
         try await start()
+        // The host that asked may have gone while the driver started: its click or text never runs.
+        try Task.checkCancellation()
         return try await send(method, params)
     }
 
@@ -75,6 +79,11 @@ final class Driver {
         // A write after the driver quit fails instead of killing us with SIGPIPE.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         input = stdin.fileHandleForWriting
+        let watchdog = Task { [weak self] in
+            do { try await Task.sleep(for: Self.startupDeadline) } catch { return }
+            self?.stalled(p)
+        }
+        defer { watchdog.cancel() }
         let info = Bundle.main.infoDictionary
         _ = try await send("initialize", [
             "protocolVersion": "2025-06-18",
@@ -123,8 +132,15 @@ final class Driver {
         }
     }
 
+    /// The driver never finished starting: stop it, so its waiters fail and the next call starts it again.
+    private func stalled(_ stalled: Process) {
+        guard process === stalled else { return }
+        stalled.terminate()
+        ended(stalled, reason: "The computer-use driver didn't start in time.")
+    }
+
     /// The driver quit: whatever waited on it fails, and the next call starts it again.
-    private func ended(_ ended: Process) {
+    private func ended(_ ended: Process, reason: String = "The computer-use driver stopped.") {
         guard process === ended else { return }
         process = nil
         input = nil
@@ -132,6 +148,6 @@ final class Driver {
         buffer = Data()
         let failed = waiting
         waiting = [:]
-        for waiter in failed.values { waiter.resume(throwing: HelperError("The computer-use driver stopped.")) }
+        for waiter in failed.values { waiter.resume(throwing: HelperError(reason)) }
     }
 }

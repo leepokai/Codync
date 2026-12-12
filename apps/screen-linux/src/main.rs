@@ -88,7 +88,10 @@ async fn main() -> Result<()> {
         match UnixStream::connect(data_dir().join("screen.sock")).await {
             Ok(sock) => {
                 if let Err(reason) = peer::check_host(&sock, host) {
-                    tracing::warn!(reason = reason.name(), "refused a process on screen.sock that isn't our codync-host");
+                    tracing::warn!(
+                        reason = reason.name(),
+                        "refused a process on screen.sock that isn't our codync-host"
+                    );
                     *refused.entry(reason).or_default() += 1;
                     drop(sock);
                     tokio::time::sleep(Duration::from_secs(2)).await;

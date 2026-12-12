@@ -27,8 +27,13 @@ impl Refusal {
 /// Whether `sock`'s peer is `host` (our parent's pid) running as this user.
 pub fn check_host(sock: &UnixStream, host: u32) -> Result<(), Refusal> {
     let cred = sock.peer_cred().map_err(|_| Refusal::Unidentified)?;
-    let me = std::fs::metadata("/proc/self").map_err(|_| Refusal::Unidentified)?.uid();
-    let pid = cred.pid().and_then(|p| u32::try_from(p).ok()).ok_or(Refusal::Unidentified)?;
+    let me = std::fs::metadata("/proc/self")
+        .map_err(|_| Refusal::Unidentified)?
+        .uid();
+    let pid = cred
+        .pid()
+        .and_then(|p| u32::try_from(p).ok())
+        .ok_or(Refusal::Unidentified)?;
     if cred.uid() == me && pid == host {
         Ok(())
     } else {
@@ -45,6 +50,9 @@ mod tests {
     async fn only_the_parent_host_passes() {
         let (ours, _theirs) = UnixStream::pair().unwrap();
         assert_eq!(check_host(&ours, std::process::id()), Ok(()));
-        assert_eq!(check_host(&ours, std::os::unix::process::parent_id()), Err(Refusal::NotOurs));
+        assert_eq!(
+            check_host(&ours, std::os::unix::process::parent_id()),
+            Err(Refusal::NotOurs)
+        );
     }
 }

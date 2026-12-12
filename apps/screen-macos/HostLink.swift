@@ -14,10 +14,19 @@ final class HostLink {
     /// nil when the socket's peer may be the host, else why not.
     typealias Verify = @MainActor (_ fd: Int32) -> PeerRefusal?
 
-    /// One connected socket: replies go to the socket their request came on.
+    /// One connected socket: replies go to the socket their request came on, and the requests
+    /// still running for it are cancelled when it closes.
     private final class Channel {
         let io: DispatchIO
+        var running: [Int: Task<Void, Never>] = [:]
+        var nextRequest = 0
         init(_ io: DispatchIO) { self.io = io }
+
+        func close() {
+            io.close(flags: .stop)
+            for task in running.values { task.cancel() }
+            running = [:]
+        }
     }
 
     /// Answers the host's requests.
@@ -78,7 +87,7 @@ final class HostLink {
         reconnectTask = nil
         if let c = channel {
             channel = nil
-            c.io.close(flags: .stop)
+            c.close()
         }
         isConnected = false
         onDisconnect?()
@@ -120,7 +129,7 @@ final class HostLink {
         isConnected = false
         onDisconnect?()
         channel = nil
-        c.io.close(flags: .stop)
+        c.close()
         retry()
     }
 
@@ -154,7 +163,12 @@ final class HostLink {
             else { continue }
             let id = msg["id"].map { "\($0)" }
             let params = msg["params"] as? [String: Any] ?? [:]
-            Task { await self.run(method, params, id: id, on: c) }
+            let key = c.nextRequest
+            c.nextRequest += 1
+            c.running[key] = Task {
+                await self.run(method, params, id: id, on: c)
+                c.running[key] = nil
+            }
         }
     }
 

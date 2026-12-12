@@ -253,7 +253,7 @@ fn a_peer_refused_over_and_over_is_reported_once_per_interval() {
     screen.refused(Refusal::Unidentified);
     assert_eq!(reports.locked().len(), 2);
 
-    let long_ago = std::time::Instant::now().checked_sub(REFUSAL_REPORT_EVERY).unwrap();
+    let long_ago = Instant::now().checked_sub(REFUSAL_REPORT_EVERY).unwrap();
     screen.refusals.locked().get_mut(&Refusal::NotOurs).unwrap().reported = Some(long_ago);
     screen.refused(Refusal::NotOurs);
     assert_eq!(reports.locked().last(), Some(&(PeerSide::Host, Refusal::NotOurs, 50)));

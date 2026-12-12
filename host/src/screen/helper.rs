@@ -1,11 +1,13 @@
 //! The screen helper's socket: accepting helpers, JSON-RPC requests to them, and the Linux helper process.
 //! Windows has no screen helper yet, so nothing listens there.
 
+use super::HELPER_TIMEOUT;
+#[cfg(unix)]
+use super::Screen;
 #[cfg(unix)]
 use super::protocol::HelperStatus;
 #[cfg(unix)]
 use super::quality::Profile;
-use super::{HELPER_TIMEOUT, Screen};
 use crate::LockExt;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -13,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::time::Instant;
 #[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -85,7 +87,7 @@ const REFUSAL_REPORT_EVERY: Duration = Duration::from_mins(10);
 pub(super) struct RefusalTally {
     /// Refused since the last report.
     unreported: u64,
-    reported: Option<std::time::Instant>,
+    reported: Option<Instant>,
 }
 
 /// Accepts screen helpers on `~/.codync/screen.sock`. The newest connection that passes
@@ -433,7 +435,7 @@ impl Screen {
             if tally.reported.is_some_and(|at| at.elapsed() < REFUSAL_REPORT_EVERY) {
                 return;
             }
-            tally.reported = Some(std::time::Instant::now());
+            tally.reported = Some(Instant::now());
             std::mem::take(&mut tally.unreported)
         };
         tracing::warn!(?reason, count, "refused a process on screen.sock that isn't Codync's screen helper");

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SIGN_IN_ENDED, installedStatus, lastError, reconnectAction } from './installed-connector.ts'
+import { SIGN_IN_ENDED, hasConnectorPage, installedStatus, lastError, reconnectAction, rowAction } from './installed-connector.ts'
 import type { ConnectorDetails, InstalledConnector } from './market-models.ts'
 
 const listed = (extra: Partial<InstalledConnector> = {}): InstalledConnector =>
@@ -31,4 +31,16 @@ test('Reconnect signs in again, replaces the key, or checks again', () => {
   assert.equal(reconnectAction(listed({ keys: [] }), null), 'checkAgain')
   assert.equal(reconnectAction(listed(), page({ signIn: 'oauth' })), 'signIn')
   assert.equal(reconnectAction(listed(), page({ signIn: 'none' })), 'checkAgain')
+})
+
+test('an older host keeps its Sign in button and opens no page', () => {
+  // A host before 2.62.0 sends no `needsReconnect` and has no `connectorDetails`.
+  assert.equal(rowAction(listed({ auth: 'signedOut', keys: [] })), 'signIn')
+  assert.equal(rowAction(listed({ canSignIn: true })), 'signIn')
+  assert.equal(rowAction(listed({ auth: 'signedOut', keys: [], needsReconnect: true })), 'reconnect')
+  assert.equal(rowAction(listed({ needsReconnect: true })), 'reconnect')
+  assert.equal(rowAction(listed()), null)
+  assert.equal(hasConnectorPage('2.61.3'), false)
+  assert.equal(hasConnectorPage(undefined), false)
+  assert.equal(hasConnectorPage('2.62.0'), true)
 })

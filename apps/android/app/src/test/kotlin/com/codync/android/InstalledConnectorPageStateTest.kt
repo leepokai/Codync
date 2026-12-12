@@ -1,8 +1,11 @@
 package com.codync.android
 
+import com.codync.android.core.Computer
 import com.codync.android.core.ConnectorDetails
 import com.codync.android.core.ConnectorHealth
 import com.codync.android.core.InstalledConnector
+import com.codync.android.core.WireJson
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -87,5 +90,14 @@ class InstalledConnectorPageStateTest {
         assertEquals(refused, page.health)
         assertEquals("registry", provisionalDetails(installed().copy(registryName = "io.example/x")).source)
         assertEquals("composio", provisionalDetails(installed().copy(kind = "composio")).source)
+    }
+
+    @Test fun `an older host's rows open no page and keep Sign in`() {
+        fun on(version: String) = AppState(Computer("fixture", "Studio", "fixture"),
+            hello = WireJson.parseToJsonElement("""{"version":"$version"}""").jsonObject)
+        assertEquals(false, on("2.61.3").opensConnectorPage)
+        assertEquals(true, on("2.62.0").opensConnectorPage)
+        assertEquals(false, AppState(Computer("fixture", "Studio", "fixture")).opensConnectorPage)
+        assertEquals(RowAction.SignIn, rowAction(installed(auth = "signedOut")))
     }
 }

@@ -57,7 +57,7 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
                         signingIn = c.id
                         run { try { if (!store.signInConnector(c.id)) throw IOException("Sign-in to ${c.name} wasn't confirmed.") } finally { signingIn = null } }
                     }
-                    InstalledRow(c.name, installedSubtitle(c), { viewingConnector = c }, icon = { InstalledConnectorLogo(c, 32.dp) }, accessory = {
+                    InstalledRow(c.name, installedSubtitle(c), if (state.opensConnectorPage) ({ viewingConnector = c }) else null, icon = { InstalledConnectorLogo(c, 32.dp) }, accessory = {
                         if (signingIn == c.id) Spinner()
                         else when (rowAction(c)) {
                             RowAction.Reconnect -> PrimaryButton("Reconnect") {

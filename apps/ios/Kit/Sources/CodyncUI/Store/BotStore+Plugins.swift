@@ -68,6 +68,11 @@ extension BotStore {
         }
     }
 
+    /// Whether the computer's host has an installed connector's page; an older one's rows don't open.
+    var opensConnectorPage: Bool {
+        hostVersion.map { !AppVersion.isBelow($0.version, connectorPageHost) } ?? false
+    }
+
     /// An installed connector's page; the host starts the connector to list its tools (up to a minute and more).
     func connectorDetails(_ id: String) async throws -> ConnectorDetails {
         try await ready().connectorDetails(id)

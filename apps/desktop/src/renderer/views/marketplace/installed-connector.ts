@@ -1,4 +1,5 @@
-import { needsReconnect as listedNeedsReconnect, type ConnectorDetails, type InstalledConnector } from './market-models.ts'
+import { isBelow } from '../../../shared/compat.ts'
+import { needsReconnect as listedNeedsReconnect, needsSignIn, type ConnectorDetails, type InstalledConnector } from './market-models.ts'
 
 // What an installed connector's page and its library row say and what Reconnect does (kit
 // InstalledConnectorPage.swift, Android InstalledConnectorPageState.kt, TUI manage/market.rs): read from the
@@ -49,3 +50,13 @@ export const signInLabel = (signIn: ConnectorDetails['signIn']) =>
 
 /** The last error worth showing: the recorded one, else the page's own failed check. */
 export const lastError = (details: ConnectorDetails | null) => details?.health?.error ?? details?.error ?? null
+
+/** The first host with an installed connector's page (`connectorDetails`) and `needsReconnect` in its listing. */
+const CONNECTOR_PAGE_HOST = '2.62.0'
+
+/** Whether the computer's host has the page; an older one answers `unknown method`, so its rows don't open. */
+export const hasConnectorPage = (hostVersion: string | undefined) => !!hostVersion && !isBelow(hostVersion, CONNECTOR_PAGE_HOST)
+
+/** A library row's button: Reconnect when the host says so, else the sign-in an older host's listing still asks for. */
+export const rowAction = (c: InstalledConnector): 'reconnect' | 'signIn' | null =>
+  c.needsReconnect ? 'reconnect' : needsSignIn(c) || c.canSignIn ? 'signIn' : null

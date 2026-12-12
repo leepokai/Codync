@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.AppVersion
 import com.codync.android.core.ConnectorDetails
 import com.codync.android.core.ConnectorHealth
 import com.codync.android.core.InstalledConnector
@@ -7,6 +8,13 @@ import com.codync.android.core.InstalledConnector
 // What an installed connector's page and its library row show, and what their Reconnect does (iOS
 // InstalledConnectorPage, desktop installed-connector-page.ts): read from the installed list until `connectorDetails`
 // answers, then from its answer.
+
+/** The first host with an installed connector's page (`connectorDetails`): an older one answers `unknown method`. */
+private const val CONNECTOR_PAGE_HOST = "2.62.0"
+
+/** Whether the computer's host has the page, so an installed row opens it; false before its `hello`. */
+internal val AppState.opensConnectorPage: Boolean
+    get() = hello?.text("version")?.let { !AppVersion.isBelow(it, CONNECTOR_PAGE_HOST) } == true
 
 /** What Reconnect does: sign in again (OAuth), replace the saved keys, or check it again (nothing to enter). */
 internal enum class Reconnect {

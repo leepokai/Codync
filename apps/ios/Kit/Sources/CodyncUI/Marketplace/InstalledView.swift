@@ -43,7 +43,7 @@ struct InstalledView: View {
             if !model.installedConnectors.isEmpty {
                 CardSection("Connectors") {
                     ForEach(model.installedConnectors) { c in
-                        InstalledRow(title: c.name, subtitle: c.rowSubtitle, open: { viewingConnector = c }) {
+                        InstalledRow(title: c.name, subtitle: c.rowSubtitle, open: model.opensConnectorPage ? { viewingConnector = c } : nil) {
                             InstalledConnectorLogo(connector: c, size: 32)
                         } accessory: {
                             if signingIn == c.id {

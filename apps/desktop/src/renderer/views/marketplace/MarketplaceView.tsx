@@ -15,10 +15,11 @@ import { CustomConnectorSheet, NewSkillSheet } from './ConnectorSheets'
 import { ConnectorDetailSheet } from './ConnectorDetail'
 import { InstallSheet } from './InstallSheet'
 import { InstalledConnectorSheet } from './InstalledConnectorSheet'
+import { hasConnectorPage, rowAction } from './installed-connector'
 import { SkillSheet, type SkillRef } from './SkillSheet'
 import { useModel } from '../../lib/observable'
 import { ConnectorCatalog } from './connector-catalog'
-import { errorText, market, needsReconnect, type ExtensionFocus, type InstalledConnector, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
+import { errorText, market, needsSignIn, type ExtensionFocus, type InstalledConnector, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
 import { LoginProfilesPanel } from './LoginProfilesPanel'
 import { AgentsPanel, ConnectorsPanel, MarketPanel, SkillsPanel } from './MarketplacePanel'
 import { AppLogo, ExtensionTabs, FormSheet, ItemGrid, ItemRow, MarketSection, ScreenHeader, ServiceLogo, SkillGlyph, SlideStack } from './pieces'
@@ -256,6 +257,8 @@ function InstalledView({ back }: { back: () => void }) {
   const [viewingSkill, setViewingSkill] = useState<SkillRef | null>(null)
   // An installed connector's page; `reconnect`: opened from the row's Reconnect, which it starts at once.
   const [viewing, setViewing] = useState<{ connector: InstalledConnector; reconnect: boolean } | null>(null)
+  // An older host has no page to open: its rows keep their buttons only.
+  const opens = hasConnectorPage(store.hostVersion?.version)
   const empty = plugins.installedConnectors.length === 0 && plugins.installedSkills.length === 0
 
   const signIn = async (id: string) => {
@@ -291,15 +294,15 @@ function InstalledView({ back }: { back: () => void }) {
                     <ItemRow
                       key={c.id}
                       title={c.name}
-                      subtitle={needsReconnect(c) ? tr('Reconnect so bots can use it') : c.canSignIn ? tr('Sign in instead of using a saved token') : (c.command ?? c.url ?? c.description)}
+                      subtitle={c.needsReconnect ? tr('Reconnect so bots can use it') : needsSignIn(c) ? tr('Sign in so bots can use it') : c.canSignIn ? tr('Sign in instead of using a saved token') : (c.command ?? c.url ?? c.description)}
                       icon={c.kind === 'composio' ? <AppLogo url={c.logo} name={c.name} /> : <ServiceLogo name={c.name} registryName={c.registryName} />}
-                      onOpen={() => setViewing({ connector: c, reconnect: false })}
+                      onOpen={opens ? () => setViewing({ connector: c, reconnect: false }) : undefined}
                       trailing={(
                         // Its buttons' clicks stay here: the row's own open would replace the Reconnect page's start.
                         <HStack as="span" gap={14} onClick={(e) => e.stopPropagation()}>
-                          {signingIn === c.id ? <Spinner /> : c.needsReconnect ? (
+                          {signingIn === c.id ? <Spinner /> : rowAction(c) === 'reconnect' ? (
                             <Button onClick={() => setViewing({ connector: c, reconnect: true })}>Reconnect</Button>
-                          ) : c.canSignIn ? <Button onClick={() => void signIn(c.id)}>Sign in</Button> : null}
+                          ) : rowAction(c) === 'signIn' ? <Button onClick={() => void signIn(c.id)}>Sign in</Button> : null}
                           <RemoveButton title={c.name} onClick={() => setRemoving({ id: c.id, name: c.name, isSkill: false })} />
                         </HStack>
                       )}

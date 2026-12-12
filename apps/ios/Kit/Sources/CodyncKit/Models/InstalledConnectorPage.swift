@@ -3,6 +3,9 @@ import Foundation
 // An installed connector's page (CodyncUI InstalledConnectorSheet.swift; host/src/market/details.rs and health.rs):
 // what its Connection card says, what Reconnect does, and how its Setup card names the install and the sign-in.
 
+/// The first host with an installed connector's page (`connectorDetails`); an older one answers `unknown method`.
+public let connectorPageHost = "2.62.0"
+
 /// How a connector's last connection went (`health` in `connectors` and `connectorDetails`).
 public struct ConnectorHealth: Codable, Hashable, Sendable {
     public enum State: String, Codable, Sendable {

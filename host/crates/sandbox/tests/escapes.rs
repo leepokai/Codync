@@ -318,3 +318,17 @@ fn setup_takes_milliseconds() {
     assert!(wraps[10] < Duration::from_millis(50), "wrap took {:?}", wraps[10]);
     assert!(runs[10] < plain + Duration::from_millis(50), "sandboxed start took {:?}", runs[10]);
 }
+
+/// Name lookups go through the system resolver's unix socket, outside every writable root.
+#[cfg(target_os = "macos")]
+#[test]
+fn host_names_resolve_with_the_network_on() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("resolve");
+    // The computer's own name: the resolver answers it without a network connection.
+    let script = "perl -MSocket -MSys::Hostname -e 'exit(scalar(gethostbyname(hostname())) ? 0 : 1)'";
+    let (ok, out, _) = run(&f.policy().network(Network::On), &f.project, script);
+    assert!(ok, "network on: {out}");
+}

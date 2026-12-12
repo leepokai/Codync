@@ -20,6 +20,8 @@ use tokio::sync::mpsc;
 
 /// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
 const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
+/// How long after a session opens its adapter may still emit start-up chatter.
+const SESSION_CHATTER_WINDOW: Duration = Duration::from_millis(400);
 
 impl Actor {
     /// This session's frozen instructions (reads memory files when re-rendering).
@@ -243,7 +245,12 @@ impl Actor {
         // Session-start chatter (banners, command lists) isn't part of the reply.
         // Some adapters (pi-acp) send it on a timer right after session/new.
         if self.session_fresh {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            let opened = self
+                .turn_session
+                .as_ref()
+                .and_then(|sid| self.conn.as_ref().and_then(|conn| conn.loaded.get(sid)).copied());
+            let wait = remaining_session_chatter_wait(opened);
+            tokio::time::sleep(wait).await;
         }
         // Requests that came in before this turn: a permission gets the answer it would have had a moment ago. Of the
         // chatter, what is about the agent (its commands, options) counts.
@@ -809,6 +816,10 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
     (stop_reason == "end_turn" && !quiet).then_some(AlertKind::Done)
 }
 
+fn remaining_session_chatter_wait(opened: Option<Instant>) -> Duration {
+    opened.map_or(SESSION_CHATTER_WINDOW, |opened| SESSION_CHATTER_WINDOW.saturating_sub(opened.elapsed()))
+}
+
 /// A tool call the agent hasn't closed out yet.
 fn tool_open(data: &Value) -> bool {
     matches!(data["status"].as_str(), Some("pending" | "in_progress"))
@@ -827,6 +838,16 @@ fn activity<'a>(tools: &'a [Value], seg: &Seg) -> (Option<&'a str>, Option<SegKi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_chatter_wait_is_only_the_time_left_in_its_window() {
+        let wait = remaining_session_chatter_wait(Some(Instant::now()));
+        assert!(wait <= SESSION_CHATTER_WINDOW);
+        assert!(wait > Duration::from_millis(300));
+        let older = Instant::now().checked_sub(SESSION_CHATTER_WINDOW + Duration::from_millis(1)).expect("old instant");
+        assert_eq!(remaining_session_chatter_wait(Some(older)), Duration::ZERO);
+        assert_eq!(remaining_session_chatter_wait(None), SESSION_CHATTER_WINDOW);
+    }
 
     #[test]
     fn a_forced_stop_names_what_the_turn_was_doing() {

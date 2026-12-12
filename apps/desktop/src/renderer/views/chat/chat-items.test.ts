@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry } from '@shared/models'
-import { buildChat, showingRoutineRuns } from './chat-items.ts'
+import { buildChat, rowIdentity, showingRoutineRuns } from './chat-items.ts'
+import { entryIdsOf } from '../../lib/shown-window.ts'
 
 let seq = 0
 const notice = (text: string, routineId: string, data: object = {}, after = 0) => {
@@ -35,6 +38,32 @@ test("an hourly routine's runs, a moment over an hour apart, stay on one line", 
 test("an older host's failure notice, which has no retry key, stays its own line", () => {
   const failed = notice('Routine could not finish: old', 'a', { runId: 'r', style: 'error' })
   assert.deepEqual(lines([run('a', 'A'), failed]), ['—', 'Routine · A', 'Routine could not finish: old'])
+})
+
+/** An answered approval, which the transcript folds into its neighbours that settled alike. */
+const approval = (id: string, seq: number): Entry => ({
+  id,
+  seq,
+  botId: 'egan',
+  rev: 1,
+  kind: 'permission',
+  turn: 0,
+  createdAt: 1_000 + seq,
+  updatedAt: 1_000 + seq,
+  data: { status: 'completed', selected: 'allow', options: [{ optionId: 'allow', name: 'Always allow `create_issue`', kind: 'allow_always' }] },
+})
+
+test('an older approval fetched into a group leaves every member id on the rendered row', () => {
+  // The reader's row was a1 on its own. The older page adds a0, and buildChat folds both into a group whose primary
+  // entry is now a0. The DOM row must still name a1 for the saved place and a quote's reveal to find it.
+  const before = buildChat([approval('a1', 1)]).find((item) => item.kind === 'entry')!
+  assert.deepEqual(entryIdsOf(before), ['a1'])
+  assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(before))), '<div data-entry-id="a1" data-entry-ids="a1"></div>')
+
+  const after = buildChat([approval('a0', 0), approval('a1', 1)]).find((item) => item.kind === 'requests')!
+  assert.equal(after.entry.id, 'a0')
+  assert.deepEqual(entryIdsOf(after), ['a0', 'a1'])
+  assert.equal(renderToStaticMarkup(createElement('div', rowIdentity(after))), '<div data-entry-id="a0" data-entry-ids="a0 a1"></div>')
 })
 
 test('with routine runs hidden, only what the user needs from a routine stays: its reply, a failure to retry, Created routine', () => {

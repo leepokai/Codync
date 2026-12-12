@@ -24,6 +24,11 @@ export function workingSteps(entries: Entry[]): Entry[] {
   return entries.filter((e) => e.turn === turn && isWorkingStep(e))
 }
 
+/** How many tool calls are among the working `steps` (already the running turn's): what its line counts. */
+export function toolCallCount(steps: Entry[]): number {
+  return steps.filter((e) => e.kind === 'tool').length
+}
+
 /** Thinking, narration, a tool call or a plan; never the bot's bookkeeping, nor a call the host didn't flag. */
 function isWorkingStep(e: Entry): boolean {
   switch (e.kind) {

@@ -10,6 +10,18 @@ export function useFollowEnd() {
     const el = ref.current
     if (el && atEnd.current) el.scrollTop = el.scrollHeight
   })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // Unfolding animates the box open after its contents mount: keep the newest in view through that
+    // growth too, not only when React next renders. Watching the child catches the steps themselves growing.
+    const resize = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight
+    })
+    resize.observe(el)
+    if (el.firstElementChild) resize.observe(el.firstElementChild)
+    return () => resize.disconnect()
+  }, [])
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     atEnd.current = scrolledToEnd(e.currentTarget)
   }

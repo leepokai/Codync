@@ -58,7 +58,7 @@ pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use slash::SlashAction;
-pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
+pub(super) use steps::{nested, running_turn, subagent_line, tool_call_count, working_steps};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,

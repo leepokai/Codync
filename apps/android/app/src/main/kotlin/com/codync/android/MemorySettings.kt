@@ -1,6 +1,7 @@
 package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -72,7 +73,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     val fixed = bot.dreamAgent
     row {
         SettingRow("Agent") {
-            ChoicePicker(fixed != null, listOf(false to tr("Same as this bot"), true to tr("Pick one")), { pick ->
+            ChoicePicker(fixed != null, listOf(false to tr("Same as this bot"), true to tr("Pick one")), select = { pick ->
                 // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here.
                 val start = backends.firstOrNull { it.id == bot.backend }?.let { Login(it.id, bot.loginProfile) }
                     ?: backends.firstOrNull { it.available }?.let { Login(it.id) }
@@ -91,7 +92,9 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
             val catalog = rememberModelCatalog(state, store::agentModels, bot.backend, bot.loginProfile).catalog
             val rules = listOf("same" to tr("Same as the bot"), "cheapest" to cheapestLabel(backends.firstOrNull { it.id == bot.backend }, catalog),
                 "perAgent" to tr("Per agent"))
-            SettingRow("Model") { ChoicePicker(bot.dreamModelRule ?: "cheapest", rules, { store.setMemorySetting(bot, "dreamModelRule", JsonPrimitive(it)) }) }
+            SettingRow("Model") {
+                ChoicePicker(bot.dreamModelRule ?: "cheapest", rules, select = { store.setMemorySetting(bot, "dreamModelRule", JsonPrimitive(it)) })
+            }
         }
         if (bot.dreamModelRule == "perAgent") {
             val available = backends.filter { it.available }
@@ -103,12 +106,13 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     row {
         SettingRow("Runs after quiet time") {
             ChoicePicker(bot.dreamIdleMinutes ?: DEFAULT_IDLE, DREAM_IDLE.map { it to tr("{count} min").replace("{count}", "$it") },
-                { store.setMemorySetting(bot, "dreamIdleMinutes", JsonPrimitive(it)) })
+                select = { store.setMemorySetting(bot, "dreamIdleMinutes", JsonPrimitive(it)) })
         }
     }
     row {
         SettingRow("Messages a run") {
-            ChoicePicker(bot.dreamBatch ?: DEFAULT_BATCH, DREAM_BATCH.map { it to "$it" }, { store.setMemorySetting(bot, "dreamBatch", JsonPrimitive(it)) })
+            ChoicePicker(bot.dreamBatch ?: DEFAULT_BATCH, DREAM_BATCH.map { it to "$it" },
+                select = { store.setMemorySetting(bot, "dreamBatch", JsonPrimitive(it)) })
         }
     }
 }
@@ -128,18 +132,20 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
         listOfNotNull(chosen?.takeIf { c -> listed.none { it.id == c } }?.let { it to it })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AgentIcon(agentRegistry(state, backend.id), 18.dp)
-        Text(backend.name, Modifier.weight(1f), style = Type.body, color = Palette.text)
-        ChoicePicker(chosen ?: "", options, { id ->
-            val map = bot.dreamModels.orEmpty().toMutableMap().apply { if (id.isEmpty()) remove(backend.id) else put(backend.id, id) }
-            store.setMemorySetting(bot, "dreamModels", JsonObject(map.mapValues { JsonPrimitive(it.value) }))
-        })
+        Text(backend.name, style = Type.body, color = Palette.text)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            ChoicePicker(chosen ?: "", options, { id ->
+                val map = bot.dreamModels.orEmpty().toMutableMap().apply { if (id.isEmpty()) remove(backend.id) else put(backend.id, id) }
+                store.setMemorySetting(bot, "dreamModels", JsonObject(map.mapValues { JsonPrimitive(it.value) }))
+            })
+        }
     }
 }
 
 @Composable private fun SettingRow(title: String, picker: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
-        picker()
+        Text(tr(title), style = Type.body, color = Palette.text)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { picker() }
     }
 }
 

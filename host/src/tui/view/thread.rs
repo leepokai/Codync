@@ -8,7 +8,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde};
+use super::super::app::{
+    App, Bot, Entry, Folder, Kind, Source, WorkStatus, WorkTask, nested, tilde, tool_call_count, working_steps,
+};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -329,6 +331,15 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         if let Some(percent) = task.context_percent() {
             let full = fill(&tr("{percent}% full"), &[("percent", &percent.to_string())]);
             line.extend([Span::styled(" · ", secondary), Span::styled(format!("{} {full}", tr("Context")), secondary)]);
+        }
+        if live {
+            let entries: Vec<&Entry> = app.thread_entries.of(&s.thread).collect();
+            let tools = tool_call_count(&working_steps(&entries));
+            if tools > 0 {
+                let key = if tools == 1 { "{count} tool call" } else { "{count} tool calls" };
+                let calls = fill(&tr(key), &[("count", &tools.to_string())]);
+                line.extend([Span::styled(" · ", secondary), Span::styled(calls, secondary)]);
+            }
         }
         let room = inner.right().saturating_sub(x);
         let used: usize = line.iter().map(|span| md::width(&span.content)).sum();

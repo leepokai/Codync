@@ -52,6 +52,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.59.1
 ### zh-Hant
+- 工作中的 bot 和 thread 會顯示這一輪已呼叫幾次工具；打開 thread 會直接到最新內容，往上捲後不會被新訊息拉回底部。
+- 展開「思考中」的步驟會停在最新一步；記憶設定中較長的選項不再擠壓標題。
 - 可以選豆包當 bot 的 agent：在電腦上安裝 Doubao CLI 2.38 以上並執行 `doubao login`（Apple 晶片的 Mac、64 位元 Windows 與 Linux）。
 - 設定 › 外觀新增「智慧體頭像」：「圖示加角標」（預設）保留你選的圖示、角落標出 agent；「只顯示原圖」讓 bot 列表每個 bot 都顯示它的 agent 圖。
 - Bot 用工具時不再顯示 mcp__… 這種原始名稱：每個工具呼叫都寫成一句話（例如「開 task：修好登入」「GitHub · Create pull request」），配上它處理的功能的 icon，其他服務的工具顯示該服務的 logo。點開可以看它收到的參數，金鑰和密碼會遮住。批准卡和通知也用同一句話。
@@ -93,6 +95,8 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「壓縮對話」支援更多 agent；備援時模型面板唯讀顯示 bot 的許可權、快速模式和壓縮對話。
 
 ### en-US
+- A working bot or thread now shows how many tool calls this turn has made. Threads open at their newest activity, and scrolling up keeps your place while new output arrives.
+- Opening a working bot's steps lands on the newest one; long choices in Memory settings no longer crowd out their labels.
 - Doubao can be a bot's agent: install Doubao CLI 2.38+ on the computer and run `doubao login`.
 - Settings › Appearance › Agent portrait: keep your icon with the agent's badge, or show each bot as its agent's picture.
 - Tool calls no longer show raw names like mcp__…: each reads as what it does ("Add task: Fix login", "GitHub · Create pull request") with the icon of what it acts on, and another service's tool shows that service's logo. Open one to see what it was given, with keys and passwords hidden. Approval cards and notifications use the same words.

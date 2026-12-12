@@ -2482,6 +2482,8 @@
   "in background": "en arrière-plan",
   "{count} s": "{count} s",
   "{count} min": "{count} min",
+  "{count} tool call": "{count} appel d’outil",
+  "{count} tool calls": "{count} appels d’outils",
   "Context handoff pending": "Transmission du contexte en attente",
   "Context handed off": "Contexte transmis",
   "Same session": "Même session",

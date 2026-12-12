@@ -24,5 +24,13 @@ fi
 status=0
 run --state clearing "$@" || status=1
 tools/ci-e2e-pair.sh
+# The iPhone simulator's ActivityKit deadlocks the app's main thread once the flows pile up Live Activities (every flow
+# after that fails on "main thread busy"), and no flow looks at one: the app's own switch goes off.
+if [ "$(uname)" = Darwin ]; then
+  app=com.pokai.Codync.ios.dev
+  data=$(xcrun simctl get_app_container booted "$app" data)
+  xcrun simctl terminate booted "$app" || true
+  xcrun simctl spawn booted defaults write "$data/Library/Preferences/$app" liveActivitiesEnabled -bool NO
+fi
 run --state keeping "$@" || status=1
 exit "$status"

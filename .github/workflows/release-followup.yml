@@ -28,6 +28,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read # which release/* branch the pushed commit merged
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

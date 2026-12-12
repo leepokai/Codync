@@ -15,6 +15,12 @@ touch "$PROJECT_DIR/.codex/config.toml"
 for skill in animate animate-expo apple-design ask-sonner release write-swift; do mkdir -p "$PROJECT_DIR/.claude/skills/$skill"; done
 export PROJECT_DIR ADD_DIR
 run() { node tools/maestro-run.mjs --ci --retries 1 "$@"; }
+# On the iPhone's runner, the app's stacks whenever Maestro's driver stops answering (main thread busy).
+if [ "$(uname)" = Darwin ]; then
+  tools/ci-ios-hang-samples.sh &
+  sampler=$!
+  trap 'kill "$sampler" 2>/dev/null' EXIT
+fi
 status=0
 run --state clearing "$@" || status=1
 tools/ci-e2e-pair.sh
